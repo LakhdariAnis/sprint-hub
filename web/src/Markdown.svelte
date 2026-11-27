@@ -2,9 +2,11 @@
   // A markdown text drawn as elements (the subset in markdown.ts). Specs and chat answers share it.
   import Copy from './Copy.svelte'
   import Inline from './Inline.svelte'
+  import type { Snippet } from 'svelte'
   import { parse, type List } from './markdown'
 
-  let { text, skipTitle = false }: { text: string; skipTitle?: boolean } = $props()
+  // `fence`: draws the fenced blocks of those langs itself (the explainer's stages, kpis and bars) from the block's text.
+  let { text, skipTitle = false, fence, fences = [] }: { text: string; skipTitle?: boolean; fence?: Snippet<[string, string]>; fences?: string[] } = $props()
   // A leading `# Step NN — title` repeats the page title: every screen that shows a spec already has it.
   const blocks = $derived(parse(text).filter((b, i) => !(skipTitle && i === 0 && b.t === 'h' && b.n === 1)))
 
@@ -20,7 +22,9 @@
 
 <div class="md">
   {#each blocks as b}
-    {#if b.t === 'code'}
+    {#if b.t === 'code' && fence && fences.includes(b.lang)}
+      {@render fence(b.lang, b.text)}
+    {:else if b.t === 'code'}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
       <div class="code" role="group" aria-label="Code{b.lang ? ' ' + b.lang : ''}" tabindex="0" onkeydown={yank}><Copy text={b.text} label="code" /><pre>{b.text}</pre></div>
     {:else if b.t === 'h'}

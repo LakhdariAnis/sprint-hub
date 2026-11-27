@@ -2,8 +2,9 @@
   // The Explainer tab of the Project page (661): `explainer.md` as a handout, a contents column beside it, or an empty state that writes it (660).
   import { tick, untrack } from 'svelte'
   import Markdown from '../Markdown.svelte'
+  import Inline from '../Inline.svelte'
   import { say } from '../keys.svelte'
-  import { KINDS, split } from '../explainer'
+  import { KINDS, bars, split, stages, rows, wrap } from '../explainer'
   import { explainingOf, graphOf, setExplaining } from '../store.svelte'
 
   let { project }: { project: string } = $props()
@@ -66,7 +67,62 @@
   })
 
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
+  const TOKENS = ['--b', '--g', '--y', '--m', '--o', '--c', '--r']
+  // The stage diagram: one box per stage, left to right, scrolls sideways when it is wider than the page.
+  const BOX = { w: 116, h: 54, gap: 30 }
 </script>
+
+{#snippet fence(lang: string, body: string)}
+  {#if lang === 'stages'}
+    {@const st = stages(body)}
+    {@const W = st.length * BOX.w + (st.length - 1) * BOX.gap}
+    <div class="fig">
+      <svg viewBox="0 0 {W} {BOX.h}" style="min-width: {W}px" role="img" aria-label="Stages: {st.map((s) => s.name).join(', then ')}">
+        {#each st as s, i}
+          {@const x = i * (BOX.w + BOX.gap)}
+          {@const lines = wrap(s.name)}
+          <g data-stage={i + 1} style="--x: var({TOKENS[i % TOKENS.length]})">
+            <rect {x} y="0" width={BOX.w} height={BOX.h} rx="9" />
+            <text x={x + BOX.w / 2} y={BOX.h / 2 - (lines.length - 1) * 8 + 4.5} text-anchor="middle">
+              {#each lines as l, j}<tspan x={x + BOX.w / 2} dy={j ? 16 : 0}>{l}</tspan>{/each}
+            </text>
+            {#if i < st.length - 1}<path class="arrow" d="M{x + BOX.w + 6} {BOX.h / 2} h{BOX.gap - 12} m-5 -4 l5 4 l-5 4" />{/if}
+          </g>
+        {/each}
+      </svg>
+    </div>
+    <div class="stages">
+      {#each st as s, i}
+        <div class="stage" style="--x: var({TOKENS[i % TOKENS.length]})">
+          <span class="num">{i + 1}</span>
+          <div>
+            <h3>{s.name}</h3>
+            <dl class="io">
+              {#if s.input}<dt>in</dt><dd><Inline text={s.input} /></dd>{/if}
+              {#if s.output}<dt>out</dt><dd><Inline text={s.output} /></dd>{/if}
+              {#if s.numbers}<dt>numbers</dt><dd><Inline text={s.numbers} /></dd>{/if}
+              {#if s.files}<dt>files</dt><dd><Inline text={s.files} /></dd>{/if}
+            </dl>
+          </div>
+        </div>
+      {/each}
+    </div>
+  {:else if lang === 'kpis'}
+    <div class="kpis">
+      {#each rows(body) as [value, label]}<div class="kpi"><b>{value}</b><span>{label}</span></div>{/each}
+    </div>
+  {:else}
+    <div class="chart" role="img" aria-label="Bars: {bars(body).map((b) => `${b.label} ${b.value}`).join(', ')}">
+      <div class="bars">
+        {#each bars(body) as b}
+          <span class="l" class:best={b.best}>{b.label}</span>
+          <span class="t"><i style="width: {b.pct}%"></i></span>
+          <span class="v" class:best={b.best}>{b.value}</span>
+        {/each}
+      </div>
+    </div>
+  {/if}
+{/snippet}
 
 {#if failed}
   <p class="dim pad">{failed}</p>
@@ -106,7 +162,7 @@
         {#each doc.sections as s, i}
           <section id="s{s.n}" class:one={i === 0}>
             <span class="eyebrow">{s.n} · {s.title}</span>
-            <Markdown text={s.body} />
+            <Markdown text={s.body} {fence} fences={['stages', 'kpis', 'bars']} />
           </section>
         {/each}
       </article>
@@ -153,6 +209,30 @@
   .art :global(.md .h3) { font-size: 19px; }
   .one :global(.md > p:first-child) { font-size: 28px; line-height: 1.35; max-width: 28ch; text-wrap: balance; }
 
+  .fig { margin: 18px 0 8px; background: var(--dk); border-radius: 14px; padding: 18px; overflow-x: auto; }
+  .fig svg { display: block; width: 100%; height: auto; }
+  .fig rect { fill: var(--lt); stroke: var(--x); stroke-width: 1.5; }
+  .fig text { font: 500 12.5px var(--sans); fill: var(--fg); }
+  .fig .arrow { fill: none; stroke: var(--fgm); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .stages { display: flex; flex-direction: column; gap: 14px; margin: 16px 0; }
+  .stage { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 14px; }
+  .num { width: 36px; height: 36px; border-radius: 50%; background: var(--lt); display: grid; place-items: center; font: 600 14px var(--sans); color: var(--x); border: 1.5px solid var(--x); }
+  .stage h3 { font: 600 19px/1.35 var(--read); margin: 4px 0 8px; }
+  .io { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; margin: 0; font: 13.5px/1.5 var(--sans); background: var(--dk); border-radius: 10px; padding: 10px 14px; }
+  .io dt { color: var(--fgm); }
+  .io dd { margin: 0; color: var(--fg); overflow-wrap: anywhere; }
+
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 14px 0; }
+  .kpi { background: var(--dk); border-radius: 12px; padding: 12px 14px; font-family: var(--sans); }
+  .kpi b { display: block; font: 600 24px/1.2 var(--sans); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .kpi span { font-size: 12.5px; color: var(--fg2); }
+  .chart { background: var(--dk); border-radius: 14px; padding: 16px 18px; margin: 14px 0 8px; font: 13px var(--sans); }
+  .bars { display: grid; grid-template-columns: minmax(100px, 210px) 1fr minmax(40px, auto); gap: 7px 12px; align-items: center; }
+  .bars .l { color: var(--fg2); overflow-wrap: anywhere; }
+  .bars .t { height: 14px; background: var(--lt); border-radius: 4px; position: relative; overflow: hidden; }
+  .bars .t i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--b); }
+  .bars .v { text-align: right; font: 600 13px var(--mono); font-variant-numeric: tabular-nums; }
+  .bars .best { color: var(--fg); }
 
   /* Half screen: no contents column, the text keeps its width. */
   @container (max-width: 980px) {
