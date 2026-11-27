@@ -105,7 +105,8 @@ starts it. hubd then runs from login on (reminders need that), restarts after a 
 
 Taken from `uv run hubd --demo` (built-in data, fake runner).
 
-![New chat](docs/screens/chat.png)
+![A chat in the demo: Claude's answer in Literata, a tool line, the cost line](docs/screens/chat.png)
+![Chat and code graph side by side (g)](docs/screens/chat-split.png)
 ![Today](docs/screens/today.png)
 ![Projects](docs/screens/projects.png)
 ![Step with its checklist and Claude chat](docs/screens/step.png)
