@@ -9,6 +9,7 @@
   import Copy from '../Copy.svelte'
   import Inline from '../Inline.svelte'
   import GraphPane from '../graph/GraphPane.svelte'
+  import Explainer from './Explainer.svelte'
   import { hub } from '../hub.svelte'
   import { chatAbout } from '../chat.svelte'
   import { ask, jump, say, useKeys } from '../keys.svelte'
@@ -23,7 +24,7 @@
   let tab = $state<'steps' | 'explainer' | 'graph'>('steps')
   let lit = $state.raw<{ ids: Set<string>; note: string } | null>(null)
   type Tab = typeof tab
-  const tabs = $derived<{ id: Tab; name: string; key: string }[]>([{ id: 'steps', name: 'Steps', key: 's' }, ...(graphOf(project) ? [{ id: 'graph' as const, name: 'Graph', key: 'g' }] : [])])
+  const tabs = $derived<{ id: Tab; name: string; key: string }[]>([{ id: 'steps', name: 'Steps', key: 's' }, { id: 'explainer', name: 'Explainer', key: 'e' }, ...(graphOf(project) ? [{ id: 'graph' as const, name: 'Graph', key: 'g' }] : [])])
   const show = (t: Tab) => (tab = t === 'graph' && !graphOf(project) ? (say(`The graph of ${project} is off: G turns it on`, true), tab) : t)
   // Loaded before the screen shows (nav.svelte.ts), then live from the store: no keys means that load failed.
   const ids = $derived(lists.steps[project])
@@ -121,6 +122,7 @@
     A: toggleAccount,
     X: archiveKey,
     s: () => show('steps'),
+    e: () => show('explainer'),
     g: () => show('graph'),
     j: onSteps(() => move(1)),
     k: onSteps(() => move(-1)),
@@ -220,7 +222,9 @@
       <button role="tab" aria-selected={tab === t.id} class:on={tab === t.id} onclick={() => show(t.id)}>{t.name} <span class="k">{t.key}</span></button>
     {/each}
   </div>
-  {#if tab === 'graph'}
+  {#if tab === 'explainer'}
+    <div class="etab"><Explainer {project} /></div>
+  {:else if tab === 'graph'}
     <div class="gtab"><GraphPane {project} {lit} onclear={() => (lit = null)} onask={() => chatAbout(project)} /></div>
   {:else if tab === 'steps'}
   <div class="body">
@@ -323,6 +327,7 @@
   .tabs button.on { color: var(--fg); border-color: var(--ac); }
   .tabs .k { font: 11px var(--mono); color: var(--fgm); }
   .gtab { flex: 1; min-height: 0; }
+  .etab { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
   /* Fixed fractions: the columns keep their width whatever is selected. */
   .body { flex: 1; min-height: 0; padding: 8px 28px 22px; display: grid; grid-template-columns: 220px minmax(0, 5fr) minmax(0, 4fr); gap: 20px; align-items: stretch; }
   .page { height: 100%; display: flex; flex-direction: column; container-type: size; }

@@ -3,7 +3,7 @@ import { windowId } from './presence'
 import { demo } from './demo'
 import { loadProjects, type FileError } from './projects'
 import { loadStep, loadSteps, type OpenQuestion, type Step } from './steps'
-import { etas, key, lists, put, steps } from './store.svelte'
+import { etas, explainingOf, key, lists, put, setExplaining, steps } from './store.svelte'
 import { applyTheme, loadTheme } from './theme'
 import { loadEta, loadWeek, type Week } from './week'
 
@@ -109,6 +109,20 @@ function connect() {
       const row = lists.projects?.find((p) => p.id === project)
       if (row) row.graphStatus = status
     })
+  // An explainer is being written, tells what it reads, is done or failed.
+  events.addEventListener('explainer_started', (e) => setExplaining(JSON.parse(e.data).project, { writing: true, line: '', failed: null }))
+  events.addEventListener('explainer_progress', (e) => {
+    const { project, line } = JSON.parse(e.data)
+    setExplaining(project, { line })
+  })
+  events.addEventListener('explainer_done', (e) => {
+    const { project } = JSON.parse(e.data)
+    setExplaining(project, { writing: false, line: '', done: explainingOf(project).done + 1 })
+  })
+  events.addEventListener('explainer_failed', (e) => {
+    const { project, reason } = JSON.parse(e.data)
+    setExplaining(project, { writing: false, line: '', failed: reason })
+  })
   events.addEventListener('theme', (e) => applyTheme(JSON.parse(e.data)))
   // (Re)connected: events missed while hubd was away are gone, so re-read what the app shows.
   events.onopen = () => {

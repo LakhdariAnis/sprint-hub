@@ -25,3 +25,10 @@ export const accountOf = (project: string) => lists.projects?.find((p) => p.id =
 export const graphOf = (project: string) => lists.projects?.find((p) => p.id === project)?.graph ?? false
 export const graphStatusOf = (project: string) => lists.projects?.find((p) => p.id === project)?.graphStatus ?? null
 export const workspaceOf = (project: string) => lists.projects?.find((p) => p.id === project)?.workspace ?? null
+
+// What each project's explainer turn is doing (660's events): `done` counts finished writes, so the Explainer tab reads the file again.
+export type Explaining = { writing: boolean; line: string; failed: string | null; done: number }
+export const explaining = $state<Record<string, Explaining>>({})
+const idle: Explaining = { writing: false, line: '', failed: null, done: 0 }
+export const explainingOf = (project: string): Explaining => explaining[project] ?? idle
+export const setExplaining = (project: string, patch: Partial<Explaining>) => (explaining[project] = { ...explainingOf(project), ...patch })
