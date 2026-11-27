@@ -201,6 +201,13 @@
   {#if archivedOf(project)}<span class="chip" title="X unarchives">archived</span>{/if}
 </Header>
 
+{#if ids}
+<div class="tabs" role="tablist" aria-label="Project tabs">
+  {#each tabs as t (t.id)}
+    <button role="tab" aria-selected={tab === t.id} class:on={tab === t.id} onclick={() => show(t.id)}>{t.name} <span class="k">{t.key}</span></button>
+  {/each}
+</div>
+{/if}
 {#if gone}
   <p class="gone">The repo {gone.path} does not exist. Steps cannot start until it is back or <span class="mono">repo:</span> is fixed in the project file.</p>
 {/if}
@@ -217,11 +224,6 @@
 {#if !ids}
   <p class="dim pad">Cannot load {project}. Is hubd running?</p>
 {:else}
-  <div class="tabs" role="tablist" aria-label="Project tabs">
-    {#each tabs as t (t.id)}
-      <button role="tab" aria-selected={tab === t.id} class:on={tab === t.id} onclick={() => show(t.id)}>{t.name} <span class="k">{t.key}</span></button>
-    {/each}
-  </div>
   {#if tab === 'explainer'}
     <div class="etab"><Explainer {project} onshow={(ids, note) => ((lit = { ids: new Set(ids), note }), (tab = 'graph'))} /></div>
   {:else if tab === 'graph'}
@@ -322,8 +324,8 @@
   .eta .graph.failed { color: var(--y); }
   .eta .flag { color: var(--y); }
   .pad { padding: 12px 16px; margin: 0; }
-  .tabs { flex: none; display: flex; gap: 4px; padding: 4px 28px 0; border-bottom: 1px solid var(--sel); }
-  .tabs button { font: inherit; color: var(--fg2); background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 8px 14px; display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  .tabs { flex: none; display: flex; gap: 4px; padding: 0 28px; margin-top: -14px; border-bottom: 1px solid var(--sel); } /* in the gap under the header: it costs 15 px */
+  .tabs button { font: inherit; color: var(--fg2); background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 6px 14px; display: flex; gap: 8px; align-items: center; cursor: pointer; }
   .tabs button.on { color: var(--fg); border-color: var(--ac); }
   .tabs .k { font: 11px var(--mono); color: var(--fgm); }
   .gtab { flex: 1; min-height: 0; }
@@ -406,6 +408,8 @@
   }
   /* A half tile at 1.25 scale with the sidebar (~500 px): Steps above Step info, both beside the badge strip. */
   @container (max-width: 600px) {
+    .tabs .k { display: none; }
+    .pv { padding: 8px 12px; gap: 6px; }
     .body { grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: fit-content(40%) minmax(0, 1fr); gap: 8px; padding: 4px 12px 10px; }
     .body > .pn:first-child { grid-row: 1 / span 2; }
     .nb { width: 26px; height: 26px; }
@@ -415,7 +419,7 @@
   /* Both narrow and short: Step info drops its header, the branch line and the GOAL label. */
   @container (max-width: 600px) and (max-height: 640px) {
     .body > .pn:last-child > .ph, .br, .gl { display: none; }
-    .pv { padding: 10px 12px; }
+    .pn .pv { padding: 6px 12px; gap: 4px; }
   }
   /* Short windows: the header and gaps give back room, the columns scroll alone. */
   @container (max-height: 640px) {
