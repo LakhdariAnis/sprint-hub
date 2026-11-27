@@ -9,7 +9,8 @@ from test_api_chats import until
 
 from hubd.api import create_app
 from hubd.daemon import Hub
-from hubd.explainer import Explainers, _Job
+from hubd.demo import demo_app
+from hubd.explainer import Explainers, _Job, problems
 from hubd.runners.fake import GRAPH_COMMAND, FakeChat
 from hubd.vault import save_graph
 
@@ -89,3 +90,24 @@ def test_an_error_fails_it_and_writes_nothing(vault: Path, hub: Hub) -> None:
         app_explainers.runner.send = original
     assert events[-1]["reason"] == "claude died"
     assert not (vault / "projects" / "demo" / "explainer.md").exists()
+
+
+def test_fake_chat_answers_the_prompt_with_the_fixed_explainer(vault: Path, hub: Hub) -> None:
+    c, events = client(hub)
+    with c:
+        c.post("/projects/demo/explainer")
+        until(lambda: events[-1]["type"] == "explainer_done")
+    doc = frontmatter.load(vault / "projects" / "demo" / "explainer.md")
+    assert events[-1]["problems"] == [] and problems(doc.content.split("\n", 2)[-1]) == []
+    assert doc.metadata["type"] == "app" and doc.metadata["guessed"] is True  # demo has no type:
+    assert doc.content.startswith("> Type guessed by Claude: app.")
+    assert "## Glossary" in doc.content and "```stages" in doc.content
+
+
+def test_demo_mode_writes_the_fake() -> None:
+    with TestClient(demo_app()) as c:
+        assert c.post("/projects/demo/explainer").status_code == 202
+        vault = c.app.state.chats.vault
+        path = vault / "projects" / "demo" / "explainer.md"
+        until(lambda: path.exists())
+        assert "## In one sentence" in path.read_text()

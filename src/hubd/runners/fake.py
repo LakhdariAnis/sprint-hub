@@ -4,6 +4,7 @@ import asyncio
 from asyncio import sleep
 from pathlib import Path
 
+from hubd.explainer import HEAD
 from hubd.model import Step
 from hubd.runners.base import RunEnded
 from hubd.runners.chat import ChatEvent, no_one
@@ -187,7 +188,8 @@ class FakeChat:
     """ChatRunner without Claude: each message gets REPLY in deltas, one tool call, `turn_end`.
 
     A message "run <command>" asks permission for Bash first, as Claude would. A message that
-    starts with "stall" takes 40 times longer, one that starts with "graph" asks the graph.
+    starts with "stall" takes 40 times longer, one that starts with "graph" asks the graph. The
+    explainer prompt asks the graph and gets EXPLAINER.
     """
 
     def __init__(self, on_event: ChatEvent, delay: float = 0.05):
@@ -244,6 +246,8 @@ class FakeChat:
             reply = MARKDOWN
         if text.startswith("graph"):
             reply = GRAPH_REPLY
+        if text.startswith(HEAD):  # hubd's explainer prompt (660): the page, a paragraph a delta
+            reply = [x + "\n\n" for x in EXPLAINER.split("\n\n")]
         if text.startswith("run "):
             answer = await self.ask(chat_id, "Bash", {"command": text.removeprefix("run ")})
             if answer["behavior"] != "allow":
@@ -251,8 +255,8 @@ class FakeChat:
         for piece in reply[:3]:
             await self.on_event(chat_id, {"type": "text", "text": piece})
             await sleep(delay)
-        if reply in (REPLY, GRAPH_REPLY):
-            graph = reply is GRAPH_REPLY
+        if reply is REPLY or reply is GRAPH_REPLY or text.startswith(HEAD):
+            graph = reply is not REPLY
             await self.on_event(chat_id, GRAPH_TOOL if graph else TOOL)
             await sleep(delay)
             await self.on_event(chat_id, GRAPH_RESULT if graph else TOOL_RESULT)
