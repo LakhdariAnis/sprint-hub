@@ -8,6 +8,7 @@
   import Workspace from '../Workspace.svelte'
   import Copy from '../Copy.svelte'
   import Inline from '../Inline.svelte'
+  import GraphPane from '../graph/GraphPane.svelte'
   import { hub } from '../hub.svelte'
   import { chatAbout } from '../chat.svelte'
   import { ask, jump, say, useKeys } from '../keys.svelte'
@@ -18,6 +19,12 @@
   import { etaLine, factorNote } from '../week'
 
   let { project }: { project: string } = $props()
+  // The page has three tabs; Graph exists while the project's graph is on. `lit`: what a chip of the explainer lights there.
+  let tab = $state<'steps' | 'explainer' | 'graph'>('steps')
+  let lit = $state.raw<{ ids: Set<string>; note: string } | null>(null)
+  type Tab = typeof tab
+  const tabs = $derived<{ id: Tab; name: string; key: string }[]>([{ id: 'steps', name: 'Steps', key: 's' }, ...(graphOf(project) ? [{ id: 'graph' as const, name: 'Graph', key: 'g' }] : [])])
+  const show = (t: Tab) => (tab = t === 'graph' && !graphOf(project) ? (say(`The graph of ${project} is off: G turns it on`, true), tab) : t)
   // Loaded before the screen shows (nav.svelte.ts), then live from the store: no keys means that load failed.
   const ids = $derived(lists.steps[project])
   const gone = $derived(lists.projects?.find((p) => p.id === project && p.repoMissing))
@@ -106,18 +113,22 @@
     const t = setInterval(() => (now = Date.now()), 30_000)
     return () => clearInterval(t)
   })
+  // The list keys act on the Steps tab only: on the others Enter must not open a step nobody sees.
+  const onSteps = (f: () => void) => () => tab === 'steps' && f()
   useKeys({
     W: editWorkspace,
     G: graphKey,
     A: toggleAccount,
     X: archiveKey,
-    j: () => move(1),
-    k: () => move(-1),
-    h: left,
-    ArrowLeft: left,
-    l: right,
-    ArrowRight: right,
-    Enter: () => (col === 's' ? right() : cur && open(cur)),
+    s: () => show('steps'),
+    g: () => show('graph'),
+    j: onSteps(() => move(1)),
+    k: onSteps(() => move(-1)),
+    h: onSteps(left),
+    ArrowLeft: onSteps(left),
+    l: onSteps(right),
+    ArrowRight: onSteps(right),
+    Enter: onSteps(() => (col === 's' ? right() : cur && open(cur))),
     Escape: () => (location.hash = archivedOf(project) ? '#/archived' : '#/projects'),
     c: () => chatAbout(project),
     w: () => jump(project),
@@ -139,6 +150,8 @@
     void project
     untrack(() => {
       col = 't'
+      tab = 'steps'
+      lit = null
       const gs = groups
       const was = back.get(project)
       back.delete(project)
@@ -202,6 +215,14 @@
 {#if !ids}
   <p class="dim pad">Cannot load {project}. Is hubd running?</p>
 {:else}
+  <div class="tabs" role="tablist" aria-label="Project tabs">
+    {#each tabs as t (t.id)}
+      <button role="tab" aria-selected={tab === t.id} class:on={tab === t.id} onclick={() => show(t.id)}>{t.name} <span class="k">{t.key}</span></button>
+    {/each}
+  </div>
+  {#if tab === 'graph'}
+    <div class="gtab"><GraphPane {project} {lit} onclear={() => (lit = null)} onask={() => chatAbout(project)} /></div>
+  {:else if tab === 'steps'}
   <div class="body">
     <section class="pn list" class:f={col === 's'}>
       <div class="ph"><span class="full">Sprints</span><span class="short">#</span><span class="n">{groups.length}</span></div>
@@ -283,6 +304,7 @@
       {/if}
     </section>
   </div>
+  {/if}
 {/if}
 </div>
 
@@ -296,6 +318,11 @@
   .eta .graph.failed { color: var(--y); }
   .eta .flag { color: var(--y); }
   .pad { padding: 12px 16px; margin: 0; }
+  .tabs { flex: none; display: flex; gap: 4px; padding: 4px 28px 0; border-bottom: 1px solid var(--sel); }
+  .tabs button { font: inherit; color: var(--fg2); background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 8px 14px; display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  .tabs button.on { color: var(--fg); border-color: var(--ac); }
+  .tabs .k { font: 11px var(--mono); color: var(--fgm); }
+  .gtab { flex: 1; min-height: 0; }
   /* Fixed fractions: the columns keep their width whatever is selected. */
   .body { flex: 1; min-height: 0; padding: 8px 28px 22px; display: grid; grid-template-columns: 220px minmax(0, 5fr) minmax(0, 4fr); gap: 20px; align-items: stretch; }
   .page { height: 100%; display: flex; flex-direction: column; container-type: size; }
@@ -362,6 +389,7 @@
   /* Half screen (sidebar open: ~720 px of content): Sprints shrink to a strip, Steps drop the state chip. */
   @container (max-width: 1060px) {
     .eta { padding: 0 16px 6px; }
+    .tabs { padding-left: 16px; padding-right: 16px; }
     .body { grid-template-columns: 56px minmax(0, 5fr) minmax(0, 4fr); gap: 12px; padding: 8px 16px 14px; }
     .full, .ph .n { display: none; }
     .short { display: inline; }
