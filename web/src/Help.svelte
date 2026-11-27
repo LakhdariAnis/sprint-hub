@@ -20,6 +20,7 @@
     ['A', 'switch the Claude login of this project (Project): claude or claude-personal, for its runs and chats'],
     ['G', 'code graph on / off for this project (Project): a popup asks; on builds it now and after each run and approve'],
     ['s  e  g', 'Project tabs: Steps, Explainer, Graph (the graph while it is on)'],
+    ['R', 'Refresh the explainer (Project, Explainer tab): a popup shows the cost and asks; the page keeps its text until the new one is written'],
     ['X', 'archive / unarchive this project (Project): a popup asks, y or Enter confirms, n or Esc cancels'],
     ['a', 'Projects: open the archived projects; Esc goes back'],
     ['W', 'set the Hyprland workspace of this project (Project): ↵ saves, empty clears, Esc leaves'],

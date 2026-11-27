@@ -22,6 +22,7 @@
   let { project }: { project: string } = $props()
   // The page has three tabs; Graph exists while the project's graph is on. `lit`: what a chip of the explainer lights there.
   let tab = $state<'steps' | 'explainer' | 'graph'>('steps')
+  let refresher = $state<Explainer>()
   let lit = $state.raw<{ ids: Set<string>; note: string } | null>(null)
   type Tab = typeof tab
   const tabs = $derived<{ id: Tab; name: string; key: string }[]>([{ id: 'steps', name: 'Steps', key: 's' }, { id: 'explainer', name: 'Explainer', key: 'e' }, ...(graphOf(project) ? [{ id: 'graph' as const, name: 'Graph', key: 'g' }] : [])])
@@ -124,6 +125,7 @@
     s: () => show('steps'),
     e: () => show('explainer'),
     g: () => show('graph'),
+    R: () => tab === 'explainer' && refresher?.refresh(),
     j: onSteps(() => move(1)),
     k: onSteps(() => move(-1)),
     h: onSteps(left),
@@ -225,7 +227,7 @@
   <p class="dim pad">Cannot load {project}. Is hubd running?</p>
 {:else}
   {#if tab === 'explainer'}
-    <div class="etab"><Explainer {project} onshow={(ids, note) => ((lit = { ids: new Set(ids), note }), (tab = 'graph'))} /></div>
+    <div class="etab"><Explainer bind:this={refresher} {project} onshow={(ids, note) => ((lit = { ids: new Set(ids), note }), (tab = 'graph'))} /></div>
   {:else if tab === 'graph'}
     <div class="gtab"><GraphPane {project} {lit} onclear={() => (lit = null)} onask={() => chatAbout(project)} /></div>
   {:else if tab === 'steps'}

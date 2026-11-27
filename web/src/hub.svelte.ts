@@ -119,6 +119,11 @@ function connect() {
     const { project } = JSON.parse(e.data)
     setExplaining(project, { writing: false, line: '', done: explainingOf(project).done + 1 })
   })
+  // hubd put the graph's weak spots into the page (no Claude call): read it again.
+  events.addEventListener('explainer_weakspots', (e) => {
+    const { project } = JSON.parse(e.data)
+    setExplaining(project, { done: explainingOf(project).done + 1 })
+  })
   events.addEventListener('explainer_failed', (e) => {
     const { project, reason } = JSON.parse(e.data)
     setExplaining(project, { writing: false, line: '', failed: reason })

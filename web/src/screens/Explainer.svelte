@@ -3,7 +3,7 @@
   import { setContext, tick, untrack } from 'svelte'
   import Markdown from '../Markdown.svelte'
   import Inline from '../Inline.svelte'
-  import { say } from '../keys.svelte'
+  import { ask, say } from '../keys.svelte'
   import { KINDS, bars, split, stages, rows, wrap } from '../explainer'
   import { matcher, type Chips } from '../links'
   import { explainingOf, graphOf, graphStatusOf, setExplaining } from '../store.svelte'
@@ -41,6 +41,13 @@
     setExplaining(project, { writing: false })
     const why = r ? await r.json().then((b) => b.detail as string).catch(() => `HTTP ${r.status}`) : 'hubd is not running'
     say(why, true)
+  }
+
+  // Refresh (the button, `R`) asks first: it spends tokens. The old text stays on screen until the new one is written.
+  export function refresh() {
+    if (!page?.exists || run.writing || !graphOf(project)) return
+    const last = page.cost ? ` The last write cost $${page.cost.toFixed(2)}.` : ''
+    ask({ title: `Refresh the explainer of ${project}?`, text: `Claude reads the README, the code and the graph again and writes the page anew: about $0.10–0.30.${last} The text you see stays until it is done.`, yes: 'Refresh', run: write })
   }
 
   const doc = $derived(page?.exists ? split(page.text) : null)
@@ -146,6 +153,13 @@
   {/if}
 {/snippet}
 
+{#if page && !failed}
+  <div class="bar">
+    {#if run.writing && page.exists}<span class="busy" role="status">Writing… {run.line}</span>
+    {:else if run.failed && page.exists}<span class="bad" role="alert">It failed: {run.failed}</span>{:else}<span class="gap"></span>{/if}
+    {#if page.exists}<button class="rf" type="button" onclick={refresh} disabled={run.writing || !graphOf(project)}>Refresh <span class="kb">R</span></button>{/if}
+  </div>
+{/if}
 {#if failed}
   <p class="dim pad">{failed}</p>
 {:else if !page}
@@ -175,6 +189,7 @@
           <div class="src">
             Written by Claude{page.written ? ` · ${when(page.written)}` : ''}{page.commit ? ' · commit ' : ''}{#if page.commit}<code>{page.commit.slice(0, 7)}</code>{/if}
             {#if page.stale}<span class="stale" title="The repo has commits after the one this was written from">stale</span>{/if}
+            <button class="rf" type="button" onclick={refresh} disabled={run.writing || !graphOf(project)}>{run.writing ? 'Writing…' : 'Refresh'} <span class="kb">R</span></button>
             {#if doc.note}<div class="note">{doc.note}</div>{/if}
           </div>
         {/if}
@@ -205,6 +220,15 @@
   .go { font: 500 14px var(--sans); background: var(--ac); color: var(--bg); border: 0; border-radius: 7px; height: 36px; padding: 0 16px; cursor: pointer; }
   .go span { font-weight: 400; opacity: 0.8; }
   .go:disabled { background: var(--mu); color: var(--fg2); cursor: not-allowed; }
+
+  .bar { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 28px; border-bottom: 1px solid var(--sel); font: 13px var(--sans); color: var(--fg2); }
+  .bar .gap { flex: 1; }
+  .bar .busy, .bar .bad { flex: 1; min-width: 0; margin: 0; font: 12.5px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rf { font: 500 13px var(--sans); background: var(--lt); color: var(--fg); border: 1px solid var(--mu); border-radius: 6px; height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; flex: none; }
+  .rf:disabled { color: var(--fgm); cursor: not-allowed; }
+  .rf .kb { font: 700 10.5px var(--mono); background: var(--fg2); color: var(--bg); border-radius: 3px; padding: 0 4px; }
+  .src .rf { margin-top: 10px; }
+  .bar .rf { display: none; }
 
   .scroll { flex: 1; min-height: 0; overflow-y: auto; scroll-behavior: smooth; outline: none; }
   @media (prefers-reduced-motion: reduce) { .scroll { scroll-behavior: auto; } }
@@ -260,6 +284,8 @@
   @container (max-width: 980px) {
     .wrap { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 28px 16px 80px; }
     .toc { display: none; }
+    .bar { padding: 8px 16px; }
+    .bar .rf { display: inline-flex; }
     .one :global(.md > p:first-child) { font-size: 24px; }
   }
 </style>
