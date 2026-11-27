@@ -9,6 +9,11 @@ export default defineConfig({
   // FakeRunner ticks each task every 0.5 s: one loop takes a few seconds.
   timeout: 60_000,
   retries: 0,
+  // graph.spec turns the graph of `notes` on and off, which other specs read: it runs alone, after them.
+  projects: [
+    { name: 'main', testIgnore: 'graph.spec.ts' },
+    { name: 'graph-toggle', testMatch: 'graph.spec.ts', dependencies: ['main'] },
+  ],
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     video: 'retain-on-failure',

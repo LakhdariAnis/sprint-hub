@@ -144,8 +144,9 @@ the next item from the ones before.
 
 ## Big picture
 
-`serve()` in `src/api.py` hands the items of `list_items()` to `draw_list()` in `src/ui.py`. The same items feed
-`read_csv()` in `src/data.py`, and the model built from them ends up on the device.
+`serve()` in `src/api.py` hands the items of `list_items()` to `draw_list()` in `src/ui.py`.
+The same items feed `read_csv()` in `src/data.py`, and the model built from them ends up on
+the device.
 
 ## Stages
 
