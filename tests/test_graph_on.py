@@ -89,7 +89,7 @@ def test_on_builds_once_with_status_and_events(vault: Path) -> None:
     asyncio.run(main())
     assert graph.calls == [(vault / "demo-repo", "demo")]
     assert [e["type"] for e in events] == ["graph_building", "graph_built"]
-    assert hub.graphs["demo"]["state"] == "built" and hub.graphs["demo"]["nodes"] == 10
+    assert hub.graphs["demo"]["state"] == "built" and hub.graphs["demo"]["nodes"] == 40
 
 
 def test_builds_do_not_pile_up(vault: Path) -> None:
@@ -126,7 +126,7 @@ def test_status_of_a_graph_built_before_hubd_started(vault: Path) -> None:
     turn_on(vault)
     hub, _ = make(vault, Counting())
     assert hub.graphs == {
-        "demo": {"state": "built", "nodes": 10, "at": "2026-11-25T09:00:00+00:00"}
+        "demo": {"state": "built", "nodes": 40, "at": "2026-11-25T09:00:00+00:00"}
     }
 
 
@@ -181,7 +181,7 @@ def test_patch_turns_the_graph_on_with_a_first_build_and_off(vault: Path) -> Non
             if status["state"] == "built":
                 break
             time.sleep(0.01)
-        assert status["nodes"] == 10 and graph.calls == [(vault / "demo-repo", "demo")]
+        assert status["nodes"] == 40 and graph.calls == [(vault / "demo-repo", "demo")]
         assert client.patch("/projects/demo", json={"graph": False}).json()["graph"] is False
         assert "graph" not in path.read_text()
         assert {p["id"]: p["graph_status"] for p in client.get("/projects").json()}["demo"] is None

@@ -23,7 +23,7 @@ def client(vault: Path, on: bool = True) -> tuple[TestClient, Hub]:
 def test_graph_has_nodes_links_groups(vault: Path) -> None:
     c, _ = client(vault)
     body = c.get("/projects/demo/graph").json()
-    assert len(body["nodes"]) == 10 and len(body["links"]) == 13
+    assert len(body["nodes"]) == 40 and len(body["links"]) == 66
     assert body["groups"][0] == {"id": 0, "name": "api"}
     assert body["built_at"] == "2026-11-25T09:00:00+00:00"
     assert body["stale"] is False
@@ -67,7 +67,11 @@ def test_affected_gives_ids_with_the_relation(vault: Path) -> None:
     got = {a["id"]: a["relation"] for a in body["affected"]}
     assert got["src_api_list_items"] == "calls" and "src_ui_draw_list" in got
     one = c.get("/projects/demo/graph/affected?node=src_store_load&depth=1").json()
-    assert {a["id"] for a in one["affected"]} == {"src_store", "src_api_list_items"}
+    assert {a["id"] for a in one["affected"]} == {
+        "src_store",
+        "src_api_list_items",
+        "src_data_read_csv",
+    }
 
 
 def test_affected_unknown_node_is_404(vault: Path) -> None:
@@ -102,7 +106,7 @@ def test_report_god_nodes_groups_cycles_unread(vault: Path) -> None:
     c, _ = client(vault)
     body = c.get("/projects/demo/graph/report").json()
     assert body["god_nodes"][0]["id"] == "src_api_list_items"  # not a file, not fastapi
-    assert len(body["god_nodes"]) == 6
+    assert len(body["god_nodes"]) == 10  # the top 10
     degrees = [n["degree"] for n in body["god_nodes"]]
     assert degrees == sorted(degrees, reverse=True)
     api = next(g for g in body["groups"] if g["name"] == "api")
@@ -133,7 +137,7 @@ def test_find_matches_label_or_file(vault: Path) -> None:
         body = c.get("/projects/demo/graph/find", params={"q": q}).json()
         return {n["id"] for n in body["nodes"]}
 
-    assert ids("LOAD") == {"src_store_load"}
+    assert ids("LOAD") == {"src_store_load", "src_config_load_config"}
     assert ids("src/ui.py") == {"src_ui", "src_ui_draw_list", "src_ui_sort_items"}
     assert ids("") == set() and ids("zzz") == set()
 

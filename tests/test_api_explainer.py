@@ -116,8 +116,8 @@ def test_fake_chat_answers_the_prompt_with_the_fixed_explainer(vault: Path, hub:
         until(lambda: events and events[-1]["type"] == "explainer_done")
     doc = frontmatter.load(vault / "projects" / "demo" / "explainer.md")
     assert events[-1]["problems"] == [] and problems(doc.content.split("\n", 2)[-1]) == []
-    assert doc.metadata["type"] == "app" and doc.metadata["guessed"] is True  # demo has no type:
-    assert doc.content.startswith("> Type guessed by Claude: app.")
+    assert doc.metadata["type"] == "ml" and doc.metadata["guessed"] is True  # demo has no type:
+    assert doc.content.startswith("> Type guessed by Claude: ml.")
     assert "## Glossary" in doc.content and "```stages" in doc.content
 
 
@@ -145,7 +145,7 @@ def test_get_is_empty_before_and_the_page_with_its_frontmatter_after(hub: Hub) -
         until(lambda: events and events[-1]["type"] == "explainer_done")
         got = c.get("/projects/demo/explainer").json()
         assert c.get("/projects/nope/explainer").status_code == 404
-    assert got["exists"] and got["type"] == "app" and got["cost"] == 0.02
+    assert got["exists"] and got["type"] == "ml" and got["cost"] == 0.02
     assert "## In one sentence" in got["text"] and "```stages" in got["text"]
     assert got["commit"] and got["stale"] is False
 

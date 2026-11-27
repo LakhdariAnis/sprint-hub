@@ -125,49 +125,58 @@ GRAPH_REPLY = [
 
 
 # FakeChat's answer to the explainer prompt (660): the demo project's page, with every block.
-EXPLAINER = """type: app
+EXPLAINER = """type: ml
 
 ## In one sentence
 
-A small app that keeps a list and draws it on screen.
+A list app that learns from its items and runs the model on a small device.
 
 ```kpis
-2 | screens
-3 | source files
-1 | API route
+40 | code graph nodes
+7 | stages
+2 | models
 ```
 
 ## The problem
 
-A list is easy to keep in your head until it grows. This app stores it and shows it.
+A list is easy to keep in your head until it grows. This app stores it, shows it and guesses
+the next item from the ones before.
 
 ## Big picture
 
-`serve()` in `src/api.py` hands the items to `draw_list()` in `src/ui.py`.
+`serve()` in `src/api.py` hands the items of `list_items()` to `draw_list()` in `src/ui.py`. The same items feed
+`read_csv()` in `src/data.py`, and the model built from them ends up on the device.
 
 ## Stages
 
-**User.** Anis opens the app.
-**Screens.** `draw_list()` draws one row per item.
-**API.** `serve()` answers with the items.
-**Data.** `list_items()` reads them.
+**Data.** `read_csv()` reads the items, `clean()` drops broken rows.
+**Windows / prep.** `make_windows()` cuts them into windows of 8.
+**Features.** `feature_table()` turns each window into numbers with `rms()` and `fft_bands()`.
+**Split.** `chronological_split()` keeps the last items for the test.
+**Models.** `train_tree()` and `train_cnn()`, compared by `evaluate()`.
+**Shrink.** `quantize_int8()` makes the CNN fit.
+**On the device.** `export_tflite()` and `flash()`.
 
 ```stages
-user | a click | the list screen | 1 click | src/ui.py
-screens | items | rows on screen | 1 row per item | src/ui.py
-API | a request | the items | 1 route | src/api.py
-data | the list file | items | 3 items | src/data.py
+data | the list file | clean rows | 3 items | src/data.py
+windows / prep | clean rows | windows | 8 per window | src/windows.py
+features | windows | a feature table | 2 features | src/features.py
+split | the table | train and test | last 20 % | src/data.py
+models | train set | 2 models | tree, CNN | src/train.py
+shrink | the CNN | an int8 model | 4x smaller | src/shrink.py
+on the device | int8 model | a guess | 1 board | src/device.py
 ```
 
 ## Key ideas
 
 **One way in.** Every screen gets its items through `serve()`.
+**Time order.** `chronological_split()` never tests on items older than the train set.
 
 ## Results
 
 ```bars
-items shown | 3
-routes | 1
+tree accuracy | 81
+CNN accuracy | 86
 ```
 
 ## Weak spots
@@ -181,6 +190,7 @@ No test covers `draw_list()`.
 ## Glossary
 
 **API**: the part that answers requests.
+**int8**: numbers stored in one byte, so the model fits on the board.
 """
 
 

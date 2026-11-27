@@ -51,8 +51,11 @@ def test_prompt_keeps_numbers_real_and_names_as_code() -> None:
 def test_the_fake_explainer_parses_with_no_problems() -> None:
     assert problems(EXPLAINER) == []
     found = blocks(EXPLAINER)
-    assert [r[0] for r in found["stages"]] == list(STAGES["app"])
-    assert found["kpis"][0] == ["2", "screens"] and found["bars"][1] == ["routes", "1"]
+    assert [r[0] for r in found["stages"]] == list(STAGES["ml"])
+    assert found["kpis"][0] == ["40", "code graph nodes"] and found["bars"][1] == [
+        "CNN accuracy",
+        "86",
+    ]
 
 
 def test_problems_names_what_is_off() -> None:
@@ -65,7 +68,7 @@ def test_problems_names_what_is_off() -> None:
 
 def test_page_reads_the_guessed_type_and_drops_preamble() -> None:
     p = page(EXPLAINER, None)
-    assert (p.kind, p.guessed) == ("app", True) and p.body.startswith("## In one sentence")
+    assert (p.kind, p.guessed) == ("ml", True) and p.body.startswith("## In one sentence")
     assert page("type: spaceship\n## In one sentence", None).kind is None
     assert page("Here it is:\n## In one sentence", "ml") == Page("ml", False, "## In one sentence")
 
@@ -105,8 +108,8 @@ def test_a_broken_old_file_does_not_stop_a_new_write(tmp_path: Path) -> None:
 
 def test_a_guessed_type_says_so_in_the_file(tmp_path: Path) -> None:
     doc = frontmatter.load(write(tmp_path, page(EXPLAINER, None), "t", None, None, None))
-    assert doc.metadata["guessed"] is True and doc.metadata["type"] == "app"
-    assert doc.content.startswith("> Type guessed by Claude: app.")
+    assert doc.metadata["guessed"] is True and doc.metadata["type"] == "ml"
+    assert doc.content.startswith("> Type guessed by Claude: ml.")
 
 
 GRAPH = (

@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-// Step 661: the Explainer tab of the Project page on the demo. FakeChat writes the page of `demo` (graph on, 4 stages);
-// `notes` has the graph off, so it cannot write one.
+// Step 661: the Explainer tab of the Project page on the demo. `demo` (graph on, type ml, 7 stages) starts with
+// FakeChat's page written (663a); `notes` has the graph off, so it has none and cannot write one.
 // A key pressed before the screen has loaded would reach the previous screen's keys: open it first.
 async function open(page: Page) {
   await page.goto('/#/projects/demo')
@@ -14,16 +14,13 @@ async function written(request: APIRequestContext) {
   await expect.poll(async () => (await (await request.get('/projects/demo/explainer')).json()).exists, { timeout: 20_000 }).toBe(true)
 }
 
-test('no explainer: the empty state writes it, then the tab reads it', async ({ page, request }) => {
+test('the demo starts with its explainer: 9 sections, the type, the commit', async ({ page, request }) => {
+  await written(request)
   await open(page)
   await expect(page.getByRole('tab', { name: /Explainer/ })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByRole('heading', { name: 'No explainer yet' })).toBeVisible()
-  await page.getByRole('button', { name: /Write it/ }).click()
-  await expect(contents(page)).toBeVisible({ timeout: 20_000 })
   await expect(contents(page).getByRole('button', { name: /^\d/ })).toHaveCount(9) // the 9 sections, not Refresh
-  await expect(contents(page).getByText('APP / WEB')).toBeVisible()
+  await expect(contents(page).getByText('ML / EMBEDDED')).toBeVisible()
   await expect(contents(page).getByText(/commit [0-9a-f]{7}/)).toBeVisible()
-  await written(request)
 })
 
 test('contents jump to a section and follow the scroll', async ({ page, request }) => {
@@ -42,12 +39,12 @@ test('contents jump to a section and follow the scroll', async ({ page, request 
 test('the blocks: a box per stage, number tiles, bars with their values', async ({ page, request }) => {
   await written(request)
   await open(page)
-  await expect(page.locator('svg [data-stage]')).toHaveCount(4)
-  await expect(page.getByRole('img', { name: /^Stages: user/ })).toBeVisible()
+  await expect(page.locator('svg [data-stage]')).toHaveCount(7)
+  await expect(page.getByRole('img', { name: /^Stages: data/ })).toBeVisible()
   await expect(page.locator('.kpi')).toHaveCount(3)
-  await expect(page.locator('.kpi').first()).toHaveText('2screens')
-  await expect(page.getByRole('img', { name: 'Bars: items shown 3, routes 1' })).toBeVisible()
-  await expect(page.locator('.bars .v')).toHaveText(['3', '1'])
+  await expect(page.locator('.kpi').first()).toHaveText('40code graph nodes')
+  await expect(page.getByRole('img', { name: 'Bars: tree accuracy 81, CNN accuracy 86' })).toBeVisible()
+  await expect(page.locator('.bars .v')).toHaveText(['81', '86'])
 })
 
 test('a chip opens the Graph tab with its node lit, s and e come back', async ({ page, request }) => {
@@ -69,6 +66,7 @@ test('a project with the graph off has no chips, no Graph tab and cannot write y
   await expect(page.getByRole('tab', { name: /Steps/ })).toBeVisible()
   await expect(page.getByRole('tab', { name: /Graph/ })).toHaveCount(0)
   await page.keyboard.press('e')
+  await expect(page.getByRole('heading', { name: 'No explainer yet' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Write it/ })).toBeDisabled()
   await expect(page.getByText('to turn it on first')).toBeVisible()
 })
