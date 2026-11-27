@@ -14,6 +14,7 @@ import frontmatter
 import yaml
 
 from hubd import permits
+from hubd.graph import Graph, report_facts
 from hubd.importer import git
 from hubd.runners.chat import ChatEvent, ChatRunner
 from hubd.states import InvalidTransition
@@ -48,6 +49,8 @@ HEAD = "Write the explainer of project"  # FakeChat knows the explainer turn by 
 FILE = "explainer.md"  # next to `project.md`
 # The fenced blocks the Explainer tab draws, and the `|` cells of each line.
 BLOCKS = {"stages": 5, "kpis": 2, "bars": 2}
+WEAK = "weakspots-graph"  # the fenced block hubd keeps in the Weak spots section
+HUB = 15  # a node with more links than this is a weak spot
 KEEP = 5  # writes `history:` remembers
 WAIT = 20 * 60  # seconds the turn may take, then it is stopped and fails
 TYPE_LINE = "type: "  # the first line of the answer when project.md has no `type:`
@@ -98,7 +101,8 @@ def prompt(name: str, kind: str | None) -> str:
             "Every number comes from the README or the code: never invent, round or guess one; "
             "leave a number out when you cannot find it. File, function and command names go in "
             "inline code, e.g. `split.py` or `main()`. Weak spots: what is missing, fragile or "
-            "untested, from the code. How to run: the real commands from the README.",
+            "untested, from the code; hubd adds hubs, import cycles and unread files from the "
+            "graph itself, so leave those out. How to run: the real commands from the README.",
         ]
     )
 
@@ -129,6 +133,69 @@ def problems(text: str) -> list[str]:
         if len(row) == 2 and not re.fullmatch(r"-?\d+(\.\d+)?", row[1]):
             out.append(f"bars: {row[1]} is not a plain number")
     return out
+
+
+def weakspots(graph: Graph, report: str) -> str:
+    """The graph's weak spots as markdown bullets: busy nodes, import cycles, unread files."""
+    cycles, unread = report_facts(report)
+    code = (n for n in graph.nodes if n.file and n.label != Path(n.file).name)
+    lines = [
+        f"- `{n.label}` in `{n.file}` has {n.degree} links: a change there reaches a lot."
+        for n in sorted(code, key=lambda n: -n.degree)
+        if n.degree > HUB
+    ]
+    lines += [f"- Import cycle: {' → '.join(f'`{f}`' for f in c)}." for c in cycles]
+    if unread["count"]:
+        top = ", ".join(f"`{f}`" for f in unread["top"])
+        lines.append(
+            f"- {unread['count']} files the graph could not read" + (f": {top}." if top else ".")
+        )
+    return "\n".join(
+        lines or [f"- No node with more than {HUB} links, no import cycle, no unread file."]
+    )
+
+
+def set_weakspots(text: str, body: str) -> str:
+    """`text` with the body of its ```weakspots-graph block replaced; every other byte stays.
+
+    The block lives in the Weak spots section: it is added at the end of it when missing.
+    No such section: the text comes back as it is.
+    """
+    lines = text.split("\n")
+    eol = "\r" if lines[0].endswith("\r") else ""
+    fenced, start, end = False, None, len(lines)
+    for i, line in enumerate(lines):
+        if re.match(r"\s*```", line):
+            fenced = not fenced
+        elif not fenced and line.startswith("## "):
+            if start is not None:
+                end = i
+                break
+            if line.rstrip() == "## " + SECTIONS[6]:
+                start = i
+    if start is None:
+        return text
+    opened = next((i for i in range(start, end) if re.fullmatch(rf"```{WEAK}\s*", lines[i])), None)
+    new = [f"{b}{eol}" for b in body.split("\n")]
+    if opened is not None:
+        close = next((i for i in range(opened + 1, end) if re.fullmatch(r"```\s*", lines[i])), None)
+        if close is not None:
+            return "\n".join([*lines[: opened + 1], *new, *lines[close:]])
+    last = end
+    while last > start + 1 and not lines[last - 1].strip():
+        last -= 1
+    block = [eol, f"```{WEAK}{eol}", *new, f"```{eol}"]
+    return "\n".join([*lines[:last], *block, *lines[last:]])
+
+
+def refresh_weakspots(path: Path, body: str) -> bool:
+    """Put `body` in the weak-spots block of the file; False when nothing had to change."""
+    old = path.read_bytes().decode()
+    new = set_weakspots(old, body)
+    if new == old:
+        return False
+    _write_atomic(path, new.encode())
+    return True
 
 
 @dataclass
