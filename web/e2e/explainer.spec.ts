@@ -20,7 +20,7 @@ test('no explainer: the empty state writes it, then the tab reads it', async ({ 
   await expect(page.getByRole('heading', { name: 'No explainer yet' })).toBeVisible()
   await page.getByRole('button', { name: /Write it/ }).click()
   await expect(contents(page)).toBeVisible({ timeout: 20_000 })
-  await expect(contents(page).getByRole('button')).toHaveCount(9)
+  await expect(contents(page).getByRole('button', { name: /^\d/ })).toHaveCount(9) // the 9 sections, not Refresh
   await expect(contents(page).getByText('APP / WEB')).toBeVisible()
   await expect(contents(page).getByText(/commit [0-9a-f]{7}/)).toBeVisible()
   await written(request)
@@ -80,4 +80,66 @@ test('half screen: the contents column hides, the text stays', async ({ page, re
   await expect(page.locator('#s1 .eyebrow')).toBeVisible()
   await expect(contents(page)).toBeHidden()
   await expect(page.locator('#s1 p').first()).toBeVisible()
+})
+
+// Step 662: refresh, project type, the graph's weak spots.
+const state = async (request: APIRequestContext) => (await request.get('/projects/demo/explainer')).json()
+
+test('the weak spots of the graph sit in their own block inside section 7', async ({ page, request }) => {
+  await written(request)
+  await open(page)
+  const block = page.locator('#s7').getByRole('complementary', { name: 'Weak spots from the code graph' })
+  await expect(block).toContainText('No node with more than 15 links')
+  await expect(block).toContainText('no Claude call')
+  await expect((await state(request)).text).toContain('```weakspots-graph')
+})
+
+test('Refresh asks with the cost first; cancel spends nothing, R then Refresh writes it again', async ({ page, request }) => {
+  await written(request)
+  const before = (await state(request)).written
+  await open(page)
+  await contents(page).getByRole('button', { name: /Refresh/ }).click()
+  const popup = page.getByRole('alertdialog', { name: /Refresh the explainer of demo/ })
+  await expect(popup).toContainText('$0.10–0.30')
+  await popup.getByRole('button', { name: /Cancel/ }).click()
+  await expect(popup).toBeHidden()
+  expect((await state(request)).written).toBe(before)
+
+  await page.keyboard.press('R')
+  await expect(popup).toBeVisible()
+  await page.keyboard.press('y')
+  await expect.poll(async () => (await state(request)).written, { timeout: 20_000 }).not.toBe(before)
+  await expect(contents(page)).toBeVisible()
+  await expect(page.locator('#s7 .gw')).toHaveCount(1)
+})
+
+test('the type select saves to the project and offers a refresh; cancel keeps the page', async ({ page, request }) => {
+  await written(request)
+  const before = (await state(request)).written
+  await open(page)
+  const select = page.getByRole('combobox', { name: 'Project type' })
+  await select.selectOption('robotics')
+  const popup = page.getByRole('alertdialog', { name: /Refresh the explainer for robotics/ })
+  await expect(popup).toBeVisible()
+  await page.keyboard.press('n')
+  await expect(popup).toBeHidden()
+  const type = async () => (await (await request.get('/projects')).json()).find((p: { id: string }) => p.id === 'demo').type
+  expect(await type()).toBe('robotics')
+  expect((await state(request)).written).toBe(before)
+  await select.selectOption('ml')
+  await page.keyboard.press('n')
+  await expect.poll(type).toBe('ml')
+  await page.reload()
+  await open(page)
+  await expect(page.getByRole('combobox', { name: 'Project type' })).toHaveValue('ml')
+})
+
+test('half screen: the type select and Refresh fit', async ({ page, request }) => {
+  await written(request)
+  await page.setViewportSize({ width: 860, height: 700 })
+  await open(page)
+  for (const el of [page.getByRole('combobox', { name: 'Project type' }), page.getByRole('button', { name: /Refresh/ })]) {
+    await expect(el).toBeVisible()
+    await expect(el).toBeInViewport({ ratio: 1 })
+  }
 })

@@ -154,6 +154,11 @@
     <div class="kpis">
       {#each rows(body) as [value, label]}<div class="kpi"><b>{value}</b><span>{label}</span></div>{/each}
     </div>
+  {:else if lang === 'weakspots-graph'}
+    <aside class="gw" aria-label="Weak spots from the code graph">
+      <span class="eyebrow">From the code graph · hubd, no Claude call</span>
+      <Markdown text={body} />
+    </aside>
   {:else}
     <div class="chart" role="img" aria-label="Bars: {bars(body).map((b) => `${b.label} ${b.value}`).join(', ')}">
       <div class="bars">
@@ -219,7 +224,7 @@
         {#each doc.sections as s, i}
           <section id="s{s.n}" class:one={i === 0}>
             <span class="eyebrow">{s.n} · {s.title}</span>
-            <Markdown text={s.body} {fence} fences={['stages', 'kpis', 'bars']} />
+            <Markdown text={s.body} {fence} fences={['stages', 'kpis', 'bars', 'weakspots-graph']} />
           </section>
         {/each}
       </article>
@@ -289,6 +294,11 @@
   .io { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; margin: 0; font: 13.5px/1.5 var(--sans); background: var(--dk); border-radius: 10px; padding: 10px 14px; }
   .io dt { color: var(--fgm); }
   .io dd { margin: 0; color: var(--fg); overflow-wrap: anywhere; }
+
+  .gw { background: var(--dk); border-radius: 12px; padding: 12px 16px 2px; margin: 14px 0; border-left: 3px solid var(--y); }
+  .gw .eyebrow { color: var(--fgm); }
+  .gw :global(.md ul) { margin: 0 0 0.6em; padding-left: 1.2em; }
+  .gw :global(.md li) { margin-bottom: 4px; font-size: 16px; }
 
   .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 14px 0; }
   .kpi { background: var(--dk); border-radius: 12px; padding: 12px 14px; font-family: var(--sans); }
