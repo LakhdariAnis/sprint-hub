@@ -468,22 +468,24 @@ for (const [w, h] of [[1920, 1080], [960, 1080], [743, 730], [743, 540]]) {
 
 // Step 612b: hubd's popup (the demo records it) shows when no focused window shows the chat.
 test('Claude answered pops up when the window looks elsewhere, not when it shows the chat', async ({ page, request }) => {
-  const popups = async () => (await (await request.get('/demo/notifications')).json()) as { title: string; body: string }[]
+  // Other specs run chats at the same time: only the popups of this test's two messages count.
+  const popups = async () =>
+    ((await (await request.get('/demo/notifications')).json()) as { title: string; body: string }[]).filter((p) =>
+      ['say quiet 612b', 'stall away 612b'].includes(p.body))
   const box = page.getByRole('textbox', { name: 'Message' })
   await page.goto('/#/chat')
-  const before = (await popups()).length
 
-  await box.fill('say quiet')
+  await box.fill('say quiet 612b')
   await box.press('Enter')
   await expect(page.locator('.cost')).toHaveCount(1) // the turn ended
-  expect(await popups()).toHaveLength(before)
+  expect(await popups()).toEqual([])
 
   await page.goto('/#/chat')
-  await box.fill('stall away')
+  await box.fill('stall away 612b')
   await box.press('Enter')
   await expect(page).toHaveURL(/#\/chat\/[0-9a-f-]+$/)
   await page.evaluate(() => (location.hash = '#/today')) // reports "no chat shown"
-  await expect.poll(async () => (await popups()).slice(before), { timeout: 20_000 }).toEqual([{ title: 'Claude answered', body: 'stall away' }])
+  await expect.poll(popups, { timeout: 20_000 }).toEqual([{ title: 'Claude answered', body: 'stall away 612b' }])
 })
 
 // Step 652: the home state, the soft card, the floating menu.
