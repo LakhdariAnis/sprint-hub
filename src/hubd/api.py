@@ -101,6 +101,7 @@ class ProjectChange(BaseModel):
     account: Literal["claude", "personal"] | None = None  # only the fields sent are changed
     archived: bool | None = None
     graph: bool | None = None
+    type: Literal["ml", "app", "robotics", "report"] | None = None
 
 
 class PermissionAnswer(BaseModel):
@@ -234,12 +235,15 @@ def create_app(
             await hub.set_archived(project, body.archived)
         if body.graph is not None:
             await hub.set_graph(project, body.graph)
+        if body.type:
+            await hub.set_type(project, body.type)
         p = hub.index.projects[project]
         return {
             "workspace": p.workspace,
             "account": p.account,
             "archived": p.archived,
             "graph": p.graph,
+            "type": p.type,
         }
 
     def node_json(n: Node) -> dict:

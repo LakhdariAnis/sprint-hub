@@ -242,6 +242,11 @@ def save_graph(path: Path, on: bool) -> None:
     _save_field(path, "graph", "on" if on else None)
 
 
+def save_type(path: Path, kind: str) -> None:
+    """Set `type:` in a `project.md` frontmatter (ml, app, robotics or report)."""
+    _save_field(path, "type", kind)
+
+
 def save_sprint(path: Path, sprint: int) -> None:
     """Set `sprint:` in a step file (`save_step` never writes it); every other byte stays."""
     _save_field(path, "sprint", str(sprint))

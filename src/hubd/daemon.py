@@ -42,6 +42,7 @@ from hubd.vault import (
     save_sprint,
     save_step,
     save_time,
+    save_type,
     save_workspace,
     step_tasks,
     tick_task,
@@ -150,6 +151,15 @@ class Hub:
         path = self.vault / "projects" / project / "project.md"
         async with self.lock:
             await asyncio.to_thread(save_archived, path, archived)
+            self._reload_all()
+
+    async def set_type(self, project: str, kind: str) -> None:
+        """Write the project's type (what its explainer's stages follow) to its project.md."""
+        if project not in self.index.projects:
+            raise NotFound(f"no project {project}")
+        path = self.vault / "projects" / project / "project.md"
+        async with self.lock:
+            await asyncio.to_thread(save_type, path, kind)
             self._reload_all()
 
     async def set_graph(self, project: str, on: bool) -> None:

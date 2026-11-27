@@ -161,3 +161,20 @@ def test_get_says_stale_when_the_repo_moved_on(hub: Hub) -> None:
         assert c.get("/projects/demo/explainer").json()["stale"] is False
         commit(repo, "later")
         assert c.get("/projects/demo/explainer").json()["stale"] is True
+
+
+def test_patch_saves_the_type_byte_safe_and_the_next_write_uses_it(vault: Path, hub: Hub) -> None:
+    path = vault / "projects" / "demo" / "project.md"
+    c, events = client(hub)
+    before = path.read_bytes()  # after the client turned the graph on
+    with c:
+        got = c.patch("/projects/demo", json={"type": "robotics"}).json()
+        assert got["type"] == "robotics" and hub.index.projects["demo"].type == "robotics"
+        assert path.read_text().count("type: robotics") == 1
+        assert c.patch("/projects/demo", json={"type": "ml"}).json()["type"] == "ml"
+        assert c.patch("/projects/demo", json={"type": "spaceship"}).status_code == 422
+        assert c.patch("/projects/nope", json={"type": "ml"}).status_code == 404
+        c.post("/projects/demo/explainer")
+        until(lambda: events and events[-1]["type"] == "explainer_done")
+        assert c.get("/projects/demo/explainer").json()["type"] == "ml"
+    assert path.read_bytes().replace(b"type: ml\n", b"") == before  # only that line differs
