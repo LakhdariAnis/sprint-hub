@@ -1,6 +1,7 @@
 """Step 660: `POST /projects/{name}/explainer` writes `explainer.md` through a ChatRunner."""
 
 import asyncio
+import subprocess
 from pathlib import Path
 
 import frontmatter
@@ -111,3 +112,36 @@ def test_demo_mode_writes_the_fake() -> None:
         path = vault / "projects" / "demo" / "explainer.md"
         until(lambda: path.exists())
         assert "## In one sentence" in path.read_text()
+
+
+def commit(repo: Path, message: str) -> None:
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(repo)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", message], check=True)
+
+
+def test_get_is_empty_before_and_the_page_with_its_frontmatter_after(hub: Hub) -> None:
+    c, events = client(hub)
+    with c:
+        assert c.get("/projects/demo/explainer").json() == {"exists": False, "writing": False}
+        assert (repo := hub.repo("demo")) and commit(repo, "first") is None
+        c.post("/projects/demo/explainer")
+        until(lambda: events[-1]["type"] == "explainer_done")
+        got = c.get("/projects/demo/explainer").json()
+        assert c.get("/projects/nope/explainer").status_code == 404
+    assert got["exists"] and got["type"] == "app" and got["cost"] == 0.02
+    assert "## In one sentence" in got["text"] and "```stages" in got["text"]
+    assert got["commit"] and got["stale"] is False
+
+
+def test_get_says_stale_when_the_repo_moved_on(hub: Hub) -> None:
+    c, events = client(hub)
+    with c:
+        repo = hub.repo("demo")
+        assert repo
+        commit(repo, "first")
+        c.post("/projects/demo/explainer")
+        until(lambda: events[-1]["type"] == "explainer_done")
+        assert c.get("/projects/demo/explainer").json()["stale"] is False
+        commit(repo, "later")
+        assert c.get("/projects/demo/explainer").json()["stale"] is True

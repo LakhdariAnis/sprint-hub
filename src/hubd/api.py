@@ -9,6 +9,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Literal
 
+import frontmatter
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -17,6 +18,7 @@ from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, Valid
 from hubd import doctor, reminders, service, windows
 from hubd.chats import Chats, Full
 from hubd.daemon import Hub, MergeConflict, NotFound, spec_text, step_json
+from hubd.explainer import FILE as EXPLAINER_FILE
 from hubd.explainer import Explainers
 from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
 from hubd.importer import git
@@ -496,6 +498,27 @@ def create_app(
     ) -> dict:
         """What a new chat with these pills would be told: label, size, notes (the chip)."""
         return (await hub.context(project, sprint, step)).json()
+
+    @app.get("/projects/{project}/explainer")
+    async def read_explainer(project: str) -> dict:
+        """The page and its frontmatter for the Explainer tab; `stale`: HEAD moved on (661)."""
+        if project not in hub.index.projects:
+            raise NotFound(f"no project {project}")
+        writing = project in explainers.tasks
+        path = hub.vault / "projects" / project / EXPLAINER_FILE
+        if not path.is_file():
+            return {"exists": False, "writing": writing}
+        post = await asyncio.to_thread(frontmatter.load, path)
+        repo = hub.repo(project)
+        head = await asyncio.to_thread(git, repo, "rev-parse", "HEAD") if repo else ""
+        commit = post.get("commit")
+        return {
+            "exists": True,
+            "writing": writing,
+            "text": post.content,
+            "stale": bool(commit and head and commit != head),
+            **{k: post.get(k) for k in ("written", "commit", "model", "type", "cost", "guessed")},
+        }
 
     @app.post("/projects/{project}/explainer", status_code=202, response_model=None)
     async def write_explainer(project: str) -> JSONResponse | dict:
