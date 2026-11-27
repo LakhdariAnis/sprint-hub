@@ -23,6 +23,7 @@ export const etas = $state<Record<string, Eta | null>>({})
 export const archivedOf = (project: string) => !!lists.projects?.find((p) => p.id === project)?.archived
 export const accountOf = (project: string) => lists.projects?.find((p) => p.id === project)?.account ?? 'claude'
 export const graphOf = (project: string) => lists.projects?.find((p) => p.id === project)?.graph ?? false
+export const typeOf = (project: string) => lists.projects?.find((p) => p.id === project)?.type ?? null
 export const graphStatusOf = (project: string) => lists.projects?.find((p) => p.id === project)?.graphStatus ?? null
 export const workspaceOf = (project: string) => lists.projects?.find((p) => p.id === project)?.workspace ?? null
 

@@ -4,9 +4,10 @@
   import Markdown from '../Markdown.svelte'
   import Inline from '../Inline.svelte'
   import { ask, say } from '../keys.svelte'
+  import { setType } from '../steps'
   import { KINDS, bars, split, stages, rows, wrap } from '../explainer'
   import { matcher, type Chips } from '../links'
-  import { explainingOf, graphOf, graphStatusOf, setExplaining } from '../store.svelte'
+  import { explainingOf, graphOf, graphStatusOf, lists, setExplaining, typeOf } from '../store.svelte'
 
   // `onshow`: a chip was clicked: the nodes to light and the banner that says why.
   let { project, onshow }: { project: string; onshow: (ids: string[], note: string) => void } = $props()
@@ -48,6 +49,19 @@
     if (!page?.exists || run.writing || !graphOf(project)) return
     const last = page.cost ? ` The last write cost $${page.cost.toFixed(2)}.` : ''
     ask({ title: `Refresh the explainer of ${project}?`, text: `Claude reads the README, the code and the graph again and writes the page anew: about $0.10–0.30.${last} The text you see stays until it is done.`, yes: 'Refresh', run: write })
+  }
+
+  // The project's type, saved to its project.md. A page already written for another type may be written again.
+  const kind = $derived(typeOf(project) ?? (page?.exists ? page.type : null) ?? '')
+  async function pick(next: string) {
+    const row = lists.projects?.find((p) => p.id === project)
+    const was = row?.type ?? null
+    if (row) row.type = next
+    const why = await setType(project, next)
+    if (why) return void (row && (row.type = was), say(why, true))
+    say(`Type of ${project}: ${KINDS[next]}`)
+    if (page?.exists)
+      ask({ title: `Refresh the explainer for ${KINDS[next]}?`, text: `The stages of the page follow the type. Claude writes it again: about $0.10–0.30. Cancel keeps the page as it is.`, yes: 'Refresh', run: write })
   }
 
   const doc = $derived(page?.exists ? split(page.text) : null)
@@ -155,6 +169,12 @@
 
 {#if page && !failed}
   <div class="bar">
+    <label>Type
+      <select value={kind} onchange={(e) => pick(e.currentTarget.value)} aria-label="Project type">
+        {#if !kind}<option value="" disabled>pick a type</option>{/if}
+        {#each Object.entries(KINDS) as [k, name]}<option value={k}>{name}</option>{/each}
+      </select>
+    </label>
     {#if run.writing && page.exists}<span class="busy" role="status">Writing… {run.line}</span>
     {:else if run.failed && page.exists}<span class="bad" role="alert">It failed: {run.failed}</span>{:else}<span class="gap"></span>{/if}
     {#if page.exists}<button class="rf" type="button" onclick={refresh} disabled={run.writing || !graphOf(project)}>Refresh <span class="kb">R</span></button>{/if}
@@ -222,6 +242,8 @@
   .go:disabled { background: var(--mu); color: var(--fg2); cursor: not-allowed; }
 
   .bar { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 28px; border-bottom: 1px solid var(--sel); font: 13px var(--sans); color: var(--fg2); }
+  .bar label { display: flex; align-items: center; gap: 8px; }
+  .bar select { font: inherit; color: var(--fg); background: var(--dk); border: 1px solid var(--mu); border-radius: 6px; height: 28px; padding: 0 8px; cursor: pointer; }
   .bar .gap { flex: 1; }
   .bar .busy, .bar .bad { flex: 1; min-width: 0; margin: 0; font: 12.5px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .rf { font: 500 13px var(--sans); background: var(--lt); color: var(--fg); border: 1px solid var(--mu); border-radius: 6px; height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; flex: none; }
