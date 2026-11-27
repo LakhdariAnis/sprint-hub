@@ -5,6 +5,7 @@ import json
 import re
 import uuid
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -259,7 +260,13 @@ class _Job:
 class Explainers:
     """One headless Claude turn per explainer, one at a time per project. Events: `emit`."""
 
-    def __init__(self, chat: Callable[[ChatEvent], ChatRunner], emit: Callable[[dict], None]):
+    def __init__(
+        self,
+        chat: Callable[[ChatEvent], ChatRunner],
+        emit: Callable[[dict], None],
+        written: Callable[[str], object] | None = None,  # after each write: the project's name
+    ):
+        self.written = written
         self.runner = chat(self.on_event)
         self.runner.ask = self.ask
         self.emit = emit
@@ -315,6 +322,9 @@ class Explainers:
             path = await asyncio.to_thread(
                 write, folder, p, written, commit or None, job.end.get("model"), cost
             )
+            if self.written:  # the graph's weak spots go in before the page is read
+                with suppress(OSError, ValueError):
+                    await asyncio.to_thread(self.written, job.project)
             self.emit(
                 {
                     "type": "explainer_done",

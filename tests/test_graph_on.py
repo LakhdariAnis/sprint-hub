@@ -186,3 +186,45 @@ def test_patch_turns_the_graph_on_with_a_first_build_and_off(vault: Path) -> Non
         assert "graph" not in path.read_text()
         assert {p["id"]: p["graph_status"] for p in client.get("/projects").json()}["demo"] is None
     assert len(graph.calls) == 1
+
+
+class Hubby(Counting):
+    """A graph whose report names an import cycle."""
+
+    def report(self, project: str) -> str:
+        return "- 2-file cycle: `a.py -> b.py`\n"
+
+
+def test_a_build_refreshes_the_weak_spots_block_and_nothing_else(vault: Path) -> None:
+    turn_on(vault)
+    page = vault / "projects" / "demo" / "explainer.md"
+    claude = "---\ntype: app\n---\n## Weak spots\n\nClaude's own line.\n\n## How to run\n\nrun it\n"
+    page.write_bytes(claude.encode())
+    hub, events = make(vault, Hubby())
+
+    async def build() -> None:
+        hub.rebuild("demo")
+        await settle(hub)
+
+    asyncio.run(build())
+    got = page.read_text()
+    assert "- Import cycle: `a.py` → `b.py`." in got and "Claude's own line.\n" in got
+    assert (
+        got.replace("```weakspots-graph\n- Import cycle: `a.py` → `b.py`.\n```\n\n", "") == claude
+    )
+    assert [e["type"] for e in events] == ["graph_building", "graph_built", "explainer_weakspots"]
+    asyncio.run(build())  # same facts: the file and the event stay quiet
+    assert page.read_text() == got and events[-1]["type"] == "graph_built"
+
+
+def test_a_build_without_an_explainer_writes_none(vault: Path) -> None:
+    turn_on(vault)
+    hub, events = make(vault, Hubby())
+
+    async def build() -> None:
+        hub.rebuild("demo")
+        await settle(hub)
+
+    asyncio.run(build())
+    assert not (vault / "projects" / "demo" / "explainer.md").exists()
+    assert [e["type"] for e in events] == ["graph_building", "graph_built"]

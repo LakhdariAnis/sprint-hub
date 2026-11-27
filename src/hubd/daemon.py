@@ -14,6 +14,8 @@ from watchfiles import awatch
 from hubd import close, focus, importer, init, weeks
 from hubd.close import Closed
 from hubd.context import Context, build, graph_block
+from hubd.explainer import FILE as EXPLAINER_FILE
+from hubd.explainer import refresh_weakspots, weakspots
 from hubd.graph import Built, FakeGraph, GraphSource
 from hubd.importer import git
 from hubd.model import Deadline, Review, Run, State, Step, TaskState, one_line
@@ -189,11 +191,23 @@ class Hub:
                 else:
                     at = datetime.now(UTC).isoformat(timespec="seconds")
                     self._graph_status(project, {"state": "built", "nodes": built.nodes, "at": at})
+                    with suppress(
+                        OSError, ValueError
+                    ):  # the page is Claude's: a build never fails on it
+                        if await asyncio.to_thread(self.weakspots, project):
+                            self.emit({"type": "explainer_weakspots", "project": project})
                 settings = self.index.projects.get(project)
                 if project not in self.again or not (settings and settings.graph):
                     return
         finally:
             del self.builds[project]
+
+    def weakspots(self, project: str) -> bool:
+        """Put the graph's weak spots in explainer.md, no Claude call. True: the file changed."""
+        path = self.vault / "projects" / project / EXPLAINER_FILE
+        if not path.is_file() or (graph := self.graph.load(project)) is None:
+            return False
+        return refresh_weakspots(path, weakspots(graph, self.graph.report(project)))
 
     def _graph_status(self, project: str, status: dict) -> None:
         self.graphs[project] = status

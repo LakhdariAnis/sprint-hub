@@ -148,7 +148,7 @@ def create_app(
         if hub
         else None
     )
-    explainers = Explainers(chat, hub.emit) if hub else None
+    explainers = Explainers(chat, hub.emit, hub.weakspots) if hub else None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

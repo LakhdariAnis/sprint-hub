@@ -44,13 +44,29 @@ def test_it_lands_next_to_project_md_with_progress_and_done(vault: Path, hub: Hu
     assert set(meta) >= {"written", "commit", "model", "type", "cost"}
 
 
+def test_a_write_carries_the_graphs_weak_spots_with_no_extra_event(hub: Hub) -> None:
+    c, events = client(hub)
+    with c:
+        c.post("/projects/demo/explainer")
+        until(lambda: events and events[-1]["type"] == "explainer_done")
+        text = c.get("/projects/demo/explainer").json()["text"]
+    assert text.count("```weakspots-graph\n- ") == 1 and text.index("## Weak spots") < text.index(
+        "```weakspots-graph"
+    ) < text.index("## How to run")
+    assert [e["type"] for e in events] == [
+        "explainer_started",
+        "explainer_progress",
+        "explainer_done",
+    ]
+
+
 def test_a_second_post_while_one_runs_is_409(hub: Hub) -> None:
     c, events = client(hub, delay=0.2)
     with c:
         assert c.post("/projects/demo/explainer").status_code == 202
         second = c.post("/projects/demo/explainer")
         assert second.status_code == 409 and "being written" in second.json()["detail"]
-        until(lambda: events[-1]["type"] == "explainer_done")
+        until(lambda: events and events[-1]["type"] == "explainer_done")
         assert c.post("/projects/demo/explainer").status_code == 202  # done: it may run again
 
 
@@ -87,7 +103,7 @@ def test_an_error_fails_it_and_writes_nothing(vault: Path, hub: Hub) -> None:
 
         app_explainers.runner.send = broken
         c.post("/projects/demo/explainer")
-        until(lambda: events[-1]["type"] == "explainer_failed")
+        until(lambda: events and events[-1]["type"] == "explainer_failed")
         app_explainers.runner.send = original
     assert events[-1]["reason"] == "claude died"
     assert not (vault / "projects" / "demo" / "explainer.md").exists()
@@ -97,7 +113,7 @@ def test_fake_chat_answers_the_prompt_with_the_fixed_explainer(vault: Path, hub:
     c, events = client(hub)
     with c:
         c.post("/projects/demo/explainer")
-        until(lambda: events[-1]["type"] == "explainer_done")
+        until(lambda: events and events[-1]["type"] == "explainer_done")
     doc = frontmatter.load(vault / "projects" / "demo" / "explainer.md")
     assert events[-1]["problems"] == [] and problems(doc.content.split("\n", 2)[-1]) == []
     assert doc.metadata["type"] == "app" and doc.metadata["guessed"] is True  # demo has no type:
@@ -126,7 +142,7 @@ def test_get_is_empty_before_and_the_page_with_its_frontmatter_after(hub: Hub) -
         assert c.get("/projects/demo/explainer").json() == {"exists": False, "writing": False}
         assert (repo := hub.repo("demo")) and commit(repo, "first") is None
         c.post("/projects/demo/explainer")
-        until(lambda: events[-1]["type"] == "explainer_done")
+        until(lambda: events and events[-1]["type"] == "explainer_done")
         got = c.get("/projects/demo/explainer").json()
         assert c.get("/projects/nope/explainer").status_code == 404
     assert got["exists"] and got["type"] == "app" and got["cost"] == 0.02
@@ -141,7 +157,7 @@ def test_get_says_stale_when_the_repo_moved_on(hub: Hub) -> None:
         assert repo
         commit(repo, "first")
         c.post("/projects/demo/explainer")
-        until(lambda: events[-1]["type"] == "explainer_done")
+        until(lambda: events and events[-1]["type"] == "explainer_done")
         assert c.get("/projects/demo/explainer").json()["stale"] is False
         commit(repo, "later")
         assert c.get("/projects/demo/explainer").json()["stale"] is True
