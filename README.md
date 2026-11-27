@@ -71,6 +71,23 @@ Ctrl+W, Alt+F4 and the close button ask "Leave site?" first. Chromium keeps Ctrl
 
 This runs the real `hubd` on your vault, not the demo. Closing the window leaves `hubd` running.
 
+### Code graph and explainer
+
+For a project you choose, hubd can draw how its code is connected and write a one-page explainer of it. Both are
+**opt-in per project**: nothing is built until you press `G` on that project's page (graph on or off, saved in
+`project.md`). The demo has it on for `demo`.
+
+- **Needs `graphify`** (a separate Python tool, `graphify` on your `PATH`). Without it the graph stays off; the demo
+  uses a built-in fake graph instead. The graph files live in the hub's own folder, never inside your repo.
+- **Graph**: the Graph tab of the Project page and, in a chat whose project has the graph on, `g` (or the Chat | Chat +
+  Graph switch) opens the map next to the chat. Claude can query it from the chat, and the nodes it names light up.
+- **Explainer**: the Explainer tab (`e`) is one scroll page with 9 fixed sections and stages that fit the project
+  `type:` (ml, app, robotics or report). It needs the graph on. `R` refreshes it. The file is `explainer.md` next to `project.md`.
+- **Costs**: building and refreshing the graph is code only and free (no model, no tokens). Writing or refreshing the
+  explainer is one Claude turn and spends tokens (about $0.10–0.30); hubd shows the cost and asks before it runs. Docs go into
+  the graph only when you ask for it in a chat, and that costs tokens too. The weak-spots block of the explainer is
+  rebuilt from the graph for free.
+
 ### Run hubd as a service
 
 `uv run hubd install-service` writes `~/.config/systemd/user/hubd.service`, shows the diff, asks y/N, then enables and
