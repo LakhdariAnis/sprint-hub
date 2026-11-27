@@ -31,6 +31,14 @@ test('contents jump to a section and follow the scroll', async ({ page, request 
   await nav.getByRole('button', { name: /Weak spots/ }).click()
   await expect(nav.getByRole('button', { name: /Weak spots/ })).toHaveAttribute('aria-current', 'location')
   await expect(page.locator('#s7')).toBeInViewport()
+  // the jump scrolls smoothly: wheel once it has stopped, or the two scrolls fight
+  const scroller = page.getByRole('region', { name: 'Explainer' })
+  const top = () => scroller.evaluate((el) => el.scrollTop)
+  await expect.poll(async () => {
+    const before = await top()
+    await page.waitForTimeout(150)
+    return (await top()) - before
+  }).toBe(0)
   await page.mouse.move(600, 400)
   await page.mouse.wheel(0, -5000)
   await expect(nav.getByRole('button', { name: /In one sentence/ })).toHaveAttribute('aria-current', 'location')
@@ -140,4 +148,22 @@ test('half screen: the type select and Refresh fit', async ({ page, request }) =
     await expect(el).toBeVisible()
     await expect(el).toBeInViewport({ ratio: 1 })
   }
+})
+
+// Step 663a: half of a 1920 screen.
+test('half screen 960x1080: the text, the stage diagram and the header controls fit, no page scroll', async ({ page, request }) => {
+  await written(request)
+  await page.setViewportSize({ width: 960, height: 1080 })
+  await open(page)
+  await expect(page.locator('#s1 p').first()).toBeVisible()
+  for (const el of [page.getByRole('combobox', { name: 'Project type' }), page.getByRole('button', { name: /Refresh/ })]) {
+    await expect(el).toBeInViewport({ ratio: 1 })
+  }
+  // 7 boxes are wider than the column: the figure scrolls sideways inside it, the page does not.
+  const fig = page.locator('.fig').filter({ has: page.getByRole('img', { name: /^Stages: data/ }) })
+  await fig.scrollIntoViewIfNeeded()
+  const f = (await fig.boundingBox())!
+  expect(f.x + f.width).toBeLessThanOrEqual(960)
+  expect(await fig.evaluate((el) => getComputedStyle(el).overflowX)).toBe('auto')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(960)
 })

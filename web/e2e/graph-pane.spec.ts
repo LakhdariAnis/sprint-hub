@@ -48,3 +48,25 @@ test('a project with the graph off says how to turn it on', async ({ page }) => 
   await page.goto('/#/graph/notes')
   await expect(page.getByText('Code graph is off · G turns it on')).toBeVisible()
 })
+
+// Step 663a: the same pane as the Graph tab of the Project page.
+test('the Graph tab on the Project page: g opens it, search lights matches, a node opens its card', async ({ page }) => {
+  await page.goto('/#/projects/demo')
+  await expect(page.getByRole('tab', { name: /Steps/ })).toBeVisible()
+  await page.keyboard.press('g')
+  await expect(page.getByRole('tab', { name: /Graph/ })).toHaveAttribute('aria-selected', 'true')
+  const pane = page.getByRole('region', { name: 'Code graph' })
+  await expect(pane.getByText('40 nodes · 66 links · 7 groups')).toBeVisible()
+
+  await pane.getByLabel('Find in graph').fill('split')
+  await expect(pane.getByRole('status')).toHaveText(/1 match “split”/)
+  await pane.getByRole('button', { name: 'Show all' }).click()
+
+  const canvas = pane.locator('canvas')
+  await expect(canvas).toHaveAttribute('data-top-at', /^\d+,\d+$/)
+  const [x, y] = (await canvas.getAttribute('data-top-at'))!.split(',').map(Number)
+  await canvas.click({ position: { x, y } })
+  const card = page.getByRole('dialog', { name: 'list_items()' })
+  await expect(card).toContainText('src/api.py:14')
+  await expect(card.getByRole('button', { name: 'Ask Claude about it' })).toBeVisible()
+})
