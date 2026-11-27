@@ -1,13 +1,15 @@
 <script lang="ts">
   // The Explainer tab of the Project page (661): `explainer.md` as a handout, a contents column beside it, or an empty state that writes it (660).
-  import { tick, untrack } from 'svelte'
+  import { setContext, tick, untrack } from 'svelte'
   import Markdown from '../Markdown.svelte'
   import Inline from '../Inline.svelte'
   import { say } from '../keys.svelte'
   import { KINDS, bars, split, stages, rows, wrap } from '../explainer'
-  import { explainingOf, graphOf, setExplaining } from '../store.svelte'
+  import { matcher, type Chips } from '../links'
+  import { explainingOf, graphOf, graphStatusOf, setExplaining } from '../store.svelte'
 
-  let { project }: { project: string } = $props()
+  // `onshow`: a chip was clicked: the nodes to light and the banner that says why.
+  let { project, onshow }: { project: string; onshow: (ids: string[], note: string) => void } = $props()
 
   type Page = { exists: false } | { exists: true; text: string; written: string | null; commit: string | null; model: string | null; type: string | null; cost: number | null; guessed: boolean | null; stale: boolean }
   let page = $state.raw<Page | null>(null)
@@ -42,6 +44,26 @@
   }
 
   const doc = $derived(page?.exists ? split(page.text) : null)
+
+  // The project's nodes make the chips of the page: a code span that is exactly a label or a file (as in the chat, 659).
+  let found = $state.raw<ReturnType<typeof matcher> | null>(null)
+  $effect(() => {
+    void graphStatusOf(project)?.at // a rebuild reads it again
+    if (!graphOf(project) || !doc) return void (found = null)
+    let live = true
+    fetch(`/projects/${encodeURIComponent(project)}/graph`).then((r) => (r.ok ? r.json() : Promise.reject())).then(
+      (g) => live && (found = matcher(g.nodes, g.links)),
+      () => live && (found = null),
+    )
+    return () => (live = false)
+  })
+  setContext<Chips>('chips', {
+    ids: (code) => found?.ids(code) ?? [],
+    show: (ids, code) => {
+      const around = found!.around(ids)
+      onshow([...around], `${code} and its links · ${around.size} nodes`)
+    },
+  })
 
   // The contents column: the section on screen is the last one whose top has passed the top of the page. A jump says which it lands on.
   let scroller = $state<HTMLElement>()

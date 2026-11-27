@@ -223,7 +223,7 @@
     {/each}
   </div>
   {#if tab === 'explainer'}
-    <div class="etab"><Explainer {project} /></div>
+    <div class="etab"><Explainer {project} onshow={(ids, note) => ((lit = { ids: new Set(ids), note }), (tab = 'graph'))} /></div>
   {:else if tab === 'graph'}
     <div class="gtab"><GraphPane {project} {lit} onclear={() => (lit = null)} onask={() => chatAbout(project)} /></div>
   {:else if tab === 'steps'}
