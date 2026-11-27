@@ -10,6 +10,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import frontmatter
+import yaml
+
 from hubd import permits
 from hubd.importer import git
 from hubd.runners.chat import ChatEvent, ChatRunner
@@ -45,6 +48,7 @@ HEAD = "Write the explainer of project"  # FakeChat knows the explainer turn by 
 FILE = "explainer.md"  # next to `project.md`
 # The fenced blocks the Explainer tab draws, and the `|` cells of each line.
 BLOCKS = {"stages": 5, "kpis": 2, "bars": 2}
+KEEP = 5  # writes `history:` remembers
 WAIT = 20 * 60  # seconds the turn may take, then it is stopped and fails
 TYPE_LINE = "type: "  # the first line of the answer when project.md has no `type:`
 
@@ -150,7 +154,10 @@ def write(
     # A commit of only digits would read back as a number: quoted.
     sha = json.dumps(commit) if commit else None
     meta = {"written": written, "commit": sha, "model": model, "type": p.kind, "cost": cost}
+    path = folder / FILE
+    past = [*_history(path), {"date": written, "commit": commit, "cost": cost}][-KEEP:]
     head = ["---", *(f"{k}: {'' if v is None else v}" for k, v in meta.items())]
+    head += ["history:", *(f"  - {json.dumps(h)}" for h in past)]  # JSON is YAML
     if p.guessed:
         head.append("guessed: true")
     head.append("---")
@@ -159,9 +166,17 @@ def write(
             f"> Type guessed by Claude: {p.kind or 'none fits'}. Set `type:` in "
             "project.md to change it.\n"
         )
-    path = folder / FILE
     _write_atomic(path, ("\n".join(head) + "\n" + p.body.rstrip() + "\n").encode())
     return path
+
+
+def _history(path: Path) -> list[dict]:
+    """The `history:` of the file on disk: [] when there is none or it does not read."""
+    try:
+        past = frontmatter.load(path).get("history")
+    except (OSError, ValueError, yaml.YAMLError):
+        return []
+    return [h for h in past if isinstance(h, dict)] if isinstance(past, list) else []
 
 
 @dataclass

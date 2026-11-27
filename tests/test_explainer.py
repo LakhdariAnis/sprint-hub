@@ -67,8 +67,24 @@ def test_write_lands_next_to_project_md_with_frontmatter(tmp_path: Path) -> None
         "model": "opus",
         "type": "app",
         "cost": 0.42,
+        "history": [{"date": "2026-11-27T10:00:00+00:00", "commit": "0123456", "cost": 0.42}],
     }
     assert doc.content.startswith("## In one sentence") and problems(doc.content) == []
+
+
+def test_history_keeps_the_last_five_writes_and_the_body_stays(tmp_path: Path) -> None:
+    for i in range(7):
+        write(tmp_path, page(EXPLAINER, "app"), f"2026-11-2{i}", f"{i}{i}", None, i / 10)
+    doc = frontmatter.load(tmp_path / "explainer.md")
+    assert [h["commit"] for h in doc["history"]] == ["22", "33", "44", "55", "66"]
+    assert doc["history"][-1] == {"date": "2026-11-26", "commit": "66", "cost": 0.6}
+    assert doc.content.startswith("## In one sentence") and problems(doc.content) == []
+
+
+def test_a_broken_old_file_does_not_stop_a_new_write(tmp_path: Path) -> None:
+    (tmp_path / "explainer.md").write_text("---\nhistory: [oops\n---\n")
+    write(tmp_path, page(EXPLAINER, "app"), "t", "abc", None, None)
+    assert len(frontmatter.load(tmp_path / "explainer.md")["history"]) == 1
 
 
 def test_a_guessed_type_says_so_in_the_file(tmp_path: Path) -> None:
