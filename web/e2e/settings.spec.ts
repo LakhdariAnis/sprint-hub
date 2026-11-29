@@ -90,6 +90,9 @@ for (const [w, h] of [[743, 730], [743, 540]]) {
   for (const rail of [false, true]) {
     test(`Settings at ${w}x${h}${rail ? ' rail' : ''}: j and k reach every row, none cut, no page scroll`, async ({ page }) => {
       await page.setViewportSize({ width: w, height: h })
+      // One row per project: other specs add and remove theirs while this one walks the rows, so the list is the first one read.
+      let first: unknown
+      await page.route(/\/projects$/, async (route) => route.fulfill({ json: (first ??= await (await route.fetch()).json()) }))
       await page.goto('/#/settings')
       await expect(page.locator('.row').first()).toBeVisible()
       if (rail) await page.keyboard.press('b')
