@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 
 from hubd.importer import git, main_line
+from hubd.syncthing import ensure_stignore
 from hubd.vault import vault_path
 
 PROJECTS = Path("~/.config/sprint-hub/projects.toml").expanduser()
@@ -70,6 +71,8 @@ def main(config: Path = PROJECTS) -> int:
     vault = vault_path()
     try:
         (vault / "projects").mkdir(parents=True, exist_ok=True)
+        if ensure_stignore(vault):
+            print(f"wrote {vault / '.stignore'}")
         for name, repo in projects:
             folder = vault / "projects" / slug(name)
             if (folder / "project.md").exists():
