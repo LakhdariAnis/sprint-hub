@@ -7,9 +7,16 @@ export const steps = $state<Record<string, Step>>({})
 
 export const key = (project: string, id: string) => `${project}/${id}`
 
-// Merges into what is known: a start reply has no project, tasks or spec.
-export function put(project: string, s: Partial<Step> & { step: string }) {
+// Each put without `since` (an event, a reply) gets a number: a fetch that started before it must not undo it.
+let seq = 0
+const newest: Record<string, number> = {}
+export const mark = () => seq
+
+// Merges into what is known: a start reply has no project, tasks or spec. `since` = `mark()` taken before the fetch.
+export function put(project: string, s: Partial<Step> & { step: string }, since?: number) {
   const k = key(project, s.step)
+  if (since === undefined) newest[k] = ++seq
+  else if ((newest[k] ?? 0) > since) return
   steps[k] = { ...steps[k], ...s, project } as Step
 }
 

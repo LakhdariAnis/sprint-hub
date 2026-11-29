@@ -3,7 +3,7 @@ import { windowId } from './presence'
 import { demo } from './demo'
 import { loadProjects, type FileError } from './projects'
 import { loadStep, loadSteps, type OpenQuestion, type Step } from './steps'
-import { etas, explainingOf, key, lists, put, setExplaining, steps } from './store.svelte'
+import { etas, explainingOf, key, lists, mark, put, setExplaining, steps } from './store.svelte'
 import { applyTheme, loadTheme } from './theme'
 import { loadEta, loadWeek, type Week } from './week'
 
@@ -20,6 +20,7 @@ export const hub = $state({ live: null as boolean | null, ready: false, vault: '
 })
 
 async function load() {
+  const since = mark()
   try {
     const [h, t, p, e, q, dl, sy] = await Promise.all([fetch('/health'), fetch('/today'), fetch('/projects'), fetch('/errors'), fetch('/questions'), fetch('/deadlines'), fetch('/sync')])
     const health = h.ok ? await h.json() : null
@@ -30,7 +31,7 @@ async function load() {
     hub.vaultFound = health?.vault_found !== false
     const today: Record<'running' | 'review' | 'next', Step[]> = await t.json()
     for (const pane of ['running', 'review', 'next'] as const) {
-      for (const s of today[pane]) put(s.project, s)
+      for (const s of today[pane]) put(s.project, s, since)
       hub.today[pane] = today[pane].map((s) => key(s.project, s.step))
     }
     hub.running = today.running.length
@@ -58,13 +59,14 @@ export async function watchEta(project: string) {
 
 // Re-reads the lists a screen opened with: a step or project that appeared or went (new spec, projects.toml, a deleted file) is not in them otherwise.
 async function relist() {
+  const since = mark()
   try {
     if (lists.projects) lists.projects = await loadProjects()
   } catch {}
   for (const p of Object.keys(lists.steps)) {
     try {
       const l = await loadSteps(p)
-      for (const s of l) put(p, s)
+      for (const s of l) put(p, s, since)
       lists.steps[p] = l.map((s) => key(p, s.step))
     } catch {
       delete lists.steps[p] // the project is gone
@@ -136,7 +138,8 @@ function connect() {
     loadTheme()
     loadSaved().catch(() => {})
     for (const id of Object.keys(chats)) loadChat(id).catch(() => {})
-    for (const s of Object.values(steps)) loadStep(s.project, s.step).then((d) => put(s.project, d), () => {})
+    const since = mark()
+    for (const s of Object.values(steps)) loadStep(s.project, s.step).then((d) => put(s.project, d, since), () => {})
   }
   events.onerror = () => {
     hub.live = false
