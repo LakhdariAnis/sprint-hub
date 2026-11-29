@@ -10,6 +10,7 @@
   import Inline from '../Inline.svelte'
   import GraphPane from '../graph/GraphPane.svelte'
   import Explainer from './Explainer.svelte'
+  import CloseSprint from '../CloseSprint.svelte'
   import { hub } from '../hub.svelte'
   import { chatAbout } from '../chat.svelte'
   import { ask, jump, say, useKeys } from '../keys.svelte'
@@ -48,8 +49,18 @@
   const cur = $derived(group?.steps[si])
   const pick = (i: number) => {
     col = 's'
+    want = null
     if (i !== gi) (gi = i), (si = 0)
   }
+  // `Close sprint` (palette): the panel for the sprint under the cursor. After it closes, the cursor follows that sprint to its new place in the list.
+  let closing = $state<{ sprint: number | null } | null>(null)
+  let want = $state<string | null>(null)
+  const closeKey = () => group && (closing = { sprint: group.sprint })
+  const closed = (g: { sprint: number | null }) => g.sprint !== null && eta?.status[g.sprint] === 'closed'
+  $effect(() => {
+    const i = want === null ? -1 : groups.findIndex((g) => g.key === want)
+    if (i >= 0 && i !== gi) untrack(() => (gi = i))
+  })
   const clamp = (n: number, len: number) => Math.max(0, Math.min(n, len - 1))
   const href = (s: Step) => `#/steps/${encodeURIComponent(project)}/${encodeURIComponent(s.step)}`
   const open = (s: Step) => {
@@ -119,6 +130,7 @@
   const onSteps = (f: () => void) => () => tab === 'steps' && f()
   useKeys({
     W: editWorkspace,
+    CloseSprint: closeKey,
     G: graphKey,
     A: toggleAccount,
     X: archiveKey,
@@ -237,10 +249,10 @@
       {#each groups as g, i (g.key)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div class="lr gh row" class:f={i === gi} role="button" tabindex="0" aria-label={g.sprint === null ? "Steps" : `Sprint ${g.sprint}`} aria-pressed={i === gi} onclick={() => pick(i)} onfocus={() => pick(i)}>
-          <span class="nb g-{g.state}">{g.sprint ?? '–'}{#if g === work}<span class="mark" title="Holds the step that needs work">●</span>{/if}</span>
+          <span class="nb g-{closed(g) ? 'done' : g.state}">{g.sprint ?? '–'}{#if g === work}<span class="mark" title="Holds the step that needs work">●</span>{/if}</span>
           <span class="gt full">
             <b>{g.sprint === null ? 'Steps' : `Sprint ${g.sprint}`}</b>
-            <span class="gs">{g.done}/{g.steps.length} steps · {g.state}</span>
+            <span class="gs">{g.done}/{g.steps.length} steps · {closed(g) ? 'closed' : g.state}</span>
           </span>
         </div>
       {:else}
@@ -313,6 +325,11 @@
     </section>
   </div>
   {/if}
+{/if}
+{#if closing}
+  <CloseSprint {project} sprint={closing.sprint} status={closing.sprint === null ? undefined : eta?.status[closing.sprint]}
+    cancel={() => (closing = null)}
+    done={() => ((want = closing && closing.sprint !== null ? String(closing.sprint) : null), (closing = null), watchEta(project))} />
 {/if}
 </div>
 

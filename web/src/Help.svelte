@@ -32,6 +32,7 @@
     ['A', 'approve all waiting, oldest first; stops at a refusal (Review)'],
     ['c', 'request changes: type the comment, Enter sends, Esc leaves the box (Review)'],
     ['c', 'chat about this: New chat with the project, or the step, already set (Project, Step)'],
+    ['Ctrl+K', 'Close sprint (Project): the palette entry closes the sprint under the cursor; the panel shows planned, actual, the steps that move and the new factor; type your hours not in a run, Enter closes, Esc cancels'],
     ['p  t', 'Step: focus the Checklist / the Chat or Spec pane'],
     ['j k  Enter', 'Settings: pick a row; Enter edits a setting (Enter saves, Esc leaves) or copies a fix command'],
     ['e', 'list the broken files: file, line, message (also click the count in the status line); on Project it is the Explainer tab'],

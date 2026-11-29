@@ -231,4 +231,5 @@ def eta(project: str, tables: dict[str, list[Sprint]], steps: list[StepEntry], t
         "week": finish,
         "sunday": sunday_of(finish).isoformat() if finish else None,
         "flags": flags,
+        "status": {str(s.number): s.status for s in mine},
     }

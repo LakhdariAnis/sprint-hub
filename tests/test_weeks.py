@@ -153,6 +153,7 @@ def test_eta() -> None:
     assert (e["sprints"], e["raw_hours"], e["factor"], e["hours"]) == (4, 30.0, 0.5, 15.0)
     assert (e["week"], e["sunday"]) == ("2026-W48", "2026-11-29")
     assert [(f["sprint"], f["kind"]) for f in e["flags"]] == [(2, "overdue")]
+    assert list(e["status"].values()) == ["closed", "current", "planned", "planned", "planned"]
 
 
 def test_eta_flags_current_in_the_future_and_no_data() -> None:
