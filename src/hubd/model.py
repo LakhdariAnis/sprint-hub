@@ -85,6 +85,8 @@ class Review(BaseModel):
 
     verdict: Literal["approve", "changes"] | None = None
     comment: str = ""
+    # Anis's own time for an approve written in the file (`hours: 0.5`); None = not recorded.
+    hours: float | None = Field(None, ge=0)
 
 
 class Step(BaseModel):
