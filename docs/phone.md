@@ -43,9 +43,8 @@ Pair only your own two devices. Never accept a device you do not know.
    Do **not** tick "Introducer" or "Auto Accept". Leave addresses on `dynamic`.
 4. Both lists show the other device as "Connected". If not, allow both to use local discovery on the same Wi-Fi.
 
-Relays only is not enough for a first sync: keep the local connection on (Settings → Connections →
-"Local Discovery", "Enable NAT traversal", "Enable Relaying" can stay on, files stay encrypted between your devices).
-Never share the folder with a third device.
+Do not switch to relays only: on the same Wi-Fi the devices connect directly. Files stay encrypted between your two
+devices either way. Never share the folder with a third device.
 
 ## 4. Share `~/Hub` as send-receive
 
