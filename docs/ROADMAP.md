@@ -23,6 +23,7 @@ These rules fix the four weak points from the review (2026-10-16).
 - 0.2.0 uses only the tools in the table below. A new tool needs an ADR in `docs/decisions/` (template there)
   **before** the step that adds it: the problem it solves, the simpler choice it beats, and what it costs.
 - Max two new tools per version.
+- Exception, 0.5.0: four new tools (Syncthing, Obsidian, ntfy, Tailscale), see ADRs 0002 and 0003. TODO(Anis): why.
 - No tool is added "for the portfolio". If it would only look good, it stays out.
 
 ### 3. Code first, small commits
