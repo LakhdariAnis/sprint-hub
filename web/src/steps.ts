@@ -22,6 +22,8 @@ export type Step = {
   // `doing`, but hubd found no live session when it started.
   run_gone?: boolean
   base?: string
+  // `remote_control:` of the step's own frontmatter; null = the project decides.
+  remote_control?: boolean | null
   // `hours:` of the step's command file; null = none.
   planned?: number | null
   // Own time given on approve; null = not recorded, not 0.

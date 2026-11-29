@@ -24,4 +24,5 @@ export const archivedOf = (project: string) => !!lists.projects?.find((p) => p.i
 export const accountOf = (project: string) => lists.projects?.find((p) => p.id === project)?.account ?? 'claude'
 export const graphOf = (project: string) => lists.projects?.find((p) => p.id === project)?.graph ?? false
 export const graphStatusOf = (project: string) => lists.projects?.find((p) => p.id === project)?.graphStatus ?? null
+export const remoteControlOf = (project: string) => lists.projects?.find((p) => p.id === project)?.remoteControl ?? true
 export const workspaceOf = (project: string) => lists.projects?.find((p) => p.id === project)?.workspace ?? null

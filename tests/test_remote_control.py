@@ -4,7 +4,6 @@ from pathlib import Path
 import pytest
 from conftest import Recorder
 
-from hubd.api import create_app
 from hubd.daemon import Hub, remote_control
 from hubd.model import Project, State, Step
 from hubd.runners.fake import FakeRunner
@@ -116,11 +115,3 @@ def test_missing_flag_starts_without_it_and_says_so_once(vault: Path, notifier: 
 
     assert asyncio.run(main()) == [None, None]
     assert [t for t, _ in notifier.sent].count("Remote Control off") == 1
-
-
-def test_step_endpoint_says_it(vault: Path, notifier: Recorder) -> None:
-    from fastapi.testclient import TestClient
-
-    set_field(vault / "projects" / "demo" / "project.md", "remote_control: false")
-    with TestClient(create_app(hub_with(vault, notifier))) as client:
-        assert client.get("/steps/demo/104").json()["remote_control"] == "off (project)"
