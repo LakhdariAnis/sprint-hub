@@ -112,6 +112,10 @@ Review and approve from the phone without building an app:
 Syncthing + Obsidian approve flow, phone push (ntfy over Tailscale), `--remote-control` on runs.
 Each of these new tools needs its ADR first. If one ADR can't justify its tool, cut that feature.
 
+Screenshots on the phone (Anis, 2026-11-29, to plan, no step yet): the agent takes screenshots during a run and saves
+them in the vault, so Syncthing brings them to Obsidian on the phone. Open: what is shot (the web page it builds, the
+whole screen, the terminal), with which tool (`grim`, Playwright), and whether ntfy attaches one. After step 706.
+
 ### 1.0.0 — Insight (Sprints 8–10)
 `needs:` dependencies, create a step from the app, diff view, time and tokens per step, chat history, daily log.
 Sprint 10 (added 2026-10-19): the Chats and Planning chat screens from the mockups (New chat moved to 0.4.0).
