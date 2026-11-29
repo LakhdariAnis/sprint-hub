@@ -125,3 +125,12 @@ def test_questions_lists_open_ones_only(hub: Hub) -> None:
     assert client.get("/questions").json() == [
         {"project": "demo", "step": "102", "title": "Serve the API", "text": "Why?"}
     ]
+
+
+def test_sync_counts_conflict_copies(vault, hub) -> None:
+    client = TestClient(create_app(hub))
+    assert client.get("/sync").json() == {"conflicts": []}
+    (vault / "deadlines.sync-conflict-20261116-120000-ABC.md").write_text("x")
+    assert client.get("/sync").json() == {
+        "conflicts": ["deadlines.sync-conflict-20261116-120000-ABC.md"]
+    }

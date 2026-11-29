@@ -234,7 +234,7 @@ class Hub:
 
     def _watchable(self, _: object, path: str) -> bool:
         if not synced(Path(path)):
-            return False
+            return ".sync-conflict-" in path  # never loaded, but Today counts them
         return path.endswith(".md") or Path(path) == self.projects_file  # `.md` skips `.tmp` too
 
     async def watch(self, stop: asyncio.Event) -> None:
@@ -307,6 +307,9 @@ class Hub:
     async def reload(self, path: Path) -> None:
         """Bring one changed file into the index and tell subscribers what changed."""
         verdict = None  # a step whose file got a new verdict: acted on once the lock is free
+        if ".sync-conflict-" in path.name:
+            self.emit({"type": "reload"})  # a copy appeared or went: Today recounts them
+            return
         async with self.lock:
             parts = path.relative_to(self.vault).parts if path.is_relative_to(self.vault) else ()
             if len(parts) == 4 and parts[0] == "projects" and parts[2] == "steps":

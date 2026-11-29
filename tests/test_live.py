@@ -188,3 +188,16 @@ def test_deadlines_edit_reloads_them(vault: Path, hub: Hub) -> None:
     asyncio.run(hub.reload(path))
     assert hub.index.deadlines == []
     assert not [e for e in hub.index.errors if e.path == path]
+
+
+def test_conflict_copy_emits_reload_not_a_step(vault: Path, hub: Hub) -> None:
+    copy = hub.vault / STEPS / "101.sync-conflict-20261116-120000-ABC.md"
+    copy.write_text("x")
+
+    async def main() -> list[dict]:
+        with hub.subscribe() as queue:
+            await hub.reload(copy)
+            return drain(queue)
+
+    assert asyncio.run(main()) == [{"type": "reload"}]
+    assert len(hub.index.steps) == 5

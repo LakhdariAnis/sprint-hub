@@ -21,7 +21,9 @@ def test_verdict_sync_conflict_copy_is_not_a_step(vault: Path, hub: Hub) -> None
     copy = steps / "103.sync-conflict-20261116-120000-ABC.md"
     shutil.copy(steps / "103.md", copy)
     assert [e.path for e in load_vault(vault).steps].count(copy) == 0
-    assert not hub._watchable(None, str(copy))
+    assert hub._watchable(None, str(copy))  # watched so Today recounts, never loaded
+    asyncio.run(hub.reload(copy))
+    assert [e.path for e in hub.index.steps].count(copy) == 0
     assert not hub._watchable(None, str(vault / ".obsidian" / "workspace.md"))
     assert not hub._watchable(None, str(vault / ".trash" / "103.md"))
     assert hub._watchable(None, str(steps / "103.md"))
