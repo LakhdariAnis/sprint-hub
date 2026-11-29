@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, ValidationError
 
-from hubd import doctor, reminders, service, windows
+from hubd import doctor, reminders, service, syncthing, windows
 from hubd.chats import Chats, Full
 from hubd.daemon import Hub, MergeConflict, NotFound, spec_text, step_json
 from hubd.explainer import FILE as EXPLAINER_FILE
@@ -396,6 +396,10 @@ def create_app(
                 for e in hub.sprint_tables()[1]
             ]
         )
+
+    @app.get("/sync")
+    def sync() -> dict:
+        return {"conflicts": syncthing.conflicts(hub.vault)}
 
     @app.get("/doctor")
     def get_doctor() -> dict:

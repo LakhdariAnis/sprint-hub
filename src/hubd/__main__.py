@@ -20,6 +20,7 @@ def main() -> None:
     parser.add_argument("command", nargs="?", default="serve", choices=commands)
     parser.add_argument("project", nargs="?", help="import: only this project")
     parser.add_argument("--demo", action="store_true", help="run on built-in data, FakeRunner")
+    parser.add_argument("--fix", action="store_true", help="doctor: write a missing .stignore")
     args = parser.parse_args()
     command = args.command
     if args.project and command != "import":
@@ -31,7 +32,7 @@ def main() -> None:
     if command == "install-hook":
         sys.exit(install.change(install.with_hook))
     if command == "doctor":
-        sys.exit(doctor.main())
+        sys.exit(doctor.main(fix=args.fix))
     if command == "install-service":
         sys.exit(service.install_service())
     if command == "uninstall-service":

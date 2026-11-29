@@ -35,6 +35,7 @@
     `${monday.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${monday.getMonth() === sunday.getMonth() ? '' : sunday.toLocaleDateString('en-US', { month: 'short' }) + ' '}${sunday.getDate()}`,
   )
 
+  let showConflicts = $state(false)
   const open = (k: string) => (location.hash = `#/steps/${k}`)
 
   const projects = $derived(lists.projects ?? [])
@@ -74,6 +75,15 @@
 </Header>
 
 <NoProjects />
+{#if hub.conflicts.length}
+  <div class="sc">
+    <button type="button" class="scb" title={hub.conflicts.join('\n')} onclick={() => (showConflicts = !showConflicts)}>⚠ {hub.conflicts.length} sync {hub.conflicts.length === 1 ? 'conflict' : 'conflicts'} in the vault</button>
+    {#if showConflicts}
+      {#each hub.conflicts as c}<div class="scf">{c}</div>{/each}
+      <div class="scf dim">Syncthing kept both versions. Compare them in Obsidian, then delete the copy by hand.</div>
+    {/if}
+  </div>
+{/if}
 <div class="body">
   <section class="pn pj" class:f={focus === 'p'} style="grid-column: span 8">
     <div class="ph">
@@ -238,6 +248,10 @@
   .more { display: block; font-size: 13px; }
   .dl { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 0 16px; min-height: 44px; border-bottom: 1px solid var(--sel); font-size: 14px; }
   .dl .chip { margin-left: 8px; }
+  .sc { padding: 8px 28px 0; color: var(--y); overflow-wrap: anywhere; }
+  .scb { all: unset; cursor: pointer; }
+  .scb:focus-visible { outline: 1px solid var(--y); }
+  .scf { font: 12.5px var(--mono); color: var(--fg2); padding: 2px 0 0 18px; }
   .wn { padding: 8px 16px; color: var(--y); border-bottom: 1px solid var(--sel); overflow-wrap: anywhere; }
   /* A sprint: name, number and numbers on one line that wraps; the goal below it, in full. */
   .sp { display: block; padding: 8px 16px; border-bottom: 1px solid var(--sel); color: inherit; text-decoration: none; }

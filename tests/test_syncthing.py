@@ -1,0 +1,74 @@
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+
+from hubd import syncthing
+
+CONFIG = {
+    "devices": [{"deviceID": "ME", "name": "laptop"}, {"deviceID": "PHONE", "name": "pixel"}],
+    "folders": [{"path": "/v/Hub/", "devices": [{"deviceID": "ME"}, {"deviceID": "PHONE"}]}],
+}
+
+
+class Fake(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        ok = self.headers["X-API-Key"] == "k3y"
+        body = {"/rest/config": CONFIG, "/rest/system/status": {"myID": "ME"}}[self.path]
+        self.send_response(200 if ok else 403)
+        self.end_headers()
+        self.wfile.write(json.dumps(body if ok else {}).encode())
+
+    def log_message(self, *_: object) -> None:
+        pass
+
+
+def config_xml(tmp_path: Path, address: str, key: str = "k3y") -> list[Path]:
+    (tmp_path / "config.xml").write_text(
+        f"<configuration><gui><address>{address}</address><apikey>{key}</apikey></gui></configuration>"
+    )
+    return [tmp_path]
+
+
+def test_fetch_reads_key_and_folders(tmp_path: Path) -> None:
+    server = HTTPServer(("127.0.0.1", 0), Fake)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    dirs = config_xml(tmp_path, f"127.0.0.1:{server.server_port}")
+    assert syncthing.fetch(dirs) == {
+        "me": "ME",
+        "devices": {"ME": "laptop", "PHONE": "pixel"},
+        "folders": {"/v/Hub": ["ME", "PHONE"]},
+    }
+    with pytest.raises(syncthing.Unreachable):  # wrong key: 403
+        syncthing.fetch(config_xml(tmp_path, f"127.0.0.1:{server.server_port}", "bad"))
+    server.shutdown()
+
+
+def test_fetch_unreachable(tmp_path: Path) -> None:
+    with pytest.raises(syncthing.Unreachable):  # no config.xml
+        syncthing.fetch([tmp_path])
+    with pytest.raises(syncthing.Unreachable):  # nothing listens
+        syncthing.fetch(config_xml(tmp_path, "127.0.0.1:1"))
+
+
+def test_stignore_written_once(tmp_path: Path) -> None:
+    assert syncthing.ensure_stignore(tmp_path)
+    assert ".obsidian/workspace*" in (tmp_path / ".stignore").read_text()
+    (tmp_path / ".stignore").write_text("mine\n")
+    assert not syncthing.ensure_stignore(tmp_path)
+    assert (tmp_path / ".stignore").read_text() == "mine\n"
+
+
+def test_conflicts_listed(tmp_path: Path) -> None:
+    (tmp_path / "projects" / "a").mkdir(parents=True)
+    (tmp_path / "projects" / "a" / "101.sync-conflict-20260101-120000-ABCDEFG.md").write_text("x")
+    (tmp_path / "deadlines.sync-conflict-20260101-120000-ABCDEFG.md").write_text("x")
+    (tmp_path / ".trash").mkdir()
+    (tmp_path / ".trash" / "old.sync-conflict-1.md").write_text("x")
+    (tmp_path / "deadlines.md").write_text("x")
+    assert syncthing.conflicts(tmp_path) == [
+        "deadlines.sync-conflict-20260101-120000-ABCDEFG.md",
+        "projects/a/101.sync-conflict-20260101-120000-ABCDEFG.md",
+    ]

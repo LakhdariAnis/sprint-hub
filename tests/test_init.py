@@ -194,3 +194,14 @@ def test_no_git_repo_means_the_default_base(vault: Path, tmp_path: Path) -> None
     assert init.main(config(tmp_path, ("plain", repo(tmp_path)))) == 0
     assert "base:" not in (vault / "projects/plain/project.md").read_text()
     assert load_vault(vault).projects["plain"].base == "main"
+
+
+def test_init_writes_stignore_once(tmp_path: Path, vault: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    cfg = config(tmp_path, ("A", repo))
+    assert init.main(cfg) == 0
+    assert ".obsidian/workspace*" in (vault / ".stignore").read_text()
+    (vault / ".stignore").write_text("mine\n")
+    assert init.main(cfg) == 0
+    assert (vault / ".stignore").read_text() == "mine\n"

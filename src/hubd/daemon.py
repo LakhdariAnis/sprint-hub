@@ -1,6 +1,7 @@
 """The Hub: owns the index and the runner. Every change goes through it, one at a time."""
 
 import asyncio
+import logging
 import subprocess
 import time
 from collections.abc import Callable, Iterator
@@ -30,6 +31,7 @@ from hubd.vault import (
     _load_project,
     _load_step,
     _write_atomic,
+    clear_verdict,
     live_file,
     load_deadlines,
     load_vault,
@@ -45,10 +47,13 @@ from hubd.vault import (
     save_type,
     save_workspace,
     step_tasks,
+    synced,
     tick_task,
     worktrees,
 )
 from hubd.weeks import Sprint, parse_sprints
+
+log = logging.getLogger(__name__)
 
 COMMANDS = Path(".claude/commands")
 WAIT_GAP = 30.0  # seconds between two "waits for you" popups of one session and kind
@@ -260,6 +265,8 @@ class Hub:
         return sprints | {c for r in repos if (c := r / COMMANDS).is_dir()}
 
     def _watchable(self, _: object, path: str) -> bool:
+        if not synced(Path(path)):
+            return ".sync-conflict-" in path  # never loaded, but Today counts them
         return path.endswith(".md") or Path(path) == self.projects_file  # `.md` skips `.tmp` too
 
     async def watch(self, stop: asyncio.Event) -> None:
@@ -331,10 +338,18 @@ class Hub:
 
     async def reload(self, path: Path) -> None:
         """Bring one changed file into the index and tell subscribers what changed."""
+        verdict = None  # a step whose file got a new verdict: acted on once the lock is free
+        if ".sync-conflict-" in path.name:
+            self.emit({"type": "reload"})  # a copy appeared or went: Today recounts them
+            return
         async with self.lock:
             parts = path.relative_to(self.vault).parts if path.is_relative_to(self.vault) else ()
             if len(parts) == 4 and parts[0] == "projects" and parts[2] == "steps":
+                old = next((e.step.review for e in self.index.steps if e.path == path), False)
                 self._reload_step(parts[1], path)
+                new = next((e for e in self.index.steps if e.path == path), None)
+                if old is not False and new and _new_verdict(old, new.step.review):
+                    verdict = new
             elif len(parts) == 3 and parts[0] == "projects" and parts[2] == "project.md":
                 self._reload_all()
             elif parts == ("deadlines.md",):
@@ -352,6 +367,35 @@ class Hub:
                 await self._reload_spec(project, path)
             else:
                 self._reload_tasks(path)
+        if verdict:
+            await self._file_verdict(verdict)
+
+    async def _file_verdict(self, entry: StepEntry) -> None:
+        """A verdict Anis wrote in the step file: the hub's approve or request changes, no more.
+
+        Never starts a run (HUB-DESIGN Security: file edits never trigger the agent).
+        """
+        project, step_id, review = entry.project, entry.step.step, entry.step.review
+        assert review and review.verdict
+        if entry.step.state != State.done:
+            why = f"the step is {entry.step.state}, not in review"
+            self._verdict_ignored(project, step_id, why)
+            return
+        try:
+            if review.verdict == "approve":
+                await self.approve(project, step_id, review.hours)
+            else:
+                await self.request_changes(project, step_id, review.comment)
+        except InvalidTransition as exc:
+            if not isinstance(exc, MergeConflict):  # approve already told Anis of a conflict
+                self._verdict_ignored(project, step_id, exc.reason)
+            if review.verdict == "approve":  # cleared, so the same verdict written again acts
+                why = "conflict" if isinstance(exc, MergeConflict) else "not approved"
+                await asyncio.to_thread(clear_verdict, entry.path, why)
+
+    def _verdict_ignored(self, project: str, step_id: str, why: str) -> None:
+        log.warning("%s %s: verdict ignored: %s", project, step_id, why)
+        self.notifier.notify("Verdict ignored", f"{project} {step_id}: {why}")
 
     def _reload_all(self) -> None:
         # shortcut: the whole vault is read again; fine for a few projects.
@@ -942,6 +986,15 @@ class Hub:
             return None
         project_md = self.vault / "projects" / project / "project.md"
         return graph_block(path, graph, settings.graph_docs, project_md)
+
+
+def _new_verdict(old: Review | None, new: Review | None) -> bool:
+    """The file has a verdict the index did not: set, changed, or a new `changes` comment."""
+    if not (new and new.verdict):
+        return False
+    if old is None or old.verdict != new.verdict:
+        return True
+    return new.verdict == "changes" and new.comment != old.comment
 
 
 def _git(repo: Path, *args: str) -> str:

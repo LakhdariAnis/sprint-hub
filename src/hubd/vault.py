@@ -162,6 +162,11 @@ def tick_task(path: Path, n: int) -> None:
     _write_atomic(path, "\n".join(lines).encode())
 
 
+def synced(path: Path) -> bool:
+    """False for Syncthing's conflict copies and Obsidian's folders: never vault files."""
+    return ".sync-conflict-" not in path.name and not {".obsidian", ".trash"} & set(path.parts)
+
+
 def load_vault(path: Path) -> Index:
     """Read every project and step under `path/projects`. A broken file becomes one FileError."""
     index = Index()
@@ -174,6 +179,8 @@ def load_vault(path: Path) -> Index:
             index.projects[project_dir.name] = project
         repo = path / project.repo if project and project.repo else None
         for step_path in sorted((project_dir / "steps").glob("*.md")):
+            if not synced(step_path):
+                continue
             step = _guard(index, step_path, _load_step)
             if step:
                 index.steps.append(_join(project_dir.name, step_path, step, repo))
@@ -345,6 +352,20 @@ def _save_review(lines: list[str], review: Review, eol: str) -> None:
         return
     end = next((i for i in range(heading + 1, len(lines)) if _HEADING.match(lines[i])), len(lines))
     _set_fields(lines, heading + 1, end, values, eol, raw={"comment"})
+
+
+def clear_verdict(path: Path, why: str) -> None:
+    """Empty the `verdict:` line of `## Review`, with `# why` after it for Anis to see."""
+    lines = path.read_bytes().decode().split("\n")
+    if (heading := _find_heading(lines, "Review")) is None:
+        return
+    for i in range(heading + 1, len(lines)):
+        if _HEADING.match(lines[i]):
+            return
+        if (m := _FIELD.match(lines[i])) and m["key"] == "verdict":
+            lines[i] = f"verdict:  # {why}{m['eol']}"
+            _write_atomic(path, "\n".join(lines).encode())
+            return
 
 
 def _format(value: object) -> str | None:
