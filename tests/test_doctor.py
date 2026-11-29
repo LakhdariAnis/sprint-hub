@@ -216,7 +216,7 @@ def test_shared_workspace_warns_once(vault: Path, monkeypatch: pytest.MonkeyPatc
 def sync(vault: Path, folders: dict, devices: dict | None = None) -> list[tuple[bool, str]]:
     """`_syncthing` with a fake Syncthing: its config is a dict, not a REST call."""
     info = {"me": "ME", "devices": {"ME": "laptop", **(devices or {})}, "folders": folders}
-    return doctor._syncthing(vault, lambda: info, "/usr/bin/syncthing", **kw)
+    return doctor._syncthing(vault, lambda: info, "/usr/bin/syncthing")
 
 
 def test_syncthing_all_good(vault: Path) -> None:
