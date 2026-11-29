@@ -13,6 +13,7 @@ HELP = """Usage: claude [options] [command] [prompt]
   --model <model>        Model for the current session.
   --session-id <uuid>    Use a specific session ID
   -r, --resume [value]   Resume a conversation
+  --remote-control [name]  Start with Remote Control
 """
 
 
@@ -62,7 +63,7 @@ def test_all_good(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> No
     assert all(line.startswith("✔") for line in out)
     assert "✔ version 9.9.9 (Claude Code)" in out
     assert f"✔ graphify 0.9.120 at {graphify}" in out
-    assert len(out) == 11  # path, version, 3 flags, 3 hooks, theme, graphify, terminal
+    assert len(out) == 12  # path, version, 4 flags, 3 hooks, theme, graphify, terminal
 
 
 def test_missing_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
@@ -209,3 +210,16 @@ def test_shared_workspace_warns_once(vault: Path, monkeypatch: pytest.MonkeyPatc
     assert results[-1] == (True, "warning: workspace 3 is shared by a, b")
     assert [t for _, t in results].count(results[-1][1]) == 1
     assert all(ok for ok, _ in results)  # a warning never fails the doctor
+
+
+def test_remote_control_flag_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    fake_claude(tmp_path, monkeypatch, HELP)
+    doctor.main(settings(tmp_path, install.with_hook({})), THEME)
+    assert "✔ flag --remote-control in claude --help" in capsys.readouterr().out
+
+    (tmp_path / "old").mkdir()
+    fake_claude(tmp_path / "old", monkeypatch, HELP.replace("--remote-control", "--remote"))
+    assert doctor.main(settings(tmp_path, install.with_hook({})), THEME) == 1
+    assert "✘ flag --remote-control missing from claude --help: update claude" in (
+        capsys.readouterr().out
+    )
