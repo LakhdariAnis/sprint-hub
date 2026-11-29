@@ -128,10 +128,11 @@ def test_verdict_conflict_clears_the_verdict(hub: Hub, repo: Path, notifier: Rec
 
 
 def test_verdict_read_by_a_full_reload_still_acts(hub: Hub) -> None:
-    # Syncthing brings project.md and the step file in one batch: project.md reads the whole vault first.
+    # Syncthing brings project.md and the step file in one batch: project.md reloads all first.
     path = hub.vault / "projects" / "demo" / "steps" / "103.md"
     text = path.read_text()
-    path.write_text(text.replace("verdict:\ncomment:\n", "verdict: changes\ncomment: from the phone\n"))
+    review = "verdict: changes\ncomment: from the phone\n"
+    path.write_text(text.replace("verdict:\ncomment:\n", review))
     asyncio.run(hub.reload(hub.vault / "projects" / "demo" / "project.md"))
     asyncio.run(hub.reload(path))  # finds nothing new in the file
     assert hub.entry("demo", "103").step.state == State.changes == _load_step(path).state
