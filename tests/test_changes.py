@@ -37,7 +37,7 @@ def test_changes_api(vault: Path, hub: Hub) -> None:
     client = TestClient(create_app(hub))
     response = client.post("/steps/demo/103/changes", json={"comment": "Rename the list"})
     assert response.status_code == 200
-    assert response.json()["review"] == {"verdict": "changes", "comment": "Rename the list"}
+    assert response.json()["review"] == {"verdict": "changes", "comment": "Rename the list", "hours": None}
     assert _load_step(vault / STEP_103).state == State.changes
     again = client.post("/steps/demo/103/changes", json={"comment": "again"})
     assert again.status_code == 409
