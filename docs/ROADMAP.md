@@ -118,6 +118,15 @@ Screenshots on the phone (Anis, 2026-11-29, to plan, no step yet): the agent tak
 them in the vault, so Syncthing brings them to Obsidian on the phone. Open: what is shot (the web page it builds, the
 whole screen, the terminal), with which tool (`grim`, Playwright), and whether ntfy attaches one. After step 706.
 
+**Sprint 6.5, inside 0.5.0 (Anis, 2026-11-25; Sprint 7 paused after 701, resumes at 702):** a code graph and an
+explainer per project. Chat on the full screen in a reading font (651, 652). graphify builds a code-only graph (free)
+for each project that turns it on (654–656). Claude uses the graph in chats and the nodes it names light up (657, 659).
+The Graph pane, and the chat + graph split view (658a, 658b). The Explainer tab: one scroll page, 9 fixed sections,
+stages by project type, a weak-spots block from the graph, refresh with its cost shown first (660–662).
+e2e and the check pass (663a, 663b). Docs go into the graph only when Anis asks in a chat.
+**Rule 2 exception:** graphify is a 5th new tool in 0.5.0 (rule 2 says max two). It has its own ADR,
+`docs/decisions/0004-graphify.md`; the phone tools above are ADRs 0002 and 0003 (704). If ADR 0004 can't justify it, cut the feature.
+
 ### 0.6.0 — Focus (Sprints 8–10)
 Added 2026-11-29 (Anis), ahead of 1.0.0. Anis runs steps in bulk, then checks; plans one or two days ahead, before
 sleep; ping-pongs between two thinking projects while a vibe project runs alone. Design: canvas "Hub Week + Internship".
