@@ -18,7 +18,7 @@
     const r = nav.route
     return r && (r.name === 'step' || (r.name === 'review' && r.id)) ? steps[key(r.project!, r.id!)] : undefined
   })
-  const all = $derived(items(Object.values(steps), lists.projects ?? [], current))
+  const all = $derived(items(Object.values(steps), lists.projects ?? [], current, nav.route?.name === 'project' ? nav.route.project : undefined))
   const found = $derived(search(all, q))
   const rows = $derived(found.slice(0, MAX))
 
