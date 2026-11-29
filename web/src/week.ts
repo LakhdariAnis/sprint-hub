@@ -6,6 +6,8 @@ export type Eta = {
   factor: number; factor_sprints: number; factor_from: 'project' | 'track' | 'none'
   week: string | null; sunday: string | null
   flags: { sprint: number; kind: 'overdue' | 'wrong_week'; text: string }[]
+  // Each sprint's status in the project's sprint table, by number.
+  status: Record<string, string>
 }
 
 export const loadWeek = (): Promise<Week> => fetch('/week').then((r) => r.json())
@@ -26,3 +28,20 @@ export function factorNote(e: Eta): string {
   const of = `${e.factor_sprints} closed ${e.factor_sprints === 1 ? 'sprint' : 'sprints'}${e.factor_from === 'track' ? ' of the track' : ''}`
   return `${hours(e.raw_hours)} h planned × ${e.factor} (${of})`
 }
+
+// What closing a sprint does (GET) or did (POST); a refusal throws hubd's reason.
+export type Close = {
+  sprint: number; planned: number | null; hours: Record<string, number>; no_time: string[]; own_hours: number | null; actual: number
+  moved: string[]; next: number; next_status: string | null; factor: number; factor_sprints: number; factor_from: 'project' | 'track' | 'none'
+}
+async function closeCall(project: string, n: number, own: number | null, write: boolean): Promise<Close> {
+  const url = `/projects/${encodeURIComponent(project)}/sprints/${n}/close`
+  const r = write
+    ? await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ own_hours: own }) })
+    : await fetch(own === null ? url : `${url}?own_hours=${own}`)
+  const reply = await r.json().catch(() => null)
+  if (!r.ok) throw new Error(typeof reply?.detail === 'string' ? reply.detail : `hubd answered ${r.status}`)
+  return reply
+}
+export const previewClose = (project: string, n: number, own: number | null) => closeCall(project, n, own, false)
+export const closeSprint = (project: string, n: number, own: number | null) => closeCall(project, n, own, true)
