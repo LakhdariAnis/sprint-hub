@@ -109,18 +109,42 @@ there (613a), the hub shows the number and `w` jumps to it (613b).
 Close a sprint at week end (moved from 0.3.0 on 2026-11-01): move unfinished steps to the next sprint, ask for actual hours.
 
 Review and approve from the phone without building an app:
-Syncthing + Obsidian approve flow, phone push (ntfy over Tailscale), `--remote-control` on runs.
+Syncthing + Obsidian approve flow, `--remote-control` on runs.
 Each of these new tools needs its ADR first. If one ADR can't justify its tool, cut that feature.
+Phone push (ntfy over Tailscale, steps 707–709) parked on 2026-11-29 (Anis): 707 waited for ADR 0003's Decision,
+and 0.6.0 helps more every day. 0.5.0 ships with 701–706 plus the check pass (710a, 710b).
 
 Screenshots on the phone (Anis, 2026-11-29, to plan, no step yet): the agent takes screenshots during a run and saves
 them in the vault, so Syncthing brings them to Obsidian on the phone. Open: what is shot (the web page it builds, the
 whole screen, the terminal), with which tool (`grim`, Playwright), and whether ntfy attaches one. After step 706.
 
-### 1.0.0 — Insight (Sprints 8–10)
-`needs:` dependencies, create a step from the app, diff view, time and tokens per step, chat history, daily log.
-Sprint 10 (added 2026-10-19): the Chats and Planning chat screens from the mockups (New chat moved to 0.4.0).
+### 0.6.0 — Focus (Sprints 8–10)
+Added 2026-11-29 (Anis), ahead of 1.0.0. Anis runs steps in bulk, then checks; plans one or two days ahead, before
+sleep; ping-pongs between two thinking projects while a vibe project runs alone. Design: canvas "Hub Week + Internship".
+No new tool.
+- **Sprint 8, sprint review.** Every step of a sprint goes onto one `sprint/<n>` branch from the project's base; a
+  finished step merges into it by itself, so the next step starts from all earlier work. One review per sprint: the
+  whole diff (diff view, moved from 1.0.0) with a tab per step, each step's report, checklist and hours; request changes
+  on one step reruns only that one. Work projects get a client report (md, PDF on request) Anis edits before approve.
+  Approve sprint merges into base, pushes only where `project.md` says `push: true` and after a confirm, then closes the
+  sprint (701).
+- **Sprint 9, day flow.** Tomorrow replaces Today: switch on the projects of tomorrow (and the day and night shifts),
+  give each a number of steps; the hub takes the next steps of each sprint in order. Thinking projects get lanes A and
+  B, the vibe project V, mails @; a 3rd thinking project warns. Now shows which lane waits for Anis, which runs, and V's
+  queue that starts its next step alone. Steps are the unit, not hours: agent minutes per step are already recorded
+  (median 13 min over 218 runs on 2026-11-29); Anis's own time is one tap per project in the before-sleep strip.
+  Replaces 1.0.0's daily log and time per step.
+- **Sprint 10, internship project.** The internship folder as a hub project with tabs: Mails (folders To check, To
+  send, Sent, Replies; approve copies the `send_mail.py --send` command, the hub never sends), Applications (forms and
+  portals), Leads (fit × chance), Search runs. A daily "check replies" step reads Gmail through Claude's connector and
+  suggests status changes that Anis confirms; no mail password in hubd.
+
+### 1.0.0 — Insight (Sprints 11–13)
+`needs:` dependencies, create a step from the app, tokens per step, chat history.
+Sprint 13 (added 2026-10-19): the Chats and Planning chat screens from the mockups (New chat moved to 0.4.0).
 Tokens and chats read the undocumented Claude logs through `UsageSource` (rule 4).
 
 ### Parked (not planned)
-Phone app from IDC, Agent screen (skills, usage, setup), stats, weekly summary, `.ics` feed, skill health.
+Phone app from IDC, Agent screen (skills, usage, setup), stats, weekly summary, `.ics` feed, skill health,
+phone push over ntfy + Tailscale (707–709, ADR 0003).
 Unpark only with an ADR, and only after the internship applications are sent.
