@@ -129,3 +129,24 @@ test('Ask Claude about it puts the question in the message box', async ({ page }
   await page.getByRole('button', { name: 'Ask Claude about it' }).click()
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^Explain list_items\(\)/)
 })
+
+// Step 663a: half of a 1920 screen.
+test('half screen 960x1080: chat and graph side by side, the box and the map usable, no page scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 1080 })
+  await pickProject(page, 'demo')
+  await page.keyboard.press('g')
+  const graph = page.getByRole('region', { name: 'Code graph' })
+  await expect(graph.locator('canvas')).toHaveAttribute('data-top-at', /^\d+,\d+$/)
+  const box = page.getByRole('textbox', { name: 'Message' })
+  await expect(box).toBeInViewport({ ratio: 1 })
+  await expect(graph.getByLabel('Find in graph')).toBeInViewport({ ratio: 1 })
+  const g = (await graph.boundingBox())!
+  expect(g.width).toBeGreaterThan(250)
+  expect(g.x + g.width).toBeLessThanOrEqual(960)
+  expect((await box.boundingBox())!.x + (await box.boundingBox())!.width).toBeLessThanOrEqual(g.x + 1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(960)
+  await box.fill('graph where are the items')
+  await box.press('Enter')
+  await expect(page.locator('.cost')).toHaveCount(1)
+  await expect(page.locator('.ai').last()).toBeInViewport()
+})

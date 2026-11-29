@@ -14,6 +14,8 @@ from watchfiles import awatch
 from hubd import close, focus, importer, init, weeks
 from hubd.close import Closed
 from hubd.context import Context, build, graph_block
+from hubd.explainer import FILE as EXPLAINER_FILE
+from hubd.explainer import refresh_weakspots, weakspots
 from hubd.graph import Built, FakeGraph, GraphSource
 from hubd.importer import git
 from hubd.model import Deadline, Review, Run, State, Step, TaskState, one_line
@@ -40,6 +42,7 @@ from hubd.vault import (
     save_sprint,
     save_step,
     save_time,
+    save_type,
     save_workspace,
     step_tasks,
     tick_task,
@@ -150,6 +153,15 @@ class Hub:
             await asyncio.to_thread(save_archived, path, archived)
             self._reload_all()
 
+    async def set_type(self, project: str, kind: str) -> None:
+        """Write the project's type (what its explainer's stages follow) to its project.md."""
+        if project not in self.index.projects:
+            raise NotFound(f"no project {project}")
+        path = self.vault / "projects" / project / "project.md"
+        async with self.lock:
+            await asyncio.to_thread(save_type, path, kind)
+            self._reload_all()
+
     async def set_graph(self, project: str, on: bool) -> None:
         """Turn the project's code graph on (a first build starts now) or off."""
         if project not in self.index.projects:
@@ -189,11 +201,23 @@ class Hub:
                 else:
                     at = datetime.now(UTC).isoformat(timespec="seconds")
                     self._graph_status(project, {"state": "built", "nodes": built.nodes, "at": at})
+                    with suppress(
+                        OSError, ValueError
+                    ):  # the page is Claude's: a build never fails on it
+                        if await asyncio.to_thread(self.weakspots, project):
+                            self.emit({"type": "explainer_weakspots", "project": project})
                 settings = self.index.projects.get(project)
                 if project not in self.again or not (settings and settings.graph):
                     return
         finally:
             del self.builds[project]
+
+    def weakspots(self, project: str) -> bool:
+        """Put the graph's weak spots in explainer.md, no Claude call. True: the file changed."""
+        path = self.vault / "projects" / project / EXPLAINER_FILE
+        if not path.is_file() or (graph := self.graph.load(project)) is None:
+            return False
+        return refresh_weakspots(path, weakspots(graph, self.graph.report(project)))
 
     def _graph_status(self, project: str, status: dict) -> None:
         self.graphs[project] = status

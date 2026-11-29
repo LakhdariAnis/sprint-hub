@@ -5,12 +5,17 @@ import json
 import re
 import uuid
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import frontmatter
+import yaml
+
 from hubd import permits
+from hubd.graph import Graph, report_facts
 from hubd.importer import git
 from hubd.runners.chat import ChatEvent, ChatRunner
 from hubd.states import InvalidTransition
@@ -45,6 +50,9 @@ HEAD = "Write the explainer of project"  # FakeChat knows the explainer turn by 
 FILE = "explainer.md"  # next to `project.md`
 # The fenced blocks the Explainer tab draws, and the `|` cells of each line.
 BLOCKS = {"stages": 5, "kpis": 2, "bars": 2}
+WEAK = "weakspots-graph"  # the fenced block hubd keeps in the Weak spots section
+HUB = 15  # a node with more links than this is a weak spot
+KEEP = 5  # writes `history:` remembers
 WAIT = 20 * 60  # seconds the turn may take, then it is stopped and fails
 TYPE_LINE = "type: "  # the first line of the answer when project.md has no `type:`
 
@@ -94,7 +102,8 @@ def prompt(name: str, kind: str | None) -> str:
             "Every number comes from the README or the code: never invent, round or guess one; "
             "leave a number out when you cannot find it. File, function and command names go in "
             "inline code, e.g. `split.py` or `main()`. Weak spots: what is missing, fragile or "
-            "untested, from the code. How to run: the real commands from the README.",
+            "untested, from the code; hubd adds hubs, import cycles and unread files from the "
+            "graph itself, so leave those out. How to run: the real commands from the README.",
         ]
     )
 
@@ -127,6 +136,69 @@ def problems(text: str) -> list[str]:
     return out
 
 
+def weakspots(graph: Graph, report: str) -> str:
+    """The graph's weak spots as markdown bullets: busy nodes, import cycles, unread files."""
+    cycles, unread = report_facts(report)
+    code = (n for n in graph.nodes if n.file and n.label != Path(n.file).name)
+    lines = [
+        f"- `{n.label}` in `{n.file}` has {n.degree} links: a change there reaches a lot."
+        for n in sorted(code, key=lambda n: -n.degree)
+        if n.degree > HUB
+    ]
+    lines += [f"- Import cycle: {' → '.join(f'`{f}`' for f in c)}." for c in cycles]
+    if unread["count"]:
+        top = ", ".join(f"`{f}`" for f in unread["top"])
+        lines.append(
+            f"- {unread['count']} files the graph could not read" + (f": {top}." if top else ".")
+        )
+    return "\n".join(
+        lines or [f"- No node with more than {HUB} links, no import cycle, no unread file."]
+    )
+
+
+def set_weakspots(text: str, body: str) -> str:
+    """`text` with the body of its ```weakspots-graph block replaced; every other byte stays.
+
+    The block lives in the Weak spots section: it is added at the end of it when missing.
+    No such section: the text comes back as it is.
+    """
+    lines = text.split("\n")
+    eol = "\r" if lines[0].endswith("\r") else ""
+    fenced, start, end = False, None, len(lines)
+    for i, line in enumerate(lines):
+        if re.match(r"\s*```", line):
+            fenced = not fenced
+        elif not fenced and line.startswith("## "):
+            if start is not None:
+                end = i
+                break
+            if line.rstrip() == "## " + SECTIONS[6]:
+                start = i
+    if start is None:
+        return text
+    opened = next((i for i in range(start, end) if re.fullmatch(rf"```{WEAK}\s*", lines[i])), None)
+    new = [f"{b}{eol}" for b in body.split("\n")]
+    if opened is not None:
+        close = next((i for i in range(opened + 1, end) if re.fullmatch(r"```\s*", lines[i])), None)
+        if close is not None:
+            return "\n".join([*lines[: opened + 1], *new, *lines[close:]])
+    last = end
+    while last > start + 1 and not lines[last - 1].strip():
+        last -= 1
+    block = [eol, f"```{WEAK}{eol}", *new, f"```{eol}"]
+    return "\n".join([*lines[:last], *block, *lines[last:]])
+
+
+def refresh_weakspots(path: Path, body: str) -> bool:
+    """Put `body` in the weak-spots block of the file; False when nothing had to change."""
+    old = path.read_bytes().decode()
+    new = set_weakspots(old, body)
+    if new == old:
+        return False
+    _write_atomic(path, new.encode())
+    return True
+
+
 @dataclass
 class Page:
     kind: str | None  # the project's type, or the one Claude picked
@@ -150,7 +222,10 @@ def write(
     # A commit of only digits would read back as a number: quoted.
     sha = json.dumps(commit) if commit else None
     meta = {"written": written, "commit": sha, "model": model, "type": p.kind, "cost": cost}
+    path = folder / FILE
+    past = [*_history(path), {"date": written, "commit": commit, "cost": cost}][-KEEP:]
     head = ["---", *(f"{k}: {'' if v is None else v}" for k, v in meta.items())]
+    head += ["history:", *(f"  - {json.dumps(h)}" for h in past)]  # JSON is YAML
     if p.guessed:
         head.append("guessed: true")
     head.append("---")
@@ -159,9 +234,17 @@ def write(
             f"> Type guessed by Claude: {p.kind or 'none fits'}. Set `type:` in "
             "project.md to change it.\n"
         )
-    path = folder / FILE
     _write_atomic(path, ("\n".join(head) + "\n" + p.body.rstrip() + "\n").encode())
     return path
+
+
+def _history(path: Path) -> list[dict]:
+    """The `history:` of the file on disk: [] when there is none or it does not read."""
+    try:
+        past = frontmatter.load(path).get("history")
+    except (OSError, ValueError, yaml.YAMLError):
+        return []
+    return [h for h in past if isinstance(h, dict)] if isinstance(past, list) else []
 
 
 @dataclass
@@ -177,7 +260,13 @@ class _Job:
 class Explainers:
     """One headless Claude turn per explainer, one at a time per project. Events: `emit`."""
 
-    def __init__(self, chat: Callable[[ChatEvent], ChatRunner], emit: Callable[[dict], None]):
+    def __init__(
+        self,
+        chat: Callable[[ChatEvent], ChatRunner],
+        emit: Callable[[dict], None],
+        written: Callable[[str], object] | None = None,  # after each write: the project's name
+    ):
+        self.written = written
         self.runner = chat(self.on_event)
         self.runner.ask = self.ask
         self.emit = emit
@@ -233,6 +322,9 @@ class Explainers:
             path = await asyncio.to_thread(
                 write, folder, p, written, commit or None, job.end.get("model"), cost
             )
+            if self.written:  # the graph's weak spots go in before the page is read
+                with suppress(OSError, ValueError):
+                    await asyncio.to_thread(self.written, job.project)
             self.emit(
                 {
                     "type": "explainer_done",

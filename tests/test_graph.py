@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from hubd.graph import Built, FakeGraph, GraphError, GraphifyGraph, parse, read
+from hubd.graph import FAKE_GROUPS, Built, FakeGraph, GraphError, GraphifyGraph, parse, read
 
 FIXTURE = Path(__file__).parent / "fixtures" / "graphify" / "graph.json"
 RAW = json.loads(FIXTURE.read_text())
@@ -164,20 +164,24 @@ def test_fake_graph_serves_the_demo_project_without_graphify(
     monkeypatch.setenv("PATH", str(tmp_path))
     source = FakeGraph()
     graph = source.load("demo")
-    assert graph is not None and graph.groups == {0: "api", 1: "ui", 2: "store"}
+    assert graph is not None and graph.groups == FAKE_GROUPS
     assert source.build("~/demo-repo") == Built(len(graph.nodes), len(graph.links))
     load = next(n for n in graph.nodes if n.id == "src_store_load")
-    assert (load.file, load.line, load.degree) == ("src/store.py", 4, 2)
+    assert (load.file, load.line, load.degree) == ("src/store.py", 4, 3)
     assert dict(source.affected("demo", "src_store_load")) == {
         "src_api_list_items": "calls",
         "src_store": "contains",
         "src_api_serve": "calls",
         "src_ui_draw_list": "calls",
         "src_api": "contains",
+        "src_data_read_csv": "calls",
+        "src_data": "contains",
+        "src_data_clean": "calls",
     }
     assert source.affected("demo", "src_store_load", depth=1) == [
         ("src_store", "contains"),
         ("src_api_list_items", "calls"),
+        ("src_data_read_csv", "calls"),
     ]
     assert source.path("demo", "src_ui_sort_items", "src_store_load") == [
         "src_ui_sort_items",

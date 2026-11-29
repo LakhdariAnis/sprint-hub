@@ -84,6 +84,7 @@ test('a broken step file counts in the status line, lists with file, line and fi
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.goto('/#/today') // on Project `e` is the Explainer tab
     await page.keyboard.press('e') // the key opens it too
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.keyboard.press('Escape')

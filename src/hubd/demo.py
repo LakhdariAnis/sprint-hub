@@ -11,9 +11,11 @@ from fastapi import FastAPI
 
 from hubd.api import create_app
 from hubd.daemon import Hub
+from hubd.explainer import page, refresh_weakspots, weakspots, write
+from hubd.graph import FAKE_REPORT, FakeGraph
 from hubd.notify import Click, NullNotifier
-from hubd.runners.fake import FakeRunner
-from hubd.vault import save_graph
+from hubd.runners.fake import EXPLAINER, FakeRunner
+from hubd.vault import save_graph, save_type
 from hubd.weeks import week_of
 
 # shortcut: the demo data is the test fixture, so it only runs from a source checkout.
@@ -74,6 +76,7 @@ def demo_vault() -> Path:
     shutil.copytree(FIXTURE, vault, dirs_exist_ok=True)
     shutil.rmtree(vault / "projects" / "broken")
     save_graph(vault / "projects" / "demo" / "project.md", True)  # its graph is FakeGraph's
+    save_type(vault / "projects" / "demo" / "project.md", "ml")
     for name, text in EXTRA.items():
         path = vault / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -101,7 +104,19 @@ def demo_vault() -> Path:
             git(cwd, "add", ".")
             git(cwd, "commit", "-q", "-m", f"step {step_id}")
             git(cwd, "checkout", "-q", "main")
+    demo_explainer(vault)
     return vault
+
+
+def demo_explainer(vault: Path) -> None:
+    """FakeChat's page as `demo`'s explainer.md, written from HEAD, so the tab reads at start."""
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=vault / "demo-repo", capture_output=True, text=True
+    ).stdout.strip()
+    path = write(
+        vault / "projects" / "demo", page(EXPLAINER, "ml"), "2026-11-25", head, "sonnet", 0.18
+    )
+    refresh_weakspots(path, weakspots(FakeGraph().graph, FAKE_REPORT))
 
 
 def demo_deadlines(today: date) -> str:

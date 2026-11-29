@@ -70,6 +70,7 @@ def test_patch_sets_and_clears_the_workspace(vault: Path, hub: Hub) -> None:
         "account": "claude",
         "archived": False,
         "graph": False,
+        "type": None,
     }
     assert "workspace: 4" in path.read_text()
     assert client.patch("/projects/demo", json={"workspace": 5}).json()["workspace"] == 5
@@ -87,6 +88,7 @@ def test_patch_sets_the_account_and_keeps_the_workspace(vault: Path, hub: Hub) -
         "account": "personal",
         "archived": False,
         "graph": False,
+        "type": None,
     }
     assert "account: personal" in path.read_text()
     assert client.patch("/projects/demo", json={"account": "claude"}).json()["account"] == "claude"

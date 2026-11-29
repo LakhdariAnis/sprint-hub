@@ -72,12 +72,12 @@ const go: Handlers = {
   r: () => (location.hash = '#/review'),
   q: () => (location.hash = '#/questions'),
 }
-// Plain digits, `b` and `e`: 1–5 tabs, 6–9 the OPEN steps and chats, b the icon rail, e the broken-files list. Ctrl+1–5 (app window only, see below) = the tabs too.
+// Plain digits, `b` and `e`: 1–5 tabs, 6–9 the OPEN steps and chats, b the icon rail, e the broken-files list (a screen with its own `e`, the Project page's Explainer tab, takes it). Ctrl+1–5 (app window only, see below) = the tabs too.
 const openRow = (n: number) => {
   const row = rows()[n]
   if (row) location.hash = hashOf(row)
 }
-const plain: Handlers = { '/': openPalette, '1': go.p, '2': go.t, '3': go.r, '4': go.q, '5': go.s, b: toggleRail, e: () => (keys.errors = true) }
+const plain: Handlers = { '/': openPalette, '1': go.p, '2': go.t, '3': go.r, '4': go.q, '5': go.s, b: toggleRail, e: () => (current.e ? current.e() : (keys.errors = true)) }
 for (const n of [6, 7, 8, 9]) plain[n] = () => openRow(n - 6)
 // A normal Chrome tab keeps Ctrl+1…9 for its own tabs; the `--app` window (bin/sprint-hub-app) has none, so the page gets them.
 const ctrl: Handlers = { '1': go.p, '2': go.t, '3': go.r, '4': go.q, '5': go.s }

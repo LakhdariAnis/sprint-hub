@@ -144,7 +144,7 @@ def test_demo_closes_a_sprint() -> None:
 def test_demo_serves_its_graph_from_fakegraph() -> None:
     with TestClient(demo_app()) as client:
         base = "/projects/demo/graph"
-        assert len(client.get(base).json()["nodes"]) == 10
+        assert len(client.get(base).json()["nodes"]) == 40
         assert client.get(f"{base}/affected?node=src_store_load").json()["affected"]
         assert client.get(f"{base}/path?from=src_ui&to=src_store").json()["path"]
         assert client.get(f"{base}/report").json()["god_nodes"]

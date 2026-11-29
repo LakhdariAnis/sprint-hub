@@ -56,7 +56,7 @@ test('a chip opens the split and lights the node with its links, other code stay
   await expect(ai.locator('.node', { hasText: 'draw_list()' })).toHaveCount(1) // a label in the graph is a chip too
   await expect(map(page)).toHaveCount(0)
   await ai.locator('.node', { hasText: 'list_items()' }).click()
-  await expect(banner(page)).toHaveText(/list_items\(\) and its links · 5 nodes/)
+  await expect(banner(page)).toHaveText(/list_items\(\) and its links · 6 nodes/)
   await banner(page).getByRole('button', { name: 'Show all' }).click()
   await expect(banner(page)).toHaveCount(0)
   await ai.locator('.node', { hasText: 'src/ui.py' }).focus()
