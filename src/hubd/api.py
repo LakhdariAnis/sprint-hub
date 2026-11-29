@@ -16,7 +16,7 @@ from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, Valid
 
 from hubd import doctor, reminders, service, windows
 from hubd.chats import Chats, Full
-from hubd.daemon import Hub, MergeConflict, NotFound, spec_text, step_json
+from hubd.daemon import Hub, MergeConflict, NotFound, remote_control, spec_text, step_json
 from hubd.explainer import Explainers
 from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
 from hubd.importer import git
@@ -331,6 +331,7 @@ def create_app(
             "path": str(entry.path),
             "command_model": hub.command_model(entry),
             "base": hub.index.projects[project].base,
+            "remote_control": remote_control(hub.index.projects[project], entry.step),
         }
 
     @app.get("/steps/{project}/{step_id}/diffstat")

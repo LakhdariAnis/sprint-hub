@@ -16,7 +16,7 @@ from hubd.close import Closed
 from hubd.context import Context, build, graph_block
 from hubd.graph import Built, FakeGraph, GraphSource
 from hubd.importer import git
-from hubd.model import Deadline, Review, Run, State, Step, TaskState, one_line
+from hubd.model import Deadline, Project, Review, Run, State, Step, TaskState, one_line
 from hubd.notify import Click, Notifier
 from hubd.runners.base import AgentRunner, RunEnded
 from hubd.states import Actor, Event, InvalidTransition, transition
@@ -79,6 +79,13 @@ def step_json(entry: StepEntry) -> dict:
     }
 
 
+def remote_control(project: Project, step: Step) -> str:
+    """`on`, `off (project)` or `off (step)`: the step's own `remote_control:` wins."""
+    if step.remote_control is not None:
+        return "on" if step.remote_control else "off (step)"
+    return "on" if project.remote_control else "off (project)"
+
+
 def spec_text(entry: StepEntry) -> str | None:
     """The repo spec of a step; None when it has none, or it was removed from the repo."""
     return entry.spec.read_text() if entry.spec and entry.spec.is_file() else None
@@ -101,6 +108,7 @@ class Hub:
         self.notifier = notifier
         self.clock = time.monotonic  # tests move it
         self.waited: dict[tuple[str, str], float] = {}  # (session, kind) -> last popup
+        self.rc_warned = False  # the "no --remote-control" popup is sent once
         self.lock = asyncio.Lock()
         self.graph = graph or FakeGraph()  # `hubd serve` passes GraphifyGraph
         self.graphs: dict[str, dict] = {}  # project -> its graph's status, for its page
@@ -594,9 +602,12 @@ class Hub:
             entry.run_gone = False
             workspace = self.index.projects[project].workspace
             account = self.index.projects[project].account
+            remote = await self._remote(project, new)
             try:
                 if resume:
-                    await self.runner.resume(new, session, repo, comment, workspace, account)
+                    await self.runner.resume(
+                        new, session, repo, comment, workspace, account, remote
+                    )
                 else:
                     # The command file gets the comment as its arguments (`ARGUMENTS: ...`).
                     prompt = f"/sprint-{step_id} Changes requested on the earlier run: {comment}"
@@ -608,6 +619,7 @@ class Hub:
                         prompt if comment else f"/sprint-{step_id}",
                         workspace,
                         account,
+                        remote,
                     )
             except BaseException:
                 _write_atomic(entry.path, before)  # no run started: the file says so too
@@ -615,6 +627,21 @@ class Hub:
                 raise
             self.emit({"type": "step", **step_json(entry)})
             return new
+
+    async def _remote(self, project: str, step: Step) -> str | None:
+        """The phone name of a run, None when Remote Control is off or this `claude` lacks it."""
+        if remote_control(self.index.projects[project], step) != "on":
+            return None
+        if await asyncio.to_thread(self.runner.has_remote_control):
+            self.rc_warned = False
+            return f"{project} {step.step}"
+        if not self.rc_warned:  # once, until the flag is back: never fail the run
+            self.rc_warned = True
+            self.notifier.notify(
+                "Remote Control off",
+                f"{project} {step.step}: this claude has no --remote-control, update it",
+            )
+        return None
 
     def _run_repo(self, project: str) -> Path:
         repo = self.repo(project)
@@ -679,6 +706,7 @@ class Hub:
                     "",
                     self.index.projects[project].workspace,
                     self.index.projects[project].account,
+                    await self._remote(project, new),
                 )
             except BaseException:
                 _write_atomic(entry.path, before)  # no terminal: the file says so too

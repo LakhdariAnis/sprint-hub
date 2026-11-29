@@ -17,8 +17,15 @@ from hubd.states import InvalidTransition
 MODEL = "--model"  # model alias or full name
 SESSION_ID = "--session-id"  # must be a valid UUID
 RESUME = "--resume"  # session ID or name
+# `--remote-control [name]` is in the same page (checked 2026-11-29), and in
+# https://code.claude.com/docs/en/remote-control. The name is one argument.
+REMOTE_CONTROL = "--remote-control"
 HYPRCTL_WAIT = 5  # seconds hyprctl gets to answer
 GRACE = 0.3  # seconds a terminal gets to fail on bad arguments, before the start counts as launched
+
+
+def _remote(name: str | None) -> list[str]:
+    return [REMOTE_CONTROL, name] if name else []
 
 
 class ClaudeCodeRunner:
@@ -42,6 +49,16 @@ class ClaudeCodeRunner:
         # The personal login keeps its own settings.json: the hook must be there too.
         settings = session.PERSONAL / "settings.json" if account == "personal" else self.settings
         return install.hook_problem(settings)
+
+    def has_remote_control(self) -> bool:
+        """Does this `claude` list the flag? An older one would exit on it."""
+        try:
+            out = subprocess.run(
+                ["claude", "--help"], capture_output=True, text=True, timeout=HYPRCTL_WAIT
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return REMOTE_CONTROL in out.split()
 
     def running(self, session_id: str) -> bool:
         # `--session-id` or `--resume` holds it: on the argv of `claude` and of its terminal.
@@ -94,8 +111,10 @@ class ClaudeCodeRunner:
         prompt: str,
         workspace: int | None = None,
         account: str = "claude",
+        remote: str | None = None,
     ) -> None:
-        args = [MODEL, model, SESSION_ID, session_id, prompt]
+        # `remote`: the name the phone lists; before the prompt, so it is not read as one.
+        args = [MODEL, model, SESSION_ID, session_id, *_remote(remote), prompt]
         await self._launch(step, cwd, args, workspace, account)
 
     async def resume(
@@ -106,9 +125,10 @@ class ClaudeCodeRunner:
         prompt: str,
         workspace: int | None = None,
         account: str = "claude",
+        remote: str | None = None,
     ) -> None:
         # No prompt (a reopen): the chat opens as it was left, waiting for Anis.
-        args = [RESUME, session_id, *([prompt] if prompt else [])]
+        args = [RESUME, session_id, *_remote(remote), *([prompt] if prompt else [])]
         await self._launch(step, cwd, args, workspace, account)
 
     async def _launch(
