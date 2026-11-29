@@ -42,6 +42,7 @@ from hubd.vault import (
     save_time,
     save_workspace,
     step_tasks,
+    synced,
     tick_task,
     worktrees,
 )
@@ -228,6 +229,8 @@ class Hub:
         return sprints | {c for r in repos if (c := r / COMMANDS).is_dir()}
 
     def _watchable(self, _: object, path: str) -> bool:
+        if not synced(Path(path)):
+            return False
         return path.endswith(".md") or Path(path) == self.projects_file  # `.md` skips `.tmp` too
 
     async def watch(self, stop: asyncio.Event) -> None:
