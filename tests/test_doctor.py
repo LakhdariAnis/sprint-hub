@@ -59,6 +59,7 @@ def test_all_good(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> No
     assert doctor.main(path, THEME) == 0
     out = capsys.readouterr().out.splitlines()
     assert out.pop() == "ℹ hubd service: not installed"  # info line, never a failure
+    assert out.pop().startswith("⚠ warning: syncthing not on PATH")  # no syncthing: a hint
     assert all(line.startswith("✔") for line in out)
     assert "✔ version 9.9.9 (Claude Code)" in out
     assert f"✔ graphify 0.9.120 at {graphify}" in out
@@ -84,6 +85,7 @@ def test_no_claude_and_no_hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
         f"✘ theme {tmp_path / 'colors.toml'} not found: the app uses its default colours",
         "⚠ warning: graphify not on PATH: project graphs cannot be built",
         "✘ terminal claude not on PATH",
+        "⚠ warning: syncthing not on PATH: the vault is not synced (docs/phone.md)",
         "ℹ hubd service: not installed",
     ]
 
@@ -209,3 +211,56 @@ def test_shared_workspace_warns_once(vault: Path, monkeypatch: pytest.MonkeyPatc
     assert results[-1] == (True, "warning: workspace 3 is shared by a, b")
     assert [t for _, t in results].count(results[-1][1]) == 1
     assert all(ok for ok, _ in results)  # a warning never fails the doctor
+
+
+def sync(vault: Path, folders: dict, devices: dict | None = None) -> list[tuple[bool, str]]:
+    """`_syncthing` with a fake Syncthing: its config is a dict, not a REST call."""
+    info = {"me": "ME", "devices": {"ME": "laptop", **(devices or {})}, "folders": folders}
+    return doctor._syncthing(vault, lambda: info, "/usr/bin/syncthing", **kw)
+
+
+def test_syncthing_all_good(vault: Path) -> None:
+    (vault / ".stignore").write_text("x\n")
+    rows = sync(vault, {str(vault): ["ME", "PHONE123456"]}, {"PHONE123456": "pixel"})
+    assert rows == [
+        (True, "syncthing at /usr/bin/syncthing, running"),
+        (True, "shared with pixel (PHONE12)"),
+        (True, f".stignore at {vault / '.stignore'}"),
+    ]
+
+
+def test_syncthing_not_running(vault: Path) -> None:
+    def down() -> dict:
+        raise doctor.syncthing.Unreachable("refused")
+
+    [(ok, text)] = doctor._syncthing(vault, down, "/usr/bin/syncthing")
+    assert not ok and "not running: systemctl --user enable --now syncthing" in text
+
+
+def test_syncthing_folder_not_shared(vault: Path) -> None:
+    (vault / ".stignore").write_text("x\n")
+    rows = sync(vault, {"/elsewhere": ["ME"]})
+    assert rows[1] == (False, f"{vault} is not a Syncthing folder: add it (docs/phone.md)")
+
+
+def test_syncthing_unknown_device_and_no_stignore(vault: Path) -> None:
+    rows = sync(vault, {str(vault): ["ME", "STRANGER99"]})  # in no device list: no name
+    assert rows[1] == (False, "shared with a device with no name (STRANGE)")
+    assert rows[2] == (False, f"no {vault / '.stignore'}: run hubd doctor --fix")
+
+
+def test_doctor_fix_writes_stignore_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, vault: Path, capsys
+) -> None:
+    fake_claude(tmp_path, monkeypatch, HELP)
+    path = settings(tmp_path, install.with_hook({}))
+    doctor.main(path, THEME, fix=True)
+    assert "wrote" in capsys.readouterr().out
+    (vault / ".stignore").write_text("mine\n")
+    doctor.main(path, THEME, fix=True)
+    assert "wrote" not in capsys.readouterr().out
+    assert (vault / ".stignore").read_text() == "mine\n"
+
+
+def test_fix_for_stignore() -> None:
+    assert doctor.fix_for("no x: run hubd doctor --fix") == "uv run hubd doctor --fix"

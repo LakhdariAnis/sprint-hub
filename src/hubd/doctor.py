@@ -1,11 +1,12 @@
 """`hubd doctor`: check the Claude Code setup and theme hubd depends on. One ✔/✘ line per check."""
 
+import os
 import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from hubd import install, service, theme
+from hubd import install, service, syncthing, theme
 from hubd.model import State
 from hubd.runners import claude
 from hubd.settings import load_settings
@@ -108,8 +109,44 @@ def _workspaces(vault: Path) -> list[tuple[bool, str]]:
     return results
 
 
+def _syncthing(
+    vault: Path,
+    fetch: Callable[[], dict] = syncthing.fetch,
+    exe: str | None = None,
+) -> list[tuple[bool, str]]:
+    """Opt-in like graphify: no Syncthing is one hint, not a failure (the demo has none)."""
+    exe = exe or shutil.which("syncthing")
+    if exe is None:
+        return [(True, f"{WARNING} syncthing not on PATH: the vault is not synced (docs/phone.md)")]
+    try:
+        info = fetch()
+    except syncthing.Unreachable:
+        return [(False, "syncthing is not running: systemctl --user enable --now syncthing")]
+    results = [(True, f"syncthing at {exe}, running")]
+    ids = info["folders"].get(os.path.normpath(vault))
+    if ids is None:
+        results.append((False, f"{vault} is not a Syncthing folder: add it (docs/phone.md)"))
+    else:
+        for device in (d for d in ids if d != info["me"]):
+            name = info["devices"].get(device) or ""
+            results.append(
+                (bool(name), f"shared with {name or 'a device with no name'} ({device[:7]})")
+            )
+        if not any(d != info["me"] for d in ids):
+            results.append((True, f"{WARNING} {vault} is shared with no other device"))
+    stignore = vault / ".stignore"
+    results.append(
+        (True, f".stignore at {stignore}")
+        if stignore.is_file()
+        else (False, f"no {stignore}: run hubd doctor --fix")
+    )
+    return results
+
+
 def fix_for(text: str) -> str | None:
     """The command that fixes a failed line, when there is one."""
+    if "run hubd doctor --fix" in text:
+        return "uv run hubd doctor --fix"
     return "uv run hubd install-hook" if "run hubd install-hook" in text else None
 
 
@@ -124,6 +161,7 @@ def report(
         _terminal(vault),
         *_commands(vault),
         *_workspaces(vault),
+        *_syncthing(vault),
     ]
     return [{"ok": ok, "text": text, "fix": None if ok else fix_for(text)} for ok, text in results]
 
@@ -132,7 +170,10 @@ def main(
     settings: Path = install.SETTINGS,
     theme_file: Path = theme.OMARCHY,
     service_state: Callable[[], str] | None = None,
+    fix: bool = False,
 ) -> int:
+    if fix and syncthing.ensure_stignore(vault_path()):
+        print(f"wrote {vault_path() / '.stignore'}")
     results = report(vault_path(), settings, theme_file)
     for r in results:
         mark = "⚠" if r["text"].startswith(WARNING) else "✔" if r["ok"] else "✘"
