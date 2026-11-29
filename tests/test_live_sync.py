@@ -291,3 +291,17 @@ def test_hubd_starts_without_a_vault_and_picks_it_up(tmp_path: Path, notifier: R
     events = asyncio.run(watching(hub, body))
     assert [e["type"] for e in events] == ["reload"]
     assert hub.index.steps == []  # init does not import
+
+
+def test_new_folder_reads_the_vault_again(vault: Path, hub: Hub) -> None:
+    # A file written right after its folder is made can land before the watch on that folder.
+    folder = hub.vault / "projects" / "late"
+    (folder / "steps").mkdir(parents=True)
+    (folder / "project.md").write_text("---\nname: late\n---\n")
+    (folder / "steps" / "1.md").write_text("---\nstep: 1\ntitle: Late\nstate: todo\nby: me\n---\n")
+    assert hub._watchable(None, str(folder))
+    objects = hub.vault / "demo-repo" / ".git" / "objects" / "ab"
+    objects.mkdir(parents=True, exist_ok=True)
+    assert not hub._watchable(None, str(objects))  # every commit makes these
+    asyncio.run(hub.reload(folder))
+    assert hub.entry("late", "1").step.title == "Late"
