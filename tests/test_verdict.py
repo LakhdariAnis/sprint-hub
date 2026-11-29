@@ -106,3 +106,20 @@ def test_verdict_written_twice_acts_once(hub: Hub, repo: Path, notifier: Recorde
     assert git(repo, "rev-parse", "HEAD") == head
     assert hub.entry("demo", "103").step.state == State.approved
     assert notifier.sent == []
+
+
+def test_verdict_conflict_clears_the_verdict(hub: Hub, repo: Path, notifier: Recorder) -> None:
+    (repo / "ui.txt").write_text("other\n")
+    git(repo, "add", "ui.txt")
+    git(repo, "commit", "-q", "-m", "clash")
+    path = write_review(hub, "103", "verdict: approve\ncomment:\n")
+    assert "## Review\nverdict:  # conflict\ncomment:\n" in path.read_text()
+    assert _load_step(path).state == State.done
+    assert _load_step(path).review == Review()
+    assert notifier.sent == [("Merge conflict", "demo 103: ui.txt")]
+    asyncio.run(hub.reload(path))  # hubd's own clear: nothing acts
+    assert notifier.sent == [("Merge conflict", "demo 103: ui.txt")]
+    path.write_text(path.read_text().replace("verdict:  # conflict", "verdict: approve"))
+    asyncio.run(hub.reload(path))  # Anis approves again: a new try
+    assert notifier.sent[-1] == ("Merge conflict", "demo 103: ui.txt")
+    assert len(notifier.sent) == 2

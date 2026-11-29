@@ -349,6 +349,20 @@ def _save_review(lines: list[str], review: Review, eol: str) -> None:
     _set_fields(lines, heading + 1, end, values, eol, raw={"comment"})
 
 
+def clear_verdict(path: Path, why: str) -> None:
+    """Empty the `verdict:` line of `## Review`, with `# why` after it for Anis to see."""
+    lines = path.read_bytes().decode().split("\n")
+    if (heading := _find_heading(lines, "Review")) is None:
+        return
+    for i in range(heading + 1, len(lines)):
+        if _HEADING.match(lines[i]):
+            return
+        if (m := _FIELD.match(lines[i])) and m["key"] == "verdict":
+            lines[i] = f"verdict:  # {why}{m['eol']}"
+            _write_atomic(path, "\n".join(lines).encode())
+            return
+
+
 def _format(value: object) -> str | None:
     """A field value as it is written in the file; None = remove the line."""
     if value is None:

@@ -29,6 +29,7 @@ from hubd.vault import (
     _load_project,
     _load_step,
     _write_atomic,
+    clear_verdict,
     live_file,
     load_deadlines,
     load_vault,
@@ -353,6 +354,9 @@ class Hub:
         except InvalidTransition as exc:
             if not isinstance(exc, MergeConflict):  # approve already told Anis of a conflict
                 self._verdict_ignored(project, step_id, exc.reason)
+            if review.verdict == "approve":  # cleared, so the same verdict written again acts
+                why = "conflict" if isinstance(exc, MergeConflict) else "not approved"
+                await asyncio.to_thread(clear_verdict, entry.path, why)
 
     def _verdict_ignored(self, project: str, step_id: str, why: str) -> None:
         log.warning("%s %s: verdict ignored: %s", project, step_id, why)
