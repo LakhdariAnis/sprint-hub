@@ -6,7 +6,7 @@ export type FileError = { path: string; line: number | null; message: string; le
 
 // Counts come from each project's steps: /projects has none. running = doing, review = done, todo = todo + changes.
 export async function loadProjects(): Promise<Row[]> {
-  const projects: { id: string; name: string; repo: string | null; base: string; model: string | null; workspace: number | null; account: string; archived: boolean; graph: boolean; remoteControl: boolean; type: string | null; graph_status: GraphStatus | null; repo_missing: boolean }[] = await fetch('/projects').then((r) => r.json())
+  const projects: { id: string; name: string; repo: string | null; base: string; model: string | null; workspace: number | null; account: string; archived: boolean; graph: boolean; remote_control: boolean; type: string | null; graph_status: GraphStatus | null; repo_missing: boolean }[] = await fetch('/projects').then((r) => r.json())
   const rows = await Promise.all(
     projects.map(async (p) => {
       const r = await fetch(`/projects/${encodeURIComponent(p.id)}/steps`)
