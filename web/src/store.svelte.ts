@@ -25,6 +25,7 @@ export const accountOf = (project: string) => lists.projects?.find((p) => p.id =
 export const graphOf = (project: string) => lists.projects?.find((p) => p.id === project)?.graph ?? false
 export const typeOf = (project: string) => lists.projects?.find((p) => p.id === project)?.type ?? null
 export const graphStatusOf = (project: string) => lists.projects?.find((p) => p.id === project)?.graphStatus ?? null
+export const remoteControlOf = (project: string) => lists.projects?.find((p) => p.id === project)?.remoteControl ?? true
 export const workspaceOf = (project: string) => lists.projects?.find((p) => p.id === project)?.workspace ?? null
 
 // What each project's explainer turn is doing (660's events): `done` counts finished writes, so the Explainer tab reads the file again.

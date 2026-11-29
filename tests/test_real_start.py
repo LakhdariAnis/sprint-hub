@@ -67,6 +67,8 @@ def spawned(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[list[str]]:
         return Launched()
 
     monkeypatch.setattr(subprocess, "Popen", popen)
+    # `claude --help` would run through the faked Popen: say the flag is there.
+    monkeypatch.setattr(ClaudeCodeRunner, "has_remote_control", lambda _: True)
     return calls
 
 
@@ -99,6 +101,7 @@ def test_good_start_opens_the_terminal(hub: Hub, repo: Path, spawned: list[list[
     [argv] = spawned
     assert argv[:3] == ["term", str(repo), "claude"]
     assert argv[-1] == "/sprint-901"
+    assert argv[-3:-1] == ["--remote-control", "try 901"]  # the name the phone lists
     assert "state: doing" in step_file(hub).read_text()
 
 

@@ -31,6 +31,12 @@ def checks(settings: Path = install.SETTINGS) -> list[tuple[bool, str]]:
     for flag in (claude.MODEL, claude.SESSION_ID, claude.RESUME):
         found = flag in help_text.split()
         results.append((found, f"flag {flag} {'in' if found else 'missing from'} claude --help"))
+    found = claude.REMOTE_CONTROL in help_text.split()
+    results.append(
+        (True, "flag --remote-control in claude --help")
+        if found
+        else (False, "flag --remote-control missing from claude --help: update claude")
+    )
     return [*results, *_hook(settings)]
 
 

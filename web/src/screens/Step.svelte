@@ -8,7 +8,7 @@
   import { nav } from '../nav.svelte'
   import { ago, finishStep, goal, reopenStep, startedOn, startStep, tickTask } from '../steps'
   import { router } from '../route.svelte'
-  import { key, put, steps, workspaceOf } from '../store.svelte'
+  import { key, put, remoteControlOf, steps, workspaceOf } from '../store.svelte'
 
   let { project, id }: { project: string; id: string } = $props()
   let error = $state('')
@@ -82,6 +82,8 @@
     location.hash = '#/today'
   }
   // The vault step wins over its command file; the screen says so when they differ.
+  // The step's own `remote_control:` wins over the project's (same rule as hubd).
+  const rc = $derived(s?.remote_control != null ? (s.remote_control ? 'on' : 'off (step)') : remoteControlOf(project) ? 'on' : 'off (project)')
   const model = $derived(s?.model ?? s?.command_model ?? '–')
   const overridden = $derived(!!s?.model && !!s?.command_model && s.model !== s.command_model)
   const lastRun = $derived(s?.runs.at(-1))
@@ -168,6 +170,7 @@
         <div title={s.branch ?? ''}><span>BRANCH</span>{s.branch ?? '–'}</div>
         <div><span>BY</span>{s.by}</div>
       </div>
+      <div class="last">Remote Control: {rc}</div>
       {#if lastRun}
         <div class="last">{s.runs.length} {s.runs.length === 1 ? 'run' : 'runs'} · last started {lastRun.started?.slice(0, 16).replace('T', ' ')} · {lastRun.model}</div>
         <!-- For the times hubd is down: the same chat by hand, from the repo. -->

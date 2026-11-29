@@ -42,6 +42,8 @@ class Project(BaseModel):
     model: str
     merge: Merge
     archived: bool = False  # hidden from the Projects list until "show archived"
+    # `remote_control: false`: its runs do not show in the Claude phone app (a step can override).
+    remote_control: bool = True
     graph: bool = False  # `graph: on`: hubd keeps a graphify code graph of the repo
     # Docs and URLs Anis had added to the graph in a chat (they cost tokens): a rebuild keeps them.
     graph_docs: list[str] = []
@@ -107,6 +109,7 @@ class Step(BaseModel):
     review: Review | None = None
     # Anis's own time, not overlapping a run, given on approve; None = not recorded, not 0.
     own_hours: float | None = None
+    remote_control: bool | None = None  # None: the project decides
 
 
 class Deadline(BaseModel):

@@ -26,6 +26,9 @@ class FakeRunner:
     ) -> None:
         return None  # it only writes a progress file, so the demo can run steps side by side
 
+    def has_remote_control(self) -> bool:
+        return True
+
     def running(self, session_id: str) -> bool:
         # The demo's `doing` steps show a run in progress; a fake run that ended is gone.
         return session_id not in self.ended
@@ -42,6 +45,7 @@ class FakeRunner:
         prompt: str,
         workspace: int | None = None,
         account: str = "claude",
+        remote: str | None = None,
     ) -> None:
         self.started.append((session_id, prompt))
         self.ended.discard(session_id)
@@ -55,6 +59,7 @@ class FakeRunner:
         prompt: str,
         workspace: int | None = None,
         account: str = "claude",
+        remote: str | None = None,
     ) -> None:
         self.resumed.append((session_id, prompt))
         self.ended.discard(session_id)

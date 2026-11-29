@@ -27,6 +27,10 @@ class AgentRunner(Protocol):
         """
         ...
 
+    def has_remote_control(self) -> bool:
+        """Does the agent's CLI offer Remote Control? Asked before each run."""
+        ...
+
     def running(self, session_id: str) -> bool:
         """Is this session alive right now? Asked when hubd starts."""
         ...
@@ -44,10 +48,12 @@ class AgentRunner(Protocol):
         prompt: str,
         workspace: int | None = None,
         account: str = "claude",
+        remote: str | None = None,
     ) -> None:
         """`workspace`: the project's Hyprland workspace for the run's terminal; None = anywhere.
 
         `account`: which Claude login the run uses (`Project.account`).
+        `remote`: the name the phone app lists the run under; None = no Remote Control.
         """
         ...
 
@@ -59,4 +65,5 @@ class AgentRunner(Protocol):
         prompt: str,
         workspace: int | None = None,
         account: str = "claude",
+        remote: str | None = None,
     ) -> None: ...
