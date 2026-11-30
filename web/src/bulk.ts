@@ -12,10 +12,14 @@ const byId = (a: Step, b: Step) => order(a.step)[0] - order(b.step)[0] || (a.ste
 
 // What a queue would run: the todo steps of the lowest sprint in id order, up to the first `Bulk: no` or `by: me` step (hubd's `bulk()`).
 export type Plan = { run: Step[]; ender: { step: Step; reason: string } | null }
-export function plan(steps: Step[]): Plan {
+// The sprints with a todo step, lowest first: the first is the default.
+export const sprintsWithTodo = (steps: Step[]): number[] =>
+  [...new Set(steps.filter((s) => s.state === 'todo' && s.sprint !== null).map((s) => s.sprint!))].sort((a, b) => a - b)
+
+export function plan(steps: Step[], pick?: number): Plan {
   const todo = steps.filter((s) => s.state === 'todo' && s.sprint !== null)
   if (!todo.length) return { run: [], ender: null }
-  const sprint = Math.min(...todo.map((s) => s.sprint!))
+  const sprint = pick ?? Math.min(...todo.map((s) => s.sprint!))
   const run: Step[] = []
   for (const s of todo.filter((x) => x.sprint === sprint).sort(byId)) {
     const reason = s.by === 'me' ? 'by: me, Anis ticks it' : s.bulk_no
@@ -34,9 +38,9 @@ const reason = async (r: Response) => {
 export const loadBulk = (project: string): Promise<Bulk> => fetch(url(project)).then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
 
 // Queue the next `count` steps; the reason when hubd refuses, else null.
-export async function queueBulk(project: string, count: number): Promise<string | null> {
+export async function queueBulk(project: string, count: number, sprint?: number): Promise<string | null> {
   try {
-    const r = await fetch(url(project), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ count }) })
+    const r = await fetch(url(project), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ count, sprint }) })
     return r.ok ? null : await reason(r)
   } catch {
     return 'Cannot reach hubd'

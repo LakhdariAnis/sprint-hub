@@ -1,12 +1,15 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { say } from './keys.svelte'
-  import { plan, queueBulk } from './bulk'
+  import { plan, queueBulk, sprintsWithTodo } from './bulk'
   import type { Step } from './steps'
 
   // `B` on a `review: sprint` project: how many of the next steps to run with nobody there.
   let { project, steps, done, cancel }: { project: string; steps: Step[]; done: () => void; cancel: () => void } = $props()
-  const p = $derived(plan(steps))
+  const sprints = $derived(sprintsWithTodo(steps))
+  let picked = $state<number | null>(null) // null = the lowest sprint with a todo step
+  const sprint = $derived(picked ?? sprints[0])
+  const p = $derived(plan(steps, sprint))
   const max = $derived(p.run.length)
   let text = $state<string | null>(null) // null = not typed yet: every step up to the end
   const count = $derived.by(() => {
@@ -22,7 +25,7 @@
   async function submit() {
     if (busy || count === null) return void (max && (error = `A number from 1 to ${max}.`))
     busy = true
-    const why = await queueBulk(project, count)
+    const why = await queueBulk(project, count, sprint)
     busy = false
     if (why) return void (error = why)
     say(`Bulk run: ${count} ${count === 1 ? 'step' : 'steps'} of ${project} queued`)
@@ -61,6 +64,10 @@
       {/if}
     </div>
     {#if error}<p class="err" role="alert">{error}</p>{/if}
+    {#if sprints.length > 1}
+      <label class="f">Sprint <select aria-label="Which sprint" value={sprint} onchange={(e) => ((picked = Number(e.currentTarget.value)), (text = null), (error = ''))}>{#each sprints as n}<option value={n}>{n}{n === sprints[0] ? ' (oldest open)' : ''}</option>{/each}</select></label>
+      {#if sprint !== sprints[0]}<p class="dim">Sprint {sprints[0]} is not done: sprint {sprint} starts on top of its work, so approving them in order does not conflict.</p>{/if}
+    {/if}
     {#if max}
       <label class="f">Steps <input inputmode="numeric" aria-label="How many steps" bind:this={box} value={text ?? String(max)} oninput={(e) => ((text = e.currentTarget.value), (error = ''))} /> <span class="dim">of {max}</span></label>
     {/if}
@@ -85,6 +92,7 @@
   ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 14px; overflow-wrap: anywhere; }
   .f { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 14px; }
   input { height: 34px; width: 72px; padding: 0 8px; background: var(--dk); border: 1px solid var(--mu); border-radius: 6px; outline: none; }
+  select { height: 34px; padding: 0 8px; background: var(--dk); border: 1px solid var(--mu); border-radius: 6px; color: var(--fg); }
   input:focus { border-color: var(--ac); }
   .bt { flex: none; display: flex; gap: 12px; justify-content: flex-end; flex-wrap: wrap; }
   button { height: 38px; padding: 0 16px; border-radius: 8px; font-size: 14px; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; border: 1px solid var(--mu); background: var(--dk); color: var(--fg); }

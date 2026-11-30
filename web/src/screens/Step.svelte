@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Copy from '../Copy.svelte'
   import Inline from '../Inline.svelte'
   import Spec from '../Spec.svelte'
   import Workspace from '../Workspace.svelte'
@@ -162,6 +163,7 @@
 {#if s?.sprint_note && s.state === 'done'}
   {@const stuck = s.sprint_note !== 'nothing to merge'}
   <p class="note" class:ask={stuck}>{s.sprint_branch}: {s.sprint_note}.{#if stuck}{' '}The next step of the sprint waits: merge it by hand, or request changes.{/if}</p>
+  {#if stuck && s.branch && s.sprint_note.startsWith('merge conflict')}<p class="note ask">Fix by hand in the repo: <code>git switch {s.sprint_branch} && git merge {s.branch}</code>, resolve the files, <code>git commit</code>. <Copy text="git switch {s.sprint_branch} && git merge {s.branch}" label="command" /></p>{/if}
 {/if}
 {#if s}
   <div class="body">

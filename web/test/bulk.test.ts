@@ -26,3 +26,11 @@ test('a queue goes while a step runs or steps wait', () => {
   assert.equal(going({ queue: ['2'], running: null, sprint: 1, stopped: null }), true)
   assert.equal(going({ queue: [], running: '1', sprint: 1, stopped: null }), true)
 })
+
+test('a later sprint can be picked; the sprints with a todo step are listed lowest first', async () => {
+  const { sprintsWithTodo } = await import('../src/bulk.ts')
+  const steps = [st('1', { sprint: 2 }), st('2', { sprint: 3 }), st('3', { sprint: 2 }), st('4', { sprint: 1, state: 'done' })]
+  assert.deepEqual(sprintsWithTodo(steps), [2, 3])
+  assert.deepEqual(ids(plan(steps, 3).run), ['2'])
+  assert.deepEqual(ids(plan(steps).run), ['1', '3'])
+})
