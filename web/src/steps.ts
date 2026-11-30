@@ -32,6 +32,8 @@ export type Step = {
   sprint_branch?: string | null
   // Why the run's end did not merge it into `sprint_branch`, e.g. `merge conflict in a.txt`.
   sprint_note?: string | null
+  // `Bulk: no — <why>` in the step's spec: a bulk run stops before it. Null = it may run in bulk.
+  bulk_no?: string | null
 }
 
 // API order is by file name, which is step order.

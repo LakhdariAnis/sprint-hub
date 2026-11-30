@@ -1,0 +1,54 @@
+import type { Step } from './steps'
+
+// hubd's `GET /projects/<p>/bulk`, also the `bulk` event.
+export type Bulk = { queue: string[]; running: string | null; sprint: number | null; stopped: { step: string; reason: string } | null }
+
+// A queue is going while a step runs from it or steps wait.
+export const going = (b: Bulk | undefined) => !!b && (!!b.running || b.queue.length > 0)
+
+// `803` < `811a` < `811b` < `x1`: the number first, then the text (hubd's `id_order`).
+const order = (id: string): [number, string] => [Number(/^\d+/.exec(id)?.[0] ?? 2 ** 30), id]
+const byId = (a: Step, b: Step) => order(a.step)[0] - order(b.step)[0] || (a.step < b.step ? -1 : a.step > b.step ? 1 : 0)
+
+// What a queue would run: the todo steps of the lowest sprint in id order, up to the first `Bulk: no` or `by: me` step (hubd's `bulk()`).
+export type Plan = { run: Step[]; ender: { step: Step; reason: string } | null }
+export function plan(steps: Step[]): Plan {
+  const todo = steps.filter((s) => s.state === 'todo' && s.sprint !== null)
+  if (!todo.length) return { run: [], ender: null }
+  const sprint = Math.min(...todo.map((s) => s.sprint!))
+  const run: Step[] = []
+  for (const s of todo.filter((x) => x.sprint === sprint).sort(byId)) {
+    const reason = s.by === 'me' ? 'by: me, Anis ticks it' : s.bulk_no
+    if (reason) return { run, ender: { step: s, reason } }
+    run.push(s)
+  }
+  return { run, ender: null }
+}
+
+const url = (project: string) => `/projects/${encodeURIComponent(project)}/bulk`
+const reason = async (r: Response) => {
+  const body = await r.json().catch(() => null)
+  return typeof body?.detail === 'string' ? body.detail : `hubd answered ${r.status}`
+}
+
+export const loadBulk = (project: string): Promise<Bulk> => fetch(url(project)).then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+
+// Queue the next `count` steps; the reason when hubd refuses, else null.
+export async function queueBulk(project: string, count: number): Promise<string | null> {
+  try {
+    const r = await fetch(url(project), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ count }) })
+    return r.ok ? null : await reason(r)
+  } catch {
+    return 'Cannot reach hubd'
+  }
+}
+
+// Empty the queue (the running step goes on), or forget a stop.
+export async function stopBulk(project: string): Promise<string | null> {
+  try {
+    const r = await fetch(url(project), { method: 'DELETE' })
+    return r.ok ? null : await reason(r)
+  } catch {
+    return 'Cannot reach hubd'
+  }
+}

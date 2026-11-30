@@ -11,7 +11,8 @@
   import GraphPane from '../graph/GraphPane.svelte'
   import Explainer from './Explainer.svelte'
   import CloseSprint from '../CloseSprint.svelte'
-  import { hub } from '../hub.svelte'
+  import BulkRun from '../BulkRun.svelte'
+    import { hub } from '../hub.svelte'
   import { chatAbout } from '../chat.svelte'
   import { ask, jump, say, useKeys } from '../keys.svelte'
   import { tick, untrack } from 'svelte'
@@ -55,6 +56,9 @@
   // `Close sprint` (palette): the panel for the sprint under the cursor. After it closes, the cursor follows that sprint to its new place in the list.
   let closing = $state<{ sprint: number | null } | null>(null)
   let want = $state<string | null>(null)
+  // `B`: queue the next steps (a panel).
+  let bulking = $state(false)
+  const bulkKey = () => (lists.projects?.find((p) => p.id === project)?.reviewMode === 'sprint' ? (bulking = true) : say('bulk needs review: sprint', true))
   const closeKey = () => group && (closing = { sprint: group.sprint })
   const closed = (g: { sprint: number | null }) => g.sprint !== null && eta?.status[g.sprint] === 'closed'
   $effect(() => {
@@ -131,6 +135,7 @@
   useKeys({
     W: editWorkspace,
     CloseSprint: closeKey,
+    B: bulkKey,
     G: graphKey,
     A: toggleAccount,
     X: archiveKey,
@@ -325,6 +330,9 @@
     </section>
   </div>
   {/if}
+{/if}
+{#if bulking}
+  <BulkRun {project} {steps} cancel={() => (bulking = false)} done={() => (bulking = false)} />
 {/if}
 {#if closing}
   <CloseSprint {project} sprint={closing.sprint} status={closing.sprint === null ? undefined : eta?.status[closing.sprint]}
