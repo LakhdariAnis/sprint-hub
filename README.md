@@ -15,7 +15,7 @@ Needs `uv` and Node 24. No Claude, Omarchy or your own projects needed: the demo
 
 Open http://127.0.0.1:8765/. Keys: `1` Projects, `2` Today, `3` Review, `4` Questions, `5` Settings; `j`/`k` (or arrows)
 walk a list, `h`/`l` move between columns, `Enter` opens, `Esc` goes back, `b` hides the sidebar, `Ctrl+K` or `/` opens
-the command palette, `e` shows the errors. On the Step screen `s` starts a step and `f` finishes a run whose end never
+the command palette, `e` shows the errors; on a Project page `Ctrl+K` → "Close sprint" closes the sprint under the cursor. On the Step screen `s` starts a step and `f` finishes a run whose end never
 arrived; on Review `a` approves and `c` requests changes. `?` shows all keys. A project opens on the step that needs
 work, a step on its current task.
 
@@ -88,6 +88,19 @@ For a project you choose, hubd can draw how its code is connected and write a on
   the graph only when you ask for it in a chat, and that costs tokens too. The weak-spots block of the explainer is
   rebuilt from the graph for free.
 
+### Away from the laptop
+
+- **Close a sprint**: on a Project page put the cursor on a sprint, press `Ctrl+K` and pick "Close sprint". The panel shows
+  planned and actual hours, the steps that move to the next sprint and the new factor. Type your own hours (not in a run),
+  `Enter` closes, `Esc` cancels.
+- **Approve from Obsidian**: Syncthing syncs the vault `~/Hub` to your phone. In a step file under `## Review`, write
+  `hours:` (optional) and then `verdict: approve` (or `verdict: changes` with a comment). hubd on the laptop acts on it
+  and Today shows it. A verdict on a step that is not in review is ignored. Today warns when Syncthing left a
+  `sync-conflict` copy. Set-up on a fresh phone: [docs/phone.md](docs/phone.md); `uv run hubd doctor` checks it.
+- **Remote Control**: every run starts with `--remote-control <step id>`, so it also shows in the Claude app on the
+  phone, where you can answer its permission prompts. Turn it off with `remote_control: false` in `project.md` (or on one step).
+- Phone pushes (ntfy) are parked, not in 0.5.0.
+
 ### Run hubd as a service
 
 `uv run hubd install-service` writes `~/.config/systemd/user/hubd.service`, shows the diff, asks y/N, then enables and
@@ -136,5 +149,5 @@ CI (`.github/workflows/ci.yml`) runs all of the above on every push and pull req
 ## Roadmap
 
 Versions and scope: [docs/ROADMAP.md](docs/ROADMAP.md). Long-term design: [docs/HUB-DESIGN.md](docs/HUB-DESIGN.md).
-Current version: 0.4.0 (chat in the app: New chat home screen, pills and `/` menu, project / sprint / step context,
-permission prompts, tool lines, open chats). Next: 0.5.0, away from the laptop. The v1 Textual app is on `main` (tag `v0.1.0`).
+Current version: 0.5.0 (away from the laptop: close a sprint, approve from Obsidian, Remote Control; also the code graph and
+the Explainer tab). Next: 0.6.0, focus. The v1 Textual app is on `main` (tag `v0.1.0`).
