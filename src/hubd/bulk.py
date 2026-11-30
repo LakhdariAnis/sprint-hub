@@ -96,7 +96,7 @@ def save(path: Path | None, state: dict[str, dict]) -> None:
 
 
 def free_workspace() -> int | None:
-    """The highest workspace from 9 to 2 with no window: a project with none set opens there."""
+    """The highest workspace, 9 to 2, with no window: a project with none set opens there.
 
     None without `hyprctl` or when it fails: the terminal then opens where it is.
     """
