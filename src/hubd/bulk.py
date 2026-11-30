@@ -5,6 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from hubd import session
 from hubd.model import TaskState
 from hubd.vault import _write_atomic, live_file, parse_tasks
 
@@ -92,3 +93,22 @@ def save(path: Path | None, state: dict[str, dict]) -> None:
         return  # demo and most tests: kept in memory only
     path.parent.mkdir(parents=True, exist_ok=True)
     _write_atomic(path, json.dumps(state, indent=1).encode())
+
+
+def free_workspace() -> int | None:
+    """The highest workspace from 9 to 2 with no window: a project with none set opens there."""
+
+    None without `hyprctl` or when it fails: the terminal then opens where it is.
+    """
+    try:
+        out = subprocess.run(
+            ["hyprctl", "workspaces", "-j"],
+            env=session.env(),
+            capture_output=True,
+            text=True,
+            timeout=5,
+        ).stdout
+        busy = {w["id"] for w in json.loads(out) if w.get("windows")}
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
+        return None
+    return next((n for n in range(9, 1, -1) if n not in busy), None)

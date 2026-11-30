@@ -296,3 +296,15 @@ def test_four_hour_cap_stops(vault: Path, repo: Path, state: Path) -> None:
     asyncio.run(hub.check_bulk(datetime.now() + timedelta(hours=4, minutes=1)))
     assert hub.entry("demo", "201").step.state == "done"
     stopped_at(hub, "201", "over 4 h")
+
+
+def test_free_workspace_skips_busy_ones(monkeypatch: pytest.MonkeyPatch) -> None:
+    out = json.dumps([{"id": 9, "windows": 2}, {"id": 8, "windows": 0}, {"id": 1, "windows": 3}])
+    monkeypatch.setattr(bulk.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": out})())
+    assert bulk.free_workspace() == 8
+
+    def boom(*a, **k):
+        raise FileNotFoundError
+
+    monkeypatch.setattr(bulk.subprocess, "run", boom)
+    assert bulk.free_workspace() is None

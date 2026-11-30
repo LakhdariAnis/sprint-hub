@@ -728,6 +728,11 @@ class Hub:
             old, entry.step = entry.step, new
             entry.run_gone = False
             workspace = self.index.projects[project].workspace
+            if workspace is None and in_bulk and (q := self.bulks.get(project)):
+                # No workspace set: the whole queue opens silently on one free workspace.
+                if "workspace" not in q:
+                    q["workspace"] = await asyncio.to_thread(bulk.free_workspace)
+                workspace = q["workspace"]
             account = self.index.projects[project].account
             remote = await self._remote(project, new)
             try:
