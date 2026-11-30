@@ -119,7 +119,7 @@ def demo_vault() -> Path:
 
 
 def demo_batch(vault: Path) -> None:
-    """`HUBD_DEMO_BATCH=1`: project `batch`, review: sprint; steps 1-3 approved, 4-9 todo, 8 Bulk: no."""
+    """`HUBD_DEMO_BATCH=1`: project `batch`: steps 1-3 approved, 4-9 todo, 8 is Bulk: no."""
     (vault / "projects" / "batch" / "steps").mkdir(parents=True)
     (vault / "batch-repo" / "sprint").mkdir(parents=True)
     (vault / "projects" / "batch" / "project.md").write_text(
