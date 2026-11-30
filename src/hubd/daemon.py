@@ -686,6 +686,19 @@ class Hub:
                 raise InvalidTransition(f"step {step_id}: {reason}")
             if not new.branch and entry.spec:
                 new.branch = f"step/{entry.spec.stem}"
+            note = ""
+            if settings.review == "sprint":
+                if (sprint := self.sprint_branch(entry)) is None:
+                    raise InvalidTransition(
+                        f"step {step_id}: no sprint; with review: sprint, add `sprint: <n>` to it"
+                    )
+                if not new.branch:
+                    raise InvalidTransition(f"step {step_id}: no branch; add `branch:` to it")
+                await asyncio.to_thread(_branch_off, repo, settings.base, sprint, new.branch)
+                note = (
+                    f"Work on branch {new.branch}, made from {sprint}: switch to it, do not "
+                    f"branch from {settings.base}. "
+                )
             started = datetime.now().replace(second=0, microsecond=0)  # the file keeps minutes
             new.runs = [*new.runs, Run(started=started, model=model, session=session)]
             before = entry.path.read_bytes()
@@ -701,14 +714,15 @@ class Hub:
                         new, session, repo, comment, workspace, account, remote
                     )
                 else:
-                    # The command file gets the comment as its arguments (`ARGUMENTS: ...`).
-                    prompt = f"/sprint-{step_id} Changes requested on the earlier run: {comment}"
+                    # The command file gets note and comment as its arguments (`ARGUMENTS: ...`).
+                    changed = f"Changes requested on the earlier run: {comment}" if comment else ""
+                    prompt = f"/sprint-{step_id} {note}{changed}".rstrip()
                     await self.runner.start(
                         new,
                         session,
                         model,
                         repo,
-                        prompt if comment else f"/sprint-{step_id}",
+                        prompt,
                         workspace,
                         account,
                         remote,
@@ -1026,6 +1040,13 @@ def _git(repo: Path, *args: str) -> str:
     if result.returncode:
         raise InvalidTransition(f"git {' '.join(args)}: {(result.stderr or result.stdout).strip()}")
     return result.stdout.strip()
+
+
+def _branch_off(repo: Path, base: str, sprint: str, branch: str) -> None:
+    """`sprint` from `base`, then `branch` from `sprint`, each only if missing: never moved."""
+    for name, start in ((sprint, base), (branch, sprint)):
+        if not git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
+            _git(repo, "branch", name, start)
 
 
 def _merge(repo: Path, base: str, branch: str) -> str:
