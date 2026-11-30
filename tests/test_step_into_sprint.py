@@ -131,13 +131,20 @@ def test_single_approve_refused(vault: Path, repo: Path, sprint_hub: Hub) -> Non
     before = sha(repo, "main")
     response = TestClient(create_app(sprint_hub)).post("/steps/demo/201/approve")
     assert response.status_code == 409
-    assert response.json() == {"detail": "step 201: review: sprint, approve the sprint"}
+    assert response.json() == {"detail": "step 201: part of sprint/2, approve the sprint"}
     # The same verdict written in the file: ignored with the reason, cleared.
     path = (vault / STEPS / "201.md").resolve()
     path.write_text(path.read_text().replace("verdict:\n", "verdict: approve\n"))
     asyncio.run(sprint_hub.reload(path))
-    sent = ("Verdict ignored", "demo 201: step 201: review: sprint, approve the sprint")
+    sent = ("Verdict ignored", "demo 201: step 201: part of sprint/2, approve the sprint")
     assert sent in sprint_hub.notifier.sent
     step = saved(vault, "201")
     assert step.state == State.done and step.review and step.review.verdict is None
     assert sha(repo, "main") == before
+
+
+def test_review_queue_leaves_sprint_steps_out(repo: Path, sprint_hub: Hub) -> None:
+    start(sprint_hub, "201")
+    end(sprint_hub, "201")
+    today = TestClient(create_app(sprint_hub)).get("/today").json()
+    assert "201" not in {s["step"] for s in today["review"]}

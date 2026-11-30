@@ -28,6 +28,8 @@ export type Step = {
   planned?: number | null
   // Own time given on approve; null = not recorded, not 0.
   own_hours?: number | null
+  // `sprint/<n>` of a `review: sprint` step: it waits in its sprint's review, not the Review queue.
+  sprint_branch?: string | null
 }
 
 // API order is by file name, which is step order.

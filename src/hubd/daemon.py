@@ -634,7 +634,10 @@ class Hub:
         ready.sort(key=lambda e: (e.step.due is None, e.step.due or "", e.project, e.step.step))
         return {
             "running": [e for e in steps if e.step.state == State.doing],
-            "review": [e for e in steps if e.step.state == State.done],
+            # A `review: sprint` step waits in its sprint's review, not this queue.
+            "review": [
+                e for e in steps if e.step.state == State.done and not self.sprint_branch(e)
+            ],
             "next": ready,
         }
 
@@ -978,8 +981,8 @@ class Hub:
         """
         async with self.lock:
             entry = self.entry(project, step_id)
-            if self.index.projects[project].review == "sprint":
-                raise InvalidTransition(f"step {step_id}: review: sprint, approve the sprint")
+            if sprint := self.sprint_branch(entry):  # it waits in its sprint's review
+                raise InvalidTransition(f"step {step_id}: part of {sprint}, approve the sprint")
             new = transition(entry.step, Event.approve, Actor.me)
             new.own_hours = own_hours
             repo, branch, commit = self.repo(project), entry.step.branch, None

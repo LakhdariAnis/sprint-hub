@@ -17,7 +17,8 @@
   // Newest first: latest run, then the newest sprint, then the highest id.
   const newest = (a: Step, b: Step) => started(b).localeCompare(started(a)) || (b.sprint ?? 0) - (a.sprint ?? 0) || b.step.localeCompare(a.step, undefined, { numeric: true })
   const inState = (state: string) => Object.values(steps).filter((s) => s.state === state).sort(newest)
-  const waiting = $derived(inState('done'))
+  // A `review: sprint` step waits in its sprint's review (807), not here.
+  const waiting = $derived(inState('done').filter((s) => !s.sprint_branch))
   const changes = $derived(inState('changes'))
   const approved = $derived(inState('approved'))
   const groups = $derived([
