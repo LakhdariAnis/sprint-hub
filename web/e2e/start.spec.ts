@@ -36,3 +36,23 @@ test('the Step screen lists the latest run with its start time', async ({ page }
   await page.goto('/#/steps/notes/302')
   await expect(page.getByText('1 run · last started 2026-10-19 09:00 · sonnet')).toBeVisible()
 })
+
+// Step 802: a merge conflict at the run's end reads in full on the Step screen, in a half-screen tile.
+test('the merge conflict note reads in full at half screen', async ({ page, request }) => {
+  const { path } = await (await request.get('/steps/notes/301')).json()
+  const file = join(dirname(path), '995.md')
+  const note = 'merge conflict in src/notes/parse_sections.py, src/notes/search_index.py, tests/test_parse_sections.py'
+  await writeFile(file, `---\nstep: 995\ntitle: Conflicted step\nstate: done\nby: claude\nsprint: 3\nbranch: step/995-x\nsprint_note: "${note}"\n---\n`)
+  try {
+    await expect.poll(async () => (await request.get('/steps/notes/995')).status()).toBe(200)
+    await page.setViewportSize({ width: 743, height: 540 })
+    await page.goto('/#/steps/notes/995')
+    const shown = page.locator('p.note', { hasText: 'merge conflict' })
+    await expect(shown).toHaveText(`sprint/3: ${note}. The next step of the sprint waits: merge it by hand, or request changes.`)
+    await expect(shown).toBeInViewport({ ratio: 1 })
+    expect(await shown.evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight)).toBe(true)
+    expect(await page.locator('main').evaluate((m) => m.scrollHeight <= m.clientHeight && m.scrollWidth <= m.clientWidth)).toBe(true)
+  } finally {
+    await rm(file)
+  }
+})

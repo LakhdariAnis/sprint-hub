@@ -72,7 +72,8 @@ for (const [w, h] of [[1920, 1080], [743, 730]]) {
     const id = w > 1000 ? '997' : '996'
     const { path } = await (await request.get('/steps/notes/301')).json()
     const file = join(dirname(path), `${id}.md`)
-    await writeFile(file, `---\nstep: ${id}\ntitle: Workspace start\nstate: todo\nby: claude\n---\n`)
+    // notes is `review: sprint` (801): a start needs the step's sprint and branch.
+    await writeFile(file, `---\nstep: ${id}\ntitle: Workspace start\nstate: todo\nby: claude\nsprint: 3\nbranch: step/${id}-ws\n---\n`)
     try {
       await expect.poll(async () => (await request.get(`/steps/notes/${id}`)).status()).toBe(200)
       await page.setViewportSize({ width: w, height: h })

@@ -158,6 +158,11 @@
 {:else if ticked}
   <p class="note">All tasks ticked. Exit Claude (<code>/exit</code>) to send it to review.</p>
 {/if}
+<!-- 802: why the run's end did not merge the step into its sprint branch. -->
+{#if s?.sprint_note && s.state === 'done'}
+  {@const stuck = s.sprint_note !== 'nothing to merge'}
+  <p class="note" class:ask={stuck}>{s.sprint_branch}: {s.sprint_note}.{#if stuck}{' '}The next step of the sprint waits: merge it by hand, or request changes.{/if}</p>
+{/if}
 {#if s}
   <div class="body">
     <section class="pn head">
