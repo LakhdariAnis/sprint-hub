@@ -7,6 +7,7 @@ from test_sprint_branch import STEPS, git, make_hub, sha, start, step_file
 
 from hubd.daemon import Hub
 from hubd.model import State
+from hubd.states import InvalidTransition
 from hubd.vault import _load_step
 
 repo = test_sprint_branch.repo  # its fixture: a git repo with steps 201, 202 and x1
@@ -81,3 +82,41 @@ def test_no_new_commit_no_merge(vault: Path, repo: Path, sprint_hub: Hub) -> Non
     step = saved(vault, "201")
     assert step.state == State.done and step.sprint_note == "nothing to merge"
     assert step.sprint_commit is None and sha(repo, "sprint/2") == before
+
+
+def test_conflict_merges_nothing_and_blocks(vault: Path, repo: Path, sprint_hub: Hub) -> None:
+    start(sprint_hub, "201")
+    start(sprint_hub, "202")  # both from sprint/2 as it is now: both edit a.txt
+    work(repo, "step/201-a", "a.txt", "201\n")
+    work(repo, "step/202-b", "a.txt", "202\n")
+    end(sprint_hub, "201")
+    before = sha(repo, "sprint/2")
+    untouched(repo)
+    end(sprint_hub, "202")
+    assert sha(repo, "sprint/2") == before
+    step = saved(vault, "202")
+    assert step.state == State.done and step.sprint_note == "merge conflict in a.txt"
+    assert step.sprint_commit is None
+    assert ("Merge conflict", "demo 202: a.txt; sprint/2 unchanged") in sprint_hub.notifier.sent
+    still_untouched(repo)
+    with pytest.raises(InvalidTransition, match="202 is not merged into sprint/2"):
+        asyncio.run(sprint_hub.start("demo", "203"))
+    assert saved(vault, "203").state == State.todo
+    # Solved by hand: 202 merged into sprint/2 in another worktree, the next step may start.
+    other = repo.parent / "other"
+    git(repo, "worktree", "add", "-q", str(other), "sprint/2")
+    git(other, "merge", "-q", "-X", "theirs", "step/202-b")
+    git(repo, "worktree", "remove", str(other))
+    start(sprint_hub, "203")
+    still_untouched(repo)
+
+
+def test_conflict_solved_by_request_changes(vault: Path, repo: Path, sprint_hub: Hub) -> None:
+    start(sprint_hub, "201")
+    start(sprint_hub, "202")
+    work(repo, "step/201-a", "a.txt", "201\n")
+    work(repo, "step/202-b", "a.txt", "202\n")
+    end(sprint_hub, "201")
+    end(sprint_hub, "202")
+    asyncio.run(sprint_hub.request_changes("demo", "202", "rebase on sprint/2"))
+    start(sprint_hub, "203")

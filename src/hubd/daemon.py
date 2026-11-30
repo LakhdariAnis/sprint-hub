@@ -694,6 +694,12 @@ class Hub:
                     )
                 if not new.branch:
                     raise InvalidTransition(f"step {step_id}: no branch; add `branch:` to it")
+                if stuck := await asyncio.to_thread(self._unmerged, entry, repo, sprint):
+                    why = f" ({stuck.step.sprint_note})" if stuck.step.sprint_note else ""
+                    raise InvalidTransition(
+                        f"step {step_id}: step {stuck.step.step} is not merged into {sprint}"
+                        f"{why}; merge it by hand or request changes on it"
+                    )
                 await asyncio.to_thread(_branch_off, repo, settings.base, sprint, new.branch)
                 note = (
                     f"Work on branch {new.branch}, made from {sprint}: switch to it, do not "
@@ -733,6 +739,21 @@ class Hub:
                 raise
             self.emit({"type": "step", **self.step_json(entry)})
             return new
+
+    def _unmerged(self, entry: StepEntry, repo: Path, sprint: str) -> StepEntry | None:
+        """A `done` step of the same sprint with commits `sprint` lacks (a conflict, say)."""
+        return next(
+            (
+                e
+                for e in self.index.steps
+                if e.project == entry.project
+                and e.step.sprint == entry.step.sprint
+                and e.step.state == State.done
+                and e.step.branch
+                and git(repo, "rev-list", "--count", f"{sprint}..{e.step.branch}") not in ("", "0")
+            ),
+            None,
+        )
 
     async def _remote(self, project: str, step: Step) -> str | None:
         """The phone name of a run, None when Remote Control is off or this `claude` lacks it."""
@@ -912,9 +933,7 @@ class Hub:
                 raise InvalidTransition(f"step {step_id}: manual step, tick its tasks")
             runs = entry.step.runs
             # A session already gone ended at some unknown time: no end, the run counts 0.
-            return await self._end_run(
-                entry, bool(runs) and self.runner.running(runs[-1].session)
-            )
+            return await self._end_run(entry, bool(runs) and self.runner.running(runs[-1].session))
 
     async def _end_run(self, entry: StepEntry, ended_now: bool = True) -> Step:
         new = transition(entry.step, Event.run_ended, Actor.daemon)
