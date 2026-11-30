@@ -774,8 +774,8 @@ class Hub:
             "stopped": q.get("stopped"),
         }
 
-    async def bulk(self, project: str, count: int) -> dict:
-        """Queue the next `count` todo steps of the current sprint, in id order; start the first.
+    async def bulk(self, project: str, count: int, sprint: int | None = None) -> dict:
+        """Queue the next `count` todo steps of `sprint` (default: the lowest); start the first.
 
         A `Bulk: no` step (or a `by: me` one) ends the list before it: later steps may need it.
         """
@@ -794,7 +794,10 @@ class Hub:
             ]
             if not todo:
                 raise InvalidTransition(f"{project}: no todo step in a sprint")
-            sprint = min(e.step.sprint for e in todo if e.step.sprint)
+            if sprint is None:
+                sprint = min(e.step.sprint for e in todo if e.step.sprint)
+            elif not any(e.step.sprint == sprint for e in todo):
+                raise InvalidTransition(f"{project}: sprint {sprint} has no todo step")
             queued: list[str] = []
             ended = None
             todo.sort(key=lambda e: bulk.id_order(e.step.step))
@@ -1141,7 +1144,11 @@ class Hub:
             commit = await asyncio.to_thread(_into_sprint, repo, sprint, branch)
         except MergeConflict as exc:
             files = ", ".join(exc.files)
-            self.notifier.notify("Merge conflict", f"{where}: {files}; {sprint} unchanged")
+            self.notifier.notify(
+                "Merge conflict",
+                f"{where}: {files}; {sprint} unchanged. Fix: cd {repo} && git switch {sprint} "
+                f"&& git merge {branch}, resolve, git commit",
+            )
             return kept, f"merge conflict in {files}"
         except InvalidTransition as exc:
             self.notifier.notify("Not merged", f"{where}: {exc.reason}")
@@ -1266,9 +1273,25 @@ def _git(repo: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
+def _stack_on(repo: Path, base: str, sprint: str) -> str:
+    """Where a new `sprint` starts: the newest lower `sprint/<m>` ahead of `base`, else `base`.
+
+    A sprint begun while an older one is not approved holds the older one's commits, so approving
+    them one after the other does not conflict.
+    """
+    n = int(sprint.rsplit("/", 1)[1])
+    for m in range(n - 1, 0, -1):
+        older = f"sprint/{m}"
+        if git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{older}") and git(
+            repo, "rev-list", "--count", f"{base}..{older}"
+        ) not in ("", "0"):
+            return older
+    return base
+
+
 def _branch_off(repo: Path, base: str, sprint: str, branch: str) -> None:
-    """`sprint` from `base`, then `branch` from `sprint`, each only if missing: never moved."""
-    for name, start in ((sprint, base), (branch, sprint)):
+    """`sprint` from `base` or an older unapproved sprint, then `branch` from it: never moved."""
+    for name, start in ((sprint, _stack_on(repo, base, sprint)), (branch, sprint)):
         if not git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
             _git(repo, "branch", name, start)
 

@@ -106,6 +106,7 @@ class ProjectChange(BaseModel):
 
 class Bulk(BaseModel):
     count: int = Field(ge=1, le=50)
+    sprint: int | None = None  # None: the lowest sprint with a todo step
 
 
 class PermissionAnswer(BaseModel):
@@ -373,7 +374,7 @@ def create_app(
 
     @app.post("/projects/{project}/bulk")
     async def bulk_run(project: str, body: Bulk) -> dict:
-        return await hub.bulk(project, body.count)
+        return await hub.bulk(project, body.count, body.sprint)
 
     @app.get("/projects/{project}/bulk")
     def bulk_status(project: str) -> dict:

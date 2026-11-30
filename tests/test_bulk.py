@@ -308,3 +308,11 @@ def test_free_workspace_skips_busy_ones(monkeypatch: pytest.MonkeyPatch) -> None
 
     monkeypatch.setattr(bulk.subprocess, "run", boom)
     assert bulk.free_workspace() is None
+
+
+def test_bulk_can_pick_a_later_sprint(vault: Path, repo: Path, state: Path) -> None:
+    add_step(vault, repo, "301")
+    hub = new_hub(vault)
+    with pytest.raises(InvalidTransition, match="sprint 7 has no todo step"):
+        asyncio.run(hub.bulk("demo", 3, 7))
+    assert asyncio.run(hub.bulk("demo", 3, 3))["queued"] == ["301"]

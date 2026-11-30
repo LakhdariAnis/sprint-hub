@@ -105,3 +105,15 @@ def test_sprint_branch_no_sprint_refused(vault: Path, repo: Path) -> None:
     assert _load_step(vault / STEPS / "x1.md").state == State.todo
     assert hub.runner.started == []
     assert git(repo, "branch", "--list", "sprint/*", "step/*") == ""
+
+
+def test_new_sprint_stacks_on_an_older_unapproved_one(vault: Path, repo: Path) -> None:
+    (vault / STEPS / "301.md").write_text(step_file("301", "step/301-c"))
+    (repo / "sprint" / "301-c.md").write_text("# Step 301\n\n## Tasks\n- Do it\n")
+    hub = make_hub(vault, "sprint")
+    start(hub, "201")
+    git(repo, "switch", "-q", "sprint/2")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "201 work")
+    git(repo, "switch", "-q", "main")
+    start(hub, "301")  # sprint 2 is not approved: sprint 3 holds its work, so no conflict later
+    assert sha(repo, "sprint/3") == sha(repo, "sprint/2") != sha(repo, "main")

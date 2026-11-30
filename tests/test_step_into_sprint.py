@@ -99,7 +99,9 @@ def test_conflict_merges_nothing_and_blocks(vault: Path, repo: Path, sprint_hub:
     step = saved(vault, "202")
     assert step.state == State.done and step.sprint_note == "merge conflict in a.txt"
     assert step.sprint_commit is None
-    assert ("Merge conflict", "demo 202: a.txt; sprint/2 unchanged") in sprint_hub.notifier.sent
+    note = next(b for t, b in sprint_hub.notifier.sent if t == "Merge conflict")
+    assert note.startswith("demo 202: a.txt; sprint/2 unchanged. Fix: cd ")
+    assert note.endswith("git switch sprint/2 && git merge step/202-b, resolve, git commit")
     still_untouched(repo)
     with pytest.raises(InvalidTransition, match="202 is not merged into sprint/2"):
         asyncio.run(sprint_hub.start("demo", "203"))
