@@ -141,6 +141,21 @@ def test_demo_sprint_branch_on_notes() -> None:
     assert step["sprint_branch"] == "sprint/3" and "sprint/3" in branches
 
 
+def test_demo_run_end_merges_into_notes_sprint() -> None:
+    with TestClient(demo_app()) as client:
+        assert client.post("/steps/notes/301/start").status_code == 200
+        deadline = time.monotonic() + 10
+        while (step := client.get("/steps/notes/301").json())["state"] != "done":
+            assert time.monotonic() < deadline, "FakeRunner did not end the run"
+            time.sleep(0.05)
+    repo = step["path"].split("/projects/")[0] + "/notes-repo"
+    log = subprocess.run(
+        ["git", "log", "--format=%H %s", "sprint/3"], cwd=repo, capture_output=True, text=True
+    ).stdout.splitlines()
+    assert log[0] == f"{step['sprint_commit']} Merge branch 'step/301-parse' into sprint/3"
+    assert any(line.endswith(" step 301") for line in log)
+
+
 def test_demo_closes_a_sprint() -> None:
     with TestClient(demo_app()) as client:
         r = client.post("/projects/notes/sprints/3/close", json={"own_hours": 2})
