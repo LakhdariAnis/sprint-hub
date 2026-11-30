@@ -619,7 +619,11 @@ class Hub:
         return f"sprint/{entry.step.sprint}"
 
     def step_json(self, entry: StepEntry) -> dict:
-        return {**step_json(entry), "sprint_branch": self.sprint_branch(entry)}
+        return {
+            **step_json(entry),
+            "sprint_branch": self.sprint_branch(entry),
+            "bulk_no": bulk.bulk_no(spec_text(entry)),
+        }
 
     def blocked(self, entry: StepEntry) -> bool:
         """A step is blocked while a step it `needs` (same project) is not approved."""
@@ -807,9 +811,11 @@ class Hub:
         return {"queued": queued, "ended_by": ended, "sprint": sprint}
 
     async def bulk_cancel(self, project: str) -> dict:
-        """Empty the project's bulk queue; the step running goes on."""
+        """Empty the project's bulk queue; the step running goes on. None running: forget the stop."""
         if q := self.bulks.get(project):
             q["queue"] = []
+            if not q.get("running"):
+                q.pop("stopped", None)
             self._bulk_changed(project)
         return self.bulk_status(project)
 

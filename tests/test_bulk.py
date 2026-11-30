@@ -108,6 +108,22 @@ def test_delete_empties_the_queue(vault: Path, repo: Path, state: Path) -> None:
         assert client.get("/steps/demo/201").json()["state"] == "doing"
 
 
+def test_delete_forgets_why_it_stopped(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 2))
+    hub._bulk_stop("demo", "201", "merge conflict")
+    assert hub.bulk_status("demo")["stopped"] == {"step": "201", "reason": "merge conflict"}
+    assert asyncio.run(hub.bulk_cancel("demo"))["stopped"] is None
+
+
+def test_steps_say_why_a_bulk_run_skips_them(vault: Path, repo: Path, state: Path) -> None:
+    spec = repo / "sprint" / "202-b.md"
+    spec.write_text(spec.read_text() + "\nBulk: no — discussion\n")
+    with TestClient(create_app(new_hub(vault))) as client:
+        got = {s["step"]: s["bulk_no"] for s in client.get("/projects/demo/steps").json()}
+    assert got["201"] is None and got["202"] == "discussion"
+
+
 def test_restart_keeps_the_queue(vault: Path, repo: Path, state: Path) -> None:
     asyncio.run(new_hub(vault, state).bulk("demo", 3))
     assert json.loads(state.read_text())["demo"]["queue"] == ["202", "203"]
