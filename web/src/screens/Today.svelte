@@ -2,6 +2,7 @@
   import Header from '../Header.svelte'
   import NoProjects from '../NoProjects.svelte'
   import Inline from '../Inline.svelte'
+  import BulkLine from '../BulkLine.svelte'
   import { hub } from '../hub.svelte'
   import { useKeys } from '../keys.svelte'
   import { lists, steps } from '../store.svelte'
@@ -75,6 +76,7 @@
 </Header>
 
 <NoProjects />
+{#each projects.filter((p) => p.reviewMode === 'sprint') as p (p.id)}<BulkLine project={p.id} name />{/each}
 {#if hub.conflicts.length}
   <div class="sc">
     <button type="button" class="scb" title={hub.conflicts.join('\n')} onclick={() => (showConflicts = !showConflicts)}>⚠ {hub.conflicts.length} sync {hub.conflicts.length === 1 ? 'conflict' : 'conflicts'} in the vault</button>

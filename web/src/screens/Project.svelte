@@ -12,12 +12,14 @@
   import Explainer from './Explainer.svelte'
   import CloseSprint from '../CloseSprint.svelte'
   import BulkRun from '../BulkRun.svelte'
-    import { hub } from '../hub.svelte'
+  import BulkLine from '../BulkLine.svelte'
+  import { going, stopBulk } from '../bulk'
+  import { hub } from '../hub.svelte'
   import { chatAbout } from '../chat.svelte'
   import { ask, jump, say, useKeys } from '../keys.svelte'
   import { tick, untrack } from 'svelte'
   import { ACTUAL_MAX, PLANNED_MAX, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, needsWork, noEnd, setAccount, setArchived, setGraph, setWorkspace, type Step } from '../steps'
-  import { accountOf, archivedOf, etas, graphOf, graphStatusOf, key, lists, put, steps as store, workspaceOf } from '../store.svelte'
+  import { accountOf, archivedOf, etas, graphOf, graphStatusOf, key, lists, put, bulks, steps as store, workspaceOf } from '../store.svelte'
   import { watchEta } from '../hub.svelte'
   import { etaLine, factorNote } from '../week'
 
@@ -56,9 +58,28 @@
   // `Close sprint` (palette): the panel for the sprint under the cursor. After it closes, the cursor follows that sprint to its new place in the list.
   let closing = $state<{ sprint: number | null } | null>(null)
   let want = $state<string | null>(null)
-  // `B`: queue the next steps (a panel).
+  // `B`: queue the next steps (a panel), or stop the queue that goes (asks first). `x` forgets a stop.
   let bulking = $state(false)
-  const bulkKey = () => (lists.projects?.find((p) => p.id === project)?.reviewMode === 'sprint' ? (bulking = true) : say('bulk needs review: sprint', true))
+  const bulkKey = () => {
+    if (lists.projects?.find((p) => p.id === project)?.reviewMode !== 'sprint') return say('bulk needs review: sprint', true)
+    const b = bulks[project]
+    if (!going(b)) return (bulking = true)
+    const next = b.queue.length
+    ask({
+      title: `Stop the queue of ${project}?`,
+      text: `${b.running ? `${b.running} goes on.` : 'Nothing is running.'} ${next ? `${next} queued ${next === 1 ? 'step' : 'steps'} (${b.queue.join(' ')}) will not start.` : 'Nothing else is queued.'}`,
+      yes: 'Stop the queue',
+      run: async () => {
+        const why = await stopBulk(project)
+        say(why ?? 'Queue stopped', !!why)
+      },
+    })
+  }
+  const dismissStop = async () => {
+    if (!bulks[project]?.stopped || going(bulks[project])) return
+    const why = await stopBulk(project)
+    say(why ?? 'Dismissed', !!why)
+  }
   const closeKey = () => group && (closing = { sprint: group.sprint })
   const closed = (g: { sprint: number | null }) => g.sprint !== null && eta?.status[g.sprint] === 'closed'
   $effect(() => {
@@ -136,6 +157,7 @@
     W: editWorkspace,
     CloseSprint: closeKey,
     B: bulkKey,
+    x: dismissStop,
     G: graphKey,
     A: toggleAccount,
     X: archiveKey,
@@ -240,6 +262,7 @@
     {/if}
   </div>
 {/if}
+<BulkLine {project} />
 {#if !ids}
   <p class="dim pad">Cannot load {project}. Is hubd running?</p>
 {:else}
