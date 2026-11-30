@@ -156,17 +156,35 @@ def test_demo_run_end_merges_into_notes_sprint() -> None:
     assert any(line.endswith(" step 301") for line in log)
 
 
+def test_demo_bulk_run_ends_before_bulk_no() -> None:
+    with TestClient(demo_app()) as client:
+        r = client.post("/projects/notes/bulk", json={"count": 3})
+        assert r.json() == {
+            "queued": ["301"],
+            "ended_by": {"step": "303", "reason": "discussion: Anis picks the tag format"},
+            "sprint": 3,
+        }
+        deadline = time.monotonic() + 10
+        done = {"title": "Bulk done", "body": "Bulk done: 1 steps of notes, review sprint 3"}
+        while done not in client.get("/demo/notifications").json():
+            assert time.monotonic() < deadline, "the fake bulk run did not end"
+            time.sleep(0.05)
+        assert client.get("/steps/notes/301").json()["sprint_commit"]
+        assert client.get("/projects/notes/bulk").json()["running"] is None
+
+
 def test_demo_closes_a_sprint() -> None:
     with TestClient(demo_app()) as client:
         r = client.post("/projects/notes/sprints/3/close", json={"own_hours": 2})
         assert (r.status_code, r.json()["moved"], r.json()["next_status"]) == (
             200,
-            ["301", "302"],
+            ["301", "302", "303"],
             "current",
         )
         assert {s["step"]: s["sprint"] for s in client.get("/projects/notes/steps").json()} == {
             "301": 4,
             "302": 4,
+            "303": 4,
         }
         r = client.post("/projects/notes/sprints/4/close")
         assert r.status_code == 409 and "Sprint 5 has no row" in r.json()["detail"]

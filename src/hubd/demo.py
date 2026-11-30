@@ -52,6 +52,13 @@ EXTRA = {
     "by: claude\nmodel: sonnet\nbranch: step/302-search\nneeds: [301]\n---\n\n## Runs\n"
     "- 2026-10-19 09:00 · sonnet · session 5d4c…b21 · task all\n\n## Review\nverdict:\n"
     "comment:\n\n## Questions\n",
+    # Ends a bulk run's list before it (803); `needs` keeps it off Today's next list.
+    "projects/notes/steps/303.md": "---\nstep: 303\ntitle: Tag the notes\nstate: todo\n"
+    "by: claude\nmodel: sonnet\nbranch: step/303-tags\nneeds: [302]\n---\n\n## Runs\n\n"
+    "## Review\nverdict:\ncomment:\n\n## Questions\n",
+    "notes-repo/sprint/303-tags.md": "# Step 303 — Tag the notes\n\n"
+    "Bulk: no — discussion: Anis picks the tag format\n\n## Tasks\n- Pick the format\n"
+    "- Add the tags\n",
     "notes-repo/.claude/commands/sprint-301.md": "---\nmodel: haiku\n---\nParse the notes.\n",
     "notes-repo/sprint/301-parse.md": "# Step 301 — Parse the notes\n\n## Tasks\n"
     "- Read the files\n- Split into sections\n- Test it\n",
