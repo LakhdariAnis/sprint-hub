@@ -49,6 +49,8 @@ class Project(BaseModel):
     graph_docs: list[str] = []
     # What kind of project its explainer teaches (660); None: Claude guesses and says so.
     type: Literal["ml", "app", "robotics", "report"] | None = None
+    # `sprint`: every step of a sprint runs on a branch made from `sprint/<n>` (801).
+    review: Literal["step", "sprint"] = "step"
 
 
 class Task(BaseModel):
