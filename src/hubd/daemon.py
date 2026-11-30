@@ -832,6 +832,27 @@ class Hub:
         except (InvalidTransition, NotFound) as exc:
             self._bulk_stop(project, step_id, getattr(exc, "reason", str(exc)))
 
+    async def check_bulk(self, now: datetime | None = None) -> None:
+        """A bulk run going for over `CAP_HOURS` ends and stops its queue; its window stays."""
+        now = now or datetime.now()
+        cap = timedelta(hours=bulk.CAP_HOURS)
+        for project, q in list(self.bulks.items()):
+            step_id = q.get("running")
+            if not step_id or now - datetime.fromisoformat(q["started"]) < cap:
+                continue
+            async with self.lock:
+                with suppress(NotFound):
+                    if (entry := self.entry(project, step_id)).step.state == State.doing:
+                        await self._end_run(entry)
+            self._bulk_stop(project, step_id, f"over {bulk.CAP_HOURS} h")
+
+    async def bulk_loop(self, stop: asyncio.Event) -> None:
+        """Check the bulk cap every minute, until `stop`."""
+        while not stop.is_set():
+            await self.check_bulk()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), 60)
+
     def _bulk_stop(self, project: str, step_id: str, reason: str) -> None:
         """Empty the queue, keep the reason, tell Anis."""
         q = self.bulks[project]
@@ -1050,10 +1071,12 @@ class Hub:
     async def _bulk_end(self, entry: StepEntry, ended_now: bool = True) -> tuple[Step, str | None]:
         """End a bulk run as `f` does (802 merges it): the step, and why the queue stops."""
         repo, step_id = self.repo(entry.project), entry.step.step
-        why = None
-        if not (repo and await asyncio.to_thread(bulk.ticked, repo, step_id)):
+        why = await asyncio.to_thread(bulk.stopped, repo, step_id) if repo else None
+        if not (why or (repo and await asyncio.to_thread(bulk.ticked, repo, step_id))):
             why = "checklist not done"
         new = await self._end_run(entry, ended_now)
+        if why is None and new.sprint_note and new.sprint_note != "nothing to merge":
+            why = new.sprint_note  # a conflict: the next step would miss this one's work
         if why is None:
             self.bulks[entry.project]["done"] += 1
         return new, why

@@ -163,6 +163,7 @@ def create_app(
         chats.restore({p: hub.repo(p) for p in hub.index.projects})
         stop = asyncio.Event()
         tasks = [asyncio.create_task(hub.watch(stop)), asyncio.create_task(chats.loop(stop))]
+        tasks.append(asyncio.create_task(hub.bulk_loop(stop)))
         if isinstance(theme, OmarchyTheme):  # FakeTheme (demo, tests) never changes
             tasks.append(asyncio.create_task(watch_theme(theme, hub.emit, stop)))
             tasks.append(asyncio.create_task(windows.loop(stop)))  # the real desktop only

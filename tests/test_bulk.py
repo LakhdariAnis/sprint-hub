@@ -1,6 +1,7 @@
 import asyncio
 import json
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -195,3 +196,87 @@ def test_session_end_and_finish_advance_too(vault: Path, repo: Path, state: Path
     checklist(repo, "202")
     asyncio.run(hub.finish("demo", "202"))
     assert hub.bulk_status("demo")["running"] == "203"
+
+
+def stopped_at(hub: Hub, step_id: str, reason: str) -> None:
+    """The queue is empty, the reason kept, Anis told; the step after never started."""
+    assert hub.bulk_status("demo") == {
+        "queue": [],
+        "running": None,
+        "sprint": 2,
+        "stopped": {"step": step_id, "reason": reason},
+    }
+    assert hub.notifier.sent[-1] == ("Bulk stopped: demo", f"Bulk stopped at {step_id}: {reason}")
+    assert hub.entry("demo", "203").step.state == "todo"
+
+
+def test_unticked_checklist_stops(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state)
+    asyncio.run(hub.bulk("demo", 3))
+    checklist(repo, "201", " ")
+    assert stop(hub, "201")
+    assert hub.entry("demo", "201").step.state == "done"  # ended; the window stays open
+    assert hub.entry("demo", "202").step.state == "todo"
+    stopped_at(hub, "201", "checklist not done")
+    assert new_hub(vault, state).bulk_status("demo")["stopped"]["reason"] == "checklist not done"
+
+
+def test_stopped_line_stops(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 3))
+    checklist(repo, "201")
+    asyncio.run(hub.run_stopped(run(hub, "201"), "201"))
+    checklist(repo, "202")
+    bulk.decisions(repo, "202").write_text(
+        "- Port: 8080, the default, nothing else uses it\nSTOPPED: the robot sim never starts\n"
+    )
+    stop(hub, "202")
+    stopped_at(hub, "202", "the robot sim never starts")
+
+
+def test_merge_conflict_stops(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 3))
+    commit(repo, hub, "201", "a.txt", "201\n")
+    git(repo, "switch", "-q", "sprint/2")  # sprint/2 moved by hand meanwhile, on the same file
+    (repo / "a.txt").write_text("by hand\n")
+    git(repo, "add", "a.txt")
+    git(repo, "commit", "-q", "-m", "by hand")
+    git(repo, "switch", "-q", "main")
+    checklist(repo, "201")
+    stop(hub, "201")
+    stopped_at(hub, "201", "merge conflict in a.txt")
+
+
+def test_start_refusal_stops(vault: Path, repo: Path, state: Path) -> None:
+    (repo / "sprint" / "202-b.md").unlink()
+    path = vault / STEPS / "202.md"
+    path.write_text(path.read_text().replace("branch: step/202-b\n", ""))
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 3))
+    checklist(repo, "201")
+    stop(hub, "201")
+    stopped_at(hub, "202", "step 202: no branch; add `branch:` to it")
+
+
+def test_first_start_refused_answers_409(vault: Path, repo: Path, state: Path) -> None:
+    path = vault / STEPS / "201.md"
+    path.write_text(path.read_text().replace("branch: step/201-a\n", ""))
+    (repo / "sprint" / "201-a.md").unlink()
+    with TestClient(create_app(new_hub(vault))) as client:
+        r = client.post("/projects/demo/bulk", json={"count": 2})
+        assert (
+            r.status_code == 409
+            and r.json()["detail"] == "step 201: no branch; add `branch:` to it"
+        )
+        assert client.get("/projects/demo/bulk").json()["queue"] == []
+
+
+def test_four_hour_cap_stops(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 3))
+    asyncio.run(hub.check_bulk(datetime.now() + timedelta(hours=3, minutes=59)))
+    assert hub.bulk_status("demo")["running"] == "201"
+    asyncio.run(hub.check_bulk(datetime.now() + timedelta(hours=4, minutes=1)))
+    assert hub.entry("demo", "201").step.state == "done"
+    stopped_at(hub, "201", "over 4 h")
