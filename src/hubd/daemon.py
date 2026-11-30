@@ -1021,12 +1021,49 @@ class Hub:
                 raise InvalidTransition(f"step {step_id}: {session_id} is not the latest run")
             if entry.step.state != State.doing:
                 return entry.step  # a late hook: `f` already ended this run
-            new = await self._end_run(entry)
-            self.notifier.notify(
-                "Run ended",
-                f"{entry.project} {step_id} {new.title}: review it, or o reopens the chat",
-            )
-            return new
+            if not self._in_bulk(entry):
+                new = await self._end_run(entry)
+                self.notifier.notify(
+                    "Run ended",
+                    f"{entry.project} {step_id} {new.title}: review it, or o reopens the chat",
+                )
+                return new
+            new, why = await self._bulk_end(entry)
+        await self._bulk_after(entry.project, step_id, why)
+        return new
+
+    async def run_stopped(self, session_id: str, step_id: str) -> bool:
+        """The `Stop` hook: a bulk run's turn is its whole step, so it ends. False: not one."""
+        async with self.lock:
+            entry = self._run_entry(session_id, step_id)
+            last = entry.step.runs[-1].session
+            if last != session_id or entry.step.state != State.doing or not self._in_bulk(entry):
+                return False
+            _, why = await self._bulk_end(entry)
+        await self._bulk_after(entry.project, step_id, why)
+        return True
+
+    def _in_bulk(self, entry: StepEntry) -> bool:
+        q = self.bulks.get(entry.project)
+        return bool(q) and q.get("running") == entry.step.step
+
+    async def _bulk_end(self, entry: StepEntry, ended_now: bool = True) -> tuple[Step, str | None]:
+        """End a bulk run as `f` does (802 merges it): the step, and why the queue stops."""
+        repo, step_id = self.repo(entry.project), entry.step.step
+        why = None
+        if not (repo and await asyncio.to_thread(bulk.ticked, repo, step_id)):
+            why = "checklist not done"
+        new = await self._end_run(entry, ended_now)
+        if why is None:
+            self.bulks[entry.project]["done"] += 1
+        return new, why
+
+    async def _bulk_after(self, project: str, step_id: str, why: str | None) -> None:
+        """After a bulk run ended: the next step, or the stop and its reason."""
+        if why:
+            self._bulk_stop(project, step_id, why)
+        else:
+            await self._bulk_next(project)
 
     async def finish(self, project: str, step_id: str) -> Step:
         """End a run from the app, for a run whose hook never arrived. Same move as the hook."""
@@ -1036,7 +1073,12 @@ class Hub:
                 raise InvalidTransition(f"step {step_id}: manual step, tick its tasks")
             runs = entry.step.runs
             # A session already gone ended at some unknown time: no end, the run counts 0.
-            return await self._end_run(entry, bool(runs) and self.runner.running(runs[-1].session))
+            ended_now = bool(runs) and self.runner.running(runs[-1].session)
+            if entry.step.state != State.doing or not self._in_bulk(entry):
+                return await self._end_run(entry, ended_now)
+            new, why = await self._bulk_end(entry, ended_now)
+        await self._bulk_after(project, step_id, why)
+        return new
 
     async def _end_run(self, entry: StepEntry, ended_now: bool = True) -> Step:
         new = transition(entry.step, Event.run_ended, Actor.daemon)

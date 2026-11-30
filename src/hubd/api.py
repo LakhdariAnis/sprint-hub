@@ -598,6 +598,8 @@ def create_app(
 
     @app.post("/runs/waiting")
     async def run_waiting(body: RunWaiting) -> dict:  # on the loop: no race on `waited`
+        if body.kind == "turn" and await hub.run_stopped(body.session_id, body.step):
+            return {"sent": False}  # a bulk run's step ended (803): no "Claude answered"
         notify = current.settings.notify_waiting  # Settings toggle, applies at once
         return {"sent": hub.run_waiting(body.session_id, body.step, body.kind, notify)}
 

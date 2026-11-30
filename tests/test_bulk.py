@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -112,3 +113,85 @@ def test_restart_keeps_the_queue(vault: Path, repo: Path, state: Path) -> None:
     again = new_hub(vault, state)
     assert again.bulk_status("demo")["queue"] == ["202", "203"]
     assert again.bulk_status("demo")["running"] == "201"
+
+
+def run(hub: Hub, step_id: str) -> str:
+    """The session of the step's latest run."""
+    return hub.entry("demo", step_id).step.runs[-1].session
+
+
+def checklist(repo: Path, step_id: str, mark: str = "x") -> None:
+    progress = repo / "sprint" / "progress" / f"{step_id}.md"
+    progress.write_text(f"# Step {step_id}\n- [x] Read it\n- [{mark}] Do it\n")
+
+
+def commit(repo: Path, hub: Hub, step_id: str, name: str = "", text: str = "") -> str:
+    """A commit on the step's branch (`<id>.txt` by default); its sha."""
+    branch = hub.entry("demo", step_id).step.branch
+    git(repo, "switch", "-q", branch)
+    (repo / (name or f"{step_id}.txt")).write_text(text or f"{step_id}\n")
+    git(repo, "add", name or f"{step_id}.txt")
+    git(repo, "commit", "-q", "-m", f"work {step_id}")
+    git(repo, "switch", "-q", "main")
+    return git(repo, "rev-parse", branch)
+
+
+def stop(hub: Hub, step_id: str) -> bool:
+    return asyncio.run(hub.run_stopped(run(hub, step_id), step_id))
+
+
+def test_bulk_runs_one_after_the_other(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state)
+    asyncio.run(hub.bulk("demo", 3))
+    commits = []
+    for step_id in ("201", "202", "203"):
+        assert hub.bulk_status("demo")["running"] == step_id
+        assert hub.entry("demo", step_id).step.state == "doing"
+        for earlier in commits:  # each step starts from all earlier work
+            git(
+                repo, "merge-base", "--is-ancestor", earlier, hub.entry("demo", step_id).step.branch
+            )
+        commits.append(commit(repo, hub, step_id))
+        checklist(repo, step_id)
+        assert stop(hub, step_id)
+        assert hub.entry("demo", step_id).step.state == "done"
+    for c in commits:
+        git(repo, "merge-base", "--is-ancestor", c, "sprint/2")
+    assert len(hub.runner.started) == 3
+    assert hub.bulk_status("demo") == {"queue": [], "running": None, "sprint": 2, "stopped": None}
+    assert hub.notifier.sent[-1] == ("Bulk done", "Bulk done: 3 steps of demo, review sprint 2")
+    assert not any(title == "Run ended" for title, _ in hub.notifier.sent)
+
+
+def test_stop_hook_of_a_normal_run_changes_nothing(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.start("demo", "201"))
+    checklist(repo, "201")
+    assert not stop(hub, "201")
+    assert hub.entry("demo", "201").step.state == "doing"
+
+
+def test_stop_hook_through_the_api(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault)
+    with TestClient(create_app(hub)) as client:
+        client.post("/projects/demo/bulk", json={"count": 2})
+        progress = repo / "sprint" / "progress" / "201.md"
+        deadline = time.monotonic() + 5
+        while not progress.exists():  # the fake run writes it unticked first, on the app's loop
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        checklist(repo, "201")
+        body = {"session_id": run(hub, "201"), "step": "201", "kind": "turn"}
+        assert client.post("/runs/waiting", json=body).json() == {"sent": False}
+        assert client.get("/projects/demo/bulk").json()["running"] == "202"
+
+
+def test_session_end_and_finish_advance_too(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 3))
+    checklist(repo, "201")
+    asyncio.run(hub.run_ended(run(hub, "201"), "201"))
+    assert hub.bulk_status("demo")["running"] == "202"
+    checklist(repo, "202")
+    asyncio.run(hub.finish("demo", "202"))
+    assert hub.bulk_status("demo")["running"] == "203"
