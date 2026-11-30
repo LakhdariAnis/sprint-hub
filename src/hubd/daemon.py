@@ -897,7 +897,7 @@ class Hub:
                 raise InvalidTransition(f"step {step_id}: {session_id} is not the latest run")
             if entry.step.state != State.doing:
                 return entry.step  # a late hook: `f` already ended this run
-            new = self._end_run(entry)
+            new = await self._end_run(entry)
             self.notifier.notify(
                 "Run ended",
                 f"{entry.project} {step_id} {new.title}: review it, or o reopens the chat",
@@ -912,19 +912,43 @@ class Hub:
                 raise InvalidTransition(f"step {step_id}: manual step, tick its tasks")
             runs = entry.step.runs
             # A session already gone ended at some unknown time: no end, the run counts 0.
-            return self._end_run(entry, bool(runs) and self.runner.running(runs[-1].session))
+            return await self._end_run(
+                entry, bool(runs) and self.runner.running(runs[-1].session)
+            )
 
-    def _end_run(self, entry: StepEntry, ended_now: bool = True) -> Step:
+    async def _end_run(self, entry: StepEntry, ended_now: bool = True) -> Step:
         new = transition(entry.step, Event.run_ended, Actor.daemon)
         if ended_now and new.runs and new.runs[-1].minutes is None:
             last = new.runs[-1]
             minutes = max((datetime.now() - last.started) // timedelta(minutes=1), 0)
             new.runs = [*new.runs[:-1], last.model_copy(update={"minutes": minutes})]
+        if sprint := self.sprint_branch(entry):
+            new.sprint_commit, new.sprint_note = await self._into_sprint(entry, sprint)
         save_step(entry.path, new)
         entry.step = new
         self.emit({"type": "step", **self.step_json(entry)})
         self.rebuild(entry.project)
         return new
+
+    async def _into_sprint(self, entry: StepEntry, sprint: str) -> tuple[str | None, str | None]:
+        """Merge the step branch into `sprint`: (its merge commit, None), or (the old one, why not).
+
+        Never raises: the run has ended either way, the note and a popup say what went wrong.
+        """
+        where, kept = f"{entry.project} {entry.step.step}", entry.step.sprint_commit
+        repo, branch = self.repo(entry.project), entry.step.branch
+        try:
+            if not repo or not branch:
+                raise InvalidTransition("no repo or no branch")
+            commit = await asyncio.to_thread(_into_sprint, repo, sprint, branch)
+        except MergeConflict as exc:
+            files = ", ".join(exc.files)
+            self.notifier.notify("Merge conflict", f"{where}: {files}; {sprint} unchanged")
+            return kept, f"merge conflict in {files}"
+        except InvalidTransition as exc:
+            self.notifier.notify("Not merged", f"{where}: {exc.reason}")
+            return kept, f"not merged into {sprint}: {exc.reason}"
+        return (commit, None) if commit else (kept, "nothing to merge")
 
     async def approve(
         self, project: str, step_id: str, own_hours: float | None = None
@@ -1047,6 +1071,20 @@ def _branch_off(repo: Path, base: str, sprint: str, branch: str) -> None:
     for name, start in ((sprint, base), (branch, sprint)):
         if not git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
             _git(repo, "branch", name, start)
+
+
+def _into_sprint(repo: Path, sprint: str, branch: str) -> str | None:
+    """`branch` merged into `sprint`, working tree and HEAD untouched: the full merge commit.
+
+    None when `branch` has no commit `sprint` lacks.
+    """
+    for name in (sprint, branch):
+        if not git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
+            raise InvalidTransition(f"branch '{name}' does not exist")
+    if _git(repo, "rev-list", "--count", f"{sprint}..{branch}") == "0":
+        return None
+    _merge_in_memory(repo, sprint, branch)
+    return _git(repo, "rev-parse", f"refs/heads/{sprint}")  # full: a short one can read as a number
 
 
 def _merge(repo: Path, base: str, branch: str) -> str:

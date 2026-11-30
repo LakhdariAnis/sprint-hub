@@ -1,5 +1,6 @@
 """Load the vault into an in-memory index (docs/HUB-DESIGN.md section 4)."""
 
+import json
 import math
 import os
 import re
@@ -28,7 +29,17 @@ _QUESTION = re.compile(r"^- \[(?P<mark>[ x])\] (?P<text>.+?)(?: → (?P<answer>.
 _STEP_DIGITS = re.compile(r"^\d+")
 _ARCHIVE_SPRINT = re.compile(r"sprint-(\d+)")
 _FIELD = re.compile(r"^(?P<key>\w+):(?P<rest>.*?)(?P<eol>\r?)$")
-_FRONTMATTER_FIELDS = ("state", "by", "model", "branch", "needs", "due", "own_hours")
+_FRONTMATTER_FIELDS = (
+    "state",
+    "by",
+    "model",
+    "branch",
+    "needs",
+    "due",
+    "own_hours",
+    "sprint_commit",
+    "sprint_note",
+)
 # `- [ ] 2026-11-05 PFE report draft #school [[sprint-hub v2/301]]`; the checkbox is optional.
 _DEADLINE = re.compile(r"^- (?:\[(?P<mark>[ xX])\] )?(?P<date>\S+)(?P<rest>.*)$")
 _TAG = re.compile(r"(?<!\S)#([\w/-]+)")
@@ -292,7 +303,9 @@ def save_step(path: Path, step: Step) -> None:
         for name in _FRONTMATTER_FIELDS
         if getattr(step, name) != getattr(current, name)
     }
-    _set_fields(lines, 1, end, changed, eol)
+    if changed.get("sprint_note"):  # git's reasons hold `: ` and `#`: quoted, YAML reads it back
+        changed["sprint_note"] = json.dumps(step.sprint_note, ensure_ascii=False)
+    _set_fields(lines, 1, end, changed, eol, raw={"sprint_note"})
     if step.runs != current.runs:
         _save_runs(lines, current.runs, step.runs, eol)
     if step.review and step.review != current.review:
