@@ -1,5 +1,6 @@
 """`hubd --demo`: the whole loop on built-in data. Never touches the real vault or settings."""
 
+import os
 import re
 import shutil
 import subprocess
@@ -111,8 +112,38 @@ def demo_vault() -> Path:
             git(cwd, "add", ".")
             git(cwd, "commit", "-q", "-m", f"step {step_id}")
             git(cwd, "checkout", "-q", "main")
+    if os.environ.get("HUBD_DEMO_BATCH"):
+        demo_batch(vault)
     demo_explainer(vault)
     return vault
+
+
+def demo_batch(vault: Path) -> None:
+    """`HUBD_DEMO_BATCH=1`: project `batch`, review: sprint; steps 1-3 approved, 4-9 todo, 8 Bulk: no."""
+    (vault / "projects" / "batch" / "steps").mkdir(parents=True)
+    (vault / "batch-repo" / "sprint").mkdir(parents=True)
+    (vault / "projects" / "batch" / "project.md").write_text(
+        "---\nname: batch\nrepo: batch-repo\nmodel: sonnet\nmerge: manual\nreview: sprint\n---\n"
+    )
+    for n in range(1, 10):
+        verdict = "approve" if n < 4 else ""
+        (vault / "projects" / "batch" / "steps" / f"{n}.md").write_text(
+            f"---\nstep: {n}\ntitle: Batch step {n}\nstate: {'approved' if n < 4 else 'todo'}\n"
+            "by: claude\nmodel: sonnet\nsprint: 5\n---\n\n## Runs\n\n## Review\n"
+            f"verdict: {verdict}\ncomment:\n"
+        )
+        no = "Bulk: no — discussion: Anis picks\n\n" if n == 8 else ""
+        tasks = "".join(f"- Task {i}\n" for i in range(1, 5))
+        (vault / "batch-repo" / "sprint" / f"{n}-batch.md").write_text(
+            f"# Step {n} — Batch step {n}\n\n{no}## Tasks\n{tasks}"
+        )
+    cwd = vault / "batch-repo"
+    git(cwd, "init", "-q", "-b", "main")
+    git(cwd, "config", "user.name", "hubd demo")
+    git(cwd, "config", "user.email", "demo@hubd.invalid")
+    (cwd / ".gitignore").write_text("sprint/\n")
+    git(cwd, "add", ".")
+    git(cwd, "commit", "-q", "-m", "demo")
 
 
 def demo_explainer(vault: Path) -> None:
