@@ -811,7 +811,7 @@ class Hub:
         return {"queued": queued, "ended_by": ended, "sprint": sprint}
 
     async def bulk_cancel(self, project: str) -> dict:
-        """Empty the project's bulk queue; the step running goes on. None running: forget the stop."""
+        """Empty the bulk queue; the step running goes on. None running: forget the stop."""
         if q := self.bulks.get(project):
             q["queue"] = []
             if not q.get("running"):
