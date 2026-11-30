@@ -1,0 +1,94 @@
+"""Bulk run (803): the next N steps of a `review: sprint` project, one after the other, no Anis."""
+
+import json
+import re
+import subprocess
+from pathlib import Path
+
+from hubd.model import TaskState
+from hubd.vault import _write_atomic, live_file, parse_tasks
+
+CAP_HOURS = 4  # a bulk run still going after this stops the queue
+
+# Appended to a bulk run's system prompt (`--append-system-prompt`); `{step}` is its id.
+RULES = """\
+This run is a bulk run: Anis queued several steps and left.
+- Anis is away and will not answer. Never ask or wait. At every "with Anis", "ask Anis" or \
+"Anis picks" point, take the recommended choice and log it in sprint/bulk/{step}-decisions.md \
+(what, choice, why), one line each.
+- Headless only: never open a window, viewer or browser.
+- No loops: if the same thing fails twice, or the step's rules say stop, write the reason as \
+the last line of sprint/bulk/{step}-decisions.md (`STOPPED: <reason>`) and end the turn.
+- Untracked files that block `git switch` or a merge: compare them with the branch copy \
+(`cmp`), remove only identical copies, else stop.
+- Stop the containers and simulations you started before you end.
+- Keep the checklist up to date; when it is all ticked, write the step report and end the turn.
+"""
+
+_BULK_NO = re.compile(r"^Bulk:\s*no\b[\s—–:-]*(.*)$", re.M | re.I)
+
+
+def rules(step_id: str) -> str:
+    return RULES.format(step=step_id)
+
+
+def bulk_no(spec: str | None) -> str | None:
+    """The reason of a `Bulk: no — <why>` line in the spec; None when it may run in bulk."""
+    if spec is None or not (m := _BULK_NO.search(spec)):
+        return None
+    return m.group(1).strip() or "Bulk: no"
+
+
+def id_order(step_id: str) -> tuple[int, str]:
+    """`803` < `811a` < `811b` < `x1`: the number first, then the text."""
+    m = re.match(r"\d+", step_id)
+    return (int(m.group()) if m else 1 << 30, step_id)
+
+
+def decisions(repo: Path, step_id: str) -> Path:
+    return repo / "sprint" / "bulk" / f"{step_id}-decisions.md"
+
+
+def stopped(repo: Path, step_id: str) -> str | None:
+    """The reason of a last `STOPPED: <reason>` line in the step's decisions file."""
+    path = decisions(repo, step_id)
+    lines = path.read_text().strip().splitlines() if path.is_file() else []
+    if lines and lines[-1].startswith("STOPPED:"):
+        return lines[-1].removeprefix("STOPPED:").strip() or "stopped"
+    return None
+
+
+def ticked(repo: Path, step_id: str) -> bool:
+    """The run's checklist exists and every task is `[x]`."""
+    file = live_file(repo, "progress", step_id)
+    tasks = parse_tasks(file.read_text()) if file else []
+    return bool(tasks) and all(t.state == TaskState.done for t in tasks)
+
+
+def prepare(repo: Path) -> None:
+    """`sprint/bulk/` made, and ignored by git unless it already is."""
+    (repo / "sprint" / "bulk").mkdir(parents=True, exist_ok=True)
+    probe = ["git", "check-ignore", "-q", "sprint/bulk/x-decisions.md"]
+    if subprocess.run(probe, cwd=repo, capture_output=True).returncode == 0:
+        return
+    path = repo / ".gitignore"
+    text = path.read_text() if path.is_file() else ""
+    path.write_text(text + ("\n" if text and not text.endswith("\n") else "") + "sprint/bulk/\n")
+
+
+def load(path: Path | None) -> dict[str, dict]:
+    """project -> its queue state; a missing or broken file is an empty one."""
+    if path is None or not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save(path: Path | None, state: dict[str, dict]) -> None:
+    if path is None:
+        return  # demo and most tests: kept in memory only
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_atomic(path, json.dumps(state, indent=1).encode())

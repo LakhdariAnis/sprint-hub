@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from watchfiles import awatch
 
-from hubd import close, focus, importer, init, weeks
+from hubd import bulk, close, focus, importer, init, weeks
 from hubd.close import Closed
 from hubd.context import Context, build, graph_block
 from hubd.explainer import FILE as EXPLAINER_FILE
@@ -661,8 +661,13 @@ class Hub:
         repo = self.repo(entry.project)
         return importer.model_of(repo, entry.step.step) if repo else None
 
-    async def start(self, project: str, step_id: str, fresh: bool = False) -> Step:
-        """Start a run. From `changes` it resumes the last chat; `fresh` opens a new one."""
+    async def start(
+        self, project: str, step_id: str, fresh: bool = False, in_bulk: bool = False
+    ) -> Step:
+        """Start a run. From `changes` it resumes the last chat; `fresh` opens a new one.
+
+        `in_bulk`: a bulk run (803), with the bulk rules and no permission prompts.
+        """
         async with self.lock:
             entry = self.entry(project, step_id)
             if entry.step.by == "me":
@@ -735,6 +740,7 @@ class Hub:
                         workspace,
                         account,
                         remote,
+                        bulk.rules(step_id) if in_bulk else None,
                     )
             except BaseException:
                 _write_atomic(entry.path, before)  # no run started: the file says so too

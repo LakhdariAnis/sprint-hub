@@ -77,6 +77,16 @@ def test_resume_without_a_prompt_passes_none(spawned: list[dict]) -> None:
     assert call["argv"] == ["foot", "-D", "/repo", "claude", "--resume", SESSION]
 
 
+def test_bulk_start_auto_mode_and_rules(spawned: list[dict]) -> None:
+    runner = ClaudeCodeRunner(["foot", "-D", "{cwd}"], URL)
+    asyncio.run(runner.start(STEP, SESSION, "opus", Path("/repo"), "go", bulk="RULES"))
+    asyncio.run(runner.start(STEP, SESSION, "opus", Path("/repo"), "go"))
+    bulk, normal = (call["argv"][4:] for call in spawned)
+    auto = ["--permission-mode", "auto", "--append-system-prompt", "RULES"]
+    assert bulk == ["--model", "opus", "--session-id", SESSION, *auto, "go"]
+    assert "--permission-mode" not in normal and "--append-system-prompt" not in normal
+
+
 def test_never_skips_permissions(spawned: list[dict]) -> None:
     runner = ClaudeCodeRunner(Settings().terminal, URL)
     asyncio.run(runner.start(STEP, SESSION, "opus", Path("/repo"), "go"))
