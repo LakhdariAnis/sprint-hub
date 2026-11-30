@@ -112,17 +112,33 @@ def test_demo_records_its_popups_and_only_the_demo_serves_them(hub: Hub) -> None
 
 
 def test_demo_focus_and_start_never_call_hyprctl(monkeypatch: pytest.MonkeyPatch) -> None:
-    def no_process(*a: object, **kw: object) -> None:
+    real_popen = subprocess.Popen
+
+    def no_process(*a: object, **kw: object) -> object:
+        if a and isinstance(a[0], list) and a[0][0] == "git":  # notes' sprint branch (801)
+            return real_popen(*a, **kw)
         raise AssertionError("demo mode started a process")
 
     with TestClient(demo_app()) as client:
         projects = {p["id"]: p["workspace"] for p in client.get("/projects").json()}
         assert projects == {"demo": None, "notes": 2}
-        monkeypatch.setattr(subprocess, "run", no_process)
-        monkeypatch.setattr(subprocess, "Popen", no_process)
+        monkeypatch.setattr(subprocess, "Popen", no_process)  # `subprocess.run` uses it too
         assert client.post("/projects/notes/focus").json() == {"workspace": 2}
         assert client.post("/projects/demo/focus").status_code == 404
         assert client.post("/steps/notes/301/start").status_code == 200
+
+
+def test_demo_sprint_branch_on_notes() -> None:
+    with TestClient(demo_app()) as client:
+        projects = {p["id"]: p["review"] for p in client.get("/projects").json()}
+        assert projects == {"demo": "step", "notes": "sprint"}
+        assert client.post("/steps/notes/301/start").status_code == 200
+        step = client.get("/steps/notes/301").json()
+    repo = step["path"].split("/projects/")[0] + "/notes-repo"
+    branches = subprocess.run(
+        ["git", "branch", "--format=%(refname:short)"], cwd=repo, capture_output=True, text=True
+    ).stdout.split()
+    assert step["sprint_branch"] == "sprint/3" and "sprint/3" in branches
 
 
 def test_demo_closes_a_sprint() -> None:
