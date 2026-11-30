@@ -140,7 +140,9 @@ No new tool.
   whole diff (diff view, moved from 1.0.0) with a tab per step, each step's report, checklist and hours; request changes
   on one step reruns only that one. Work projects get a client report (md, PDF on request) Anis edits before approve.
   Approve sprint merges into base, pushes only where `project.md` says `push: true` and after a confirm, then closes the
-  sprint (701).
+  sprint (701). Bulk run (added 2026-11-30, Anis): queue the next N steps of a sprint; each starts when the last one
+  finished and merged, never asks Anis (it takes the recommended choice and logs it for the review), and the queue stops
+  at the first step that does not finish or at a step marked `Bulk: no` (one that needs Anis).
 - **Sprint 9, day flow.** Tomorrow replaces Today: switch on the projects of tomorrow (and the day and night shifts),
   give each a number of steps; the hub takes the next steps of each sprint in order. Thinking projects get lanes A and
   B, the vibe project V, mails @; a 3rd thinking project warns. Now shows which lane waits for Anis, which runs, and V's
