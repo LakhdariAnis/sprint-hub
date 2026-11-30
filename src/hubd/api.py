@@ -104,6 +104,10 @@ class ProjectChange(BaseModel):
     type: Literal["ml", "app", "robotics", "report"] | None = None
 
 
+class Bulk(BaseModel):
+    count: int = Field(ge=1, le=50)
+
+
 class PermissionAnswer(BaseModel):
     answer: Literal["allow", "deny", "chat"]  # chat: Allow for this chat
 
@@ -366,6 +370,18 @@ def create_app(
         own = body.own_hours if body else None
         return asdict(await hub.close_sprint(project, number, own, write=True))
 
+    @app.post("/projects/{project}/bulk")
+    async def bulk_run(project: str, body: Bulk) -> dict:
+        return await hub.bulk(project, body.count)
+
+    @app.get("/projects/{project}/bulk")
+    def bulk_status(project: str) -> dict:
+        return hub.bulk_status(project)
+
+    @app.delete("/projects/{project}/bulk")
+    async def bulk_cancel(project: str) -> dict:
+        return await hub.bulk_cancel(project)
+
     @app.get("/questions")
     def questions() -> list[dict]:
         return [
@@ -618,6 +634,7 @@ def serve_app() -> FastAPI:
         NotifySend(),
         projects=PROJECTS,
         graph=GraphifyGraph(),
+        state=reminders.state_path().parent / "bulk.json",
     )
     return create_app(
         hub,

@@ -107,7 +107,9 @@ class Hub:
         notifier: Notifier,
         projects: Path | None = None,
         graph: GraphSource | None = None,
+        state: Path | None = None,
     ):
+        """`state`: the file the bulk queues are kept in (None: memory only)."""
         self.vault = vault = vault.resolve()  # watchfiles reports absolute paths
         self.projects_file = projects.resolve() if projects else None  # `projects.toml`
         self.index = load_vault(vault)
@@ -123,6 +125,8 @@ class Hub:
         self.graphs: dict[str, dict] = {}  # project -> its graph's status, for its page
         self.builds: dict[str, asyncio.Task[None]] = {}  # the one build running per project
         self.again: set[str] = set()  # projects asked for while their build ran
+        self.bulk_path = state
+        self.bulks = bulk.load(state)  # project -> its bulk queue (803), kept across restarts
         for project, settings in self.index.projects.items():
             if settings.graph and (g := self.graph.load(project)):
                 self.graphs[project] = {"state": "built", "nodes": len(g.nodes), "at": g.built_at}
@@ -748,6 +752,96 @@ class Hub:
                 raise
             self.emit({"type": "step", **self.step_json(entry)})
             return new
+
+    def bulk_status(self, project: str) -> dict:
+        """The project's bulk queue, the step running from it, and why the last one stopped."""
+        if project not in self.index.projects:
+            raise NotFound(f"no project {project}")
+        q = self.bulks.get(project, {})
+        return {
+            "queue": q.get("queue", []),
+            "running": q.get("running"),
+            "sprint": q.get("sprint"),
+            "stopped": q.get("stopped"),
+        }
+
+    async def bulk(self, project: str, count: int) -> dict:
+        """Queue the next `count` todo steps of the current sprint, in id order; start the first.
+
+        A `Bulk: no` step (or a `by: me` one) ends the list before it: later steps may need it.
+        """
+        async with self.lock:
+            if (settings := self.index.projects.get(project)) is None:
+                raise NotFound(f"no project {project}")
+            if settings.review != "sprint":
+                raise InvalidTransition("bulk needs review: sprint")
+            if (q := self.bulks.get(project)) and (q.get("running") or q.get("queue")):
+                raise InvalidTransition(f"{project} has a bulk run going; empty its queue first")
+            repo = self._run_repo(project)
+            todo = [
+                e
+                for e in self.index.steps
+                if e.project == project and e.step.state == State.todo and e.step.sprint
+            ]
+            if not todo:
+                raise InvalidTransition(f"{project}: no todo step in a sprint")
+            sprint = min(e.step.sprint for e in todo if e.step.sprint)
+            queued: list[str] = []
+            ended = None
+            todo.sort(key=lambda e: bulk.id_order(e.step.step))
+            for e in (e for e in todo if e.step.sprint == sprint):
+                if len(queued) == count:
+                    break
+                why = "by: me, Anis ticks it" if e.step.by == "me" else bulk.bulk_no(spec_text(e))
+                if why:
+                    ended = {"step": e.step.step, "reason": why}
+                    break
+                queued.append(e.step.step)
+            if queued:
+                await asyncio.to_thread(bulk.prepare, repo)
+                self.bulks[project] = {"sprint": sprint, "queue": list(queued), "done": 0}
+        if queued:
+            await self._bulk_next(project)
+            if stopped := self.bulks[project].get("stopped"):
+                raise InvalidTransition(stopped["reason"])
+        return {"queued": queued, "ended_by": ended, "sprint": sprint}
+
+    async def bulk_cancel(self, project: str) -> dict:
+        """Empty the project's bulk queue; the step running goes on."""
+        if q := self.bulks.get(project):
+            q["queue"] = []
+            self._bulk_changed(project)
+        return self.bulk_status(project)
+
+    async def _bulk_next(self, project: str) -> None:
+        """Start the next queued step; none left: the bulk run is done."""
+        q = self.bulks[project]
+        if not q["queue"]:
+            q["running"] = None
+            self._bulk_changed(project)
+            self.notifier.notify(
+                "Bulk done",
+                f"Bulk done: {q['done']} steps of {project}, review sprint {q['sprint']}",
+            )
+            return
+        step_id = q["queue"].pop(0)
+        q["running"], q["started"] = step_id, datetime.now().isoformat(timespec="seconds")
+        self._bulk_changed(project)
+        try:
+            await self.start(project, step_id, in_bulk=True)
+        except (InvalidTransition, NotFound) as exc:
+            self._bulk_stop(project, step_id, getattr(exc, "reason", str(exc)))
+
+    def _bulk_stop(self, project: str, step_id: str, reason: str) -> None:
+        """Empty the queue, keep the reason, tell Anis."""
+        q = self.bulks[project]
+        q.update(queue=[], running=None, stopped={"step": step_id, "reason": reason})
+        self._bulk_changed(project)
+        self.notifier.notify(f"Bulk stopped: {project}", f"Bulk stopped at {step_id}: {reason}")
+
+    def _bulk_changed(self, project: str) -> None:
+        bulk.save(self.bulk_path, self.bulks)
+        self.emit({"type": "bulk", "project": project, **self.bulk_status(project)})
 
     def _unmerged(self, entry: StepEntry, repo: Path, sprint: str) -> StepEntry | None:
         """A `done` step of the same sprint with commits `sprint` lacks (a conflict, say)."""
