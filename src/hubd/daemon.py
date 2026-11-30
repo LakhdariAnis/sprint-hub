@@ -978,6 +978,8 @@ class Hub:
         """
         async with self.lock:
             entry = self.entry(project, step_id)
+            if self.index.projects[project].review == "sprint":
+                raise InvalidTransition(f"step {step_id}: review: sprint, approve the sprint")
             new = transition(entry.step, Event.approve, Actor.me)
             new.own_hours = own_hours
             repo, branch, commit = self.repo(project), entry.step.branch, None

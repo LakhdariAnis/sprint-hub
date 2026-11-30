@@ -3,8 +3,10 @@ from pathlib import Path
 
 import pytest
 import test_sprint_branch
+from fastapi.testclient import TestClient
 from test_sprint_branch import STEPS, git, make_hub, sha, start, step_file
 
+from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.model import State
 from hubd.states import InvalidTransition
@@ -120,3 +122,22 @@ def test_conflict_solved_by_request_changes(vault: Path, repo: Path, sprint_hub:
     end(sprint_hub, "202")
     asyncio.run(sprint_hub.request_changes("demo", "202", "rebase on sprint/2"))
     start(sprint_hub, "203")
+
+
+def test_single_approve_refused(vault: Path, repo: Path, sprint_hub: Hub) -> None:
+    start(sprint_hub, "201")
+    work(repo, "step/201-a", "b.txt", "201\n")
+    end(sprint_hub, "201")
+    before = sha(repo, "main")
+    response = TestClient(create_app(sprint_hub)).post("/steps/demo/201/approve")
+    assert response.status_code == 409
+    assert response.json() == {"detail": "step 201: review: sprint, approve the sprint"}
+    # The same verdict written in the file: ignored with the reason, cleared.
+    path = (vault / STEPS / "201.md").resolve()
+    path.write_text(path.read_text().replace("verdict:\n", "verdict: approve\n"))
+    asyncio.run(sprint_hub.reload(path))
+    sent = ("Verdict ignored", "demo 201: step 201: review: sprint, approve the sprint")
+    assert sent in sprint_hub.notifier.sent
+    step = saved(vault, "201")
+    assert step.state == State.done and step.review and step.review.verdict is None
+    assert sha(repo, "main") == before
