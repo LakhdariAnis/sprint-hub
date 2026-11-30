@@ -106,6 +106,10 @@ Each project can have its own Hyprland workspace (`workspace: 2`–`9` in `proje
 there (613a), the hub shows the number and `w` jumps to it (613b).
 
 ### 0.5.0 — Away from the laptop (Sprint 7)
+Shipped: close a sprint (701, 702), Remote Control on runs (703), ADRs 0002–0004 (704), approve from a file edit (705),
+Syncthing + Obsidian set-up and `docs/phone.md` (706), the Sprint 6.5 graph and Explainer (651–663b), e2e and check pass (710a, 710b).
+Cut or moved: ntfy phone push (707, 708, 709) parked to a later version; screenshots on the phone not planned yet;
+close sprint has no `c` key, it is `Ctrl+K` → "Close sprint"; Syncthing is not installed on the laptop yet (`hubd doctor` warns).
 Close a sprint at week end (moved from 0.3.0 on 2026-11-01): move unfinished steps to the next sprint, ask for actual hours.
 
 Review and approve from the phone without building an app:
