@@ -118,6 +118,7 @@ class Hub:
         self.waited: dict[tuple[str, str], float] = {}  # (session, kind) -> last popup
         self.rc_warned = False  # the "no --remote-control" popup is sent once
         self.lock = asyncio.Lock()
+        self.verdicts: list[StepEntry] = []  # new verdicts a full reload found, acted on by reload
         self.graph = graph or FakeGraph()  # `hubd serve` passes GraphifyGraph
         self.graphs: dict[str, dict] = {}  # project -> its graph's status, for its page
         self.builds: dict[str, asyncio.Task[None]] = {}  # the one build running per project
@@ -267,6 +268,8 @@ class Hub:
     def _watchable(self, _: object, path: str) -> bool:
         if not synced(Path(path)):
             return ".sync-conflict-" in path  # never loaded, but Today counts them
+        if Path(path).is_dir():  # a new project or steps folder: reload reads the vault again
+            return Path(path).is_relative_to(self.vault / "projects")
         return path.endswith(".md") or Path(path) == self.projects_file  # `.md` skips `.tmp` too
 
     async def watch(self, stop: asyncio.Event) -> None:
@@ -303,6 +306,7 @@ class Hub:
                             fresh = False
                             async with self.lock:
                                 self._reload_all()
+                            await self._act_on_verdicts()
                         for path in sorted({p for _, p in changes}):
                             await self.reload(Path(path))
                         if (now := self._repo_dirs()) != known:
@@ -338,9 +342,13 @@ class Hub:
 
     async def reload(self, path: Path) -> None:
         """Bring one changed file into the index and tell subscribers what changed."""
-        verdict = None  # a step whose file got a new verdict: acted on once the lock is free
         if ".sync-conflict-" in path.name:
             self.emit({"type": "reload"})  # a copy appeared or went: Today recounts them
+            return
+        if path.is_dir():  # a file written into a new folder before its watch existed has no event
+            async with self.lock:
+                self._reload_all()
+            await self._act_on_verdicts()
             return
         async with self.lock:
             parts = path.relative_to(self.vault).parts if path.is_relative_to(self.vault) else ()
@@ -349,7 +357,7 @@ class Hub:
                 self._reload_step(parts[1], path)
                 new = next((e for e in self.index.steps if e.path == path), None)
                 if old is not False and new and _new_verdict(old, new.step.review):
-                    verdict = new
+                    self.verdicts.append(new)
             elif len(parts) == 3 and parts[0] == "projects" and parts[2] == "project.md":
                 self._reload_all()
             elif parts == ("deadlines.md",):
@@ -367,8 +375,12 @@ class Hub:
                 await self._reload_spec(project, path)
             else:
                 self._reload_tasks(path)
-        if verdict:
-            await self._file_verdict(verdict)
+        await self._act_on_verdicts()
+
+    async def _act_on_verdicts(self) -> None:
+        """The new verdicts found under the lock, acted on once it is free (approve takes it)."""
+        while self.verdicts:
+            await self._file_verdict(self.verdicts.pop(0))
 
     async def _file_verdict(self, entry: StepEntry) -> None:
         """A verdict Anis wrote in the step file: the hub's approve or request changes, no more.
@@ -404,6 +416,8 @@ class Hub:
         for entry in self.index.steps:
             if was := old.get(entry.path):
                 entry.seen, entry.run_gone = was.seen, was.run_gone
+                if _new_verdict(was.step.review, entry.step.review):
+                    self.verdicts.append(entry)  # its own event would find nothing new
         self.emit({"type": "reload"})
 
     async def _sync_projects(self) -> None:
