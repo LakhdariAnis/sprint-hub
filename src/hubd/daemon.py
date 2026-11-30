@@ -508,7 +508,7 @@ class Hub:
                 if entry.project == project and entry.step.step in closed.moved:
                     save_sprint(entry.path, closed.next)
                     entry.step.sprint = closed.next
-                    self.emit({"type": "step", **step_json(entry)})
+                    self.emit({"type": "step", **self.step_json(entry)})
             return closed
 
     def _spec_project(self, path: Path) -> str | None:
@@ -537,7 +537,7 @@ class Hub:
         spec = _join(project, entry.path, entry.step, repo).spec
         if spec != entry.spec:
             entry.spec = spec
-            self.emit({"type": "step", **step_json(entry), "spec": spec_text(entry)})
+            self.emit({"type": "step", **self.step_json(entry), "spec": spec_text(entry)})
 
     def _reload_step(self, project: str, path: Path) -> None:
         old = next((e for e in self.index.steps if e.path == path), None)
@@ -563,7 +563,7 @@ class Hub:
         self.index.steps.append(entry)
         self.index.steps.sort(key=lambda e: (e.project, e.path))
         if old is None or old.step != step or old.tasks != entry.tasks:
-            self.emit({"type": "step", **step_json(entry)})
+            self.emit({"type": "step", **self.step_json(entry)})
 
     def _reload_command(self, path: Path) -> None:
         """A command file changed: its step's planned hours may have."""
@@ -573,7 +573,7 @@ class Hub:
                 planned = planned_hours(repo, entry.step.step)
                 if planned != entry.planned:
                     entry.planned = planned
-                    self.emit({"type": "step", **step_json(entry)})
+                    self.emit({"type": "step", **self.step_json(entry)})
 
     def _reload_tasks(self, path: Path) -> None:
         for entry in self.index.steps:
@@ -586,7 +586,7 @@ class Hub:
                 questions = parse_questions(file.read_text()) if file else []
                 if questions != entry.questions:
                     entry.questions = questions
-                    self.emit({"type": "tasks", **step_json(entry)})
+                    self.emit({"type": "tasks", **self.step_json(entry)})
             if entry.step.by == "me":
                 continue  # a `by: me` checklist is in the step file, reloaded with it
             if path.parent in [t / "sprint" / "progress" for t in trees]:
@@ -599,13 +599,23 @@ class Hub:
                         for t in tasks
                     }
                     entry.tasks = tasks
-                    self.emit({"type": "tasks", **step_json(entry)})
+                    self.emit({"type": "tasks", **self.step_json(entry)})
 
     def entry(self, project: str, step_id: str) -> StepEntry:
         for entry in self.index.steps:
             if entry.project == project and entry.step.step == step_id:
                 return entry
         raise NotFound(f"no step {project}/{step_id}")
+
+    def sprint_branch(self, entry: StepEntry) -> str | None:
+        """`sprint/<n>` of a step of a `review: sprint` project; else None, or with no sprint."""
+        project = self.index.projects.get(entry.project)
+        if project is None or project.review != "sprint" or entry.step.sprint is None:
+            return None
+        return f"sprint/{entry.step.sprint}"
+
+    def step_json(self, entry: StepEntry) -> dict:
+        return {**step_json(entry), "sprint_branch": self.sprint_branch(entry)}
 
     def blocked(self, entry: StepEntry) -> bool:
         """A step is blocked while a step it `needs` (same project) is not approved."""
@@ -707,7 +717,7 @@ class Hub:
                 _write_atomic(entry.path, before)  # no run started: the file says so too
                 entry.step = old
                 raise
-            self.emit({"type": "step", **step_json(entry)})
+            self.emit({"type": "step", **self.step_json(entry)})
             return new
 
     async def _remote(self, project: str, step: Step) -> str | None:
@@ -794,7 +804,7 @@ class Hub:
                 _write_atomic(entry.path, before)  # no terminal: the file says so too
                 entry.step, entry.run_gone = old, gone
                 raise
-            self.emit({"type": "step", **step_json(entry)})
+            self.emit({"type": "step", **self.step_json(entry)})
             return new
 
     async def tick(self, project: str, step_id: str, n: int) -> StepEntry:
@@ -822,7 +832,7 @@ class Hub:
                 raise
             entry.step, entry.tasks = new, step_tasks(entry.path)
             entry.seen[tasks[n].text] = datetime.now()
-            self.emit({"type": "step", **step_json(entry)})
+            self.emit({"type": "step", **self.step_json(entry)})
             return entry
 
     def _run_entry(self, session_id: str, step_id: str) -> StepEntry:
@@ -898,7 +908,7 @@ class Hub:
             new.runs = [*new.runs[:-1], last.model_copy(update={"minutes": minutes})]
         save_step(entry.path, new)
         entry.step = new
-        self.emit({"type": "step", **step_json(entry)})
+        self.emit({"type": "step", **self.step_json(entry)})
         self.rebuild(entry.project)
         return new
 
@@ -929,7 +939,7 @@ class Hub:
                     raise
             save_step(entry.path, new)
             entry.step = new
-            self.emit({"type": "step", **step_json(entry)})
+            self.emit({"type": "step", **self.step_json(entry)})
             if commit:
                 self.rebuild(project)
             if repo:
@@ -964,7 +974,7 @@ class Hub:
             new.review = Review(verdict="changes", comment=comment)
             save_step(entry.path, new)
             entry.step = new
-            self.emit({"type": "step", **step_json(entry)})
+            self.emit({"type": "step", **self.step_json(entry)})
             return new
 
     async def diffstat(self, project: str, step_id: str) -> str:

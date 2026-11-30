@@ -17,7 +17,7 @@ from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, Valid
 
 from hubd import doctor, reminders, service, syncthing, windows
 from hubd.chats import Chats, Full
-from hubd.daemon import Hub, MergeConflict, NotFound, spec_text, step_json
+from hubd.daemon import Hub, MergeConflict, NotFound, spec_text
 from hubd.explainer import FILE as EXPLAINER_FILE
 from hubd.explainer import Explainers
 from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
@@ -326,13 +326,13 @@ def create_app(
     def project_steps(project: str) -> list[dict]:
         if project not in hub.index.projects:
             raise NotFound(f"no project {project}")
-        return [step_json(e) for e in hub.index.steps if e.project == project]
+        return [hub.step_json(e) for e in hub.index.steps if e.project == project]
 
     @app.get("/steps/{project}/{step_id}")
     def step(project: str, step_id: str) -> dict:
         entry = hub.entry(project, step_id)
         return {
-            **step_json(entry),
+            **hub.step_json(entry),
             "spec": spec_text(entry),
             "path": str(entry.path),
             "command_model": hub.command_model(entry),
@@ -345,7 +345,7 @@ def create_app(
 
     @app.get("/today")
     def today() -> dict[str, list[dict]]:
-        return {k: [step_json(e) for e in v] for k, v in hub.today().items()}
+        return {k: [hub.step_json(e) for e in v] for k, v in hub.today().items()}
 
     @app.get("/week")
     def week() -> dict:
@@ -472,7 +472,7 @@ def create_app(
 
     @app.post("/steps/{project}/{step_id}/tasks/{n}/tick")
     async def tick(project: str, step_id: str, n: int) -> dict:
-        return step_json(await hub.tick(project, step_id, n))
+        return hub.step_json(await hub.tick(project, step_id, n))
 
     if demo:
 
