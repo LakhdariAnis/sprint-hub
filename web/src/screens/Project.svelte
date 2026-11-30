@@ -281,7 +281,7 @@
         <div class="lr grid row" class:f={i === si} role="link" tabindex="0" onclick={() => ((col = 't'), (si = i))} ondblclick={() => open(s)} onfocus={() => ((col = 't'), (si = i))}>
           <span class="dot s-{s.state}"></span>
           <span class="id">{s.step}</span>
-          <span class="tt">{s.title}</span>
+          <span class="tt"><span class="t">{s.title}</span>{#if s.bulk_no}<span class="need" title={s.bulk_no}>needs you</span>{/if}</span>
           {#if s.state === 'doing' && s.tasks.length}
             <span class="prog"><span class="pbar" style="--x: var(--b)"><i style="width: {(done / s.tasks.length) * 100}%"></i></span><span class="id">{done}/{s.tasks.length}</span></span>
           {:else}
@@ -390,7 +390,10 @@
   .row:hover { background: var(--lt); }
   .row.f:hover { background: var(--sel); }
   .id { font: 12.5px var(--mono); color: var(--fg2); }
-  .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tt { min-width: 0; display: flex; align-items: center; gap: 8px; }
+  .tt .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A step a bulk run stops before: it needs Anis. */
+  .need { flex: none; font: 11px var(--mono); color: var(--y); border: 1px solid var(--y); border-radius: 4px; padding: 0 5px; }
   .mdl { font: 11.5px var(--mono); border: 1px solid var(--mu); border-radius: 4px; padding: 0 6px; color: var(--fg2); }
   .prog { display: flex; align-items: center; gap: 6px; }
   .prog .pbar { flex: 1; }
