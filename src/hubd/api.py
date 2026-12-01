@@ -17,7 +17,7 @@ from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, Valid
 
 from hubd import doctor, reminders, service, syncthing, windows
 from hubd.chats import Chats, Full
-from hubd.daemon import Hub, MergeConflict, NotFound, spec_text, step_json
+from hubd.daemon import Hub, MergeConflict, NotFound, spec_text
 from hubd.explainer import FILE as EXPLAINER_FILE
 from hubd.explainer import Explainers
 from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
@@ -104,6 +104,11 @@ class ProjectChange(BaseModel):
     type: Literal["ml", "app", "robotics", "report"] | None = None
 
 
+class Bulk(BaseModel):
+    count: int = Field(ge=1, le=50)
+    sprint: int | None = None  # None: the lowest sprint with a todo step
+
+
 class PermissionAnswer(BaseModel):
     answer: Literal["allow", "deny", "chat"]  # chat: Allow for this chat
 
@@ -159,6 +164,7 @@ def create_app(
         chats.restore({p: hub.repo(p) for p in hub.index.projects})
         stop = asyncio.Event()
         tasks = [asyncio.create_task(hub.watch(stop)), asyncio.create_task(chats.loop(stop))]
+        tasks.append(asyncio.create_task(hub.bulk_loop(stop)))
         if isinstance(theme, OmarchyTheme):  # FakeTheme (demo, tests) never changes
             tasks.append(asyncio.create_task(watch_theme(theme, hub.emit, stop)))
             tasks.append(asyncio.create_task(windows.loop(stop)))  # the real desktop only
@@ -326,13 +332,13 @@ def create_app(
     def project_steps(project: str) -> list[dict]:
         if project not in hub.index.projects:
             raise NotFound(f"no project {project}")
-        return [step_json(e) for e in hub.index.steps if e.project == project]
+        return [hub.step_json(e) for e in hub.index.steps if e.project == project]
 
     @app.get("/steps/{project}/{step_id}")
     def step(project: str, step_id: str) -> dict:
         entry = hub.entry(project, step_id)
         return {
-            **step_json(entry),
+            **hub.step_json(entry),
             "spec": spec_text(entry),
             "path": str(entry.path),
             "command_model": hub.command_model(entry),
@@ -345,7 +351,7 @@ def create_app(
 
     @app.get("/today")
     def today() -> dict[str, list[dict]]:
-        return {k: [step_json(e) for e in v] for k, v in hub.today().items()}
+        return {k: [hub.step_json(e) for e in v] for k, v in hub.today().items()}
 
     @app.get("/week")
     def week() -> dict:
@@ -365,6 +371,22 @@ def create_app(
     async def close_sprint(project: str, number: int, body: Close | None = None) -> dict:
         own = body.own_hours if body else None
         return asdict(await hub.close_sprint(project, number, own, write=True))
+
+    @app.get("/projects/{project}/sprints/{number}/review")
+    async def sprint_review(project: str, number: int) -> dict:
+        return await hub.sprint_review(project, number)
+
+    @app.post("/projects/{project}/bulk")
+    async def bulk_run(project: str, body: Bulk) -> dict:
+        return await hub.bulk(project, body.count, body.sprint)
+
+    @app.get("/projects/{project}/bulk")
+    def bulk_status(project: str) -> dict:
+        return hub.bulk_status(project)
+
+    @app.delete("/projects/{project}/bulk")
+    async def bulk_cancel(project: str) -> dict:
+        return await hub.bulk_cancel(project)
 
     @app.get("/questions")
     def questions() -> list[dict]:
@@ -472,7 +494,7 @@ def create_app(
 
     @app.post("/steps/{project}/{step_id}/tasks/{n}/tick")
     async def tick(project: str, step_id: str, n: int) -> dict:
-        return step_json(await hub.tick(project, step_id, n))
+        return hub.step_json(await hub.tick(project, step_id, n))
 
     if demo:
 
@@ -582,6 +604,8 @@ def create_app(
 
     @app.post("/runs/waiting")
     async def run_waiting(body: RunWaiting) -> dict:  # on the loop: no race on `waited`
+        if body.kind == "turn" and await hub.run_stopped(body.session_id, body.step):
+            return {"sent": False}  # a bulk run's step ended (803): no "Claude answered"
         notify = current.settings.notify_waiting  # Settings toggle, applies at once
         return {"sent": hub.run_waiting(body.session_id, body.step, body.kind, notify)}
 
@@ -618,6 +642,7 @@ def serve_app() -> FastAPI:
         NotifySend(),
         projects=PROJECTS,
         graph=GraphifyGraph(),
+        state=reminders.state_path().parent / "bulk.json",
     )
     return create_app(
         hub,

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Copy from '../Copy.svelte'
   import Inline from '../Inline.svelte'
   import Spec from '../Spec.svelte'
   import Workspace from '../Workspace.svelte'
@@ -157,6 +158,12 @@
   <p class="note ask">The run is gone: no Claude session for it is running, and its end never arrived. <span class="kb">o</span> reopens the chat, <span class="kb">f</span> finishes it.</p>
 {:else if ticked}
   <p class="note">All tasks ticked. Exit Claude (<code>/exit</code>) to send it to review.</p>
+{/if}
+<!-- 802: why the run's end did not merge the step into its sprint branch. -->
+{#if s?.sprint_note && s.state === 'done'}
+  {@const stuck = s.sprint_note !== 'nothing to merge'}
+  <p class="note" class:ask={stuck}>{s.sprint_branch}: {s.sprint_note}.{#if stuck}{' '}The next step of the sprint waits: merge it by hand, or request changes.{/if}</p>
+  {#if stuck && s.branch && s.sprint_note.startsWith('merge conflict')}<p class="note ask">Fix by hand in the repo: <code>git switch {s.sprint_branch} && git merge {s.branch}</code>, resolve the files, <code>git commit</code>. <Copy text="git switch {s.sprint_branch} && git merge {s.branch}" label="command" /></p>{/if}
 {/if}
 {#if s}
   <div class="body">

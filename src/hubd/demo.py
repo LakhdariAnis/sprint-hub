@@ -1,5 +1,6 @@
 """`hubd --demo`: the whole loop on built-in data. Never touches the real vault or settings."""
 
+import os
 import re
 import shutil
 import subprocess
@@ -10,7 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from hubd.api import create_app
-from hubd.daemon import Hub
+from hubd.daemon import Hub, MergeConflict, _into_sprint
 from hubd.explainer import page, refresh_weakspots, weakspots, write
 from hubd.graph import FAKE_REPORT, FakeGraph
 from hubd.notify import Click, NullNotifier
@@ -44,7 +45,7 @@ EXTRA = {
     "by: claude\nmodel: sonnet\nsprint: 2\n---\n\n## Runs\n\n## Review\nverdict: approve\n"
     "comment:\n",
     "projects/notes/project.md": "---\nname: notes\nrepo: notes-repo\nmodel: sonnet\n"
-    "workspace: 2\nmerge: manual\n---\nSecond demo project.\n",
+    "workspace: 2\nmerge: manual\nreview: sprint\n---\nSecond demo project.\n",
     "projects/notes/steps/301.md": "---\nstep: 301\ntitle: Parse the notes\nstate: todo\n"
     "by: claude\nmodel: sonnet\nbranch: step/301-parse\ndue: 2026-10-25\n---\n\n## Runs\n\n"
     "## Review\nverdict:\ncomment:\n\n## Questions\n",
@@ -52,6 +53,13 @@ EXTRA = {
     "by: claude\nmodel: sonnet\nbranch: step/302-search\nneeds: [301]\n---\n\n## Runs\n"
     "- 2026-10-19 09:00 · sonnet · session 5d4c…b21 · task all\n\n## Review\nverdict:\n"
     "comment:\n\n## Questions\n",
+    # Ends a bulk run's list before it (803); `needs` keeps it off Today's next list.
+    "projects/notes/steps/303.md": "---\nstep: 303\ntitle: Tag the notes\nstate: todo\n"
+    "by: claude\nmodel: sonnet\nbranch: step/303-tags\nneeds: [302]\n---\n\n## Runs\n\n"
+    "## Review\nverdict:\ncomment:\n\n## Questions\n",
+    "notes-repo/sprint/303-tags.md": "# Step 303 — Tag the notes\n\n"
+    "Bulk: no — discussion: Anis picks the tag format\n\n## Tasks\n- Pick the format\n"
+    "- Add the tags\n",
     "notes-repo/.claude/commands/sprint-301.md": "---\nmodel: haiku\n---\nParse the notes.\n",
     "notes-repo/sprint/301-parse.md": "# Step 301 — Parse the notes\n\n## Tasks\n"
     "- Read the files\n- Split into sections\n- Test it\n",
@@ -104,8 +112,86 @@ def demo_vault() -> Path:
             git(cwd, "add", ".")
             git(cwd, "commit", "-q", "-m", f"step {step_id}")
             git(cwd, "checkout", "-q", "main")
+    if os.environ.get("HUBD_DEMO_BATCH"):
+        demo_batch(vault)
+    demo_review(vault)
     demo_explainer(vault)
     return vault
+
+
+# notes' sprint 2, waiting for its review (805): (step, title, file its branch adds).
+REVIEW = [
+    ("201", "Read the note files", "read.py"),
+    ("202", "Split notes into sections", "split.py"),
+    ("203", "Write the index page", "index.md"),
+    ("204", "Link the index to the sections", "index.md"),  # 203 merged first: a conflict
+]
+
+
+def demo_review(vault: Path) -> None:
+    """Steps 201-203 of notes merged into `sprint/2` by hubd's own merge, 204 in conflict."""
+    cwd, steps = vault / "notes-repo", vault / "projects" / "notes" / "steps"
+    git(cwd, "branch", "sprint/2", "main")
+    for step_id, _, name in REVIEW:  # all from sprint/2 as it is now, like a run started early
+        git(cwd, "checkout", "-q", "-b", f"step/{step_id}-review", "sprint/2")
+        (cwd / name).write_text(f"Work of step {step_id}.\n")
+        git(cwd, "add", name)
+        git(cwd, "commit", "-q", "-m", f"step {step_id}: {name}")
+        git(cwd, "checkout", "-q", "main")
+    progress = ["# Progress\n"]
+    for step_id, title, name in REVIEW:
+        branch = f"step/{step_id}-review"
+        try:
+            commit, note = _into_sprint(cwd, "sprint/2", branch), None
+        except MergeConflict as exc:
+            commit, note = None, f"merge conflict in {', '.join(exc.files)}"
+        fields = f"sprint_commit: {commit}\n" if commit else f'sprint_note: "{note}"\n'
+        (steps / f"{step_id}.md").write_text(
+            f"---\nstep: {step_id}\ntitle: {title}\nstate: done\nby: claude\nmodel: sonnet\n"
+            f"branch: {branch}\nsprint: 2\n{fields}---\n\n## Runs\n"
+            f"- 2026-11-30 09:{step_id[1:]} · sonnet · session 9e{step_id}…a1 · 12 min"
+            " · task all\n\n"
+            "## Review\nverdict:\ncomment:\n\n## Questions\n"
+        )
+        (cwd / "sprint" / f"{step_id}-review.md").write_text(
+            f"# Step {step_id} — {title}\n\n## Tasks\n- Write {name}\n- Test it\n"
+        )
+        (cwd / "sprint" / "progress" / f"{step_id}.md").write_text(
+            f"# Step {step_id}\n- [x] Write {name}\n- [x] Test it\n"
+        )
+        progress.append(
+            f"## 2026-11-30 — Step {step_id} built (branch {branch})\n\n"
+            f"Time: 0.2 h (agent 0.2 h, Anis not recorded)\n\n- Built: `{name}`.\n"
+        )
+    (cwd / "sprint" / "PROGRESS.md").write_text("\n".join([progress[0], *reversed(progress[1:])]))
+
+
+def demo_batch(vault: Path) -> None:
+    """`HUBD_DEMO_BATCH=1`: project `batch`: steps 1-3 approved, 4-9 todo, 8 is Bulk: no."""
+    (vault / "projects" / "batch" / "steps").mkdir(parents=True)
+    (vault / "batch-repo" / "sprint").mkdir(parents=True)
+    (vault / "projects" / "batch" / "project.md").write_text(
+        "---\nname: batch\nrepo: batch-repo\nmodel: sonnet\nmerge: manual\nreview: sprint\n---\n"
+    )
+    for n in range(1, 10):
+        verdict = "approve" if n < 4 else ""
+        (vault / "projects" / "batch" / "steps" / f"{n}.md").write_text(
+            f"---\nstep: {n}\ntitle: Batch step {n}\nstate: {'approved' if n < 4 else 'todo'}\n"
+            "by: claude\nmodel: sonnet\nsprint: 5\n---\n\n## Runs\n\n## Review\n"
+            f"verdict: {verdict}\ncomment:\n"
+        )
+        no = "Bulk: no — discussion: Anis picks\n\n" if n == 8 else ""
+        tasks = "".join(f"- Task {i}\n" for i in range(1, 5))
+        (vault / "batch-repo" / "sprint" / f"{n}-batch.md").write_text(
+            f"# Step {n} — Batch step {n}\n\n{no}## Tasks\n{tasks}"
+        )
+    cwd = vault / "batch-repo"
+    git(cwd, "init", "-q", "-b", "main")
+    git(cwd, "config", "user.name", "hubd demo")
+    git(cwd, "config", "user.email", "demo@hubd.invalid")
+    (cwd / ".gitignore").write_text("sprint/\n")
+    git(cwd, "add", ".")
+    git(cwd, "commit", "-q", "-m", "demo")
 
 
 def demo_explainer(vault: Path) -> None:

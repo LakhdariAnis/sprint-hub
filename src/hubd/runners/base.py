@@ -49,11 +49,13 @@ class AgentRunner(Protocol):
         workspace: int | None = None,
         account: str = "claude",
         remote: str | None = None,
+        bulk: str | None = None,
     ) -> None:
         """`workspace`: the project's Hyprland workspace for the run's terminal; None = anywhere.
 
         `account`: which Claude login the run uses (`Project.account`).
         `remote`: the name the phone app lists the run under; None = no Remote Control.
+        `bulk`: a bulk run's rules (803): appended to its system prompt, no permission prompts.
         """
         ...
 

@@ -49,6 +49,7 @@ export function actions(s: Step | undefined): Item[] {
 // On a Project screen: the sprint under its cursor (`CloseSprint` is a screen key no keyboard can type).
 export const projectActions = (project: string): Item[] => [
   { kind: 'action', label: 'Close sprint', sub: project, go: `#/projects/${enc(project)}`, key: 'CloseSprint', hay: [['Close sprint', 0]], at: project },
+  { kind: 'action', label: 'Bulk run', sub: project, go: `#/projects/${enc(project)}`, key: 'B', hay: [['Bulk run', 0]], at: project },
 ]
 
 export function items(steps: Step[], projects: { id: string; name: string }[], current?: Step, project?: string): Item[] {

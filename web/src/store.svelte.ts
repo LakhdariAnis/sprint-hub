@@ -1,3 +1,4 @@
+import type { Bulk } from './bulk'
 import type { Row } from './projects'
 import type { Step } from './steps'
 import type { Eta } from './week'
@@ -41,3 +42,6 @@ export const explaining = $state<Record<string, Explaining>>({})
 const idle: Explaining = { writing: false, line: '', failed: null, done: 0 }
 export const explainingOf = (project: string): Explaining => explaining[project] ?? idle
 export const setExplaining = (project: string, patch: Partial<Explaining>) => (explaining[project] = { ...explainingOf(project), ...patch })
+
+// The bulk queue of each `review: sprint` project: GET at connect, then the `bulk` events.
+export const bulks = $state<Record<string, Bulk>>({})

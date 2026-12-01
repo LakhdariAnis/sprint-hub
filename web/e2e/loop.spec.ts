@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-// The core loop on the demo vault: Today → start notes/301 → FakeRunner ticks it to done → approve.
+// The core loop on the demo vault: Today → start notes/301 → FakeRunner ticks it to done → approve refused.
 test('start a step, wait for done, approve it', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible() // the app opens on Projects
@@ -36,12 +36,13 @@ test('start a step, wait for done, approve it', async ({ page }) => {
   await expect(page.getByText(/^2 runs · last started/)).toBeVisible()
   await expect(chip).toHaveText(/done/, { timeout: 30_000 })
 
+  // notes is `review: sprint` (802): the run's end merged 301 into sprint/3, it waits in the sprint's
+  // review, not the queue, and a single approve is refused.
   await page.goto('/#/review/notes/301')
+  await expect(page.locator('.queue').getByRole('link', { name: /301/ })).toHaveCount(0)
   await page.getByRole('button', { name: /^Approve/ }).click()
   await page.getByRole('button', { name: /^Yes, approve/ }).click()
-  await expect(page).not.toHaveURL(/\/301$/) // fast review: the next waiting step opens
-  await expect(page.getByRole('status')).toHaveText(/merged into main as [0-9a-f]{7,}, not pushed/)
-  await expect(page.locator('.queue').getByRole('link', { name: /301/ })).toBeVisible()
+  await expect(page.getByText(/part of sprint\/3, approve the sprint/)).toBeVisible()
 })
 
 test('plain keys switch tabs, open steps and the sidebar rail', async ({ page }) => {

@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from watchfiles import awatch
 
-from hubd import close, focus, importer, init, weeks
+from hubd import bulk, close, focus, importer, init, review, weeks
 from hubd.close import Closed
 from hubd.context import Context, build, graph_block
 from hubd.explainer import FILE as EXPLAINER_FILE
@@ -107,7 +107,9 @@ class Hub:
         notifier: Notifier,
         projects: Path | None = None,
         graph: GraphSource | None = None,
+        state: Path | None = None,
     ):
+        """`state`: the file the bulk queues are kept in (None: memory only)."""
         self.vault = vault = vault.resolve()  # watchfiles reports absolute paths
         self.projects_file = projects.resolve() if projects else None  # `projects.toml`
         self.index = load_vault(vault)
@@ -123,6 +125,8 @@ class Hub:
         self.graphs: dict[str, dict] = {}  # project -> its graph's status, for its page
         self.builds: dict[str, asyncio.Task[None]] = {}  # the one build running per project
         self.again: set[str] = set()  # projects asked for while their build ran
+        self.bulk_path = state
+        self.bulks = bulk.load(state)  # project -> its bulk queue (803), kept across restarts
         for project, settings in self.index.projects.items():
             if settings.graph and (g := self.graph.load(project)):
                 self.graphs[project] = {"state": "built", "nodes": len(g.nodes), "at": g.built_at}
@@ -240,6 +244,9 @@ class Hub:
     def emit(self, event: dict) -> None:
         for queue in self.queues:
             queue.put_nowait(event)
+        if event.get("type") in ("step", "tasks") and event.get("sprint_branch"):
+            # A step of a `review: sprint` sprint merged or changed: its review (807) refreshes.
+            self.emit({"type": "sprint", "project": event["project"], "sprint": event["sprint"]})
 
     @contextmanager
     def subscribe(self) -> Iterator[asyncio.Queue[dict]]:
@@ -508,7 +515,7 @@ class Hub:
                 if entry.project == project and entry.step.step in closed.moved:
                     save_sprint(entry.path, closed.next)
                     entry.step.sprint = closed.next
-                    self.emit({"type": "step", **step_json(entry)})
+                    self.emit({"type": "step", **self.step_json(entry)})
             return closed
 
     def _spec_project(self, path: Path) -> str | None:
@@ -537,7 +544,7 @@ class Hub:
         spec = _join(project, entry.path, entry.step, repo).spec
         if spec != entry.spec:
             entry.spec = spec
-            self.emit({"type": "step", **step_json(entry), "spec": spec_text(entry)})
+            self.emit({"type": "step", **self.step_json(entry), "spec": spec_text(entry)})
 
     def _reload_step(self, project: str, path: Path) -> None:
         old = next((e for e in self.index.steps if e.path == path), None)
@@ -563,7 +570,7 @@ class Hub:
         self.index.steps.append(entry)
         self.index.steps.sort(key=lambda e: (e.project, e.path))
         if old is None or old.step != step or old.tasks != entry.tasks:
-            self.emit({"type": "step", **step_json(entry)})
+            self.emit({"type": "step", **self.step_json(entry)})
 
     def _reload_command(self, path: Path) -> None:
         """A command file changed: its step's planned hours may have."""
@@ -573,7 +580,7 @@ class Hub:
                 planned = planned_hours(repo, entry.step.step)
                 if planned != entry.planned:
                     entry.planned = planned
-                    self.emit({"type": "step", **step_json(entry)})
+                    self.emit({"type": "step", **self.step_json(entry)})
 
     def _reload_tasks(self, path: Path) -> None:
         for entry in self.index.steps:
@@ -586,7 +593,7 @@ class Hub:
                 questions = parse_questions(file.read_text()) if file else []
                 if questions != entry.questions:
                     entry.questions = questions
-                    self.emit({"type": "tasks", **step_json(entry)})
+                    self.emit({"type": "tasks", **self.step_json(entry)})
             if entry.step.by == "me":
                 continue  # a `by: me` checklist is in the step file, reloaded with it
             if path.parent in [t / "sprint" / "progress" for t in trees]:
@@ -599,13 +606,27 @@ class Hub:
                         for t in tasks
                     }
                     entry.tasks = tasks
-                    self.emit({"type": "tasks", **step_json(entry)})
+                    self.emit({"type": "tasks", **self.step_json(entry)})
 
     def entry(self, project: str, step_id: str) -> StepEntry:
         for entry in self.index.steps:
             if entry.project == project and entry.step.step == step_id:
                 return entry
         raise NotFound(f"no step {project}/{step_id}")
+
+    def sprint_branch(self, entry: StepEntry) -> str | None:
+        """`sprint/<n>` of a step of a `review: sprint` project; else None, or with no sprint."""
+        project = self.index.projects.get(entry.project)
+        if project is None or project.review != "sprint" or entry.step.sprint is None:
+            return None
+        return f"sprint/{entry.step.sprint}"
+
+    def step_json(self, entry: StepEntry) -> dict:
+        return {
+            **step_json(entry),
+            "sprint_branch": self.sprint_branch(entry),
+            "bulk_no": bulk.bulk_no(spec_text(entry)),
+        }
 
     def blocked(self, entry: StepEntry) -> bool:
         """A step is blocked while a step it `needs` (same project) is not approved."""
@@ -624,7 +645,10 @@ class Hub:
         ready.sort(key=lambda e: (e.step.due is None, e.step.due or "", e.project, e.step.step))
         return {
             "running": [e for e in steps if e.step.state == State.doing],
-            "review": [e for e in steps if e.step.state == State.done],
+            # A `review: sprint` step waits in its sprint's review, not this queue.
+            "review": [
+                e for e in steps if e.step.state == State.done and not self.sprint_branch(e)
+            ],
             "next": ready,
         }
 
@@ -648,8 +672,13 @@ class Hub:
         repo = self.repo(entry.project)
         return importer.model_of(repo, entry.step.step) if repo else None
 
-    async def start(self, project: str, step_id: str, fresh: bool = False) -> Step:
-        """Start a run. From `changes` it resumes the last chat; `fresh` opens a new one."""
+    async def start(
+        self, project: str, step_id: str, fresh: bool = False, in_bulk: bool = False
+    ) -> Step:
+        """Start a run. From `changes` it resumes the last chat; `fresh` opens a new one.
+
+        `in_bulk`: a bulk run (803), with the bulk rules and no permission prompts.
+        """
         async with self.lock:
             entry = self.entry(project, step_id)
             if entry.step.by == "me":
@@ -676,6 +705,25 @@ class Hub:
                 raise InvalidTransition(f"step {step_id}: {reason}")
             if not new.branch and entry.spec:
                 new.branch = f"step/{entry.spec.stem}"
+            note = ""
+            if settings.review == "sprint":
+                if (sprint := self.sprint_branch(entry)) is None:
+                    raise InvalidTransition(
+                        f"step {step_id}: no sprint; with review: sprint, add `sprint: <n>` to it"
+                    )
+                if not new.branch:
+                    raise InvalidTransition(f"step {step_id}: no branch; add `branch:` to it")
+                if stuck := await asyncio.to_thread(self._unmerged, entry, repo, sprint):
+                    why = f" ({stuck.step.sprint_note})" if stuck.step.sprint_note else ""
+                    raise InvalidTransition(
+                        f"step {step_id}: step {stuck.step.step} is not merged into {sprint}"
+                        f"{why}; merge it by hand or request changes on it"
+                    )
+                await asyncio.to_thread(_branch_off, repo, settings.base, sprint, new.branch)
+                note = (
+                    f"Work on branch {new.branch}, made from {sprint}: switch to it, do not "
+                    f"branch from {settings.base}. "
+                )
             started = datetime.now().replace(second=0, microsecond=0)  # the file keeps minutes
             new.runs = [*new.runs, Run(started=started, model=model, session=session)]
             before = entry.path.read_bytes()
@@ -683,6 +731,11 @@ class Hub:
             old, entry.step = entry.step, new
             entry.run_gone = False
             workspace = self.index.projects[project].workspace
+            if workspace is None and in_bulk and (q := self.bulks.get(project)):
+                # No workspace set: the whole queue opens silently on one free workspace.
+                if "workspace" not in q:
+                    q["workspace"] = await asyncio.to_thread(bulk.free_workspace)
+                workspace = q["workspace"]
             account = self.index.projects[project].account
             remote = await self._remote(project, new)
             try:
@@ -691,24 +744,157 @@ class Hub:
                         new, session, repo, comment, workspace, account, remote
                     )
                 else:
-                    # The command file gets the comment as its arguments (`ARGUMENTS: ...`).
-                    prompt = f"/sprint-{step_id} Changes requested on the earlier run: {comment}"
+                    # The command file gets note and comment as its arguments (`ARGUMENTS: ...`).
+                    changed = f"Changes requested on the earlier run: {comment}" if comment else ""
+                    prompt = f"/sprint-{step_id} {note}{changed}".rstrip()
                     await self.runner.start(
                         new,
                         session,
                         model,
                         repo,
-                        prompt if comment else f"/sprint-{step_id}",
+                        prompt,
                         workspace,
                         account,
                         remote,
+                        bulk.rules(step_id, repo) if in_bulk else None,
                     )
             except BaseException:
                 _write_atomic(entry.path, before)  # no run started: the file says so too
                 entry.step = old
                 raise
-            self.emit({"type": "step", **step_json(entry)})
+            self.emit({"type": "step", **self.step_json(entry)})
             return new
+
+    def bulk_status(self, project: str) -> dict:
+        """The project's bulk queue, the step running from it, and why the last one stopped."""
+        if project not in self.index.projects:
+            raise NotFound(f"no project {project}")
+        q = self.bulks.get(project, {})
+        return {
+            "queue": q.get("queue", []),
+            "running": q.get("running"),
+            "sprint": q.get("sprint"),
+            "stopped": q.get("stopped"),
+        }
+
+    async def bulk(self, project: str, count: int, sprint: int | None = None) -> dict:
+        """Queue the next `count` todo steps of `sprint` (default: the lowest); start the first.
+
+        A `Bulk: no` step (or a `by: me` one) ends the list before it: later steps may need it.
+        """
+        async with self.lock:
+            if (settings := self.index.projects.get(project)) is None:
+                raise NotFound(f"no project {project}")
+            if settings.review != "sprint":
+                raise InvalidTransition("bulk needs review: sprint")
+            if (q := self.bulks.get(project)) and (q.get("running") or q.get("queue")):
+                raise InvalidTransition(f"{project} has a bulk run going; empty its queue first")
+            repo = self._run_repo(project)
+            todo = [
+                e
+                for e in self.index.steps
+                if e.project == project and e.step.state == State.todo and e.step.sprint
+            ]
+            if not todo:
+                raise InvalidTransition(f"{project}: no todo step in a sprint")
+            if sprint is None:
+                sprint = min(e.step.sprint for e in todo if e.step.sprint)
+            elif not any(e.step.sprint == sprint for e in todo):
+                raise InvalidTransition(f"{project}: sprint {sprint} has no todo step")
+            queued: list[str] = []
+            ended = None
+            todo.sort(key=lambda e: bulk.id_order(e.step.step))
+            for e in (e for e in todo if e.step.sprint == sprint):
+                if len(queued) == count:
+                    break
+                why = "by: me, Anis ticks it" if e.step.by == "me" else bulk.bulk_no(spec_text(e))
+                if why:
+                    ended = {"step": e.step.step, "reason": why}
+                    break
+                queued.append(e.step.step)
+            if queued:
+                await asyncio.to_thread(bulk.prepare, repo)
+                self.bulks[project] = {"sprint": sprint, "queue": list(queued), "done": 0}
+        if queued:
+            await self._bulk_next(project)
+            if stopped := self.bulks[project].get("stopped"):
+                raise InvalidTransition(stopped["reason"])
+        return {"queued": queued, "ended_by": ended, "sprint": sprint}
+
+    async def bulk_cancel(self, project: str) -> dict:
+        """Empty the bulk queue; the step running goes on. None running: forget the stop."""
+        if q := self.bulks.get(project):
+            q["queue"] = []
+            if not q.get("running"):
+                q.pop("stopped", None)
+            self._bulk_changed(project)
+        return self.bulk_status(project)
+
+    async def _bulk_next(self, project: str) -> None:
+        """Start the next queued step; none left: the bulk run is done."""
+        q = self.bulks[project]
+        if not q["queue"]:
+            q["running"] = None
+            self._bulk_changed(project)
+            self.notifier.notify(
+                "Bulk done",
+                f"Bulk done: {q['done']} steps of {project}, review sprint {q['sprint']}",
+            )
+            return
+        step_id = q["queue"].pop(0)
+        q["running"], q["started"] = step_id, datetime.now().isoformat(timespec="seconds")
+        self._bulk_changed(project)
+        try:
+            await self.start(project, step_id, in_bulk=True)
+        except (InvalidTransition, NotFound) as exc:
+            self._bulk_stop(project, step_id, getattr(exc, "reason", str(exc)))
+
+    async def check_bulk(self, now: datetime | None = None) -> None:
+        """A bulk run going for over `CAP_HOURS` ends and stops its queue; its window stays."""
+        now = now or datetime.now()
+        cap = timedelta(hours=bulk.CAP_HOURS)
+        for project, q in list(self.bulks.items()):
+            step_id = q.get("running")
+            if not step_id or now - datetime.fromisoformat(q["started"]) < cap:
+                continue
+            async with self.lock:
+                with suppress(NotFound):
+                    if (entry := self.entry(project, step_id)).step.state == State.doing:
+                        await self._end_run(entry)
+            self._bulk_stop(project, step_id, f"over {bulk.CAP_HOURS} h")
+
+    async def bulk_loop(self, stop: asyncio.Event) -> None:
+        """Check the bulk cap every minute, until `stop`."""
+        while not stop.is_set():
+            await self.check_bulk()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), 60)
+
+    def _bulk_stop(self, project: str, step_id: str, reason: str) -> None:
+        """Empty the queue, keep the reason, tell Anis."""
+        q = self.bulks[project]
+        q.update(queue=[], running=None, stopped={"step": step_id, "reason": reason})
+        self._bulk_changed(project)
+        self.notifier.notify(f"Bulk stopped: {project}", f"Bulk stopped at {step_id}: {reason}")
+
+    def _bulk_changed(self, project: str) -> None:
+        bulk.save(self.bulk_path, self.bulks)
+        self.emit({"type": "bulk", "project": project, **self.bulk_status(project)})
+
+    def _unmerged(self, entry: StepEntry, repo: Path, sprint: str) -> StepEntry | None:
+        """A `done` step of the same sprint with commits `sprint` lacks (a conflict, say)."""
+        return next(
+            (
+                e
+                for e in self.index.steps
+                if e.project == entry.project
+                and e.step.sprint == entry.step.sprint
+                and e.step.state == State.done
+                and e.step.branch
+                and git(repo, "rev-list", "--count", f"{sprint}..{e.step.branch}") not in ("", "0")
+            ),
+            None,
+        )
 
     async def _remote(self, project: str, step: Step) -> str | None:
         """The phone name of a run, None when Remote Control is off or this `claude` lacks it."""
@@ -794,7 +980,7 @@ class Hub:
                 _write_atomic(entry.path, before)  # no terminal: the file says so too
                 entry.step, entry.run_gone = old, gone
                 raise
-            self.emit({"type": "step", **step_json(entry)})
+            self.emit({"type": "step", **self.step_json(entry)})
             return new
 
     async def tick(self, project: str, step_id: str, n: int) -> StepEntry:
@@ -822,7 +1008,7 @@ class Hub:
                 raise
             entry.step, entry.tasks = new, step_tasks(entry.path)
             entry.seen[tasks[n].text] = datetime.now()
-            self.emit({"type": "step", **step_json(entry)})
+            self.emit({"type": "step", **self.step_json(entry)})
             return entry
 
     def _run_entry(self, session_id: str, step_id: str) -> StepEntry:
@@ -873,12 +1059,51 @@ class Hub:
                 raise InvalidTransition(f"step {step_id}: {session_id} is not the latest run")
             if entry.step.state != State.doing:
                 return entry.step  # a late hook: `f` already ended this run
-            new = self._end_run(entry)
-            self.notifier.notify(
-                "Run ended",
-                f"{entry.project} {step_id} {new.title}: review it, or o reopens the chat",
-            )
-            return new
+            if not self._in_bulk(entry):
+                new = await self._end_run(entry)
+                self.notifier.notify(
+                    "Run ended",
+                    f"{entry.project} {step_id} {new.title}: review it, or o reopens the chat",
+                )
+                return new
+            new, why = await self._bulk_end(entry)
+        await self._bulk_after(entry.project, step_id, why)
+        return new
+
+    async def run_stopped(self, session_id: str, step_id: str) -> bool:
+        """The `Stop` hook: a bulk run's turn is its whole step, so it ends. False: not one."""
+        async with self.lock:
+            entry = self._run_entry(session_id, step_id)
+            last = entry.step.runs[-1].session
+            if last != session_id or entry.step.state != State.doing or not self._in_bulk(entry):
+                return False
+            _, why = await self._bulk_end(entry)
+        await self._bulk_after(entry.project, step_id, why)
+        return True
+
+    def _in_bulk(self, entry: StepEntry) -> bool:
+        q = self.bulks.get(entry.project)
+        return bool(q) and q.get("running") == entry.step.step
+
+    async def _bulk_end(self, entry: StepEntry, ended_now: bool = True) -> tuple[Step, str | None]:
+        """End a bulk run as `f` does (802 merges it): the step, and why the queue stops."""
+        repo, step_id = self.repo(entry.project), entry.step.step
+        why = await asyncio.to_thread(bulk.stopped, repo, step_id) if repo else None
+        if not (why or (repo and await asyncio.to_thread(bulk.ticked, repo, step_id))):
+            why = "checklist not done"
+        new = await self._end_run(entry, ended_now)
+        if why is None and new.sprint_note and new.sprint_note != "nothing to merge":
+            why = new.sprint_note  # a conflict: the next step would miss this one's work
+        if why is None:
+            self.bulks[entry.project]["done"] += 1
+        return new, why
+
+    async def _bulk_after(self, project: str, step_id: str, why: str | None) -> None:
+        """After a bulk run ended: the next step, or the stop and its reason."""
+        if why:
+            self._bulk_stop(project, step_id, why)
+        else:
+            await self._bulk_next(project)
 
     async def finish(self, project: str, step_id: str) -> Step:
         """End a run from the app, for a run whose hook never arrived. Same move as the hook."""
@@ -888,19 +1113,50 @@ class Hub:
                 raise InvalidTransition(f"step {step_id}: manual step, tick its tasks")
             runs = entry.step.runs
             # A session already gone ended at some unknown time: no end, the run counts 0.
-            return self._end_run(entry, bool(runs) and self.runner.running(runs[-1].session))
+            ended_now = bool(runs) and self.runner.running(runs[-1].session)
+            if entry.step.state != State.doing or not self._in_bulk(entry):
+                return await self._end_run(entry, ended_now)
+            new, why = await self._bulk_end(entry, ended_now)
+        await self._bulk_after(project, step_id, why)
+        return new
 
-    def _end_run(self, entry: StepEntry, ended_now: bool = True) -> Step:
+    async def _end_run(self, entry: StepEntry, ended_now: bool = True) -> Step:
         new = transition(entry.step, Event.run_ended, Actor.daemon)
         if ended_now and new.runs and new.runs[-1].minutes is None:
             last = new.runs[-1]
             minutes = max((datetime.now() - last.started) // timedelta(minutes=1), 0)
             new.runs = [*new.runs[:-1], last.model_copy(update={"minutes": minutes})]
+        if sprint := self.sprint_branch(entry):
+            new.sprint_commit, new.sprint_note = await self._into_sprint(entry, sprint)
         save_step(entry.path, new)
         entry.step = new
-        self.emit({"type": "step", **step_json(entry)})
+        self.emit({"type": "step", **self.step_json(entry)})
         self.rebuild(entry.project)
         return new
+
+    async def _into_sprint(self, entry: StepEntry, sprint: str) -> tuple[str | None, str | None]:
+        """Merge the step branch into `sprint`: (its merge commit, None), or (the old one, why not).
+
+        Never raises: the run has ended either way, the note and a popup say what went wrong.
+        """
+        where, kept = f"{entry.project} {entry.step.step}", entry.step.sprint_commit
+        repo, branch = self.repo(entry.project), entry.step.branch
+        try:
+            if not repo or not branch:
+                raise InvalidTransition("no repo or no branch")
+            commit = await asyncio.to_thread(_into_sprint, repo, sprint, branch)
+        except MergeConflict as exc:
+            files = ", ".join(exc.files)
+            self.notifier.notify(
+                "Merge conflict",
+                f"{where}: {files}; {sprint} unchanged. Fix: cd {repo} && git switch {sprint} "
+                f"&& git merge {branch}, resolve, git commit",
+            )
+            return kept, f"merge conflict in {files}"
+        except InvalidTransition as exc:
+            self.notifier.notify("Not merged", f"{where}: {exc.reason}")
+            return kept, f"not merged into {sprint}: {exc.reason}"
+        return (commit, None) if commit else (kept, "nothing to merge")
 
     async def approve(
         self, project: str, step_id: str, own_hours: float | None = None
@@ -911,6 +1167,8 @@ class Hub:
         """
         async with self.lock:
             entry = self.entry(project, step_id)
+            if sprint := self.sprint_branch(entry):  # it waits in its sprint's review
+                raise InvalidTransition(f"step {step_id}: part of {sprint}, approve the sprint")
             new = transition(entry.step, Event.approve, Actor.me)
             new.own_hours = own_hours
             repo, branch, commit = self.repo(project), entry.step.branch, None
@@ -929,7 +1187,7 @@ class Hub:
                     raise
             save_step(entry.path, new)
             entry.step = new
-            self.emit({"type": "step", **step_json(entry)})
+            self.emit({"type": "step", **self.step_json(entry)})
             if commit:
                 self.rebuild(project)
             if repo:
@@ -964,7 +1222,7 @@ class Hub:
             new.review = Review(verdict="changes", comment=comment)
             save_step(entry.path, new)
             entry.step = new
-            self.emit({"type": "step", **step_json(entry)})
+            self.emit({"type": "step", **self.step_json(entry)})
             return new
 
     async def diffstat(self, project: str, step_id: str) -> str:
@@ -975,6 +1233,20 @@ class Hub:
             return ""
         base = self.index.projects[project].base
         return await asyncio.to_thread(_git, repo, "diff", "--stat", f"{base}...{branch}")
+
+    async def sprint_review(self, project: str, number: int) -> dict:
+        """What one sprint review shows (805): the whole diff, each step's report and own diff."""
+        settings, repo = self.index.projects.get(project), self.repo(project)
+        if settings is None or repo is None:
+            raise NotFound(f"no project {project} with a repo")
+        if settings.review != "sprint":
+            raise InvalidTransition(
+                f"project {project} has review: step, each step is reviewed on its own"
+            )
+        entries = [e for e in self.index.steps if e.project == project and e.step.sprint == number]
+        if not entries:
+            raise NotFound(f"project {project}: no step in sprint {number}")
+        return await asyncio.to_thread(review.sprint, repo, settings.base, number, entries)
 
     async def context(self, project: str, sprint: int | None, step_id: str | None) -> Context:
         """What a chat about the project (and its sprint or step) is told; the repo must exist."""
@@ -1016,6 +1288,43 @@ def _git(repo: Path, *args: str) -> str:
     if result.returncode:
         raise InvalidTransition(f"git {' '.join(args)}: {(result.stderr or result.stdout).strip()}")
     return result.stdout.strip()
+
+
+def _stack_on(repo: Path, base: str, sprint: str) -> str:
+    """Where a new `sprint` starts: the newest lower `sprint/<m>` ahead of `base`, else `base`.
+
+    A sprint begun while an older one is not approved holds the older one's commits, so approving
+    them one after the other does not conflict.
+    """
+    n = int(sprint.rsplit("/", 1)[1])
+    for m in range(n - 1, 0, -1):
+        older = f"sprint/{m}"
+        if git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{older}") and git(
+            repo, "rev-list", "--count", f"{base}..{older}"
+        ) not in ("", "0"):
+            return older
+    return base
+
+
+def _branch_off(repo: Path, base: str, sprint: str, branch: str) -> None:
+    """`sprint` from `base` or an older unapproved sprint, then `branch` from it: never moved."""
+    for name, start in ((sprint, _stack_on(repo, base, sprint)), (branch, sprint)):
+        if not git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
+            _git(repo, "branch", name, start)
+
+
+def _into_sprint(repo: Path, sprint: str, branch: str) -> str | None:
+    """`branch` merged into `sprint`, working tree and HEAD untouched: the full merge commit.
+
+    None when `branch` has no commit `sprint` lacks.
+    """
+    for name in (sprint, branch):
+        if not git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
+            raise InvalidTransition(f"branch '{name}' does not exist")
+    if _git(repo, "rev-list", "--count", f"{sprint}..{branch}") == "0":
+        return None
+    _merge_in_memory(repo, sprint, branch)
+    return _git(repo, "rev-parse", f"refs/heads/{sprint}")  # full: a short one can read as a number
 
 
 def _merge(repo: Path, base: str, branch: str) -> str:

@@ -49,6 +49,8 @@ class Project(BaseModel):
     graph_docs: list[str] = []
     # What kind of project its explainer teaches (660); None: Claude guesses and says so.
     type: Literal["ml", "app", "robotics", "report"] | None = None
+    # `sprint`: every step of a sprint runs on a branch made from `sprint/<n>` (801).
+    review: Literal["step", "sprint"] = "step"
 
 
 class Task(BaseModel):
@@ -112,6 +114,10 @@ class Step(BaseModel):
     # Anis's own time, not overlapping a run, given on approve; None = not recorded, not 0.
     own_hours: float | None = None
     remote_control: bool | None = None  # None: the project decides
+    # `review: sprint`: the merge commit of this step into `sprint/<n>` at its run's end (802).
+    sprint_commit: str | None = None
+    # Why that merge did not happen: `merge conflict in <files>`, `nothing to merge`, ...
+    sprint_note: str | None = None
 
 
 class Deadline(BaseModel):

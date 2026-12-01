@@ -11,12 +11,15 @@
   import GraphPane from '../graph/GraphPane.svelte'
   import Explainer from './Explainer.svelte'
   import CloseSprint from '../CloseSprint.svelte'
+  import BulkRun from '../BulkRun.svelte'
+  import BulkLine from '../BulkLine.svelte'
+  import { going, stopBulk } from '../bulk'
   import { hub } from '../hub.svelte'
   import { chatAbout } from '../chat.svelte'
   import { ask, jump, say, useKeys } from '../keys.svelte'
   import { tick, untrack } from 'svelte'
   import { ACTUAL_MAX, PLANNED_MAX, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, needsWork, noEnd, setAccount, setArchived, setGraph, setWorkspace, type Step } from '../steps'
-  import { accountOf, archivedOf, etas, graphOf, graphStatusOf, key, lists, put, steps as store, workspaceOf } from '../store.svelte'
+  import { accountOf, archivedOf, etas, graphOf, graphStatusOf, key, lists, put, bulks, steps as store, workspaceOf } from '../store.svelte'
   import { watchEta } from '../hub.svelte'
   import { etaLine, factorNote } from '../week'
 
@@ -55,6 +58,28 @@
   // `Close sprint` (palette): the panel for the sprint under the cursor. After it closes, the cursor follows that sprint to its new place in the list.
   let closing = $state<{ sprint: number | null } | null>(null)
   let want = $state<string | null>(null)
+  // `B`: queue the next steps (a panel), or stop the queue that goes (asks first). `x` forgets a stop.
+  let bulking = $state(false)
+  const bulkKey = () => {
+    if (lists.projects?.find((p) => p.id === project)?.reviewMode !== 'sprint') return say('bulk needs review: sprint', true)
+    const b = bulks[project]
+    if (!going(b)) return (bulking = true)
+    const next = b.queue.length
+    ask({
+      title: `Stop the queue of ${project}?`,
+      text: `${b.running ? `${b.running} goes on.` : 'Nothing is running.'} ${next ? `${next} queued ${next === 1 ? 'step' : 'steps'} (${b.queue.join(' ')}) will not start.` : 'Nothing else is queued.'}`,
+      yes: 'Stop the queue',
+      run: async () => {
+        const why = await stopBulk(project)
+        say(why ?? 'Queue stopped', !!why)
+      },
+    })
+  }
+  const dismissStop = async () => {
+    if (!bulks[project]?.stopped || going(bulks[project])) return
+    const why = await stopBulk(project)
+    say(why ?? 'Dismissed', !!why)
+  }
   const closeKey = () => group && (closing = { sprint: group.sprint })
   const closed = (g: { sprint: number | null }) => g.sprint !== null && eta?.status[g.sprint] === 'closed'
   $effect(() => {
@@ -131,6 +156,8 @@
   useKeys({
     W: editWorkspace,
     CloseSprint: closeKey,
+    B: bulkKey,
+    x: dismissStop,
     G: graphKey,
     A: toggleAccount,
     X: archiveKey,
@@ -235,6 +262,7 @@
     {/if}
   </div>
 {/if}
+<BulkLine {project} />
 {#if !ids}
   <p class="dim pad">Cannot load {project}. Is hubd running?</p>
 {:else}
@@ -276,7 +304,7 @@
         <div class="lr grid row" class:f={i === si} role="link" tabindex="0" onclick={() => ((col = 't'), (si = i))} ondblclick={() => open(s)} onfocus={() => ((col = 't'), (si = i))}>
           <span class="dot s-{s.state}"></span>
           <span class="id">{s.step}</span>
-          <span class="tt">{s.title}</span>
+          <span class="tt"><span class="t">{s.title}</span>{#if s.bulk_no}<span class="need" title={s.bulk_no}>needs you</span>{/if}</span>
           {#if s.state === 'doing' && s.tasks.length}
             <span class="prog"><span class="pbar" style="--x: var(--b)"><i style="width: {(done / s.tasks.length) * 100}%"></i></span><span class="id">{done}/{s.tasks.length}</span></span>
           {:else}
@@ -325,6 +353,9 @@
     </section>
   </div>
   {/if}
+{/if}
+{#if bulking}
+  <BulkRun {project} {steps} cancel={() => (bulking = false)} done={() => (bulking = false)} />
 {/if}
 {#if closing}
   <CloseSprint {project} sprint={closing.sprint} status={closing.sprint === null ? undefined : eta?.status[closing.sprint]}
@@ -382,7 +413,10 @@
   .row:hover { background: var(--lt); }
   .row.f:hover { background: var(--sel); }
   .id { font: 12.5px var(--mono); color: var(--fg2); }
-  .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tt { min-width: 0; display: flex; align-items: center; gap: 8px; }
+  .tt .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A step a bulk run stops before: it needs Anis. */
+  .need { flex: none; font: 11px var(--mono); color: var(--y); border: 1px solid var(--y); border-radius: 4px; padding: 0 5px; }
   .mdl { font: 11.5px var(--mono); border: 1px solid var(--mu); border-radius: 4px; padding: 0 6px; color: var(--fg2); }
   .prog { display: flex; align-items: center; gap: 6px; }
   .prog .pbar { flex: 1; }

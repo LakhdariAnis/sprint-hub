@@ -1,9 +1,10 @@
+import { loadBulk } from './bulk'
 import { chats, loadChat, loadSaved, onChat } from './chat.svelte'
 import { windowId } from './presence'
 import { demo } from './demo'
 import { loadProjects, type FileError } from './projects'
 import { loadStep, loadSteps, type OpenQuestion, type Step } from './steps'
-import { etas, explainingOf, key, lists, mark, put, setExplaining, steps } from './store.svelte'
+import { bulks, etas, explainingOf, key, lists, mark, put, setExplaining, steps } from './store.svelte'
 import { applyTheme, loadTheme } from './theme'
 import { loadEta, loadWeek, type Week } from './week'
 
@@ -74,6 +75,14 @@ async function relist() {
   }
 }
 
+// The queue of every `review: sprint` project: events missed while hubd was away are gone.
+async function loadBulks() {
+  try {
+    const rows: { id: string; review: string }[] = await fetch('/projects').then((r) => r.json())
+    for (const p of rows.filter((r) => r.review === 'sprint')) bulks[p.id] = await loadBulk(p.id)
+  } catch {}
+}
+
 // The one `/events` stream of the app. `step` and `tasks` carry the whole step; the store takes it as is.
 function connect() {
   const events = new EventSource('/events')
@@ -131,11 +140,16 @@ function connect() {
     const { project, reason } = JSON.parse(e.data)
     setExplaining(project, { writing: false, line: '', failed: reason })
   })
+  events.addEventListener('bulk', (e) => {
+    const { type: _, project, ...b } = JSON.parse(e.data)
+    bulks[project] = b
+  })
   events.addEventListener('theme', (e) => applyTheme(JSON.parse(e.data)))
   // (Re)connected: events missed while hubd was away are gone, so re-read what the app shows.
   events.onopen = () => {
     load()
     loadTheme()
+    loadBulks()
     loadSaved().catch(() => {})
     for (const id of Object.keys(chats)) loadChat(id).catch(() => {})
     const since = mark()

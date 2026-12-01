@@ -112,17 +112,65 @@ def test_demo_records_its_popups_and_only_the_demo_serves_them(hub: Hub) -> None
 
 
 def test_demo_focus_and_start_never_call_hyprctl(monkeypatch: pytest.MonkeyPatch) -> None:
-    def no_process(*a: object, **kw: object) -> None:
+    real_popen = subprocess.Popen
+
+    def no_process(*a: object, **kw: object) -> object:
+        if a and isinstance(a[0], list) and a[0][0] == "git":  # notes' sprint branch (801)
+            return real_popen(*a, **kw)
         raise AssertionError("demo mode started a process")
 
     with TestClient(demo_app()) as client:
         projects = {p["id"]: p["workspace"] for p in client.get("/projects").json()}
         assert projects == {"demo": None, "notes": 2}
-        monkeypatch.setattr(subprocess, "run", no_process)
-        monkeypatch.setattr(subprocess, "Popen", no_process)
+        monkeypatch.setattr(subprocess, "Popen", no_process)  # `subprocess.run` uses it too
         assert client.post("/projects/notes/focus").json() == {"workspace": 2}
         assert client.post("/projects/demo/focus").status_code == 404
         assert client.post("/steps/notes/301/start").status_code == 200
+
+
+def test_demo_sprint_branch_on_notes() -> None:
+    with TestClient(demo_app()) as client:
+        projects = {p["id"]: p["review"] for p in client.get("/projects").json()}
+        assert projects == {"demo": "step", "notes": "sprint"}
+        assert client.post("/steps/notes/301/start").status_code == 200
+        step = client.get("/steps/notes/301").json()
+    repo = step["path"].split("/projects/")[0] + "/notes-repo"
+    branches = subprocess.run(
+        ["git", "branch", "--format=%(refname:short)"], cwd=repo, capture_output=True, text=True
+    ).stdout.split()
+    assert step["sprint_branch"] == "sprint/3" and "sprint/3" in branches
+
+
+def test_demo_run_end_merges_into_notes_sprint() -> None:
+    with TestClient(demo_app()) as client:
+        assert client.post("/steps/notes/301/start").status_code == 200
+        deadline = time.monotonic() + 10
+        while (step := client.get("/steps/notes/301").json())["state"] != "done":
+            assert time.monotonic() < deadline, "FakeRunner did not end the run"
+            time.sleep(0.05)
+    repo = step["path"].split("/projects/")[0] + "/notes-repo"
+    log = subprocess.run(
+        ["git", "log", "--format=%H %s", "sprint/3"], cwd=repo, capture_output=True, text=True
+    ).stdout.splitlines()
+    assert log[0] == f"{step['sprint_commit']} Merge branch 'step/301-parse' into sprint/3"
+    assert any(line.endswith(" step 301") for line in log)
+
+
+def test_demo_bulk_run_ends_before_bulk_no() -> None:
+    with TestClient(demo_app()) as client:
+        r = client.post("/projects/notes/bulk", json={"count": 3})
+        assert r.json() == {
+            "queued": ["301"],
+            "ended_by": {"step": "303", "reason": "discussion: Anis picks the tag format"},
+            "sprint": 3,
+        }
+        deadline = time.monotonic() + 10
+        done = {"title": "Bulk done", "body": "Bulk done: 1 steps of notes, review sprint 3"}
+        while done not in client.get("/demo/notifications").json():
+            assert time.monotonic() < deadline, "the fake bulk run did not end"
+            time.sleep(0.05)
+        assert client.get("/steps/notes/301").json()["sprint_commit"]
+        assert client.get("/projects/notes/bulk").json()["running"] is None
 
 
 def test_demo_closes_a_sprint() -> None:
@@ -130,12 +178,14 @@ def test_demo_closes_a_sprint() -> None:
         r = client.post("/projects/notes/sprints/3/close", json={"own_hours": 2})
         assert (r.status_code, r.json()["moved"], r.json()["next_status"]) == (
             200,
-            ["301", "302"],
+            ["301", "302", "303"],
             "current",
         )
-        assert {s["step"]: s["sprint"] for s in client.get("/projects/notes/steps").json()} == {
+        steps = client.get("/projects/notes/steps").json()
+        assert {s["step"]: s["sprint"] for s in steps if s["sprint"] != 2} == {
             "301": 4,
             "302": 4,
+            "303": 4,
         }
         r = client.post("/projects/notes/sprints/4/close")
         assert r.status_code == 409 and "Sprint 5 has no row" in r.json()["detail"]
@@ -150,3 +200,23 @@ def test_demo_serves_its_graph_from_fakegraph() -> None:
         assert client.get(f"{base}/report").json()["god_nodes"]
         assert client.get(f"{base}/find?q=load").json()["nodes"]
         assert client.get("/projects/notes/graph").status_code == 404  # off there
+
+
+def test_demo_sprint_review_has_three_merged_steps_and_a_conflict() -> None:
+    with TestClient(demo_app()) as client:
+        review = client.get("/projects/notes/sprints/2/review").json()
+    assert (review["branch"], review["ready"]) == ("sprint/2", False)
+    assert [(s["step"], s["note"]) for s in review["steps"]] == [
+        ("201", None),
+        ("202", None),
+        ("203", None),
+        ("204", "merge conflict in index.md"),
+    ]
+    for step in review["steps"]:
+        assert step["report"] and step["tasks"] and step["hours"] == 0.2
+    assert [s["stat"].split()[0] for s in review["steps"][:3]] == [
+        "read.py",
+        "split.py",
+        "index.md",
+    ]
+    assert review["steps"][3]["diff"] is None

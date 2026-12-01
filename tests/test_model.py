@@ -86,3 +86,10 @@ def test_progress_lines_parse_into_tasks() -> None:
     ]
     assert [t.state for t in tasks] == [TaskState.done, TaskState.doing, TaskState.todo]
     assert tasks[1].text == "Serve `/health`"
+
+
+def test_project_review_defaults_to_step() -> None:
+    assert Project(name="p", model="sonnet", merge=Merge.manual).review == "step"
+    assert Project(name="p", model="sonnet", merge=Merge.manual, review="sprint").review == "sprint"
+    with pytest.raises(ValidationError):
+        Project(name="p", model="sonnet", merge=Merge.manual, review="team")

@@ -27,6 +27,7 @@ def test_projects(hub: Hub) -> None:
             "graph": False,
             "graph_docs": [],
             "type": None,
+            "review": "step",
             "repo_missing": False,
             "graph_status": None,
         },
@@ -44,6 +45,7 @@ def test_projects(hub: Hub) -> None:
             "graph": False,
             "graph_docs": [],
             "type": None,
+            "review": "step",
             "repo_missing": False,
             "graph_status": None,
         },
@@ -136,3 +138,18 @@ def test_sync_counts_conflict_copies(vault, hub) -> None:
     assert client.get("/sync").json() == {
         "conflicts": ["deadlines.sync-conflict-20261116-120000-ABC.md"]
     }
+
+
+def test_sprint_branch_per_step(vault: Path) -> None:
+    project = vault / "projects" / "demo" / "project.md"
+    client = TestClient(
+        create_app(Hub(vault, lambda ended: FakeRunner(ended, delay=0), Recorder()))
+    )
+    assert {s["sprint_branch"] for s in client.get("/projects/demo/steps").json()} == {None}
+    project.write_text(
+        project.read_text().replace("merge: manual", "merge: manual\nreview: sprint")
+    )
+    client = TestClient(
+        create_app(Hub(vault, lambda ended: FakeRunner(ended, delay=0), Recorder()))
+    )
+    assert client.get("/steps/demo/102").json()["sprint_branch"] == "sprint/1"

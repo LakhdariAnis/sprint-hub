@@ -20,6 +20,9 @@ RESUME = "--resume"  # session ID or name
 # `--remote-control [name]` is in the same page (checked 2026-11-29), and in
 # https://code.claude.com/docs/en/remote-control. The name is one argument.
 REMOTE_CONTROL = "--remote-control"
+# Same page (checked 2026-11-30): a bulk run decides alone and gets its rules after the defaults.
+PERMISSION_MODE = "--permission-mode"
+APPEND_SYSTEM_PROMPT = "--append-system-prompt"
 HYPRCTL_WAIT = 5  # seconds hyprctl gets to answer
 GRACE = 0.3  # seconds a terminal gets to fail on bad arguments, before the start counts as launched
 
@@ -112,9 +115,11 @@ class ClaudeCodeRunner:
         workspace: int | None = None,
         account: str = "claude",
         remote: str | None = None,
+        bulk: str | None = None,
     ) -> None:
         # `remote`: the name the phone lists; before the prompt, so it is not read as one.
-        args = [MODEL, model, SESSION_ID, session_id, *_remote(remote), prompt]
+        auto = [PERMISSION_MODE, "auto", APPEND_SYSTEM_PROMPT, bulk] if bulk else []
+        args = [MODEL, model, SESSION_ID, session_id, *_remote(remote), *auto, prompt]
         await self._launch(step, cwd, args, workspace, account)
 
     async def resume(

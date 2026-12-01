@@ -20,6 +20,7 @@ class FakeRunner:
         self.started: list[tuple[str, str]] = []  # (session_id, prompt) of each new chat
         self.focused: list[int] = []  # workspaces asked for; the fake never calls `hyprctl`
         self.ended: set[str] = set()  # sessions whose fake run ended: their chat can reopen
+        self.bulk: dict[str, str] = {}  # session -> the bulk rules it got (803)
 
     def refusal(
         self, step_id: str, cwd: Path, fresh: bool, running: str | None, account: str = "claude"
@@ -46,8 +47,11 @@ class FakeRunner:
         workspace: int | None = None,
         account: str = "claude",
         remote: str | None = None,
+        bulk: str | None = None,
     ) -> None:
         self.started.append((session_id, prompt))
+        if bulk:
+            self.bulk[session_id] = bulk
         self.ended.discard(session_id)
         self.tasks[session_id] = asyncio.create_task(self._run(session_id, step.step, cwd))
 
