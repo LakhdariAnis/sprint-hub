@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from hubd.api import create_app
-from hubd.daemon import Hub
+from hubd.daemon import Hub, MergeConflict, _into_sprint
 from hubd.explainer import page, refresh_weakspots, weakspots, write
 from hubd.graph import FAKE_REPORT, FakeGraph
 from hubd.notify import Click, NullNotifier
@@ -114,8 +114,56 @@ def demo_vault() -> Path:
             git(cwd, "checkout", "-q", "main")
     if os.environ.get("HUBD_DEMO_BATCH"):
         demo_batch(vault)
+    demo_review(vault)
     demo_explainer(vault)
     return vault
+
+
+# notes' sprint 2, waiting for its review (805): (step, title, file its branch adds).
+REVIEW = [
+    ("201", "Read the note files", "read.py"),
+    ("202", "Split notes into sections", "split.py"),
+    ("203", "Write the index page", "index.md"),
+    ("204", "Link the index to the sections", "index.md"),  # 203 merged first: a conflict
+]
+
+
+def demo_review(vault: Path) -> None:
+    """Steps 201-203 of notes merged into `sprint/2` by hubd's own merge, 204 in conflict."""
+    cwd, steps = vault / "notes-repo", vault / "projects" / "notes" / "steps"
+    git(cwd, "branch", "sprint/2", "main")
+    for step_id, _, name in REVIEW:  # all from sprint/2 as it is now, like a run started early
+        git(cwd, "checkout", "-q", "-b", f"step/{step_id}-review", "sprint/2")
+        (cwd / name).write_text(f"Work of step {step_id}.\n")
+        git(cwd, "add", name)
+        git(cwd, "commit", "-q", "-m", f"step {step_id}: {name}")
+        git(cwd, "checkout", "-q", "main")
+    progress = ["# Progress\n"]
+    for step_id, title, name in REVIEW:
+        branch = f"step/{step_id}-review"
+        try:
+            commit, note = _into_sprint(cwd, "sprint/2", branch), None
+        except MergeConflict as exc:
+            commit, note = None, f"merge conflict in {', '.join(exc.files)}"
+        fields = f"sprint_commit: {commit}\n" if commit else f'sprint_note: "{note}"\n'
+        (steps / f"{step_id}.md").write_text(
+            f"---\nstep: {step_id}\ntitle: {title}\nstate: done\nby: claude\nmodel: sonnet\n"
+            f"branch: {branch}\nsprint: 2\n{fields}---\n\n## Runs\n"
+            f"- 2026-11-30 09:{step_id[1:]} · sonnet · session 9e{step_id}…a1 · 12 min"
+            " · task all\n\n"
+            "## Review\nverdict:\ncomment:\n\n## Questions\n"
+        )
+        (cwd / "sprint" / f"{step_id}-review.md").write_text(
+            f"# Step {step_id} — {title}\n\n## Tasks\n- Write {name}\n- Test it\n"
+        )
+        (cwd / "sprint" / "progress" / f"{step_id}.md").write_text(
+            f"# Step {step_id}\n- [x] Write {name}\n- [x] Test it\n"
+        )
+        progress.append(
+            f"## 2026-11-30 — Step {step_id} built (branch {branch})\n\n"
+            f"Time: 0.2 h (agent 0.2 h, Anis not recorded)\n\n- Built: `{name}`.\n"
+        )
+    (cwd / "sprint" / "PROGRESS.md").write_text("\n".join([progress[0], *reversed(progress[1:])]))
 
 
 def demo_batch(vault: Path) -> None:

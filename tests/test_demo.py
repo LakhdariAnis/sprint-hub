@@ -181,7 +181,8 @@ def test_demo_closes_a_sprint() -> None:
             ["301", "302", "303"],
             "current",
         )
-        assert {s["step"]: s["sprint"] for s in client.get("/projects/notes/steps").json()} == {
+        steps = client.get("/projects/notes/steps").json()
+        assert {s["step"]: s["sprint"] for s in steps if s["sprint"] != 2} == {
             "301": 4,
             "302": 4,
             "303": 4,
@@ -199,3 +200,23 @@ def test_demo_serves_its_graph_from_fakegraph() -> None:
         assert client.get(f"{base}/report").json()["god_nodes"]
         assert client.get(f"{base}/find?q=load").json()["nodes"]
         assert client.get("/projects/notes/graph").status_code == 404  # off there
+
+
+def test_demo_sprint_review_has_three_merged_steps_and_a_conflict() -> None:
+    with TestClient(demo_app()) as client:
+        review = client.get("/projects/notes/sprints/2/review").json()
+    assert (review["branch"], review["ready"]) == ("sprint/2", False)
+    assert [(s["step"], s["note"]) for s in review["steps"]] == [
+        ("201", None),
+        ("202", None),
+        ("203", None),
+        ("204", "merge conflict in index.md"),
+    ]
+    for step in review["steps"]:
+        assert step["report"] and step["tasks"] and step["hours"] == 0.2
+    assert [s["stat"].split()[0] for s in review["steps"][:3]] == [
+        "read.py",
+        "split.py",
+        "index.md",
+    ]
+    assert review["steps"][3]["diff"] is None
