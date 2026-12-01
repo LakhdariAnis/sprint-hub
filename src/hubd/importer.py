@@ -45,7 +45,10 @@ def specs(repo: Path) -> dict[str, Path]:
 
 def git(repo: Path, *args: str) -> str:
     """Read-only git; empty when `repo` is not a git repo or `ref` is missing."""
-    result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+    # errors="replace": a diff of a file that is not UTF-8 must not raise.
+    result = subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, errors="replace"
+    )
     return result.stdout.strip() if result.returncode == 0 else ""
 
 

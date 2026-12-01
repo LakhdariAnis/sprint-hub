@@ -6,14 +6,21 @@ Reads git and repo files only, writes nothing.
 from pathlib import Path
 
 from hubd.close import _id_key, step_times
-from hubd.context import _entries
+from hubd.context import _entries, cap
 from hubd.importer import git
 from hubd.vault import StepEntry
 
+CAP = 1_000_000  # bytes of one diff the page gets; the stat is never cut
+
 
 def diff(repo: Path, *refs: str) -> dict:
-    """`git diff` and `git diff --stat` of `refs`."""
-    return {"diff": git(repo, "diff", *refs), "stat": git(repo, "diff", "--stat", *refs)}
+    """`git diff` and `git diff --stat` of `refs`, the diff cut at `CAP` on a whole line.
+
+    A binary file is one `Binary files … differ` line and one `Bin` stat line, as git gives them.
+    """
+    text = git(repo, "diff", *refs)
+    kept = cap(text, CAP)
+    return {"diff": kept, "stat": git(repo, "diff", "--stat", *refs), "truncated": kept != text}
 
 
 def sprint(repo: Path, base: str, number: int, entries: list[StepEntry]) -> dict:
@@ -37,7 +44,11 @@ def sprint(repo: Path, base: str, number: int, entries: list[StepEntry]) -> dict
                 "sprint_commit": commit,
                 "note": s.sprint_note,
                 # Its merge commit's first parent is `sprint/<n>` before it: only its own work.
-                **(diff(repo, f"{commit}^1", commit) if commit else {"diff": None, "stat": None}),
+                **(
+                    diff(repo, f"{commit}^1", commit)
+                    if commit
+                    else {"diff": None, "stat": None, "truncated": False}
+                ),
             }
         )
     return {

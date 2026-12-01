@@ -1,11 +1,13 @@
 from pathlib import Path
 
+import pytest
 import test_sprint_branch
 import test_step_into_sprint
 from fastapi.testclient import TestClient
 from test_sprint_branch import git, start
 from test_step_into_sprint import end, work
 
+from hubd import review
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.review import sprint
@@ -112,3 +114,35 @@ def test_not_ready_with_a_conflict(repo: Path, sprint_hub: Hub) -> None:
     both = [sprint_hub.entry("demo", "201"), sprint_hub.entry("demo", "202")]
     assert sprint(repo, "main", 2, both)["ready"] is False
     assert sprint(repo, "main", 2, both[:1])["ready"] is True
+
+
+def test_big_diff_is_cut_the_stat_never(
+    repo: Path, sprint_hub: Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(review, "CAP", 200)
+    start(sprint_hub, "201")
+    work(repo, "step/201-a", "big.txt", "".join(f"line {i}\n" for i in range(100)))
+    work(repo, "step/201-a", "small.txt", "small\n")
+    end(sprint_hub, "201")
+    got = get(sprint_hub, "/projects/demo/sprints/2/review")
+    one = got["steps"][0]
+    for part in (got, one):
+        assert part["truncated"] is True and len(part["diff"].encode()) <= 200
+        assert part["diff"].endswith(" lines]") and "big.txt" in part["diff"]
+        assert "small.txt" in part["stat"] and "2 files changed, 101 insertions" in part["stat"]
+
+
+def test_binary_and_latin1_files(repo: Path, sprint_hub: Hub) -> None:
+    start(sprint_hub, "201")
+    git(repo, "switch", "-q", "step/201-a")
+    (repo / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00")
+    (repo / "old.txt").write_bytes("caf\xe9\n".encode("latin-1"))
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "binary")
+    git(repo, "switch", "-q", "main")
+    end(sprint_hub, "201")
+    one = get(sprint_hub, "/projects/demo/sprints/2/review")["steps"][0]
+    assert "Binary files /dev/null and b/logo.png differ" in one["diff"]
+    logo = [x.split() for x in one["stat"].splitlines() if "logo.png" in x]
+    assert logo == [["logo.png", "|", "Bin", "0", "->", "11", "bytes"]]
+    assert "+caf�" in one["diff"] and one["truncated"] is False
