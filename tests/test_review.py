@@ -8,6 +8,7 @@ from test_step_into_sprint import end, work
 
 from hubd.api import create_app
 from hubd.daemon import Hub
+from hubd.review import sprint
 
 repo = test_sprint_branch.repo  # a git repo, steps 201, 202 (sprint 2) and x1
 sprint_hub = test_step_into_sprint.sprint_hub  # `review: sprint`, a third step 203
@@ -87,3 +88,27 @@ def test_review_before_any_run_has_no_sprint_branch(sprint_hub: Hub) -> None:
     assert (review["diff"], review["stat"]) == ("", "")
     assert all(s["diff"] is None for s in review["steps"])
 
+
+def test_ready_only_when_every_step_merged(repo: Path, sprint_hub: Hub) -> None:
+    merged(sprint_hub, repo, "201", "step/201-a", "b.txt")
+    merged(sprint_hub, repo, "202", "step/202-b", "c.txt")
+    assert get(sprint_hub, "/projects/demo/sprints/2/review")["ready"] is False  # 203 is todo
+    merged(sprint_hub, repo, "203", "step/203-c", "d.txt")
+    assert get(sprint_hub, "/projects/demo/sprints/2/review")["ready"] is True
+
+
+def test_not_ready_with_a_conflict(repo: Path, sprint_hub: Hub) -> None:
+    start(sprint_hub, "201")
+    start(sprint_hub, "202")  # both from sprint/2 as it is now: both edit a.txt
+    work(repo, "step/201-a", "a.txt", "201\n")
+    work(repo, "step/202-b", "a.txt", "202\n")
+    end(sprint_hub, "201")
+    end(sprint_hub, "202")
+    review = get(sprint_hub, "/projects/demo/sprints/2/review")
+    two = review["steps"][1]
+    assert (two["state"], two["note"], two["diff"]) == ("done", "merge conflict in a.txt", None)
+    assert review["ready"] is False
+    # Not only 203 (todo): 201 merged and 202 in conflict is not ready either.
+    both = [sprint_hub.entry("demo", "201"), sprint_hub.entry("demo", "202")]
+    assert sprint(repo, "main", 2, both)["ready"] is False
+    assert sprint(repo, "main", 2, both[:1])["ready"] is True

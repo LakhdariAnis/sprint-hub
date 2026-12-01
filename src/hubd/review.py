@@ -46,5 +46,13 @@ def sprint(repo: Path, base: str, number: int, entries: list[StepEntry]) -> dict
         "base": base,
         "branch": branch,
         **diff(repo, f"{base}...{branch}"),
+        "ready": all(_merged(e) for e in entries),
         "steps": steps,
     }
+
+
+def _merged(entry: StepEntry) -> bool:
+    """`done`, merged into the sprint, and no later run left a conflict (or another failure)."""
+    s = entry.step
+    ok = s.sprint_note in (None, "nothing to merge")
+    return s.state == "done" and bool(s.sprint_commit) and ok
