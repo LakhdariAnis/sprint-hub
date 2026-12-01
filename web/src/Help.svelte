@@ -41,6 +41,8 @@
     ['x  R', 'New chat: x closes the chat (out of OPEN, kept in the vault); R renames it'],
     ['a  d  A', 'New chat: answer the permission card: Allow, Deny, Allow for this chat (Esc leaves the box first)'],
     ['g', 'New chat of a project with the code graph on: show / hide the graph beside the chat (the sidebar folds meanwhile; ← → on the handle between them resize). `g` + letter is off there'],
+    [']  [  j k', 'Diff view: next / previous file; Enter jumps to the file under the cursor (or click it in the list)'],
+    ['z', 'Diff view: fold / unfold the file under the cursor; a file over 400 lines starts folded'],
     ['?', 'show / hide this help'],
   ]
 </script>
