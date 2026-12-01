@@ -40,8 +40,9 @@ def test_only_bulk_runs_get_the_rules(vault: Path, repo: Path) -> None:
     asyncio.run(hub.start("demo", "201", in_bulk=True))
     asyncio.run(hub.start("demo", "202"))
     first, second = (s for s, _ in hub.runner.started)
-    assert hub.runner.bulk == {first: bulk.rules("201")}
-    assert "sprint/bulk/201-decisions.md" in bulk.rules("201")
+    assert hub.runner.bulk == {first: bulk.rules("201", repo)}
+    assert f"{repo}/sprint/progress/201.md" in hub.runner.bulk[first]
+    assert f"{repo}/sprint/bulk/201-decisions.md" in hub.runner.bulk[first]
     assert second not in hub.runner.bulk
 
 

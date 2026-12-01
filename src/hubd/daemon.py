@@ -753,7 +753,7 @@ class Hub:
                         workspace,
                         account,
                         remote,
-                        bulk.rules(step_id) if in_bulk else None,
+                        bulk.rules(step_id, repo) if in_bulk else None,
                     )
             except BaseException:
                 _write_atomic(entry.path, before)  # no run started: the file says so too

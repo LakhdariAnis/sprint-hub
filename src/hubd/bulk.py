@@ -11,9 +11,12 @@ from hubd.vault import _write_atomic, live_file, parse_tasks
 
 CAP_HOURS = 4  # a bulk run still going after this stops the queue
 
-# Appended to a bulk run's system prompt (`--append-system-prompt`); `{step}` is its id.
+# Appended to a bulk run's system prompt (`--append-system-prompt`); `{step}` is its id,
+# `{repo}` the step's repo: absolute, since a run that works in a second repo lost them (705).
 RULES = """\
 This run is a bulk run: Anis queued several steps and left.
+- The checklist is {repo}/sprint/progress/{step}.md and the decisions file is \
+{repo}/sprint/bulk/{step}-decisions.md, whatever folder you work in: sprint-hub reads only these.
 - Anis is away and will not answer. Never ask or wait. At every "with Anis", "ask Anis" or \
 "Anis picks" point, take the recommended choice and log it in sprint/bulk/{step}-decisions.md \
 (what, choice, why), one line each.
@@ -29,8 +32,8 @@ the last line of sprint/bulk/{step}-decisions.md (`STOPPED: <reason>`) and end t
 _BULK_NO = re.compile(r"^Bulk:\s*no\b[\s—–:-]*(.*)$", re.M | re.I)
 
 
-def rules(step_id: str) -> str:
-    return RULES.format(step=step_id)
+def rules(step_id: str, repo: Path) -> str:
+    return RULES.format(step=step_id, repo=repo)
 
 
 def bulk_no(spec: str | None) -> str | None:
