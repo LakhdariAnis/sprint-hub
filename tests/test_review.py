@@ -1,3 +1,5 @@
+import asyncio
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -146,3 +148,28 @@ def test_binary_and_latin1_files(repo: Path, sprint_hub: Hub) -> None:
     logo = [x.split() for x in one["stat"].splitlines() if "logo.png" in x]
     assert logo == [["logo.png", "|", "Bin", "0", "->", "11", "bytes"]]
     assert "+caf�" in one["diff"] and one["truncated"] is False
+
+
+def events(hub: Hub, do: Callable[[], object]) -> list[dict]:
+    """The events `do` sends."""
+    with hub.subscribe() as queue:
+        do()
+        got = []
+        while not queue.empty():
+            got.append(queue.get_nowait())
+    return got
+
+
+def test_sprint_event_when_a_step_merges_or_changes(repo: Path, sprint_hub: Hub) -> None:
+    sprint = {"type": "sprint", "project": "demo", "sprint": 2}
+    got = events(sprint_hub, lambda: start(sprint_hub, "201"))
+    assert sprint in got
+    work(repo, "step/201-a", "b.txt", "201\n")
+    got = events(sprint_hub, lambda: end(sprint_hub, "201"))
+    merged_at = next(i for i, e in enumerate(got) if e["type"] == "step" and e["sprint_commit"])
+    assert got[merged_at + 1] == sprint
+
+
+def test_no_sprint_event_on_a_review_step_project(hub: Hub) -> None:
+    got = events(hub, lambda: asyncio.run(hub.start("demo", "104")))
+    assert [e["type"] for e in got if e["type"] in ("step", "sprint")] == ["step"]

@@ -244,6 +244,9 @@ class Hub:
     def emit(self, event: dict) -> None:
         for queue in self.queues:
             queue.put_nowait(event)
+        if event.get("type") in ("step", "tasks") and event.get("sprint_branch"):
+            # A step of a `review: sprint` sprint merged or changed: its review (807) refreshes.
+            self.emit({"type": "sprint", "project": event["project"], "sprint": event["sprint"]})
 
     @contextmanager
     def subscribe(self) -> Iterator[asyncio.Queue[dict]]:
