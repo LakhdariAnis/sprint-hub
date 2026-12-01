@@ -1,0 +1,50 @@
+"""One sprint review (805): the whole diff of `sprint/<n>`, and each step's own part of it.
+
+Reads git and repo files only, writes nothing.
+"""
+
+from pathlib import Path
+
+from hubd.close import _id_key, step_times
+from hubd.context import _entries
+from hubd.importer import git
+from hubd.vault import StepEntry
+
+
+def diff(repo: Path, *refs: str) -> dict:
+    """`git diff` and `git diff --stat` of `refs`."""
+    return {"diff": git(repo, "diff", *refs), "stat": git(repo, "diff", "--stat", *refs)}
+
+
+def sprint(repo: Path, base: str, number: int, entries: list[StepEntry]) -> dict:
+    """The review of `sprint/<number>`: `entries` are the sprint's steps."""
+    path = repo / "sprint" / "PROGRESS.md"
+    progress = path.read_text(errors="replace") if path.is_file() else ""
+    times = step_times(progress)
+    branch = f"sprint/{number}"
+    steps = []
+    for entry in sorted(entries, key=lambda e: _id_key(e.step.step)):
+        s, commit = entry.step, entry.step.sprint_commit
+        steps.append(
+            {
+                "step": s.step,
+                "title": s.title,
+                "state": s.state,
+                "branch": s.branch,
+                "report": "\n\n".join(_entries(progress, {s.step.lower()})),
+                "tasks": [{"text": t.text, "state": t.state.name} for t in entry.tasks],
+                "hours": times.get(s.step),
+                "sprint_commit": commit,
+                "note": s.sprint_note,
+                # Its merge commit's first parent is `sprint/<n>` before it: only its own work.
+                **(diff(repo, f"{commit}^1", commit) if commit else {"diff": None, "stat": None}),
+            }
+        )
+    return {
+        "project": entries[0].project,
+        "sprint": number,
+        "base": base,
+        "branch": branch,
+        **diff(repo, f"{base}...{branch}"),
+        "steps": steps,
+    }

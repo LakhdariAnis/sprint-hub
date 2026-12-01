@@ -372,6 +372,10 @@ def create_app(
         own = body.own_hours if body else None
         return asdict(await hub.close_sprint(project, number, own, write=True))
 
+    @app.get("/projects/{project}/sprints/{number}/review")
+    async def sprint_review(project: str, number: int) -> dict:
+        return await hub.sprint_review(project, number)
+
     @app.post("/projects/{project}/bulk")
     async def bulk_run(project: str, body: Bulk) -> dict:
         return await hub.bulk(project, body.count, body.sprint)

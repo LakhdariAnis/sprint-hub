@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from watchfiles import awatch
 
-from hubd import bulk, close, focus, importer, init, weeks
+from hubd import bulk, close, focus, importer, init, review, weeks
 from hubd.close import Closed
 from hubd.context import Context, build, graph_block
 from hubd.explainer import FILE as EXPLAINER_FILE
@@ -1230,6 +1230,20 @@ class Hub:
             return ""
         base = self.index.projects[project].base
         return await asyncio.to_thread(_git, repo, "diff", "--stat", f"{base}...{branch}")
+
+    async def sprint_review(self, project: str, number: int) -> dict:
+        """What one sprint review shows (805): the whole diff, each step's report and own diff."""
+        settings, repo = self.index.projects.get(project), self.repo(project)
+        if settings is None or repo is None:
+            raise NotFound(f"no project {project} with a repo")
+        if settings.review != "sprint":
+            raise InvalidTransition(
+                f"project {project} has review: step, each step is reviewed on its own"
+            )
+        entries = [e for e in self.index.steps if e.project == project and e.step.sprint == number]
+        if not entries:
+            raise NotFound(f"project {project}: no step in sprint {number}")
+        return await asyncio.to_thread(review.sprint, repo, settings.base, number, entries)
 
     async def context(self, project: str, sprint: int | None, step_id: str | None) -> Context:
         """What a chat about the project (and its sprint or step) is told; the repo must exist."""
