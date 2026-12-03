@@ -54,8 +54,14 @@ def plan(
     own_hours: float | None,
     steps: list[StepEntry],
     tables: dict[str, list[Sprint]],
+    approving: dict[str, float] | None = None,
 ) -> Closed:
-    """What closing sprint `number` writes; refuses (InvalidTransition) what it must not write."""
+    """What closing sprint `number` writes; refuses (InvalidTransition) what it must not write.
+
+    `approving`: steps a sprint approve (809) is about to approve, with the `Time:` hours their
+    approve will write; planned as approved with those hours.
+    """
+    approving = approving or {}
     rows = {s.number: s for s in tables.get(project, [])}
     if (sprint := rows.get(number)) is None:
         raise InvalidTransition(f"no Sprint {number} row in sprint/README.md")
@@ -66,7 +72,8 @@ def plan(
     entries = [e for e in steps if e.project == project and e.step.sprint == number]
     entries.sort(key=lambda e: _id_key(e.step.step))
     mine = [e.step.step for e in entries]
-    moved = [e.step.step for e in entries if e.step.state != State.approved]
+    left = [e for e in entries if e.step.state != State.approved]
+    moved = [e.step.step for e in left if e.step.step not in approving]
     nxt = rows.get(number + 1)
     if moved and nxt is None:
         raise InvalidTransition(
@@ -76,7 +83,7 @@ def plan(
     if moved and nxt and nxt.status == "closed":
         raise InvalidTransition(f"Sprint {number + 1} is closed, its row can't take moved steps")
     path = repo / "sprint" / "PROGRESS.md"
-    times = step_times(path.read_text()) if path.is_file() else {}
+    times = {**(step_times(path.read_text()) if path.is_file() else {}), **approving}
     hours = {i: times[i] for i in mine if i in times}
     actual = round(sum(hours.values()) + (own_hours or 0), 2)
     after = replace(sprint, actual=actual, status="closed")

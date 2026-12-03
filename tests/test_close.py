@@ -65,6 +65,15 @@ def test_own_hours_are_added(hub: Hub, repo: Path) -> None:
     assert c.factor == 1.25
 
 
+def test_plan_with_steps_about_to_be_approved(hub: Hub, repo: Path) -> None:
+    tables, _ = hub.sprint_tables()
+    approving = {i: 0.5 for i in ("101", "102", "103", "104")}
+    c = close.plan(hub.repo("demo"), "demo", 1, None, hub.index.steps, tables, approving)  # type: ignore[arg-type]
+    assert c.moved == [] and c.no_time == []
+    assert c.hours == {"101": 0.5, "102": 0.5, "103": 0.5, "104": 0.5, "105": 1.5}
+    assert c.actual == 3.5
+
+
 def test_missing_next_row_refuses(hub: Hub, repo: Path) -> None:
     (repo / "sprint" / "README.md").write_text(HEAD + ROWS.split("\n")[0] + "\n")
     with pytest.raises(InvalidTransition, match="Sprint 2 has no row"):

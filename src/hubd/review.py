@@ -75,6 +75,18 @@ def sprint(repo: Path, base: str, number: int, entries: list[StepEntry]) -> dict
     }
 
 
+def not_ready(entries: list[StepEntry]) -> str | None:
+    """Why the sprint can't be approved yet, one step after the other; None when it is ready."""
+    why = []
+    for entry in sorted(entries, key=lambda e: _id_key(e.step.step)):
+        s = entry.step
+        if s.state != "done":
+            why.append(f"step {s.step} is {s.state}")
+        elif not _merged(entry):
+            why.append(f"step {s.step}: {s.sprint_note or 'not merged into the sprint'}")
+    return "; ".join(why) or None
+
+
 def _merged(entry: StepEntry) -> bool:
     """`done`, merged into the sprint, and no later run left a conflict (or another failure)."""
     s = entry.step
