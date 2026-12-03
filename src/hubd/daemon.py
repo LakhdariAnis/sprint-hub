@@ -1212,18 +1212,47 @@ class Hub:
         if reason:
             self.notifier.notify("Time not written", f"{project} {step.step}: {reason}")
 
-    async def request_changes(self, project: str, step_id: str, comment: str) -> Step:
-        """Save the comment in `## Review`, state `changes`; the next start resumes the chat."""
+    async def request_changes(
+        self, project: str, step_id: str, comment: str, whole: bool = False
+    ) -> Step:
+        """Save the comment in `## Review`, state `changes`; the next start resumes the chat.
+
+        `whole` (a `review: sprint` step, 808): `sprint/<n>` is merged into the step branch first,
+        so the rerun starts from the whole sprint. A failed merge only warns: the run starts
+        anyway, and a conflict shows when it merges back at its end (802).
+        """
         async with self.lock:
             entry = self.entry(project, step_id)
             new = transition(entry.step, Event.request_changes, Actor.me)
             if not (comment := one_line(comment)):
                 raise InvalidTransition(f"step {step_id}: write what should change first")
+            if whole and (sprint := self.sprint_branch(entry)):
+                await self._sprint_into_step(entry, sprint)
             new.review = Review(verdict="changes", comment=comment)
             save_step(entry.path, new)
             entry.step = new
             self.emit({"type": "step", **self.step_json(entry)})
             return new
+
+    async def _sprint_into_step(self, entry: StepEntry, sprint: str) -> None:
+        where, repo, branch = (
+            f"{entry.project} {entry.step.step}",
+            self.repo(entry.project),
+            entry.step.branch,
+        )
+        try:
+            if not repo or not branch:
+                raise InvalidTransition("no repo or no branch")
+            await asyncio.to_thread(_merge, repo, branch, sprint)
+        except MergeConflict as exc:
+            self.notifier.notify(
+                "Merge conflict",
+                f"{where}: {', '.join(exc.files)}; {branch} unchanged, the rerun starts from it",
+            )
+        except InvalidTransition as exc:
+            self.notifier.notify(
+                "Not merged", f"{where}: {sprint} not merged into it: {exc.reason}"
+            )
 
     async def diffstat(self, project: str, step_id: str) -> str:
         """`git diff --stat base...branch`; empty when the step has no repo or branch."""
