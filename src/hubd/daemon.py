@@ -6,6 +6,7 @@ import subprocess
 import time
 from collections.abc import Callable, Iterator
 from contextlib import aclosing, contextmanager, suppress
+from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -49,6 +50,7 @@ from hubd.vault import (
     step_tasks,
     synced,
     tick_task,
+    time_line,
     worktrees,
 )
 from hubd.weeks import Sprint, parse_sprints
@@ -503,20 +505,89 @@ class Hub:
             repo = self.repo(project)
             if project not in self.index.projects or repo is None:
                 raise NotFound(f"no project {project} with a repo")
-            tables, _ = self.sprint_tables()
-            steps = self.index.steps
-            closed = await asyncio.to_thread(
-                close.plan, repo, project, number, own_hours, steps, tables
-            )
-            if not write:
-                return closed
-            await asyncio.to_thread(close.write, repo, closed, date.today())
-            for entry in steps:
-                if entry.project == project and entry.step.step in closed.moved:
-                    save_sprint(entry.path, closed.next)
-                    entry.step.sprint = closed.next
-                    self.emit({"type": "step", **self.step_json(entry)})
+            return await self._close(project, repo, number, own_hours, write)
+
+    async def _close(
+        self,
+        project: str,
+        repo: Path,
+        number: int,
+        own_hours: float | None,
+        write: bool,
+        approving: dict[str, float] | None = None,
+    ) -> Closed:
+        """`close_sprint` under the lock already held."""
+        tables, _ = self.sprint_tables()
+        steps = self.index.steps
+        closed = await asyncio.to_thread(
+            close.plan, repo, project, number, own_hours, steps, tables, approving
+        )
+        if not write:
             return closed
+        await asyncio.to_thread(close.write, repo, closed, date.today())
+        for entry in steps:
+            if entry.project == project and entry.step.step in closed.moved:
+                save_sprint(entry.path, closed.next)
+                entry.step.sprint = closed.next
+                self.emit({"type": "step", **self.step_json(entry)})
+        return closed
+
+    async def approve_sprint(
+        self, project: str, number: int, own_hours: float | None = None, write: bool = False
+    ) -> dict:
+        """Merge `sprint/<n>` into base (locally, never pushed), approve every step, close (701).
+
+        `write=False` is the preview: base, the commits to merge, the close preview: no change.
+        Refused unless the sprint review is ready (805). A refused close or merge changes nothing;
+        `sprint/<n>` and the step branches are kept.
+        """
+        async with self.lock:
+            settings, repo = self.index.projects.get(project), self.repo(project)
+            if settings is None or repo is None:
+                raise NotFound(f"no project {project} with a repo")
+            if settings.review != "sprint":
+                raise InvalidTransition(f"project {project} has review: step, approve each step")
+            entries = [
+                e for e in self.index.steps if e.project == project and e.step.sprint == number
+            ]
+            if not entries:
+                raise NotFound(f"project {project}: no step in sprint {number}")
+            why = review.not_ready(entries)
+            base, branch = settings.base, f"sprint/{number}"
+            hours = {e.step.step: _hours(e.step) for e in entries}
+            # The close's own refusals (no row, closed, tracked sprint/) come before the merge.
+            closed = await self._close(project, repo, number, own_hours, False, hours)
+            if not write:
+                log = await asyncio.to_thread(
+                    git, repo, "log", "--format=%h %s", f"{base}..{branch}"
+                )
+                commits = log.splitlines()
+                return {
+                    "base": base,
+                    "branch": branch,
+                    "ready": not why,
+                    "why": why,
+                    "commits": commits,
+                    "close": asdict(closed),
+                }
+            if why:
+                raise InvalidTransition(f"sprint {number} is not ready: {why}")
+            try:
+                commit = await asyncio.to_thread(_merge, repo, base, branch)
+            except MergeConflict as exc:
+                self.notifier.notify(
+                    "Merge conflict", f"{project} {branch}: {', '.join(exc.files)}"
+                )
+                raise
+            for entry in entries:
+                new = transition(entry.step, Event.approve, Actor.me)
+                save_step(entry.path, new)
+                entry.step = new
+                self.emit({"type": "step", **self.step_json(entry)})
+                await asyncio.to_thread(self._write_time, project, repo, new, commit)
+            self.rebuild(project)
+            closed = await self._close(project, repo, number, own_hours, True)
+            return {"base": base, "branch": branch, "commit": commit, "close": asdict(closed)}
 
     def _spec_project(self, path: Path) -> str | None:
         """The project whose repo has `path` as a `sprint/<id>-*.md` spec."""
@@ -1301,6 +1372,11 @@ class Hub:
             return None
         project_md = self.vault / "projects" / project / "project.md"
         return graph_block(path, graph, settings.graph_docs, project_md)
+
+
+def _hours(step: Step) -> float:
+    """The hours a single approve writes on the step's `Time:` line."""
+    return float(time_line(step).split()[1])
 
 
 def _new_verdict(old: Review | None, new: Review | None) -> bool:
