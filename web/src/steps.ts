@@ -62,7 +62,7 @@ export const reopenStep = (project: string, id: string) => post(project, id, 're
 // `commit`: what the base branch is on after the merge; null when there was nothing to merge.
 export const approveStep = (project: string, id: string, own_hours: number | null) => post(project, id, 'approve', { own_hours }) as Promise<Step & { commit: string | null }>
 export const tickTask = (project: string, id: string, n: number) => post(project, id, `tasks/${n}/tick`)
-export const requestChanges = (project: string, id: string, comment: string) => post(project, id, 'changes', { comment })
+export const requestChanges = (project: string, id: string, comment: string, whole = false) => post(project, id, 'changes', { comment, whole })
 
 // The text under `## Goal` in the repo spec, up to the next heading.
 // Time since `started` as one short unit (12m, 3h, 5d), the same on every screen.

@@ -24,6 +24,17 @@ def diff(repo: Path, *refs: str) -> dict:
     return {"diff": kept, "stat": git(repo, "diff", "--stat", *refs), "truncated": kept != text}
 
 
+def merges(repo: Path, commits: list[str]) -> dict:
+    """A step's own diff: the sum of its merges into the sprint, each against its first parent.
+
+    One diff after the other, as git gives them: a file changed by two runs shows twice.
+    """
+    text = "\n".join(git(repo, "diff", f"{c}^1", c) for c in commits)
+    kept = cap(text, CAP)
+    stat = "\n".join(git(repo, "diff", "--stat", f"{c}^1", c) for c in commits)
+    return {"diff": kept, "stat": stat, "truncated": kept != text}
+
+
 def sprint(repo: Path, base: str, number: int, entries: list[StepEntry]) -> dict:
     """The review of `sprint/<number>`: `entries` are the sprint's steps."""
     path = repo / "sprint" / "PROGRESS.md"
@@ -45,9 +56,9 @@ def sprint(repo: Path, base: str, number: int, entries: list[StepEntry]) -> dict
                 "sprint_commit": commit,
                 "note": s.sprint_note,
                 "decisions": _decisions(repo, s.step),
-                # Its merge commit's first parent is `sprint/<n>` before it: only its own work.
+                # Each merge commit's first parent is `sprint/<n>` before it: only its own work.
                 **(
-                    diff(repo, f"{commit}^1", commit)
+                    merges(repo, commit)
                     if commit
                     else {"diff": None, "stat": None, "truncated": False}
                 ),

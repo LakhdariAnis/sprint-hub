@@ -53,6 +53,8 @@ WEB_DIST = Path(__file__).parents[2] / "web" / "dist"
 class Changes(BaseModel):
     # Pasted lines are joined with spaces: the comment is one `comment:` field in the step file.
     comment: Annotated[str, BeforeValidator(one_line), Field(min_length=1)]
+    # A `review: sprint` step: merge `sprint/<n>` into its branch before the rerun (808).
+    whole: bool = False
 
 
 class Approve(BaseModel):
@@ -490,7 +492,9 @@ def create_app(
 
     @app.post("/steps/{project}/{step_id}/changes")
     async def changes(project: str, step_id: str, body: Changes) -> dict:
-        return (await hub.request_changes(project, step_id, body.comment)).model_dump(mode="json")
+        return (await hub.request_changes(project, step_id, body.comment, body.whole)).model_dump(
+            mode="json"
+        )
 
     @app.post("/steps/{project}/{step_id}/tasks/{n}/tick")
     async def tick(project: str, step_id: str, n: int) -> dict:

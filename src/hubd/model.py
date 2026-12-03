@@ -4,9 +4,9 @@ import re
 from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 
 class State(StrEnum):
@@ -114,8 +114,11 @@ class Step(BaseModel):
     # Anis's own time, not overlapping a run, given on approve; None = not recorded, not 0.
     own_hours: float | None = None
     remote_control: bool | None = None  # None: the project decides
-    # `review: sprint`: the merge commit of this step into `sprint/<n>` at its run's end (802).
-    sprint_commit: str | None = None
+    # `review: sprint`: the merge commits of this step into `sprint/<n>`, one per run end (802).
+    # A file from before 808 holds one commit, not a list.
+    sprint_commit: Annotated[
+        list[str], BeforeValidator(lambda v: [v] if isinstance(v, str) else v or [])
+    ] = []
     # Why that merge did not happen: `merge conflict in <files>`, `nothing to merge`, ...
     sprint_note: str | None = None
 

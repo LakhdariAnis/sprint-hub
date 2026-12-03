@@ -62,7 +62,7 @@ def test_run_end_merges_into_sprint(vault: Path, repo: Path, sprint_hub: Hub) ->
     end(sprint_hub, "201")
     step = saved(vault, "201")
     assert step.state == State.done
-    assert step.sprint_commit == sha(repo, "sprint/2") and step.sprint_note is None
+    assert step.sprint_commit == [sha(repo, "sprint/2")] and step.sprint_note is None
     assert git(repo, "show", "sprint/2:b.txt") == "201"
     assert git(repo, "rev-parse", "sprint/2^2") == first
     still_untouched(repo)
@@ -74,7 +74,7 @@ def test_finish_merges_too(vault: Path, repo: Path, sprint_hub: Hub) -> None:
     start(sprint_hub, "201")
     work(repo, "step/201-a", "b.txt", "201\n")
     asyncio.run(sprint_hub.finish("demo", "201"))
-    assert saved(vault, "201").sprint_commit == sha(repo, "sprint/2")
+    assert saved(vault, "201").sprint_commit == [sha(repo, "sprint/2")]
 
 
 def test_no_new_commit_no_merge(vault: Path, repo: Path, sprint_hub: Hub) -> None:
@@ -83,7 +83,7 @@ def test_no_new_commit_no_merge(vault: Path, repo: Path, sprint_hub: Hub) -> Non
     end(sprint_hub, "201")
     step = saved(vault, "201")
     assert step.state == State.done and step.sprint_note == "nothing to merge"
-    assert step.sprint_commit is None and sha(repo, "sprint/2") == before
+    assert step.sprint_commit == [] and sha(repo, "sprint/2") == before
 
 
 def test_conflict_merges_nothing_and_blocks(vault: Path, repo: Path, sprint_hub: Hub) -> None:
@@ -98,7 +98,7 @@ def test_conflict_merges_nothing_and_blocks(vault: Path, repo: Path, sprint_hub:
     assert sha(repo, "sprint/2") == before
     step = saved(vault, "202")
     assert step.state == State.done and step.sprint_note == "merge conflict in a.txt"
-    assert step.sprint_commit is None
+    assert step.sprint_commit == []
     note = next(b for t, b in sprint_hub.notifier.sent if t == "Merge conflict")
     assert note.startswith("demo 202: a.txt; sprint/2 unchanged. Fix: cd ")
     assert note.endswith("git switch sprint/2 && git merge step/202-b, resolve, git commit")

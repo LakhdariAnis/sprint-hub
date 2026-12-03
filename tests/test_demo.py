@@ -152,7 +152,7 @@ def test_demo_run_end_merges_into_notes_sprint() -> None:
     log = subprocess.run(
         ["git", "log", "--format=%H %s", "sprint/3"], cwd=repo, capture_output=True, text=True
     ).stdout.splitlines()
-    assert log[0] == f"{step['sprint_commit']} Merge branch 'step/301-parse' into sprint/3"
+    assert log[0] == f"{step['sprint_commit'][-1]} Merge branch 'step/301-parse' into sprint/3"
     assert any(line.endswith(" step 301") for line in log)
 
 
