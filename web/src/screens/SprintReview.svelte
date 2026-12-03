@@ -3,10 +3,11 @@
   import DiffView from '../DiffView.svelte'
   import Markdown from '../Markdown.svelte'
   import Inline from '../Inline.svelte'
+  import { tick } from 'svelte'
   import { useKeys } from '../keys.svelte'
   import { sprintSeen } from '../hub.svelte'
-  import { fmtHours } from '../steps'
-  import { key, steps as store } from '../store.svelte'
+  import { fmtHours, requestChanges } from '../steps'
+  import { key, put, steps as store } from '../store.svelte'
 
   let { project, sprint }: { project: string; sprint: number } = $props()
 
@@ -58,10 +59,55 @@
   const show = (i: number) => (tab = tabs[Math.max(0, Math.min(tabs.length - 1, i))].id)
 
   // Not merged into the sprint: a conflict, or not run yet.
-  const problem = (s: RStep) => (s.note && s.note !== 'nothing to merge' ? s.note : s.state === 'todo' || s.state === 'doing' ? `not run yet (${s.state})` : !s.sprint_commit.length ? 'not merged into the sprint' : '')
+  const problem = (s: RStep) => (s.note && s.note !== 'nothing to merge' ? s.note : s.state === 'changes' ? 'changes requested, not rerun yet' : s.state === 'doing' && s.sprint_commit.length ? 'rerun in progress' : s.state === 'todo' || s.state === 'doing' ? `not run yet (${s.state})` : !s.sprint_commit.length ? 'not merged into the sprint' : '')
   const stuck = $derived(list.filter((s) => problem(s)))
   const merged = $derived(list.filter((s) => !problem(s)).length)
   const needs = (s: RStep) => store[key(project, s.step)]?.bulk_no
+
+  // Request changes (808): the step tab has the single-step review's comment box; the All tab asks which step first.
+  let comment = $state('')
+  let whole = $state(false)
+  let busy = $state(false)
+  let moveError = $state('')
+  let asking = $state(false)
+  let box = $state<HTMLInputElement>()
+  let choice = $state<HTMLElement>()
+  const open = $derived(list.filter((s) => s.state === 'done'))
+  $effect(() => {
+    void tab
+    ;(comment = ''), (whole = false), (moveError = ''), (asking = false)
+  })
+  $effect(() => {
+    if (asking) choice?.querySelector('button')?.focus()
+  })
+  const changes = () => {
+    if (sel) return void (sel.state === 'done' && box?.focus())
+    if (open.length) asking = true
+  }
+  const pick = async (id: string) => {
+    tab = id
+    asking = false
+    await tick()
+    box?.focus()
+  }
+  const send = () => {
+    if (!sel || busy) return
+    if (!comment.trim()) return void (moveError = 'Write what should change first.')
+    const [p, i] = [project, sel.step]
+    busy = true
+    moveError = ''
+    requestChanges(p, i, comment.trim(), whole)
+      .then((d) => (put(p, d), (comment = ''), (whole = false)), (e: Error) => (moveError = e.message))
+      .finally(() => (busy = false))
+  }
+  // A one-line box: pasted lines are joined with spaces, as on the single-step review.
+  const paste = (e: ClipboardEvent) => {
+    const text = e.clipboardData?.getData('text')
+    if (!text || !box) return
+    e.preventDefault()
+    box.setRangeText(text.replace(/\s*[\r\n]+\s*/g, ' '), box.selectionStart ?? 0, box.selectionEnd ?? 0, 'end')
+    comment = box.value
+  }
 
   let view = $state<DiffView>()
   const k = (name: string) => () => (view?.keymap as Record<string, () => void>)?.[name]()
@@ -70,7 +116,8 @@
     ArrowLeft: () => show(at - 1),
     l: () => show(at + 1),
     ArrowRight: () => show(at + 1),
-    Escape: () => (location.hash = '#/review'),
+    Escape: () => (asking ? (asking = false) : (location.hash = '#/review')),
+    c: changes,
     ']': k(']'),
     '[': k('['),
     j: k('j'),
@@ -84,7 +131,7 @@
 {#snippet moves()}
   <span class="mv">
     <button class="btn" type="button" disabled title="next step">Approve sprint</button>
-    <button class="btn ghost" type="button" disabled title="next step">Request changes</button>
+    <button class="btn ghost" type="button" disabled={sel ? sel.state !== 'done' : !open.length} title={sel && sel.state !== 'done' ? `${sel.step} is ${sel.state}` : !sel && !open.length ? 'no step is done' : undefined} onclick={changes}>Request changes <span class="kb">c</span></button>
   </span>
 {/snippet}
 
@@ -110,6 +157,14 @@
   {@render moves()}
   </div>
 
+  {#if asking}
+    <div class="ask" role="dialog" aria-label="Request changes on which step?" bind:this={choice}>
+      <span>Request changes on which step?</span>
+      {#each open as s (s.step)}<button class="btn ghost" type="button" onclick={() => pick(s.step)}><span class="id">{s.step}</span> {s.title}</button>{/each}
+      <button class="btn ghost" type="button" onclick={() => (asking = false)}>Cancel <span class="kb">Esc</span></button>
+    </div>
+  {/if}
+
   <div class="body">
     {#if sel}
       <section class="pn head">
@@ -125,6 +180,14 @@
         </div>
         {#if problem(sel)}
           <p class="warn" role="status">{#if sel.note && sel.note !== 'nothing to merge'}{sel.note}{:else}{problem(sel)}{/if}</p>
+        {/if}
+        {#if sel.state === 'done'}
+          <form class="act" onsubmit={(e) => (e.preventDefault(), send())}>
+            <input bind:this={box} bind:value={comment} onpaste={paste} oninput={() => (moveError = '')} onkeydown={(e) => e.key === 'Escape' && box?.blur()} placeholder="What should change in {sel.step}? (c)" aria-label="Review comment" />
+            <label class="whole" title="Merge {data.branch} into {sel.branch ?? 'its branch'} before the rerun"><input type="checkbox" bind:checked={whole} /> Start from the whole sprint</label>
+            <button class="btn ghost" type="submit" disabled={busy}>Request changes</button>
+            {#if moveError}<p class="err in">{moveError}</p>{/if}
+          </form>
         {/if}
       </section>
 
@@ -182,6 +245,14 @@
 
 <style>
   .dim { color: var(--fgd); }
+  .ask { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 28px 0; padding: 10px 14px; border: 1px solid var(--ac); border-radius: 8px; }
+  .ask > span { flex-basis: 100%; font-weight: 600; }
+  .ask .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .act { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 10px; border-top: 1px solid var(--sel); }
+  .act > input { flex: 1; min-width: 220px; height: 34px; padding: 0 10px; border: 1px solid var(--mu); border-radius: 7px; background: var(--bg); color: var(--fg); }
+  .whole { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--fg2); white-space: nowrap; }
+  .act .err { flex-basis: 100%; margin: 0; }
+  .kb { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: var(--sel); color: var(--fg2); }
   .pad { padding: 12px 16px; margin: 0; }
   .id { font: 12.5px var(--mono); color: var(--fg2); }
   .err { margin: 0 28px 14px; padding: 8px 12px; border: 1px solid var(--r); border-radius: 6px; color: var(--r); }
@@ -223,5 +294,7 @@
     .tabs { padding: 0 16px; }
     .bar { padding-right: 16px; }
     .btn { height: 30px; padding: 0 10px; }
+    .ask { margin: 10px 16px 0; }
+    .act > input { min-width: 0; flex-basis: 100%; }
   }
 </style>

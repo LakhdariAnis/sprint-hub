@@ -14,7 +14,21 @@ test('Review lists the sprint, the tabs show the diff, reports, conflict and dec
   await expect(page.getByText('merge conflict in index.md').first()).toBeVisible()
   await expect(page.locator('.diff .p', { hasText: 'read.py' }).first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Approve sprint' })).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Request changes' })).toHaveAttribute('title', 'next step')
+
+  // Step 808: Request changes on All asks which step, then focuses that step's comment box.
+  await page.keyboard.press('c')
+  const ask = page.getByRole('dialog', { name: 'Request changes on which step?' })
+  await expect(ask).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(ask).toHaveCount(0)
+  await expect(page).toHaveURL(/sprints\/2\/review$/)
+  await page.getByRole('button', { name: /^Request changes/ }).click()
+  await ask.getByRole('button', { name: /202/ }).click()
+  await expect(page.getByRole('tab', { name: /202/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('textbox', { name: 'Review comment' })).toBeFocused()
+  await expect(page.getByRole('checkbox', { name: 'Start from the whole sprint' })).not.toBeChecked()
+  await page.keyboard.press('Escape')
+  await page.getByRole('tab', { name: 'All' }).click()
 
   // l: step 201, with its report, checklist and own diff.
   await page.keyboard.press('l')
