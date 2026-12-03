@@ -45,3 +45,18 @@ async function closeCall(project: string, n: number, own: number | null, write: 
 }
 export const previewClose = (project: string, n: number, own: number | null) => closeCall(project, n, own, false)
 export const closeSprint = (project: string, n: number, own: number | null) => closeCall(project, n, own, true)
+
+// What approving a sprint does (GET) or did (POST, 809); a refusal (not ready, conflict) throws hubd's reason.
+export type ApprovePlan = { base: string; branch: string; ready: boolean; why: string | null; commits: string[]; close: Close }
+export type Approved = { base: string; branch: string; commit: string; close: Close }
+async function approveCall<T>(project: string, n: number, own: number | null, write: boolean): Promise<T> {
+  const url = `/projects/${encodeURIComponent(project)}/sprints/${n}/approve`
+  const r = write
+    ? await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ own_hours: own }) })
+    : await fetch(own === null ? url : `${url}?own_hours=${own}`)
+  const reply = await r.json().catch(() => null)
+  if (!r.ok) throw new Error(typeof reply?.detail === 'string' ? reply.detail : `hubd answered ${r.status}`)
+  return reply
+}
+export const previewApprove = (project: string, n: number, own: number | null) => approveCall<ApprovePlan>(project, n, own, false)
+export const approveSprint = (project: string, n: number, own: number | null) => approveCall<Approved>(project, n, own, true)
