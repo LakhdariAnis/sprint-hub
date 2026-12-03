@@ -8,6 +8,7 @@ import test_step_into_sprint
 from fastapi.testclient import TestClient
 from test_sprint_branch import git, sha, start
 from test_step_into_sprint import end, saved, work
+from test_verdict import write_review
 
 from hubd.api import create_app
 from hubd.daemon import Hub
@@ -64,6 +65,27 @@ def check_rerun(vault: Path, repo: Path, hub: Hub, before: dict) -> None:
     assert "+202" in own["diff"] and "+fixed" in own["diff"]
     assert "a1.txt" not in own["diff"] and "c.txt" not in own["diff"]
     assert review["ready"]
+
+
+def test_changes_on_step_2_of_3_reruns_only_it(vault: Path, repo: Path, merged: Hub) -> None:
+    before = {i: saved(vault, i).sprint_commit for i in FILES}
+    assert all(len(c) == 1 for c in before.values())
+    asyncio.run(merged.request_changes("demo", "202", "rename the button"))
+    assert [saved(vault, i).state for i in FILES] == [State.done, State.changes, State.done]
+    rerun(merged, repo, "202", "fixed\n")
+    assert merged.runner.resumed[-1][1] == "rename the button"
+    check_rerun(vault, repo, merged, before)
+    # Without "the whole sprint" the fix saw only its own work: no 203 file on its branch.
+    assert not git(repo, "ls-tree", "--name-only", "step/202-b", "c.txt")
+
+
+def test_changes_by_file_verdict_on_a_sprint_step(vault: Path, repo: Path, merged: Hub) -> None:
+    before = {i: saved(vault, i).sprint_commit for i in FILES}
+    write_review(merged, "202", "verdict: changes\ncomment: rename the button\n")
+    assert [saved(vault, i).state for i in FILES] == [State.done, State.changes, State.done]
+    assert merged.runner.resumed == []  # a file edit never starts a run
+    rerun(merged, repo, "202", "fixed\n")
+    check_rerun(vault, repo, merged, before)
 
 
 def test_changes_from_the_whole_sprint_merges_it_first(
