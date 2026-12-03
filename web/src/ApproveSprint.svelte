@@ -5,7 +5,9 @@
   import { approveSprint, previewApprove, type ApprovePlan } from './week'
 
   // `a` on a ready sprint review (the screen checks it is ready). Same keys as the close panel: Enter approves, Esc cancels.
-  let { project, sprint, done, cancel }: { project: string; sprint: number; done: () => void; cancel: () => void } = $props()
+  // `report`: the client report's state on a `client:` project (811b), null on the others. Not written asks once more before Enter approves.
+  let { project, sprint, report = null, done, cancel }: { project: string; sprint: number; report?: string | null; done: () => void; cancel: () => void } = $props()
+  let sure = $state(false)
   let own = $state('')
   let plan = $state<ApprovePlan | null>(null)
   let error = $state('')
@@ -43,6 +45,7 @@
   async function submit() {
     const n = hours(own)
     if (busy) return
+    if (report === 'not written' && !sure) return void (sure = true)
     if (n === undefined) return void (error = 'Hours is a number, or empty for none.')
     busy = true
     try {
@@ -88,6 +91,7 @@
       {/if}
     </div>
     {#if error}<p class="err" role="alert">{error}</p>{/if}
+    {#if report}<p class={sure ? 'err' : 'dim'} role={sure ? 'alert' : undefined}>Client report: {report}{#if sure}. Approve without a report? Enter = yes, Esc = cancel{/if}</p>{/if}
     <p class="dim">Not pushed: push tonight from Push (<span class="mono">P</span>)</p>
     <label class="f">Your hours not in a run <input inputmode="decimal" placeholder="none" bind:this={box} bind:value={own} /></label>
     <div class="bt">
