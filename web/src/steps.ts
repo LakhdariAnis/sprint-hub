@@ -185,3 +185,22 @@ export async function focusProject(project: string): Promise<string | null> {
     return 'Cannot reach hubd'
   }
 }
+
+// A sprint of a `review: sprint` project with a step done waits for its sprint review (807). Oldest first (its first run; no run: by sprint number).
+export type SprintRow = { project: string; sprint: number; steps: Step[]; merged: number; since: string }
+export function waitingSprints(all: Step[]): SprintRow[] {
+  const by = new Map<string, Step[]>()
+  for (const s of all) if (s.sprint_branch && s.sprint !== null) by.set(`${s.project}/${s.sprint}`, [...(by.get(`${s.project}/${s.sprint}`) ?? []), s])
+  return [...by.values()]
+    .filter((v) => v.some((s) => s.state === 'done'))
+    .map((v) => ({
+      project: v[0].project,
+      sprint: v[0].sprint!,
+      steps: v,
+      merged: v.filter((s) => s.state === 'done' && (!s.sprint_note || s.sprint_note === 'nothing to merge')).length,
+      since: v.map((s) => s.runs[0]?.started ?? '').filter(Boolean).sort()[0] ?? '',
+    }))
+    .sort((a, b) => (a.since || '~').localeCompare(b.since || '~') || a.project.localeCompare(b.project) || a.sprint - b.sprint)
+}
+
+export const sprintReviewHash = (project: string, sprint: number) => `#/projects/${encodeURIComponent(project)}/sprints/${sprint}/review`

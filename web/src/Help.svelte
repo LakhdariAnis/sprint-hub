@@ -34,6 +34,7 @@
     ['c', 'chat about this: New chat with the project, or the step, already set (Project, Step)'],
     ['B', 'bulk run (Project of a `review: sprint` project): a panel lists the steps up to the first `Bulk: no` one; a number picks how many, Enter queues, Esc cancels. While a queue goes, B asks to stop it; `x` forgets a stop'],
     ['Ctrl+K', 'Close sprint (Project): the palette entry closes the sprint under the cursor; the panel shows planned, actual, the steps that move and the new factor; type your hours not in a run, Enter closes, Esc cancels'],
+    ['Ctrl+K', 'Review sprint (Project): opens the review of the sprint under the cursor, also Enter on its row; h / l switch the tabs, [ ] z move in the diff'],
     ['p  t', 'Step: focus the Checklist / the Chat or Spec pane'],
     ['j k  Enter', 'Settings: pick a row; Enter edits a setting (Enter saves, Esc leaves) or copies a fix command'],
     ['e', 'list the broken files: file, line, message (also click the count in the status line); on Project it is the Explainer tab'],
