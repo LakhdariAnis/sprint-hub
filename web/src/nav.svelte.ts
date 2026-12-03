@@ -28,7 +28,7 @@ const projects = () => cached(lists.projects, () => loadProjects().then((d) => (
 function data(r: Route): Promise<unknown> {
   if (r.name === 'projects' || r.name === 'archived' || r.name === 'today' || r.name === 'graph') return projects()
   // The workspace chip of a project and of its steps comes from the project rows.
-  if (r.name === 'project') return Promise.all([cached(lists.steps[r.project], () => loadProject(r.project)), projects()])
+  if (r.name === 'project' || r.name === 'sprintreview') return Promise.all([cached(lists.steps[r.project], () => loadProject(r.project)), projects()])
   if (r.name === 'step') {
     const s = steps[key(r.project, r.id)]
     return Promise.all([cached(s && 'spec' in s, () => loadStep(r.project, r.id).then((d) => put(r.project, d))), projects()])

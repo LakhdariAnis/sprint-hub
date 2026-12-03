@@ -6,7 +6,7 @@
   import Spec from '../Spec.svelte'
   import { say, useKeys } from '../keys.svelte'
   import { nav } from '../nav.svelte'
-  import { approveStep, loadDiffstat, loadStep, requestChanges, type Step } from '../steps'
+  import { approveStep, loadDiffstat, loadStep, requestChanges, sprintReviewHash, waitingSprints, type Step } from '../steps'
   import { put, steps } from '../store.svelte'
 
   let { project, id }: { project?: string; id?: string } = $props()
@@ -19,6 +19,7 @@
   const inState = (state: string) => Object.values(steps).filter((s) => s.state === state).sort(newest)
   // A `review: sprint` step waits in its sprint's review (807), not here.
   const waiting = $derived(inState('done').filter((s) => !s.sprint_branch))
+  const sprints = $derived(waitingSprints(Object.values(steps)))
   const changes = $derived(inState('changes'))
   const approved = $derived(inState('approved'))
   const groups = $derived([
@@ -108,7 +109,18 @@
 
   // j/k walk the three groups as one list; the URL holds the selection.
   const flat = $derived(groups.flatMap((g) => g.list))
+  // `sp`: the sprint row that has the focus, -1 when a step has it. The rows are links: Enter on one opens its review.
+  let sp = $state(-1)
+  const rows = () => document.querySelectorAll<HTMLElement>('.row.sp')
   const step = (d: number) => {
+    if (sp >= 0 || (d < 0 && sprints.length && flat.indexOf(sel!) <= 0)) {
+      const to = sp + d
+      if (to >= 0 && to < sprints.length) return rows()[to].focus()
+      if (to < 0 && sp >= 0) return
+      if (d < 0) return rows()[sprints.length - 1].focus()
+      sp = -1
+      return waiting[0] && open(waiting[0].project, waiting[0].step)
+    }
     const n = flat[Math.max(0, Math.min(flat.length - 1, flat.indexOf(sel!) + d))]
     if (n) open(n.project, n.step)
   }
@@ -161,16 +173,25 @@
 <div class="grid">
   <section class="pn queue">
     {#each groups as g}
-      <div class="gr"><span class="dot s-{g.state}"></span>{g.title.toUpperCase()}<span class="cnt">{g.list.length}</span></div>
+      <div class="gr"><span class="dot s-{g.state}"></span>{g.title.toUpperCase()}<span class="cnt">{g.list.length + (g.state === 'done' ? sprints.length : 0)}</span></div>
+      {#if g.state === 'done'}
+        {#each sprints as r, i (r.project + '/' + r.sprint)}
+          <a class="row sp" href={sprintReviewHash(r.project, r.sprint)} onfocus={() => (sp = i)}>
+            <span class="id">S{r.sprint}</span>
+            <span class="t">Sprint {r.sprint} review <span class="dim">· {r.merged}/{r.steps.length} steps merged</span></span>
+            <span class="id">{r.project}</span>
+          </a>
+        {/each}
+      {/if}
       {#each g.list as s (s.project + '/' + s.step)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <div class="row" class:on={sel === s} role="link" tabindex="0" onclick={() => open(s.project, s.step)} onfocus={() => open(s.project, s.step)}>
+        <div class="row" class:on={sel === s} role="link" tabindex="0" onclick={() => open(s.project, s.step)} onfocus={() => ((sp = -1), open(s.project, s.step))}>
           <span class="id">{s.step}</span>
           <span class="t">{s.title}</span>
           <span class="id">{s.project}</span>
         </div>
       {:else}
-        <p class="dim pad">{g.empty}</p>
+        {#if g.state !== 'done' || !sprints.length}<p class="dim pad">{g.empty}</p>{/if}
       {/each}
     {/each}
   </section>
@@ -273,6 +294,7 @@
   .gr:not(:first-child) { margin-top: 6px; border-top: 1px solid var(--sel); }
   .cnt { margin-left: auto; }
   .row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 44px; padding: 0 16px; border-bottom: 1px solid var(--sel); cursor: pointer; font-size: 14px; }
+  a.row { color: inherit; text-decoration: none; }
   .row:hover, .row:focus { background: var(--lt); }
   .row.on { background: var(--sel); box-shadow: inset 3px 0 0 var(--ac); }
   .head { padding: 16px 20px; gap: 10px; }

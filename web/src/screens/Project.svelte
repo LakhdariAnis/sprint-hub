@@ -18,7 +18,7 @@
   import { chatAbout } from '../chat.svelte'
   import { ask, jump, say, useKeys } from '../keys.svelte'
   import { tick, untrack } from 'svelte'
-  import { ACTUAL_MAX, PLANNED_MAX, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, needsWork, noEnd, setAccount, setArchived, setGraph, setWorkspace, type Step } from '../steps'
+  import { ACTUAL_MAX, PLANNED_MAX, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, sprintReviewHash, waitingSprints, needsWork, noEnd, setAccount, setArchived, setGraph, setWorkspace, type Step } from '../steps'
   import { accountOf, archivedOf, etas, graphOf, graphStatusOf, key, lists, put, bulks, steps as store, workspaceOf } from '../store.svelte'
   import { watchEta } from '../hub.svelte'
   import { etaLine, factorNote } from '../week'
@@ -79,6 +79,12 @@
     if (!bulks[project]?.stopped || going(bulks[project])) return
     const why = await stopBulk(project)
     say(why ?? 'Dismissed', !!why)
+  }
+  // `ReviewSprint` (palette) and Enter on a sprint row: the sprint's review, when it has steps waiting.
+  const reviewable = (sprint: number | null) => sprint !== null && waitingSprints(steps).some((r) => r.sprint === sprint)
+  const reviewKey = () => {
+    if (!group || !reviewable(group.sprint)) return say(group?.sprint == null ? 'This group is no sprint' : `Sprint ${group.sprint} has nothing to review: needs review: sprint and a done step`, true)
+    location.hash = sprintReviewHash(project, group.sprint!)
   }
   const closeKey = () => group && (closing = { sprint: group.sprint })
   const closed = (g: { sprint: number | null }) => g.sprint !== null && eta?.status[g.sprint] === 'closed'
@@ -156,6 +162,7 @@
   useKeys({
     W: editWorkspace,
     CloseSprint: closeKey,
+    ReviewSprint: reviewKey,
     B: bulkKey,
     x: dismissStop,
     G: graphKey,
@@ -171,7 +178,7 @@
     ArrowLeft: onSteps(left),
     l: onSteps(right),
     ArrowRight: onSteps(right),
-    Enter: onSteps(() => (col === 's' ? right() : cur && open(cur))),
+    Enter: onSteps(() => (col === 's' ? (group && reviewable(group.sprint) ? reviewKey() : right()) : cur && open(cur))),
     Escape: () => (location.hash = archivedOf(project) ? '#/archived' : '#/projects'),
     c: () => chatAbout(project),
     w: () => jump(project),

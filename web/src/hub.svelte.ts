@@ -11,6 +11,9 @@ import { loadEta, loadWeek, type Week } from './week'
 // Live numbers for the frame: hubd health, the fake demo data (`--demo` only), the counts shown in the bar and the tabs, and broken vault files.
 export type Deadline = { date: string; text: string; tags: string[]; link: string | null; overdue: boolean }
 
+// Counts the `sprint` events (805): an open sprint review loads again when it changes.
+export const sprintSeen = $state({ n: 0 })
+
 export const hub = $state({ live: null as boolean | null, ready: false, vault: '', vaultFound: true, version: '', demo: null as typeof demo | null, running: 0, review: 0, next: 0, projects: 0, errors: [] as FileError[], conflicts: [] as string[], deadlines: [] as Deadline[],
   // Open questions of every step (GET /questions), in hubd's order.
   questions: [] as OpenQuestion[],
@@ -144,6 +147,7 @@ function connect() {
     const { type: _, project, ...b } = JSON.parse(e.data)
     bulks[project] = b
   })
+  events.addEventListener('sprint', () => sprintSeen.n++)
   events.addEventListener('theme', (e) => applyTheme(JSON.parse(e.data)))
   // (Re)connected: events missed while hubd was away are gone, so re-read what the app shows.
   events.onopen = () => {

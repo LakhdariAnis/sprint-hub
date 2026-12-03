@@ -220,3 +220,11 @@ def test_demo_sprint_review_has_three_merged_steps_and_a_conflict() -> None:
         "index.md",
     ]
     assert review["steps"][3]["diff"] is None
+
+
+def test_demo_sprint_review_shows_the_bulk_decisions() -> None:
+    with TestClient(demo_app()) as client:
+        review = client.get("/projects/notes/sprints/2/review").json()
+    steps = {s["step"]: s for s in review["steps"]}
+    assert steps["201"]["decisions"] == []
+    assert steps["204"]["decisions"][-1] == "STOPPED: merge conflict in index.md"

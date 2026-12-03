@@ -164,6 +164,14 @@ def demo_review(vault: Path) -> None:
             f"Time: 0.2 h (agent 0.2 h, Anis not recorded)\n\n- Built: `{name}`.\n"
         )
     (cwd / "sprint" / "PROGRESS.md").write_text("\n".join([progress[0], *reversed(progress[1:])]))
+    # Two steps run in bulk (803): 202 logged a choice, 204 stopped on the conflict.
+    (cwd / "sprint" / "bulk").mkdir()
+    (cwd / "sprint" / "bulk" / "202-decisions.md").write_text(
+        "- Split on `##` headings: the notes already use them.\n"
+    )
+    (cwd / "sprint" / "bulk" / "204-decisions.md").write_text(
+        "- Linked by heading text.\nSTOPPED: merge conflict in index.md\n"
+    )
 
 
 def demo_batch(vault: Path) -> None:

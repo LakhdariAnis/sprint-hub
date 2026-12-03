@@ -5,6 +5,7 @@ Reads git and repo files only, writes nothing.
 
 from pathlib import Path
 
+from hubd.bulk import decisions
 from hubd.close import _id_key, step_times
 from hubd.context import _entries, cap
 from hubd.importer import git
@@ -43,6 +44,7 @@ def sprint(repo: Path, base: str, number: int, entries: list[StepEntry]) -> dict
                 "hours": times.get(s.step),
                 "sprint_commit": commit,
                 "note": s.sprint_note,
+                "decisions": _decisions(repo, s.step),
                 # Its merge commit's first parent is `sprint/<n>` before it: only its own work.
                 **(
                     diff(repo, f"{commit}^1", commit)
@@ -67,3 +69,10 @@ def _merged(entry: StepEntry) -> bool:
     s = entry.step
     ok = s.sprint_note in (None, "nothing to merge")
     return s.state == "done" and bool(s.sprint_commit) and ok
+
+
+def _decisions(repo: Path, step_id: str) -> list[str]:
+    """The lines of the step's bulk decisions file (803), empty ones left out; none if no file."""
+    path = decisions(repo, step_id)
+    text = path.read_text(errors="replace") if path.is_file() else ""
+    return [line.strip() for line in text.splitlines() if line.strip()]

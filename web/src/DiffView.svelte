@@ -3,7 +3,8 @@
   import { useKeys } from './keys.svelte'
 
   // `cmd`: what to run in a terminal for the whole diff, shown when it was cut.
-  let { text, truncated = false, cmd = 'git diff' }: { text: string; truncated?: boolean; cmd?: string } = $props()
+  // `own` false: the screen takes the keys (a tabbed screen has its own) and calls `keymap` for these.
+  let { text, truncated = false, cmd = 'git diff', own = true }: { text: string; truncated?: boolean; cmd?: string; own?: boolean } = $props()
 
   const BIG = 400
   const files = $derived(parseDiff(text))
@@ -24,14 +25,16 @@
     cur = Math.max(0, Math.min(files.length - 1, i))
     document.getElementById(`diff-file-${cur}`)?.scrollIntoView({ block: 'start' })
   }
-  useKeys({
+  export const keymap = {
     ']': () => jump(at + 1),
     '[': () => jump(at - 1),
     j: () => jump(at + 1),
     k: () => jump(at - 1),
     Enter: () => jump(at),
     z: () => files.length && toggle(at),
-  })
+  }
+  // svelte-ignore state_referenced_locally
+  if (own) useKeys(keymap)
   const mark = { add: '+', del: '−', ctx: ' ', note: '' }
 </script>
 
