@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, ValidationError
 
-from hubd import doctor, reminders, service, syncthing, windows
+from hubd import client_report, doctor, reminders, service, syncthing, windows
 from hubd.chats import Chats, Full
 from hubd.daemon import Hub, MergeConflict, NotFound, spec_text
 from hubd.explainer import FILE as EXPLAINER_FILE
@@ -23,7 +23,7 @@ from hubd.explainer import Explainers
 from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
 from hubd.importer import git
 from hubd.init import PROJECTS
-from hubd.model import one_line
+from hubd.model import Project, one_line
 from hubd.notify import Click, NotifySend
 from hubd.runners.base import Unavailable
 from hubd.runners.chat import ChatEvent, ChatRunner, ClaudeChat
@@ -157,6 +157,7 @@ def create_app(
         else None
     )
     explainers = Explainers(chat, hub.emit, hub.weakspots) if hub else None
+    reports = client_report.Reports(chat, hub.emit) if hub else None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -178,10 +179,12 @@ def create_app(
         await asyncio.gather(*tasks)
         await chats.close_all()
         await explainers.close_all()
+        await reports.close_all()
 
     app = FastAPI(title="hubd", lifespan=lifespan)
     app.state.chats = chats  # tests reach the idle check through it
     app.state.explainers = explainers
+    app.state.reports = reports
 
     @app.exception_handler(InvalidTransition)
     async def conflict(_: Request, exc: InvalidTransition) -> JSONResponse:
@@ -580,6 +583,43 @@ def create_app(
         folder = hub.vault / "projects" / project
         explainers.start(
             project, repo, folder, p.model, p.type, context.text, graph(project), p.account
+        )
+        return {"started": True}
+
+    def work_project(project: str) -> tuple[Project, Path]:
+        """The project and its vault folder; 404 when unknown, 409 when it has no `client:`."""
+        if (p := hub.index.projects.get(project)) is None:
+            raise NotFound(f"no project {project}")
+        if not p.client:
+            raise InvalidTransition(f"{project} has no client: set `client:` in its project.md")
+        return p, hub.vault / "projects" / project
+
+    @app.get("/projects/{project}/sprints/{number}/report")
+    async def read_report(project: str, number: int) -> dict:
+        """The client report of the sprint (811a): text, `written_at`, `edited`, the last cost."""
+        p, folder = work_project(project)
+        writing = project in reports.tasks
+        path = client_report.path(folder, number)
+        if not path.is_file():
+            return {"exists": False, "writing": writing, "client": p.client}
+        got = await asyncio.to_thread(client_report.read, path)
+        return {"exists": True, "writing": writing, "client": p.client, "path": str(path), **got}
+
+    @app.post("/projects/{project}/sprints/{number}/report", status_code=202)
+    async def write_report(project: str, number: int, force: bool = False) -> dict:
+        """Claude writes `reports/sprint-<n>.md` in one turn; `force`: Anis's edits are lost."""
+        p, folder = work_project(project)
+        if project in reports.tasks:  # before the review is read: two fast POSTs
+            raise InvalidTransition(f"a client report of {project} is being written")
+        path = client_report.path(folder, number)
+        if not force and path.is_file():
+            if (await asyncio.to_thread(client_report.read, path))["edited"]:
+                raise InvalidTransition(
+                    f"sprint-{number}.md was edited by hand: your edits are lost, send force"
+                )
+        review = await hub.sprint_review(project, number)  # 404, 409 when there is none
+        reports.start(
+            project, number, hub.repo(project), folder, p.model, p.client, review, p.account
         )
         return {"started": True}
 

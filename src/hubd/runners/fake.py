@@ -4,6 +4,7 @@ import asyncio
 from asyncio import sleep
 from pathlib import Path
 
+from hubd.client_report import HEAD as REPORT_HEAD
 from hubd.explainer import HEAD
 from hubd.model import Step
 from hubd.runners.base import RunEnded
@@ -204,12 +205,24 @@ No test covers `draw_list()`.
 """
 
 
+# FakeChat's answer to the client report prompt (811a): no step id, no hours, a Next line.
+REPORT = """# Demo client: sprint 2
+
+This sprint, the notes app learned to keep your notes in order.
+
+- **Notes in order.** Your notes now show newest first, so today's note is always on top.
+- **Search.** You can find a note by any word in it.
+
+**Next:** sharing a note with a link.
+"""
+
+
 class FakeChat:
     """ChatRunner without Claude: each message gets REPLY in deltas, one tool call, `turn_end`.
 
     A message "run <command>" asks permission for Bash first, as Claude would. A message that
     starts with "stall" takes 40 times longer, one that starts with "graph" asks the graph. The
-    explainer prompt asks the graph and gets EXPLAINER.
+    explainer prompt asks the graph and gets EXPLAINER; the client report prompt gets REPORT.
     """
 
     def __init__(self, on_event: ChatEvent, delay: float = 0.05):
@@ -268,6 +281,8 @@ class FakeChat:
             reply = GRAPH_REPLY
         if text.startswith(HEAD):  # hubd's explainer prompt (660): the page, a paragraph a delta
             reply = [x + "\n\n" for x in EXPLAINER.split("\n\n")]
+        if text.startswith(REPORT_HEAD):  # hubd's client report prompt (811a)
+            reply = [x + "\n\n" for x in REPORT.split("\n\n")]
         if text.startswith("run "):
             answer = await self.ask(chat_id, "Bash", {"command": text.removeprefix("run ")})
             if answer["behavior"] != "allow":

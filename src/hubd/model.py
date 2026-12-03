@@ -51,6 +51,8 @@ class Project(BaseModel):
     type: Literal["ml", "app", "robotics", "report"] | None = None
     # `sprint`: every step of a sprint runs on a branch made from `sprint/<n>` (801).
     review: Literal["step", "sprint"] = "step"
+    # The client's name: set = a work project, its sprint review gets a client report (811a).
+    client: str | None = None
 
 
 class Task(BaseModel):

@@ -260,6 +260,8 @@ class _Job:
 class Explainers:
     """One headless Claude turn per explainer, one at a time per project. Events: `emit`."""
 
+    name = "explainer"  # the events' prefix: `explainer_started`, ...
+
     def __init__(
         self,
         chat: Callable[[ChatEvent], ChatRunner],
@@ -305,16 +307,10 @@ class Explainers:
     ) -> None:
         self.emit({"type": "explainer_started", "project": job.project})
         try:
-            await self.runner.open(chat_id, repo, model, None, system, account=account)
-            await self.runner.send(chat_id, prompt(job.project, kind))
-            try:
-                await asyncio.wait_for(job.done.wait(), WAIT)
-            except TimeoutError:
-                job.error = f"no answer in {WAIT // 60} minutes"
-            if job.error:
-                self.emit({"type": "explainer_failed", "project": job.project, "reason": job.error})
+            ask = prompt(job.project, kind)
+            text = await self._answer(chat_id, job, repo, model, system, account, ask)
+            if text is None:
                 return
-            text = "".join(job.text)
             commit = await asyncio.to_thread(git, repo, "rev-parse", "HEAD")
             written = datetime.now(UTC).isoformat(timespec="seconds")
             cost = job.end.get("cost_usd")
@@ -338,6 +334,30 @@ class Explainers:
             await self.runner.close(chat_id)
             del self.jobs[chat_id], self.tasks[job.project]
 
+    async def _answer(
+        self,
+        chat_id: str,
+        job: _Job,
+        repo: Path,
+        model: str,
+        system: str | None,
+        account: str,
+        text: str,
+        **about: object,  # more fields of the `<name>_failed` event
+    ) -> str | None:
+        """Claude's whole answer to `text`; None: `<name>_failed` is emitted with the reason."""
+        await self.runner.open(chat_id, repo, model, None, system, account=account)
+        await self.runner.send(chat_id, text)
+        try:
+            await asyncio.wait_for(job.done.wait(), WAIT)
+        except TimeoutError:
+            job.error = f"no answer in {WAIT // 60} minutes"
+        if job.error:
+            failed = {"type": f"{self.name}_failed", "project": job.project, **about}
+            self.emit(failed | {"reason": job.error})
+            return None
+        return "".join(job.text)
+
     async def on_event(self, chat_id: str, event: dict[str, Any]) -> None:
         if (job := self.jobs.get(chat_id)) is None:
             return
@@ -345,7 +365,8 @@ class Explainers:
         if kind == "text":
             job.text.append(event["text"])
         elif kind == "tool":
-            self.emit({"type": "explainer_progress", "project": job.project, "line": event["line"]})
+            progress = {"type": f"{self.name}_progress", "project": job.project}
+            self.emit(progress | {"line": event["line"]})
         elif kind == "error":
             job.error = event["message"]
             job.done.set()
@@ -358,7 +379,10 @@ class Explainers:
         job = self.jobs.get(chat_id)
         if job and permits.graph_read(tool, tool_input, job.graph):
             return {"behavior": "allow"}
-        return {"behavior": "deny", "message": "The explainer only reads: write and run nothing."}
+        return {
+            "behavior": "deny",
+            "message": f"The {self.name} only reads: write and run nothing.",
+        }
 
     async def close_all(self) -> None:
         for task in list(self.tasks.values()):

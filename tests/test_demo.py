@@ -228,3 +228,13 @@ def test_demo_sprint_review_shows_the_bulk_decisions() -> None:
     steps = {s["step"]: s for s in review["steps"]}
     assert steps["201"]["decisions"] == []
     assert steps["204"]["decisions"][-1] == "STOPPED: merge conflict in index.md"
+
+
+def test_demo_client_report_of_notes_sprint_2() -> None:
+    with TestClient(demo_app()) as client:
+        url = "/projects/notes/sprints/2/report"
+        assert client.get(url).json()["client"] == "Demo client"
+        assert client.post(url).status_code == 202
+        until(lambda: client.get(url).json()["exists"])
+        report = client.get(url).json()
+    assert report["text"].startswith("# Demo client: sprint 2") and report["cost"] == 0.02
