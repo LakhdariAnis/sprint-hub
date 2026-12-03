@@ -1134,8 +1134,8 @@ class Hub:
         self.rebuild(entry.project)
         return new
 
-    async def _into_sprint(self, entry: StepEntry, sprint: str) -> tuple[str | None, str | None]:
-        """Merge the step branch into `sprint`: (its merge commit, None), or (the old one, why not).
+    async def _into_sprint(self, entry: StepEntry, sprint: str) -> tuple[list[str], str | None]:
+        """Merge the step branch into `sprint`: (its merges + this one, None), or (kept, why not).
 
         Never raises: the run has ended either way, the note and a popup say what went wrong.
         """
@@ -1156,7 +1156,7 @@ class Hub:
         except InvalidTransition as exc:
             self.notifier.notify("Not merged", f"{where}: {exc.reason}")
             return kept, f"not merged into {sprint}: {exc.reason}"
-        return (commit, None) if commit else (kept, "nothing to merge")
+        return ([*kept, commit], None) if commit else (kept, "nothing to merge")
 
     async def approve(
         self, project: str, step_id: str, own_hours: float | None = None
