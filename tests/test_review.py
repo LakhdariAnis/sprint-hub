@@ -51,6 +51,9 @@ def test_review_whole_diff_and_each_step_its_own(repo: Path, sprint_hub: Hub) ->
     sprint_hub._reload_tasks(checklist.resolve())  # the watcher's move
     merged(sprint_hub, repo, "201", "step/201-a", "b.txt")
     merged(sprint_hub, repo, "202", "step/202-b", "c.txt")
+    bulk = repo / "sprint" / "bulk"
+    bulk.mkdir(parents=True, exist_ok=True)
+    (bulk / "202-decisions.md").write_text("- picked A\n\nSTOPPED: needs Anis\n")
     review = get(sprint_hub, "/projects/demo/sprints/2/review")
     assert (review["base"], review["branch"]) == ("main", "sprint/2")
     assert review["diff"] == git(repo, "diff", "main...sprint/2")
@@ -65,6 +68,7 @@ def test_review_whole_diff_and_each_step_its_own(repo: Path, sprint_hub: Hub) ->
     assert (one["state"], one["note"], one["hours"]) == ("done", None, 0.5)
     assert one["report"].startswith("## 2026-12-01 — Step 201 built")
     assert "2010" not in one["report"]
+    assert (one["decisions"], two["decisions"]) == ([], ["- picked A", "STOPPED: needs Anis"])
     assert one["tasks"] == [{"text": "Do it", "state": "done"}]
     assert (two["hours"], two["report"], two["tasks"]) == (None, "", [])
     # Not run yet: listed, with no diff.
