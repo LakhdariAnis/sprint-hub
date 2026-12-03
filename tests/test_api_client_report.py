@@ -79,3 +79,16 @@ def test_client_report_one_at_a_time_and_no_sprint_404(sprint_hub: Hub) -> None:
         assert second.status_code == 409 and "being written" in second.json()["detail"]
         assert c.get(URL).json()["writing"] is True
         until(lambda: events and events[-1]["type"] == "report_done")
+
+
+def test_client_report_put_saves_the_text_and_marks_it_edited(vault: Path, sprint_hub: Hub) -> None:
+    c, events = client(sprint_hub)
+    with c:
+        assert c.put(URL, json={"text": "x"}).status_code == 404  # nothing written yet
+        written(c, events)
+        saved = c.put(URL, json={"text": "# Mine\n\nChanged.\n"})
+        assert saved.status_code == 200 and saved.json()["edited"] is True
+        got = c.get(URL).json()
+        assert got["text"] == "# Mine\n\nChanged." and got["cost"] == 0.02 and got["written_at"]
+        assert "Changed." in (vault / "projects/demo/reports/sprint-2.md").read_text()
+        assert c.put(URL, json={"text": "  "}).status_code == 409
