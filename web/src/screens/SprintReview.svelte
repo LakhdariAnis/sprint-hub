@@ -3,8 +3,9 @@
   import DiffView from '../DiffView.svelte'
   import Markdown from '../Markdown.svelte'
   import Inline from '../Inline.svelte'
+  import ApproveSprint from '../ApproveSprint.svelte'
   import { tick } from 'svelte'
-  import { useKeys } from '../keys.svelte'
+  import { say, useKeys } from '../keys.svelte'
   import { sprintSeen } from '../hub.svelte'
   import { fmtHours, requestChanges } from '../steps'
   import { key, put, steps as store } from '../store.svelte'
@@ -109,6 +110,17 @@
     comment = box.value
   }
 
+  // Approve (809): `a` opens the panel when the sprint is ready, else says which step blocks.
+  let approving = $state(false)
+  const approve = () => {
+    if (!data) return
+    if (stuck.length || !data.ready) {
+      const why = stuck.map((s) => `step ${s.step}: ${problem(s)}`).join('; ')
+      return say(`Sprint ${sprint} is not ready${why ? `: ${why}` : ''}`, true)
+    }
+    approving = true
+  }
+
   let view = $state<DiffView>()
   const k = (name: string) => () => (view?.keymap as Record<string, () => void>)?.[name]()
   useKeys({
@@ -118,6 +130,7 @@
     ArrowRight: () => show(at + 1),
     Escape: () => (asking ? (asking = false) : (location.hash = '#/review')),
     c: changes,
+    a: approve,
     ']': k(']'),
     '[': k('['),
     j: k('j'),
@@ -130,7 +143,7 @@
 
 {#snippet moves()}
   <span class="mv">
-    <button class="btn" type="button" disabled title="next step">Approve sprint</button>
+    <button class="btn" type="button" disabled={!!data && !data.ready} title={data && !data.ready ? 'Not ready: press a to see which step' : undefined} onclick={approve}>Approve sprint <span class="kb">a</span></button>
     <button class="btn ghost" type="button" disabled={sel ? sel.state !== 'done' : !open.length} title={sel && sel.state !== 'done' ? `${sel.step} is ${sel.state}` : !sel && !open.length ? 'no step is done' : undefined} onclick={changes}>Request changes <span class="kb">c</span></button>
   </span>
 {/snippet}
@@ -140,6 +153,10 @@
   {#snippet crumb()}<a href="#/projects">Projects</a> › <a href="#/projects/{encodeURIComponent(project)}">{project}</a> › sprint {sprint}{/snippet}
   Review of sprint {sprint}
 </Header>
+
+{#if approving}
+  <ApproveSprint {project} {sprint} cancel={() => (approving = false)} done={() => ((approving = false), (location.hash = `#/projects/${encodeURIComponent(project)}`))} />
+{/if}
 
 {#if error}
   <p class="err">{error}</p>
