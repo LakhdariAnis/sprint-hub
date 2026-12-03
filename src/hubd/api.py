@@ -57,6 +57,10 @@ class Changes(BaseModel):
     whole: bool = False
 
 
+class ReportText(BaseModel):
+    text: str
+
+
 class Approve(BaseModel):
     own_hours: float | None = Field(None, ge=0, allow_inf_nan=False)
 
@@ -604,6 +608,20 @@ def create_app(
             return {"exists": False, "writing": writing, "client": p.client}
         got = await asyncio.to_thread(client_report.read, path)
         return {"exists": True, "writing": writing, "client": p.client, "path": str(path), **got}
+
+    @app.put("/projects/{project}/sprints/{number}/report")
+    async def save_report(project: str, number: int, body: ReportText) -> dict:
+        """Anis's edit of the written report (811b): the vault file takes the text."""
+        _, folder = work_project(project)
+        path = client_report.path(folder, number)
+        if not path.is_file():
+            raise NotFound(f"no client report of sprint {number} yet")
+        if project in reports.tasks:
+            raise InvalidTransition(f"a client report of {project} is being written")
+        if not body.text.strip():
+            raise InvalidTransition("the report is empty")
+        await asyncio.to_thread(client_report.save, path, body.text)
+        return {"saved": True, **await asyncio.to_thread(client_report.read, path)}
 
     @app.post("/projects/{project}/sprints/{number}/report", status_code=202)
     async def write_report(project: str, number: int, force: bool = False) -> dict:

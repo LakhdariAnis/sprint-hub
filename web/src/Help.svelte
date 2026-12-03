@@ -32,6 +32,7 @@
     ['A', 'approve all waiting, oldest first; stops at a refusal (Review)'],
     ['c', 'request changes: type the comment, Enter sends, Esc leaves the box (Review)'],
     ['a', 'approve the sprint: merges it into base, not pushed; type your hours, Enter approves, Esc cancels (sprint review)'],
+    ['E', 'edit the client report (Report tab of a `client:` sprint review): Ctrl+S saves, Esc cancels; the Save as PDF button opens the print dialog with only the report'],
     ['c', 'chat about this: New chat with the project, or the step, already set (Project, Step)'],
     ['B', 'bulk run (Project of a `review: sprint` project): a panel lists the steps up to the first `Bulk: no` one; a number picks how many, Enter queues, Esc cancels. While a queue goes, B asks to stop it; `x` forgets a stop'],
     ['Ctrl+K', 'Close sprint (Project): the palette entry closes the sprint under the cursor; the panel shows planned, actual, the steps that move and the new factor; type your hours not in a run, Enter closes, Esc cancels'],

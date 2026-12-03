@@ -4,9 +4,11 @@
   import Markdown from '../Markdown.svelte'
   import Inline from '../Inline.svelte'
   import ApproveSprint from '../ApproveSprint.svelte'
+  import ClientReport from '../ClientReport.svelte'
+  import { readReport, reportLine, type Rep } from '../report'
   import { tick } from 'svelte'
   import { say, useKeys } from '../keys.svelte'
-  import { sprintSeen } from '../hub.svelte'
+  import { reportSeen, sprintSeen } from '../hub.svelte'
   import { fmtHours, requestChanges } from '../steps'
   import { key, put, steps as store } from '../store.svelte'
 
@@ -53,8 +55,24 @@
     tab = 'all'
   })
 
+  // The client report (811a): only a `client:` project has one (hubd answers 409 to the others), and then a Report tab.
+  let rep = $state<Rep | null>(null)
+  let reportView = $state<ClientReport>()
+  const loadReport = () => {
+    const [p, n] = [project, sprint]
+    readReport(p, n).then((r) => p === project && n === sprint && (rep = r), () => {})
+  }
+  $effect(() => {
+    void [project, sprint]
+    rep = null
+  })
+  $effect(() => {
+    void [project, sprint, reportSeen.n]
+    loadReport()
+  })
+
   const list = $derived(data?.steps ?? [])
-  const tabs = $derived([{ id: 'all', name: 'All' }, ...list.map((s) => ({ id: s.step, name: s.step }))])
+  const tabs = $derived([{ id: 'all', name: 'All' }, ...list.map((s) => ({ id: s.step, name: s.step })), ...(rep ? [{ id: 'report', name: 'Report' }] : [])])
   const at = $derived(Math.max(0, tabs.findIndex((t) => t.id === tab)))
   const sel = $derived(list.find((s) => s.step === tab))
   const show = (i: number) => (tab = tabs[Math.max(0, Math.min(tabs.length - 1, i))].id)
@@ -136,6 +154,7 @@
     j: k('j'),
     k: k('k'),
     Enter: k('Enter'),
+    E: () => (tab === 'report' ? reportView?.edit() : undefined),
     z: k('z'),
   })
   const done = (s: RStep) => s.tasks.filter((t) => t.state === 'done').length
@@ -155,7 +174,7 @@
 </Header>
 
 {#if approving}
-  <ApproveSprint {project} {sprint} cancel={() => (approving = false)} done={() => ((approving = false), (location.hash = `#/projects/${encodeURIComponent(project)}`))} />
+  <ApproveSprint {project} {sprint} report={reportLine(rep)} cancel={() => (approving = false)} done={() => ((approving = false), (location.hash = `#/projects/${encodeURIComponent(project)}`))} />
 {/if}
 
 {#if error}
@@ -183,7 +202,9 @@
   {/if}
 
   <div class="body">
-    {#if sel}
+    {#if tab === 'report' && rep}
+      <ClientReport bind:this={reportView} {project} {sprint} {rep} reload={loadReport} />
+    {:else if sel}
       <section class="pn head">
         <div class="top">
           <h2><span class="id">{sel.step}</span> {sel.title}</h2>

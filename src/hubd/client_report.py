@@ -86,9 +86,18 @@ def write(
     if m := re.search(r"(?m)^# ", body):  # a stray line of preamble before the title goes
         body = body[m.start() :]
     meta = {"written": written, "model": model, "cost": cost, "sha": _sha(body)}
+    return _dump(out, meta, body)
+
+
+def _dump(out: Path, meta: dict, body: str) -> Path:
     head = ["---", *(f"{k}: {'' if v is None else json.dumps(v)}" for k, v in meta.items())]
     _write_atomic(out, ("\n".join([*head, "---", body]) + "\n").encode())
     return out
+
+
+def save(file: Path, text: str) -> None:
+    """Anis's edit: the text changes, the frontmatter stays, so `sha` no longer matches (edited)."""
+    _dump(file, dict(frontmatter.load(file).metadata), text.strip())
 
 
 def read(file: Path) -> dict:

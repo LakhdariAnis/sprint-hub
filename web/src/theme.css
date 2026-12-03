@@ -91,3 +91,11 @@ kbd {
 .s-done { --x: var(--y); }
 .s-changes { --x: var(--o); }
 .s-approved { --x: var(--g); }
+
+/* The client report's print view (811b): only the report, light colours, no sidebar. */
+@media print {
+  body.printing > :not(.print-view) { display: none !important; }
+  body.printing { background: #fff; overflow: visible; height: auto; }
+  .print-view { --bg: #fff; --dk: #f4f4f4; --dkr: #f4f4f4; --sel: #ddd; --mu: #bbb; --fg: #111; --fg2: #333; --fgd: #333; --fgm: #555; --ac: #064; background: #fff; color: #111; font: 12pt/1.6 var(--read); padding: 0; }
+}
+@media screen { .print-view { display: none; } }
