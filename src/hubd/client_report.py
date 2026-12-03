@@ -3,14 +3,19 @@
 Kept next to the explainer prompt (660), as one file: the prompt, the write and the read.
 """
 
+import asyncio
 import hashlib
 import json
 import re
+import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import frontmatter
 import yaml
 
+from hubd.explainer import Explainers, _Job
+from hubd.states import InvalidTransition
 from hubd.vault import _write_atomic
 
 HEAD = "Write the client report of sprint"  # FakeChat knows the report turn by it
@@ -100,3 +105,58 @@ def read(file: Path) -> dict:
         "model": post.get("model"),
         "cost": post.get("cost"),
     }
+
+
+class Reports(Explainers):
+    """One headless Claude turn per client report, one at a time per project. It reads nothing:
+    the prompt holds the sprint review. Events: `report_started`, `_progress`, `_done`, `_failed`.
+    """
+
+    name = "report"
+
+    def start(
+        self,
+        project: str,
+        number: int,
+        repo: Path,
+        folder: Path,
+        model: str,
+        client: str,
+        review: dict,
+        account: str = "claude",
+    ) -> None:
+        """Write `folder/reports/sprint-<n>.md` in the background. InvalidTransition: one runs."""
+        if project in self.tasks:
+            raise InvalidTransition(f"a client report of {project} is being written")
+        chat_id = str(uuid.uuid4())
+        self.jobs[chat_id] = job = _Job(project, None)
+        ask = prompt(client, number, review)
+        run = self._write(chat_id, job, number, repo, folder, model, account, ask)
+        self.tasks[project] = asyncio.create_task(run)
+
+    async def _write(
+        self,
+        chat_id: str,
+        job: _Job,
+        number: int,
+        repo: Path,
+        folder: Path,
+        model: str,
+        account: str,
+        ask: str,
+    ) -> None:
+        about = {"project": job.project, "sprint": number}
+        self.emit({"type": "report_started", **about})
+        try:
+            text = await self._answer(chat_id, job, repo, model, None, account, ask, **about)
+            if text is None:
+                return
+            written = datetime.now(UTC).isoformat(timespec="seconds")
+            cost = job.end.get("cost_usd")
+            out = await asyncio.to_thread(
+                write, folder, number, text, written, job.end.get("model"), cost
+            )
+            self.emit({"type": "report_done", **about, "path": str(out), "cost_usd": cost})
+        finally:
+            await self.runner.close(chat_id)
+            del self.jobs[chat_id], self.tasks[job.project]

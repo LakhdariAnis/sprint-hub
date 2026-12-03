@@ -1,8 +1,14 @@
 """Step 811a: the client report's prompt, file and `edited` check."""
 
+import asyncio
 from pathlib import Path
 
-from hubd.client_report import path, prompt, read, write
+import pytest
+
+from hubd.client_report import Reports, path, prompt, read, write
+from hubd.runners.chat import ChatEvent
+from hubd.runners.fake import REPORT, FakeChat
+from hubd.states import InvalidTransition
 
 REVIEW = {
     "stat": " src/a.py | 3 +++\n 1 file changed, 3 insertions(+)\n",
@@ -38,3 +44,28 @@ def test_client_report_edited_after_a_hand_edit(tmp_path: Path) -> None:
     assert read(out)["edited"] is True
     out.write_text("---\nwritten: [broken\n---\n# Mine\n")
     assert read(out)["edited"] is True
+
+
+def test_client_report_one_turn_with_fake_chat_writes_the_fixed_report(tmp_path: Path) -> None:
+    events: list[dict] = []
+    chat: list[FakeChat] = []
+
+    def runner(on: ChatEvent) -> FakeChat:
+        chat.append(FakeChat(on, delay=0))
+        return chat[0]
+
+    async def go() -> None:
+        reports = Reports(runner, events.append)
+        reports.start("demo", 2, tmp_path, tmp_path, "sonnet", "Acme", REVIEW)
+        with pytest.raises(InvalidTransition, match="being written"):
+            reports.start("demo", 2, tmp_path, tmp_path, "sonnet", "Acme", REVIEW)
+        await reports.tasks["demo"]
+
+    asyncio.run(go())
+    out = path(tmp_path, 2)
+    assert [e["type"] for e in events] == ["report_started", "report_done"]
+    assert events[-1] == {"type": "report_done", "project": "demo", "sprint": 2,
+                          "path": str(out), "cost_usd": 0.02}  # fmt: skip
+    got = read(out)
+    assert got["text"] == REPORT.strip() and got["cost"] == 0.02 and not got["edited"]
+    assert chat[0].systems == [None] and chat[0].chats == set()  # opened once, closed after
