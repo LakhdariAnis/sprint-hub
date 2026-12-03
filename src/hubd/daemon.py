@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from watchfiles import awatch
 
-from hubd import bulk, close, focus, importer, init, review, weeks
+from hubd import bulk, close, focus, importer, init, night, review, weeks
 from hubd.close import Closed
 from hubd.context import Context, build, graph_block
 from hubd.explainer import FILE as EXPLAINER_FILE
@@ -1228,6 +1228,18 @@ class Hub:
             self.notifier.notify("Not merged", f"{where}: {exc.reason}")
             return kept, f"not merged into {sprint}: {exc.reason}"
         return ([*kept, commit], None) if commit else (kept, "nothing to merge")
+
+    async def pushes(self) -> list[dict]:
+        """Each project whose base is ahead of its upstream (812), as of the last fetch.
+
+        A missing repo is listed too: what it holds is unknown.
+        """
+        rows = await asyncio.to_thread(
+            lambda: [
+                night.state(p, r, s) for p, s in self.index.projects.items() if (r := self.repo(p))
+            ]
+        )
+        return [r for r in rows if r["ahead"] or r["reason"] == "repo missing"]
 
     async def approve(
         self, project: str, step_id: str, own_hours: float | None = None
