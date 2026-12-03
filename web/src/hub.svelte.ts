@@ -13,6 +13,8 @@ export type Deadline = { date: string; text: string; tags: string[]; link: strin
 
 // Counts the `sprint` events (805): an open sprint review loads again when it changes.
 export const sprintSeen = $state({ n: 0 })
+// A client report turn started, ended or failed (811a): the review screen reads the report again; `failed` is the reason of the last failure.
+export const reportSeen = $state({ n: 0, failed: '' })
 
 export const hub = $state({ live: null as boolean | null, ready: false, vault: '', vaultFound: true, version: '', demo: null as typeof demo | null, running: 0, review: 0, next: 0, projects: 0, errors: [] as FileError[], conflicts: [] as string[], deadlines: [] as Deadline[],
   // Open questions of every step (GET /questions), in hubd's order.
@@ -148,6 +150,11 @@ function connect() {
     bulks[project] = b
   })
   events.addEventListener('sprint', () => sprintSeen.n++)
+  for (const type of ['report_started', 'report_done', 'report_failed'])
+    events.addEventListener(type, (e) => {
+      reportSeen.failed = type === 'report_failed' ? (JSON.parse(e.data).reason ?? 'the report failed') : ''
+      reportSeen.n++
+    })
   events.addEventListener('theme', (e) => applyTheme(JSON.parse(e.data)))
   // (Re)connected: events missed while hubd was away are gone, so re-read what the app shows.
   events.onopen = () => {
