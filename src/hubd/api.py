@@ -374,6 +374,17 @@ def create_app(
         own = body.own_hours if body else None
         return asdict(await hub.close_sprint(project, number, own, write=True))
 
+    @app.get("/projects/{project}/sprints/{number}/approve")
+    async def approve_sprint_preview(
+        project: str, number: int, own_hours: float | None = Query(None, ge=0, allow_inf_nan=False)
+    ) -> dict:
+        return await hub.approve_sprint(project, number, own_hours)
+
+    @app.post("/projects/{project}/sprints/{number}/approve")
+    async def approve_sprint(project: str, number: int, body: Close | None = None) -> dict:
+        own = body.own_hours if body else None
+        return await hub.approve_sprint(project, number, own, write=True)
+
     @app.get("/projects/{project}/sprints/{number}/review")
     async def sprint_review(project: str, number: int) -> dict:
         return await hub.sprint_review(project, number)

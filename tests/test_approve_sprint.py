@@ -5,9 +5,11 @@ from pathlib import Path
 
 import pytest
 import test_sprint_changes
+from fastapi.testclient import TestClient
 from test_sprint_branch import git, sha
 from test_step_into_sprint import saved
 
+from hubd.api import create_app
 from hubd.daemon import Hub, MergeConflict
 from hubd.model import State
 from hubd.states import InvalidTransition
@@ -26,8 +28,8 @@ README = (
 
 
 @pytest.fixture
-def remote(tmp_path: Path, repo: Path) -> Path:
-    """A bare remote `main` tracks; the sprint table of sprints 2 and 3."""
+def remote(tmp_path: Path, repo: Path, sprint_hub: Hub) -> Path:
+    """A bare remote `main` tracks, pushed up to date; the sprint table of sprints 2 and 3."""
     (repo / "sprint" / "README.md").write_text(README)
     bare = tmp_path / "remote.git"
     git(tmp_path, "init", "-q", "--bare", str(bare))
@@ -44,6 +46,7 @@ def test_approve_sprint_merges_approves_and_closes(
     vault: Path, repo: Path, remote: Path, merged: Hub
 ) -> None:
     pushed, tip = sha(remote, "main"), sha(repo, "sprint/2")
+    assert "ahead" not in git(repo, "status", "-sb").splitlines()[0]
     result = approve(merged, 1.5)
     assert git(repo, "rev-parse", "main^2") == tip  # the merge landed on main
     assert result["commit"] == sha(repo, "main")[:7]
@@ -105,3 +108,17 @@ def test_approve_sprint_refused_close_merges_nothing(
         approve(merged)
     assert sha(repo, "main") == before
     assert saved(vault, "201").state == State.done
+
+
+def test_approve_sprint_api(vault: Path, repo: Path, remote: Path, merged: Hub) -> None:
+    client = TestClient(create_app(merged))
+    url = "/projects/demo/sprints/2/approve"
+    before = sha(repo, "main")
+    preview = client.get(url).json()
+    assert preview["ready"] and preview["base"] == "main" and preview["branch"] == "sprint/2"
+    assert len(preview["commits"]) == int(git(repo, "rev-list", "--count", "main..sprint/2"))
+    assert preview["close"]["moved"] == [] and preview["close"]["no_time"] == []
+    assert sha(repo, "main") == before  # the preview changed nothing
+    r = client.post(url, json={"own_hours": 2})
+    assert r.status_code == 200 and r.json()["close"]["own_hours"] == 2
+    assert client.post(url, json={}).status_code == 409  # approved now, not ready again
