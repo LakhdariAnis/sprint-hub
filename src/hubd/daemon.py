@@ -1257,6 +1257,18 @@ class Hub:
         self.emit({"type": "push", **row})
         return row
 
+    async def push_all(self) -> list[dict]:
+        """Push each `can_push` project, one after the other; a failure does not stop the rest."""
+        done = []
+        for row in await self.pushes():
+            if not row["can_push"]:
+                continue
+            try:
+                done.append({**await self.push(row["project"]), "pushed": True, "error": None})
+            except (InvalidTransition, NotFound) as exc:
+                done.append({**row, "pushed": False, "error": getattr(exc, "reason", str(exc))})
+        return done
+
     async def approve(
         self, project: str, step_id: str, own_hours: float | None = None
     ) -> tuple[Step, str | None]:

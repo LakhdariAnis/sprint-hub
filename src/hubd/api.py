@@ -400,6 +400,10 @@ def create_app(
     async def pushes() -> dict:
         return {"as_of": "the last fetch", "projects": await hub.pushes()}
 
+    @app.post("/push")
+    async def push_all() -> dict:
+        return {"projects": await hub.push_all()}
+
     @app.post("/projects/{project}/push")
     async def push(project: str) -> dict:
         return await hub.push(project)

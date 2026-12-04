@@ -217,3 +217,27 @@ def test_post_push_api(vault: Path, night_hub: Hub, remotes: dict[str, Path]) ->
         assert client.get("/push").json()["projects"] == []
         assert client.post("/projects/nope/push").status_code == 404
     assert sha(remotes["other"], "main") == sha(vault / "other-repo", "main")
+
+
+def test_push_all_goes_on_after_a_failure(
+    tmp_path: Path, vault: Path, notifier: Recorder, remotes: dict[str, Path]
+) -> None:
+    (vault / "third-repo").mkdir()
+    remotes["third"] = remote_for(tmp_path, vault / "third-repo")
+    (vault / "projects" / "third").mkdir()
+    (vault / "projects" / "third" / "project.md").write_text(
+        OTHER.replace("other", "third").replace("---\nname", "---\npush: false\nname")
+    )
+    hub = make_hub(vault, notifier)
+    remote_commit(tmp_path, remotes["demo"], "theirs")  # demo's push is rejected
+    for name in ("demo", "other", "third"):
+        commit(vault / f"{name}-repo", "mine")
+    third = sha(remotes["third"], "main")
+    with TestClient(create_app(hub)) as client:
+        body = client.post("/push").json()
+    rows = {r["project"]: r for r in body["projects"]}
+    assert list(rows) == ["demo", "other"]  # third is local only: not tried
+    assert not rows["demo"]["pushed"] and rows["demo"]["error"].startswith("error: failed")
+    assert rows["other"]["pushed"] and rows["other"]["error"] is None
+    assert sha(remotes["other"], "main") == sha(vault / "other-repo", "main")
+    assert sha(remotes["third"], "main") == third
