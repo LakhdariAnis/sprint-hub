@@ -113,6 +113,7 @@ test('model changes after the first message, the chat goes on; project pill; /cl
   await box.press('Enter')
   await expect(page.getByText('second', { exact: true })).toBeVisible()
   await expect(page.locator('.me', { hasText: /^first$/ })).toBeVisible() // same chat
+  await expect(box).toHaveValue('') // sent: a message typed while one is on its way is not taken
 
   await box.fill('/clear')
   await box.press('Enter')
