@@ -28,15 +28,17 @@
     tick().then(() => root?.focus())
   })
 
+  const refocus = () => tick().then(() => root?.focus())
   const ask = (what: 'all' | string) => {
     if (busy) return
-    if (what === 'all' ? live.length : rows.find((r) => r.project === what)?.can_push) asking = what
+    if (what === 'all' ? live.length : rows.find((r) => r.project === what)?.can_push) (asking = what), refocus()
   }
   async function confirm() {
     const what = asking
     if (!what || busy) return
     busy = true
     asking = null
+    refocus()
     try {
       for (const r of what === 'all' ? live : [rows.find((x) => x.project === what)!]) kept[r.project] = r
       if (what === 'all') {
@@ -50,6 +52,7 @@
     } finally {
       busy = false
       await loadPush()
+      refocus() // the clicked button is gone
     }
   }
   const toggle = (p: string) => (open = open.includes(p) ? open.filter((x) => x !== p) : [...open, p])
@@ -62,7 +65,7 @@
     const onButton = (e.target as HTMLElement).closest('button')
     if (asking) {
       if (e.key === 'y' || e.key === 'Enter') confirm()
-      else if (e.key === 'n' || e.key === 'Escape') asking = null
+      else if (e.key === 'n' || e.key === 'Escape') (asking = null), refocus()
       else return
     } else if (e.key === 'Escape') cancel()
     else if (e.key === 'j' || e.key === 'ArrowDown') at = Math.min(rows.length - 1, at + 1)
@@ -114,7 +117,7 @@
         <p>{question}</p>
         <div class="bt">
           <button class="yes" type="button" onclick={confirm}>Push <span class="kb">y</span></button>
-          <button class="no" type="button" onclick={() => (asking = null)}>Cancel <span class="kb">Esc</span></button>
+          <button class="no" type="button" onclick={() => ((asking = null), refocus())}>Cancel <span class="kb">Esc</span></button>
         </div>
       </div>
     {:else}
