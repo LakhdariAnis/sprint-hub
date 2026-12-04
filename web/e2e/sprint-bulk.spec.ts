@@ -9,7 +9,8 @@ let stoppy: Awaited<ReturnType<typeof sprintProject>>
 test.beforeAll(async ({ request }) => {
   // Only 1001 has work: the branches of 1002 and 1003 are made when their runs start, from sprint/1 as it is then.
   queuey = await sprintProject(request, 'queuey', [{ id: '1001', work: { file: '1001.txt', text: 'from 1001\n' } }, { id: '1002' }, { id: '1003' }, { id: '1004', spec: 'Bulk: no — Anis picks the layout\n\n' }, { id: '1005' }])
-  stoppy = await sprintProject(request, 'stoppy', [{ id: '1011', tasks: 8 }, { id: '1012' }])
+  // Ids with no demo id in them: other specs find demo steps by /101/ and the like.
+  stoppy = await sprintProject(request, 'stoppy', [{ id: '1081', tasks: 8 }, { id: '1082' }])
 })
 
 test.afterAll(async () => {
@@ -49,22 +50,22 @@ test('three queued steps run one after the other, each from the merged one befor
 })
 
 test('a run finished with its checklist not done stops the queue; the next step stays todo', async ({ page, request }) => {
-  await queue(page, 'stoppy', [/1011/, /1012/])
+  await queue(page, 'stoppy', [/1081/, /1082/])
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('status').filter({ hasText: 'Bulk: 1011' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Bulk: 1081' })).toBeVisible()
 
   // f, y on the Step screen ends the run halfway through its 8 tasks.
-  await page.goto('/#/steps/stoppy/1011')
+  await page.goto('/#/steps/stoppy/1081')
   await expect(page.locator('.hd .chip:not(.ws)')).toHaveText(/running/)
   await page.keyboard.press('f')
   await page.keyboard.press('y')
   await expect(page.locator('.hd .chip:not(.ws)')).toHaveText(/done/)
 
   await page.goto('/#/projects/stoppy')
-  await expect(page.getByRole('status').filter({ hasText: 'Bulk stopped at 1011: checklist not done' })).toBeVisible()
-  // The fake run still ticks to its end; its late end must not start 1012 either.
-  await expect.poll(async () => (await stoppy.step(request, '1011')).tasks.every((t: { state: string }) => t.state === 'done'), { timeout: 15_000 }).toBe(true)
+  await expect(page.getByRole('status').filter({ hasText: 'Bulk stopped at 1081: checklist not done' })).toBeVisible()
+  // The fake run still ticks to its end; its late end must not start 1082 either.
+  await expect.poll(async () => (await stoppy.step(request, '1081')).tasks.every((t: { state: string }) => t.state === 'done'), { timeout: 15_000 }).toBe(true)
   await page.waitForTimeout(1000)
-  expect((await stoppy.step(request, '1012')).state).toBe('todo')
-  expect((await (await request.get('/projects/stoppy/bulk')).json())).toMatchObject({ queue: [], running: null, stopped: { step: '1011', reason: 'checklist not done' } })
+  expect((await stoppy.step(request, '1082')).state).toBe('todo')
+  expect((await (await request.get('/projects/stoppy/bulk')).json())).toMatchObject({ queue: [], running: null, stopped: { step: '1081', reason: 'checklist not done' } })
 })
