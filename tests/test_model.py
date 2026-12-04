@@ -19,6 +19,13 @@ def test_project_parses() -> None:
     )
 
 
+def test_project_push_defaults_on() -> None:
+    assert Project(name="p", model="sonnet", merge=Merge.manual).push
+    assert not Project.model_validate(
+        {"name": "p", "model": "sonnet", "merge": "manual", "push": False}
+    ).push
+
+
 @pytest.mark.parametrize("workspace", [2, 9, None])
 def test_project_workspace_accepted(workspace: int | None) -> None:
     assert Project(name="p", model="sonnet", merge=Merge.manual, workspace=workspace)

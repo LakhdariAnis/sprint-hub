@@ -396,6 +396,18 @@ def create_app(
     async def sprint_review(project: str, number: int) -> dict:
         return await hub.sprint_review(project, number)
 
+    @app.get("/push")
+    async def pushes() -> dict:
+        return {"as_of": "the last fetch", "projects": await hub.pushes()}
+
+    @app.post("/push")
+    async def push_all() -> dict:
+        return {"projects": await hub.push_all()}
+
+    @app.post("/projects/{project}/push")
+    async def push(project: str) -> dict:
+        return await hub.push(project)
+
     @app.post("/projects/{project}/bulk")
     async def bulk_run(project: str, body: Bulk) -> dict:
         return await hub.bulk(project, body.count, body.sprint)

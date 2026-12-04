@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from watchfiles import awatch
 
-from hubd import bulk, close, focus, importer, init, review, weeks
+from hubd import bulk, close, focus, importer, init, night, review, weeks
 from hubd.close import Closed
 from hubd.context import Context, build, graph_block
 from hubd.explainer import FILE as EXPLAINER_FILE
@@ -1228,6 +1228,46 @@ class Hub:
             self.notifier.notify("Not merged", f"{where}: {exc.reason}")
             return kept, f"not merged into {sprint}: {exc.reason}"
         return ([*kept, commit], None) if commit else (kept, "nothing to merge")
+
+    async def pushes(self) -> list[dict]:
+        """Each project whose base is ahead of its upstream (812), as of the last fetch.
+
+        A missing repo is listed too: what it holds is unknown.
+        """
+        rows = await asyncio.to_thread(
+            lambda: [
+                night.state(p, r, s) for p, s in self.index.projects.items() if (r := self.repo(p))
+            ]
+        )
+        return [r for r in rows if r["ahead"] or r["reason"] == "repo missing"]
+
+    async def push(self, project: str) -> dict:
+        """Push the project's base to its upstream, only when `can_push` (812); its new state.
+
+        Only Anis's call runs this: hubd never pushes by itself.
+        """
+        settings, repo = self.index.projects.get(project), self.repo(project)
+        if settings is None or repo is None:
+            raise NotFound(f"no project {project} with a repo")
+        row = await asyncio.to_thread(night.state, project, repo, settings)
+        if not row["can_push"]:
+            raise InvalidTransition(f"{project}: {row['reason'] or 'nothing to push'}")
+        await asyncio.to_thread(night.push, repo, settings.base)
+        row = await asyncio.to_thread(night.state, project, repo, settings)
+        self.emit({"type": "push", **row})
+        return row
+
+    async def push_all(self) -> list[dict]:
+        """Push each `can_push` project, one after the other; a failure does not stop the rest."""
+        done = []
+        for row in await self.pushes():
+            if not row["can_push"]:
+                continue
+            try:
+                done.append({**await self.push(row["project"]), "pushed": True, "error": None})
+            except (InvalidTransition, NotFound) as exc:
+                done.append({**row, "pushed": False, "error": getattr(exc, "reason", str(exc))})
+        return done
 
     async def approve(
         self, project: str, step_id: str, own_hours: float | None = None

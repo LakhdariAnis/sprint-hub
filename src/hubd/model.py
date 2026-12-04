@@ -53,6 +53,8 @@ class Project(BaseModel):
     review: Literal["step", "sprint"] = "step"
     # The client's name: set = a work project, its sprint review gets a client report (811a).
     client: str | None = None
+    # `push: false`: local only, the night push lists it but never pushes it (812).
+    push: bool = True
 
 
 class Task(BaseModel):
