@@ -54,6 +54,12 @@ test('Review sprint is in the palette of a Project page', async ({ page }) => {
   await page.keyboard.press('Control+k')
   await page.getByRole('combobox').fill('review sprint')
   await expect(page.getByRole('option', { selected: true })).toContainText('Review sprint') // the entries load after the box opens
-  await page.keyboard.press('Enter')
+  // Read and Enter in one go, as in palette.spec: step events (other specs) reorder the list at any time.
+  const picked = await page.evaluate(() => {
+    const label = document.querySelector('[role=option][aria-selected=true]')!.textContent!
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    return label
+  })
+  expect(picked).toContain('Review sprint')
   await expect(page).toHaveURL(/sprints\/2\/review$/)
 })
