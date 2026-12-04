@@ -1,6 +1,8 @@
 """Night push (812): what each project's base has that its upstream has not, and pushing it."""
 
+import ast
 import asyncio
+import re
 import shutil
 from pathlib import Path
 
@@ -241,3 +243,18 @@ def test_push_all_goes_on_after_a_failure(
     assert rows["other"]["pushed"] and rows["other"]["error"] is None
     assert sha(remotes["other"], "main") == sha(vault / "other-repo", "main")
     assert sha(remotes["third"], "main") == third
+
+
+def test_git_push_only_in_the_push_function() -> None:
+    """hubd never pushes by itself: `git push` is in `night.push` and nowhere else."""
+    root = Path(__file__).parent.parent
+    pattern = re.compile(r"""git push|git[^\n]*["']push["']""")
+    hits = []
+    for path in [*(root / "src").rglob("*.py"), *(root / "scripts").rglob("*.py")]:
+        source = path.read_text()
+        functions = [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.FunctionDef)]
+        for n, line in enumerate(source.splitlines(), 1):
+            if pattern.search(line):
+                inside = [f.name for f in functions if f.lineno <= n <= (f.end_lineno or 0)]
+                hits.append((path.relative_to(root).as_posix(), inside[-1] if inside else None))
+    assert hits and set(hits) == {("src/hubd/night.py", "push")}
