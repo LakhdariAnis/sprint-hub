@@ -16,7 +16,7 @@ Needs `uv` and Node 24. No Claude, Omarchy or your own projects needed: the demo
 Open http://127.0.0.1:8765/. Keys: `1` Projects, `2` Today, `3` Review, `4` Questions, `5` Settings; `j`/`k` (or arrows)
 walk a list, `h`/`l` move between columns, `Enter` opens, `Esc` goes back, `b` hides the sidebar, `Ctrl+K` or `/` opens
 the command palette, `e` shows the errors; on a Project page `Ctrl+K` → "Close sprint" closes the sprint under the cursor. On the Step screen `s` starts a step and `f` finishes a run whose end never
-arrived; on Review `a` approves and `c` requests changes. `?` shows all keys. A project opens on the step that needs
+arrived; on Review `a` approves and `c` requests changes; `B` queues a bulk run, `P` opens Push, `E` edits a client report. `?` shows all keys. A project opens on the step that needs
 work, a step on its current task.
 
 The app opens on New chat. In the demo it talks to a fake Claude; with `uv run hubd` and `claude` installed it runs the
@@ -100,6 +100,33 @@ For a project you choose, hubd can draw how its code is connected and write a on
 - **Remote Control**: every run starts with `--remote-control <step id>`, so it also shows in the Claude app on the
   phone, where you can answer its permission prompts. Turn it off with `remote_control: false` in `project.md` (or on one step).
 - Phone pushes (ntfy) are parked, not in 0.5.0.
+
+### Sprint review
+
+Opt-in per project. In `project.md` set `review: sprint`: every step run then starts on its own branch made from
+`sprint/<n>`, and when the run ends hubd merges it into `sprint/<n>` by itself, so the next step starts from all earlier
+work. A conflict stops the merge and the next start, and says so.
+
+- **Review**: on a Project page, `Enter` on a sprint row (or `Ctrl+K` → "Review sprint") opens one review: an All tab with
+  the whole diff, and a tab per step with its report, checklist, hours and diff. `h` / `l` switch tabs, `[` `]` walk files, `z` folds one.
+- **Request changes** (`c`, on a step tab): type the comment, `Enter` reruns only that step; its fix merges into
+  `sprint/<n>` again and the later steps keep their work.
+- **Approve** (`a`): merges `sprint/<n>` into base, approves every step and closes the sprint. It never pushes.
+- **Client report**: a project with `client: <name>` gets a Report tab. hubd writes `reports/sprint-<n>.md` in the vault
+  from the step reports (one Claude turn, cost shown first); `E` edits it (`Ctrl+S` saves), "Save as PDF" prints it
+  from the browser. Approve asks first if there is no report.
+- **Push**: `push: false` in `project.md` keeps a project local only (no Push button). `P`, from any screen, opens the
+  Push panel: every project whose base is ahead of its upstream; `p` pushes one, `a` all, `y` confirms. Never forced.
+
+### Bulk run
+
+On a `review: sprint` project, `B` on its Project page queues the next N steps of the current sprint. Each starts when
+the last one finished and merged, from all earlier work, and never asks you: at every "ask Anis" point it takes the
+recommended choice and logs it in `sprint/bulk/<id>-decisions.md` in the repo; the log shows in that step's tab of the
+sprint review. A step with a line `Bulk: no — <why>` in its step file (and a `by: me` step) ends the list before it.
+
+The queue stops, with a notification and the reason, at the first step whose checklist is not all ticked, whose log ends
+in `STOPPED:`, whose merge conflicts, or that runs over 4 h. `B` again stops a running queue; `x` forgets a stop.
 
 ### Run hubd as a service
 
