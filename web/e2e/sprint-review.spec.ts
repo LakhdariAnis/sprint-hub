@@ -50,6 +50,7 @@ test('Review lists the sprint, the tabs show the diff, reports, conflict and dec
 test('Review sprint is in the palette of a Project page', async ({ page }) => {
   await page.goto('/#/projects/notes')
   await page.getByRole('button', { name: 'Sprint 2' }).click()
+  await expect(page.getByRole('button', { name: 'Sprint 2' })).toHaveAttribute('aria-pressed', 'true') // the palette acts on the cursor
   await page.keyboard.press('Control+k')
   await page.getByRole('combobox').fill('review sprint')
   await expect(page.getByRole('option', { selected: true })).toContainText('Review sprint') // the entries load after the box opens

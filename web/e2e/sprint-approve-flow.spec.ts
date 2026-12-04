@@ -28,7 +28,7 @@ test('a shows the panel, Enter merges sprint/1 into main, approves both steps, c
   await expect(panel).toContainText('Not pushed: push tonight from Push')
   await expect(panel).not.toContainText('Client report') // no `client:` in this project
   await page.keyboard.type('1')
-  await expect(panel).toContainText('1 h')
+  await expect(panel).toContainText(/actual\s*1(\.\d+)? h/) // 1 h of Anis's, plus the fake runs' minutes
   await page.keyboard.press('Enter')
 
   await expect(page).toHaveURL(/#\/projects\/approvy$/)

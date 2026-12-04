@@ -11,12 +11,12 @@ export default defineConfig({
   timeout: 60_000,
   retries: 0,
   // graph.spec turns the graph of `notes` on and off, which other specs read: it runs alone, after them.
-  // The sprint flow specs (814a) run many fake runs and git merges at once: after `main`, so its timing checks
+  // The sprint flow specs (814a) run many fake runs and git merges at once: last, so its timing checks
   // (no flash, no page scroll) never share hubd with them.
   projects: [
     { name: 'main', testIgnore: ['graph.spec.ts', SPRINT_FLOW] },
     { name: 'graph-toggle', testMatch: 'graph.spec.ts', dependencies: ['main'] },
-    { name: 'sprint-flow', testMatch: SPRINT_FLOW, dependencies: ['main'] },
+    { name: 'sprint-flow', testMatch: SPRINT_FLOW, dependencies: ['graph-toggle'] }, // graph.spec runs alone
   ],
   use: {
     baseURL: `http://127.0.0.1:${port}`,
