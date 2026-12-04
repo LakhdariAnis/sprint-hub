@@ -3,13 +3,17 @@
 Read from local refs only, as of the last fetch: listing never touches the network.
 """
 
+import os
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
 from hubd.importer import git
 from hubd.model import Project
+from hubd.states import InvalidTransition
 
 SHOWN = 20  # commit lines listed per project, then "and N more"
+TIMEOUT = 120  # seconds a push may take
 
 
 def state(name: str, repo: Path, settings: Project) -> dict:
@@ -63,3 +67,30 @@ def state(name: str, repo: Path, settings: Project) -> dict:
         "can_push": reason is None and ahead > 0,
         "reason": reason,
     }
+
+
+def push(repo: Path, base: str) -> None:
+    """The one `git push` hubd runs: `base` to its upstream, fast-forward only, no tags.
+
+    Only `refs/heads/<base>` goes: no other branch, never `--force`. A refusal raises git's
+    last error line; the remote is unchanged.
+    """
+    remote = git(repo, "config", f"branch.{base}.remote")
+    into = git(repo, "config", f"branch.{base}.merge")
+    if not remote or remote == "." or not into:
+        raise InvalidTransition(f"{base} has no remote upstream")
+    try:
+        result = subprocess.run(
+            ["git", "push", "--no-follow-tags", remote, f"refs/heads/{base}:{into}"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},  # no password prompt: it fails
+        )
+    except subprocess.TimeoutExpired:
+        raise InvalidTransition(f"git push: no answer in {TIMEOUT} s") from None
+    if result.returncode:
+        lines = [x for x in (result.stderr or result.stdout).splitlines() if x.strip()]
+        errors = [x for x in lines if not x.startswith("hint:")] or ["git push failed"]
+        raise InvalidTransition(errors[-1].strip())

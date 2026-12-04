@@ -12,6 +12,7 @@ from test_sprint_branch import git, sha
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.runners.fake import FakeRunner
+from hubd.states import InvalidTransition
 
 OTHER = "---\nname: other\nrepo: other-repo\nmodel: sonnet\nmerge: manual\n---\n"
 
@@ -132,3 +133,87 @@ def test_nothing_pushed_by_listing(vault: Path, night_hub: Hub, remotes: dict[st
     commit(vault / "demo-repo", "x")
     pushes(night_hub)
     assert sha(remotes["demo"], "main") == before
+
+
+def remote_commit(tmp_path: Path, bare: Path, message: str) -> str:
+    """A commit on the remote's main from another clone; the project does not fetch it."""
+    clone = tmp_path / f"clone-{bare.stem}"
+    git(tmp_path, "clone", "-q", "-b", "main", str(bare), str(clone))
+    git(
+        clone,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        message,
+    )
+    git(clone, "push", "-q", "origin", "main")
+    return sha(clone, "main")
+
+
+def test_push_moves_remote_only_base(vault: Path, night_hub: Hub, remotes: dict[str, Path]) -> None:
+    demo = vault / "demo-repo"
+    git(demo, "config", "push.followTags", "true")
+    for branch in ("sprint/2", "step/201-a"):
+        git(demo, "branch", branch)
+        commit(demo, f"work on {branch}", branch)
+    commit(demo, "approved")
+    git(demo, "tag", "-a", "v9", "-m", "v9")
+    with night_hub.subscribe() as queue:
+        row = asyncio.run(night_hub.push("demo"))
+        event = queue.get_nowait()
+    assert sha(remotes["demo"], "main") == sha(demo, "main")
+    assert (row["ahead"], row["can_push"]) == (0, False)
+    assert event["type"] == "push" and event["project"] == "demo"
+    assert git(remotes["demo"], "for-each-ref", "--format=%(refname)") == "refs/heads/main"
+    assert "demo" not in pushes(night_hub)
+
+
+@pytest.mark.parametrize("why", ["local only", "no upstream", "behind: pull first", "nothing"])
+def test_push_refused(
+    tmp_path: Path, vault: Path, notifier: Recorder, remotes: dict[str, Path], why: str
+) -> None:
+    hub = make_hub(vault, notifier, "push: false\n" if why == "local only" else "")
+    other = vault / "other-repo"
+    if why != "nothing":
+        commit(other, "local work")
+    if why == "no upstream":
+        git(other, "branch", "-q", "--unset-upstream")
+    if why == "behind: pull first":
+        remote_commit(tmp_path, remotes["other"], "theirs")
+        git(other, "fetch", "-q")
+    before = sha(remotes["other"], "main")
+    reason = "nothing to push" if why == "nothing" else why
+    with pytest.raises(InvalidTransition, match=f"other: {reason}"):
+        asyncio.run(hub.push("other"))
+    assert sha(remotes["other"], "main") == before
+    with TestClient(create_app(hub)) as client:
+        response = client.post("/projects/other/push")
+    assert response.status_code == 409 and response.json()["detail"] == f"other: {reason}"
+    assert sha(remotes["other"], "main") == before
+
+
+def test_failed_push_gives_git_error_and_never_forces(
+    tmp_path: Path, vault: Path, night_hub: Hub, remotes: dict[str, Path]
+) -> None:
+    theirs = remote_commit(tmp_path, remotes["demo"], "theirs")  # not fetched: hubd can't see it
+    commit(vault / "demo-repo", "mine")
+    assert pushes(night_hub)["demo"]["can_push"]
+    with pytest.raises(InvalidTransition) as exc:
+        asyncio.run(night_hub.push("demo"))
+    assert exc.value.reason.startswith("error: failed to push")
+    assert sha(remotes["demo"], "main") == theirs
+
+
+def test_post_push_api(vault: Path, night_hub: Hub, remotes: dict[str, Path]) -> None:
+    commit(vault / "other-repo", "ship it")
+    with TestClient(create_app(night_hub)) as client:
+        response = client.post("/projects/other/push")
+        assert response.status_code == 200 and response.json()["ahead"] == 0
+        assert client.get("/push").json()["projects"] == []
+        assert client.post("/projects/nope/push").status_code == 404
+    assert sha(remotes["other"], "main") == sha(vault / "other-repo", "main")

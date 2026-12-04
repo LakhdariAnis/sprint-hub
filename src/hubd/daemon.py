@@ -1241,6 +1241,22 @@ class Hub:
         )
         return [r for r in rows if r["ahead"] or r["reason"] == "repo missing"]
 
+    async def push(self, project: str) -> dict:
+        """Push the project's base to its upstream, only when `can_push` (812); its new state.
+
+        Only Anis's call runs this: hubd never pushes by itself.
+        """
+        settings, repo = self.index.projects.get(project), self.repo(project)
+        if settings is None or repo is None:
+            raise NotFound(f"no project {project} with a repo")
+        row = await asyncio.to_thread(night.state, project, repo, settings)
+        if not row["can_push"]:
+            raise InvalidTransition(f"{project}: {row['reason'] or 'nothing to push'}")
+        await asyncio.to_thread(night.push, repo, settings.base)
+        row = await asyncio.to_thread(night.state, project, repo, settings)
+        self.emit({"type": "push", **row})
+        return row
+
     async def approve(
         self, project: str, step_id: str, own_hours: float | None = None
     ) -> tuple[Step, str | None]:
