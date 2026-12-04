@@ -1,4 +1,15 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+
+// Other specs add projects of their own while this one runs; one named before `demo` takes the first row.
+// Only the demo's two projects, `edit` changes them.
+type Row = { id: string; name: string }
+const demoProjects = (page: Page, edit = (rows: Row[]) => rows) =>
+  page.route('**/projects', async (route) => {
+    try {
+      const rows: Row[] = await (await route.fetch()).json()
+      await route.fulfill({ json: edit(rows.filter((r) => r.id === 'demo' || r.id === 'notes')) })
+    } catch {} // the page went on (or closed) while hubd answered
+  })
 
 // The core loop on the demo vault: Today → start notes/301 → FakeRunner ticks it to done → approve refused.
 test('start a step, wait for done, approve it', async ({ page }) => {
@@ -63,6 +74,7 @@ test('plain keys switch tabs, open steps and the sidebar rail', async ({ page })
 })
 
 test('Enter opens the selected row after a sidebar click', async ({ page }) => {
+  await demoProjects(page)
   await page.goto('/#/today')
   await page.getByRole('link', { name: 'Projects' }).click()
   // The URL changes before `hashchange` blurs the clicked link: wait for the screen.
@@ -260,8 +272,9 @@ for (const [w, h] of [[1920, 1080], [960, 1080], [960, 540], [1280, 720]]) {
     await expect(now.getByRole('link', { name: /102/ })).toBeVisible()
     const box = (await now.boundingBox())!
     expect(box.y + box.height).toBeLessThanOrEqual(h)
-    const col = (await page.locator('.side').boundingBox())!
-    expect(box.y).toBeLessThan(col.y + 4)
+    // Both in one read: a Bulk or Push line showing up above the panels (other specs) moves them in between.
+    const [top, col] = await now.evaluate((n) => [n.getBoundingClientRect().y, document.querySelector('.side')!.getBoundingClientRect().y])
+    expect(top).toBeLessThan(col + 4)
     expect(await noPageScroll(page)).toBe(true)
   })
 
@@ -327,15 +340,19 @@ for (const [w, h] of [[743, 730], [743, 540]]) {
 // Step 408: the main walk through the tree, at full screen and in a half-screen, short tile.
 for (const [w, h] of [[1920, 1080], [960, 540]]) {
   test(`main walk at ${w}x${h}: enter on the doing step, h l j k, open on the current task, b, no scroll, no flash`, async ({ page }) => {
+    await demoProjects(page)
     await page.setViewportSize({ width: w, height: h })
     await page.goto('/#/projects')
     await expect(page.locator('.lr.row.f')).toContainText('demo')
-    await watchFrames(page)
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/#\/projects\/demo$/)
     const steps = page.locator('.pn', { hasText: /^Steps/ })
     const sprints = page.locator('.pn.list').first()
     const info = page.locator('.pn', { hasText: /^Step info/ })
+    // The first landing loads the step's spec once ("…" until it comes, longer while the whole suite keeps hubd busy):
+    // the walk from there on must never flash.
+    await expect(info.locator('.desc')).not.toHaveText('…')
+    await watchFrames(page)
     // Lands on the work: Sprint 1 marked ●, the doing step under the cursor, its info shown. No key pressed.
     const cur = steps.locator('.lr.f')
     await expect(cur.locator('.chip')).toHaveText('doing')
@@ -446,11 +463,7 @@ const layoutFaults = (page: import('@playwright/test').Page) =>
 // Step 501: a real name as `hubd init` writes it, in the narrowest tiles.
 for (const [w, h] of [[743, 730], [960, 1080]]) {
   test(`Projects at ${w}x${h}: a long name reads in full, every column fits`, async ({ page }) => {
-    await page.route('**/projects', async (route) => {
-      const rows = await (await route.fetch()).json()
-      rows[0].name = 'tinyml-bearing-fault'
-      await route.fulfill({ json: rows })
-    })
+    await demoProjects(page, (rows) => ((rows[0].name = 'tinyml-bearing-fault'), rows))
     await page.setViewportSize({ width: w, height: h })
     await page.goto('/#/projects')
     const name = page.locator('.nm b', { hasText: 'tinyml-bearing-fault' })
@@ -466,6 +479,7 @@ const SCREENS = ['chat', 'today', 'projects', 'projects/demo', 'steps/demo/102',
 for (const [w, h] of [[743, 730], [743, 540], [960, 540], [960, 1080], [1920, 1080]]) {
   for (const rail of [false, true]) {
     test(`every screen at ${w}x${h}${rail ? ' rail' : ''}: no overlap, no row cut, no page scroll`, async ({ page }) => {
+      await demoProjects(page) // a dozen projects make Projects scroll the page: the demo's two fit
       await page.setViewportSize({ width: w, height: h })
       await page.goto('/#/today')
       await expect(page.locator('.body')).toBeVisible()

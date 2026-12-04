@@ -20,7 +20,11 @@
   let busy = $state(false)
   let root = $state<HTMLElement>()
   let box = $state<HTMLInputElement>()
-  $effect(() => void tick().then(() => (box ?? root)?.focus()))
+  // Read outside the promise, so the field takes the focus when it shows up (the steps load after the panel opens).
+  $effect(() => {
+    const at = box ?? root
+    void tick().then(() => at?.focus())
+  })
 
   async function submit() {
     if (busy || count === null) return void (max && (error = `A number from 1 to ${max}.`))

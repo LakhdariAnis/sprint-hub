@@ -115,9 +115,11 @@
     sending = true
     failed = ''
     try {
-      const sent = await send(cid, t)
+      const from = cid
+      const sent = await send(from, t)
       text = ''
-      if (!cid) {
+      // Only the first message of a new chat moves to it; a later answer must not pull back a screen that moved on.
+      if (!from && !cid) {
         cid = sent
         location.hash = `#/chat/${sent}`
       }

@@ -90,10 +90,16 @@ export async function loadPush() {
 }
 
 // The queue of every `review: sprint` project: events missed while hubd was away are gone.
+// A `bulk` event that came in while a read was on its way is newer: the read does not overwrite it.
+const bulkEvents: Record<string, number> = {}
 async function loadBulks() {
   try {
     const rows: { id: string; review: string }[] = await fetch('/projects').then((r) => r.json())
-    for (const p of rows.filter((r) => r.review === 'sprint')) bulks[p.id] = await loadBulk(p.id)
+    for (const p of rows.filter((r) => r.review === 'sprint')) {
+      const seen = bulkEvents[p.id]
+      const b = await loadBulk(p.id)
+      if (bulkEvents[p.id] === seen) bulks[p.id] = b
+    }
   } catch {}
 }
 
@@ -156,6 +162,7 @@ function connect() {
   })
   events.addEventListener('bulk', (e) => {
     const { type: _, project, ...b } = JSON.parse(e.data)
+    bulkEvents[project] = (bulkEvents[project] ?? 0) + 1
     bulks[project] = b
   })
   events.addEventListener('sprint', () => (sprintSeen.n++, loadPush()))

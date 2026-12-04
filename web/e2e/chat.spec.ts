@@ -113,6 +113,7 @@ test('model changes after the first message, the chat goes on; project pill; /cl
   await box.press('Enter')
   await expect(page.getByText('second', { exact: true })).toBeVisible()
   await expect(page.locator('.me', { hasText: /^first$/ })).toBeVisible() // same chat
+  await expect(box).toHaveValue('') // sent: a message typed while one is on its way is not taken
 
   await box.fill('/clear')
   await box.press('Enter')
@@ -228,6 +229,8 @@ test('permission card: d denies, a allows, A allows for the chat; a plain chat i
   await expect(page.locator('.me')).toHaveCount(4)
   await expect(cards).toHaveCount(3) // no card for pwd
 
+  // Still on #/chat until the new chat's id is in the URL: going to #/chat then would change nothing.
+  await expect(page).toHaveURL(/#\/chat\/[0-9a-f-]+$/)
   await page.goto('/#/chat')
   await page.locator('.pill', { hasText: 'project' }).click()
   await page.getByRole('listbox', { name: 'Options of /project' }).getByRole('option').first().click()
