@@ -99,6 +99,8 @@ For a project you choose, hubd can draw how its code is connected and write a on
   `sync-conflict` copy. Set-up on a fresh phone: [docs/phone.md](docs/phone.md); `uv run hubd doctor` checks it.
 - **Remote Control**: every run starts with `--remote-control <step id>`, so it also shows in the Claude app on the
   phone, where you can answer its permission prompts. Turn it off with `remote_control: false` in `project.md` (or on one step).
+- **Claude login**: `account:` in `project.md` picks it: `claude` (default `~/.claude`), `personal` (`~/.claude-personal`)
+  or `backup` (`~/.claude-backup`). `A` on the Project page cycles it. Each login's `settings.json` needs the hub hook.
 - Phone pushes (ntfy) are parked, not in 0.5.0.
 
 ### Sprint review

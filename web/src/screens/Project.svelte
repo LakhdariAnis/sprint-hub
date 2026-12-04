@@ -18,7 +18,7 @@
   import { chatAbout } from '../chat.svelte'
   import { ask, jump, say, useKeys } from '../keys.svelte'
   import { tick, untrack } from 'svelte'
-  import { ACTUAL_MAX, PLANNED_MAX, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, sprintReviewHash, waitingSprints, needsWork, noEnd, setAccount, setArchived, setGraph, setWorkspace, type Step } from '../steps'
+  import { ACCOUNTS, ACTUAL_MAX, PLANNED_MAX, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, sprintReviewHash, waitingSprints, needsWork, noEnd, setAccount, setArchived, setGraph, setWorkspace, type Step } from '../steps'
   import { accountOf, archivedOf, etas, graphOf, graphStatusOf, key, lists, put, bulks, steps as store, workspaceOf } from '../store.svelte'
   import { watchEta } from '../hub.svelte'
   import { etaLine, factorNote } from '../week'
@@ -119,9 +119,9 @@
     say(why ?? (n ? `Runs of ${project} open on workspace ${n}` : `Runs of ${project} open anywhere`), !!why)
   }
   async function toggleAccount() {
-    const next = accountOf(project) === 'personal' ? 'claude' : 'personal'
+    const next = ACCOUNTS[(ACCOUNTS.indexOf(accountOf(project)) + 1) % ACCOUNTS.length]
     const why = await setAccount(project, next)
-    say(why ?? `Runs and chats of ${project} use ${next === 'personal' ? 'claude-personal' : 'claude'}`, !!why)
+    say(why ?? `Runs and chats of ${project} use ${next === 'claude' ? 'claude' : `claude-${next}`}`, !!why)
   }
   // The list changes at once; hubd's answer only undoes it on a refusal.
   async function toggleArchived() {
@@ -245,7 +245,7 @@
     <input class="wsin" inputmode="numeric" maxlength="1" placeholder="none" aria-label="Workspace, 2 to 9, empty for none" bind:this={wsBox} bind:value={wsDraft} onblur={() => (wsEdit = false)}
       onkeydown={(e) => (e.key === 'Enter' && !e.isComposing ? saveWorkspace() : e.key === 'Escape' && (wsEdit = false))} />
   {:else}<Workspace n={workspaceOf(project)} />{/if}
-  {#if accountOf(project) === 'personal'}<span class="chip" title="Uses claude-personal">personal</span>{/if}
+  {#if accountOf(project) !== 'claude'}<span class="chip" title="Uses claude-{accountOf(project)}">{accountOf(project)}</span>{/if}
   {#if archivedOf(project)}<span class="chip" title="X unarchives">archived</span>{/if}
 </Header>
 
