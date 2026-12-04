@@ -56,6 +56,7 @@ test('the panel shows the moved step; Esc cancels and writes nothing', async ({ 
 
 test('your hours close it: the row says closed, the step moved, a second try says already closed', async ({ page }) => {
   await open(page, 'closer')
+  await expect(panel(page).getByLabel('Your hours not in a run')).toBeFocused() // shows once the sprint table is read
   await page.keyboard.type('1,5')
   await expect(panel(page)).toContainText('1.5 h') // the numbers follow the field
   await page.keyboard.press('Enter')

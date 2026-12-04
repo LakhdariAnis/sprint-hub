@@ -45,7 +45,11 @@
     const t = setTimeout(look, 150)
     return () => clearTimeout(t)
   })
-  $effect(() => void tick().then(() => (box ?? root)?.focus()))
+  // Read outside the promise, so the field takes the focus when it shows up (the sprint table loads after the panel opens).
+  $effect(() => {
+    const at = box ?? root
+    void tick().then(() => at?.focus())
+  })
 
   async function submit() {
     const n = hours(own)
