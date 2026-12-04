@@ -238,3 +238,12 @@ def test_demo_client_report_of_notes_sprint_2() -> None:
         until(lambda: client.get(url).json()["exists"])
         report = client.get(url).json()
     assert report["text"].startswith("# Demo client: sprint 2") and report["cost"] == 0.02
+
+
+def test_demo_night_push() -> None:
+    """demo and notes are one commit ahead of their bare remote; notes is local only (812)."""
+    with TestClient(demo_app()) as client:
+        rows = {r["project"]: r for r in client.get("/push").json()["projects"]}
+    assert [c.split(" ", 1)[1] for c in rows["demo"]["commits"]] == ["Add the changelog"]
+    assert rows["demo"]["can_push"] and rows["demo"]["upstream"] == "origin/main"
+    assert rows["notes"]["reason"] == "local only" and not rows["notes"]["can_push"]

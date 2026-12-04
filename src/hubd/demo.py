@@ -45,7 +45,8 @@ EXTRA = {
     "by: claude\nmodel: sonnet\nsprint: 2\n---\n\n## Runs\n\n## Review\nverdict: approve\n"
     "comment:\n",
     "projects/notes/project.md": "---\nname: notes\nrepo: notes-repo\nmodel: sonnet\n"
-    "workspace: 2\nmerge: manual\nreview: sprint\nclient: Demo client\n---\nSecond demo project.\n",
+    "workspace: 2\nmerge: manual\nreview: sprint\nclient: Demo client\npush: false\n---\n"
+    "Second demo project.\n",
     "projects/notes/steps/301.md": "---\nstep: 301\ntitle: Parse the notes\nstate: todo\n"
     "by: claude\nmodel: sonnet\nbranch: step/301-parse\ndue: 2026-10-25\n---\n\n## Runs\n\n"
     "## Review\nverdict:\ncomment:\n\n## Questions\n",
@@ -105,6 +106,15 @@ def demo_vault() -> Path:
         (cwd / ".gitignore").write_text("sprint/\n")  # as in sprint-hub: close refuses it tracked
         git(cwd, "add", ".")
         git(cwd, "commit", "-q", "-m", "demo")
+        # A bare remote main tracks, one commit behind: the night push (812) lists both repos.
+        bare = vault / "remotes" / f"{repo}.git"
+        git(vault, "clone", "-q", "--bare", str(cwd), str(bare))
+        git(cwd, "remote", "add", "origin", str(bare))
+        git(cwd, "fetch", "-q", "origin")
+        git(cwd, "branch", "-q", "-u", "origin/main", "main")
+        (cwd / "CHANGELOG.md").write_text("# Changelog\n\n- First demo release.\n")
+        git(cwd, "add", "CHANGELOG.md")
+        git(cwd, "commit", "-q", "-m", "Add the changelog")
         for branch in branches:  # one commit per step branch, so approve has something to merge
             step_id = branch.removeprefix("step/").split("-")[0]
             git(cwd, "checkout", "-q", "-b", branch)
