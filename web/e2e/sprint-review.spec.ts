@@ -52,6 +52,7 @@ test('Review sprint is in the palette of a Project page', async ({ page }) => {
   await page.getByRole('button', { name: 'Sprint 2' }).click()
   await page.keyboard.press('Control+k')
   await page.getByRole('combobox').fill('review sprint')
+  await expect(page.getByRole('option', { selected: true })).toContainText('Review sprint') // the entries load after the box opens
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/sprints\/2\/review$/)
 })

@@ -272,8 +272,9 @@ for (const [w, h] of [[1920, 1080], [960, 1080], [960, 540], [1280, 720]]) {
     await expect(now.getByRole('link', { name: /102/ })).toBeVisible()
     const box = (await now.boundingBox())!
     expect(box.y + box.height).toBeLessThanOrEqual(h)
-    const col = (await page.locator('.side').boundingBox())!
-    expect(box.y).toBeLessThan(col.y + 4)
+    // Both in one read: a Bulk or Push line showing up above the panels (other specs) moves them in between.
+    const [top, col] = await now.evaluate((n) => [n.getBoundingClientRect().y, document.querySelector('.side')!.getBoundingClientRect().y])
+    expect(top).toBeLessThan(col + 4)
     expect(await noPageScroll(page)).toBe(true)
   })
 
@@ -478,6 +479,7 @@ const SCREENS = ['chat', 'today', 'projects', 'projects/demo', 'steps/demo/102',
 for (const [w, h] of [[743, 730], [743, 540], [960, 540], [960, 1080], [1920, 1080]]) {
   for (const rail of [false, true]) {
     test(`every screen at ${w}x${h}${rail ? ' rail' : ''}: no overlap, no row cut, no page scroll`, async ({ page }) => {
+      await demoProjects(page) // a dozen projects make Projects scroll the page: the demo's two fit
       await page.setViewportSize({ width: w, height: h })
       await page.goto('/#/today')
       await expect(page.locator('.body')).toBeVisible()
