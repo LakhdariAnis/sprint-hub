@@ -4,8 +4,10 @@
   import Inline from '../Inline.svelte'
   import BulkLine from '../BulkLine.svelte'
   import { hub } from '../hub.svelte'
-  import { useKeys } from '../keys.svelte'
-  import { lists, steps } from '../store.svelte'
+  import { openPush, useKeys } from '../keys.svelte'
+  import { lists, pushes, steps } from '../store.svelte'
+  import { todayLine } from '../push'
+  import { loadPush } from '../hub.svelte'
   import { ago, fmtHours } from '../steps'
 
   const groups = [
@@ -39,6 +41,7 @@
   let showConflicts = $state(false)
   const open = (k: string) => (location.hash = `#/steps/${k}`)
 
+  $effect(() => void loadPush())
   const projects = $derived(lists.projects ?? [])
 
   // p / o / m / w / q / d focus a pane; j/k walk the rows of the Projects or Now pane.
@@ -76,6 +79,7 @@
 </Header>
 
 <NoProjects />
+{#if pushes.rows.length}<button type="button" class="np" onclick={openPush}>{todayLine(pushes.rows)}</button>{/if}
 {#each projects.filter((p) => p.reviewMode === 'sprint') as p (p.id)}<BulkLine project={p.id} name />{/each}
 {#if hub.conflicts.length}
   <div class="sc">
@@ -222,6 +226,8 @@
 
 <style>
   .dim { color: var(--fgd); }
+  .np { all: unset; cursor: pointer; flex: none; padding: 0 28px 8px; font: 12.5px var(--mono); color: var(--y); overflow-wrap: anywhere; }
+  .np:focus-visible { outline: 1px solid var(--y); }
   .pad { padding: 12px 16px; margin: 0; }
   /* Fills the window: no page scroll, every pane scrolls inside itself (same rules as the Project screen). */
   .page { height: 100%; display: flex; flex-direction: column; container-type: size; }
@@ -265,6 +271,7 @@
   .goal { display: block; margin-top: 2px; font-size: 13.5px; color: var(--fg2); overflow-wrap: anywhere; }
   .ck { width: 16px; height: 16px; border: 1.5px solid var(--mu); border-radius: 4px; }
   @container (max-width: 1060px) {
+    .np { padding: 0 16px 6px; }
     .body { gap: 12px; padding: 8px 16px 14px; }
     .body > .pn { grid-column: span 7 !important; }
     .side { grid-column: span 5 !important; }
