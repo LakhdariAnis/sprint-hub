@@ -32,8 +32,15 @@ def env() -> dict[str, str]:
 
 
 PERSONAL = Path.home() / ".claude-personal"
+BACKUP = Path.home() / ".claude-backup"
+CONFIG_DIRS = {"personal": PERSONAL, "backup": BACKUP}  # `claude`: the default ~/.claude
+
+
+def config_dir(account: str) -> Path | None:
+    """The account's own `CLAUDE_CONFIG_DIR`, None for the default login."""
+    return CONFIG_DIRS.get(account)
 
 
 def account_env(account: str) -> dict[str, str]:
     """What a Claude process of this project's account needs on top of its environment."""
-    return {"CLAUDE_CONFIG_DIR": str(PERSONAL)} if account == "personal" else {}
+    return {"CLAUDE_CONFIG_DIR": str(d)} if (d := config_dir(account)) else {}

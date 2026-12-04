@@ -44,8 +44,10 @@ PROJECTS = Path.home() / ".claude" / "projects"  # where Claude keeps its transc
 
 
 def transcript_roots(projects: Path) -> list[Path]:
-    """The default root also holds the personal login's transcripts (`Project.account`)."""
-    return [projects, session.PERSONAL / "projects"] if projects == PROJECTS else [projects]
+    """The default root also holds the other logins' transcripts (`Project.account`)."""
+    if projects != PROJECTS:
+        return [projects]
+    return [projects, *(d / "projects" for d in session.CONFIG_DIRS.values())]
 
 
 # Called for every hubd chat event: (chat_id, event). Event types: text, tool, tool_result,

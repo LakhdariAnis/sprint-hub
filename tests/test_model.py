@@ -100,3 +100,10 @@ def test_project_review_defaults_to_step() -> None:
     assert Project(name="p", model="sonnet", merge=Merge.manual, review="sprint").review == "sprint"
     with pytest.raises(ValidationError):
         Project(name="p", model="sonnet", merge=Merge.manual, review="team")
+
+
+def test_project_backup_account_parses() -> None:
+    meta = frontmatter.loads(
+        "---\nname: p\nmodel: sonnet\nmerge: manual\naccount: backup\n---\n"
+    ).metadata
+    assert Project.model_validate(meta).account == "backup"

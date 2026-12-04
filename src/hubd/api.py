@@ -104,7 +104,9 @@ class ChatChange(BaseModel):
 
 class ProjectChange(BaseModel):
     workspace: int | None = Field(None, ge=2, le=9)  # None: its runs open anywhere
-    account: Literal["claude", "personal"] | None = None  # only the fields sent are changed
+    account: Literal["claude", "personal", "backup"] | None = (
+        None  # only the fields sent are changed
+    )
     archived: bool | None = None
     graph: bool | None = None
     type: Literal["ml", "app", "robotics", "report"] | None = None

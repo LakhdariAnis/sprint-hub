@@ -1,4 +1,5 @@
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -36,3 +37,10 @@ def test_env_without_systemctl(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(subprocess, "run", missing)
     assert "WAYLAND_DISPLAY" not in session.env()
+
+
+def test_backup_account_has_its_own_config_dir() -> None:
+    assert session.account_env("backup") == {
+        "CLAUDE_CONFIG_DIR": str(Path.home() / ".claude-backup")
+    }
+    assert session.account_env("claude") == {}
