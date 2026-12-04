@@ -135,12 +135,15 @@ e2e and the check pass (663a, 663b). Docs go into the graph only when Anis asks 
 Added 2026-11-29 (Anis), ahead of 1.0.0. Anis runs steps in bulk, then checks; plans one or two days ahead, before
 sleep; ping-pongs between two thinking projects while a vibe project runs alone. Design: canvas "Hub Week + Internship".
 No new tool.
-- **Sprint 8, sprint review.** Every step of a sprint goes onto one `sprint/<n>` branch from the project's base; a
+- **Sprint 8, sprint review. Shipped 2026-12-04** (steps 801–814b, no release: 0.6.0 ships after Sprint 10). Cut or moved:
+  approve never pushes (Anis, 2026-11-30): pushing moved to a Push panel, `P` (812–813), a button per project, `push: false` keeps
+  one local; the client report PDF is the browser's Save as PDF (no new tool); the sprint flow is opt-in per project (`review: sprint`).
+  Every step of a sprint goes onto one `sprint/<n>` branch from the project's base; a
   finished step merges into it by itself, so the next step starts from all earlier work. One review per sprint: the
   whole diff (diff view, moved from 1.0.0) with a tab per step, each step's report, checklist and hours; request changes
   on one step reruns only that one. Work projects get a client report (md, PDF on request) Anis edits before approve.
-  Approve sprint merges into base, pushes only where `project.md` says `push: true` and after a confirm, then closes the
-  sprint (701). Bulk run (added 2026-11-30, Anis): queue the next N steps of a sprint; each starts when the last one
+  Approve sprint merges into base locally and closes the
+  sprint (701); it never pushes (see above). Bulk run (added 2026-11-30, Anis): queue the next N steps of a sprint; each starts when the last one
   finished and merged, never asks Anis (it takes the recommended choice and logs it for the review), and the queue stops
   at the first step that does not finish or at a step marked `Bulk: no` (one that needs Anis).
 - **Sprint 9, day flow.** Tomorrow replaces Today: switch on the projects of tomorrow (and the day and night shifts),
