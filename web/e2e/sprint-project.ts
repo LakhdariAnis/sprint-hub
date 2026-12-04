@@ -56,6 +56,11 @@ export async function sprintProject(request: APIRequestContext, name: string, st
     remote: (...args: string[]) => run(bare, args),
     // The step as hubd has it; `request` is the test's own (the beforeAll one is gone by then).
     step: async (request: APIRequestContext, id: string) => (await (await request.get(`/projects/${name}/steps`)).json()).find((s: { step: string }) => s.step === id),
+    // Start a step through the API and wait for its fake run to end, for the steps a spec only needs done.
+    run: async (request: APIRequestContext, id: string) => {
+      expect((await request.post(`/steps/${name}/${id}/start`)).status()).toBe(200)
+      await expect.poll(async () => (await (await request.get(`/projects/${name}/steps`)).json()).find((s: { step: string }) => s.step === id).state, { timeout: 20_000 }).toBe('done')
+    },
     cleanup: async () => {
       for (const dir of [join(vault, 'projects', name), repo, bare]) await rm(dir, { recursive: true, force: true })
     },
