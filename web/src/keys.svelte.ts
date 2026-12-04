@@ -6,7 +6,7 @@ import { focusProject } from './steps'
 // `rail`: the sidebar is collapsed to its icon rail (^B). `shown`: the URL hash of the screen on show (nav.svelte.ts).
 const railKey = 'sprint-hub:rail'
 const saved = (() => { try { return localStorage.getItem(railKey) === '1' } catch { return false } })()
-export const keys = $state({ help: false, errors: false, palette: false, pending: false, rail: saved, shown: null as string | null, notice: null as { text: string; bad: boolean } | null, confirm: null as Ask | null })
+export const keys = $state({ help: false, errors: false, palette: false, push: false, pending: false, rail: saved, shown: null as string | null, notice: null as { text: string; bad: boolean } | null, confirm: null as Ask | null })
 // A yes / no popup (Confirm.svelte): y or Enter runs `run`, n or Esc closes; every other key waits.
 export type Ask = { title: string; text: string; yes: string; run: () => void }
 export const ask = (a: Ask) => (keys.confirm = a)
@@ -33,6 +33,8 @@ export function say(text: string | null, bad = false) {
 export const jump = (project: string) => focusProject(project).then((why) => why && say(why, true))
 
 export const openPalette = () => (keys.palette = true)
+// `P`, from any screen: the night push panel (813).
+export const openPush = () => (keys.push = true)
 // `n`: a screen with its own `n` (the Step screen's fresh chat) wins; elsewhere it opens New chat.
 export const newChat = () => (location.hash = '#/chat')
 
@@ -77,7 +79,7 @@ const openRow = (n: number) => {
   const row = rows()[n]
   if (row) location.hash = hashOf(row)
 }
-const plain: Handlers = { '/': openPalette, '1': go.p, '2': go.t, '3': go.r, '4': go.q, '5': go.s, b: toggleRail, e: () => (current.e ? current.e() : (keys.errors = true)) }
+const plain: Handlers = { '/': openPalette, P: openPush, '1': go.p, '2': go.t, '3': go.r, '4': go.q, '5': go.s, b: toggleRail, e: () => (current.e ? current.e() : (keys.errors = true)) }
 for (const n of [6, 7, 8, 9]) plain[n] = () => openRow(n - 6)
 // A normal Chrome tab keeps Ctrl+1…9 for its own tabs; the `--app` window (bin/sprint-hub-app) has none, so the page gets them.
 const ctrl: Handlers = { '1': go.p, '2': go.t, '3': go.r, '4': go.q, '5': go.s }

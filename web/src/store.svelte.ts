@@ -1,4 +1,5 @@
 import type { Bulk } from './bulk'
+import type { PushRow } from './push'
 import type { Row } from './projects'
 import type { Step } from './steps'
 import type { Eta } from './week'
@@ -45,3 +46,6 @@ export const setExplaining = (project: string, patch: Partial<Explaining>) => (e
 
 // The bulk queue of each `review: sprint` project: GET at connect, then the `bulk` events.
 export const bulks = $state<Record<string, Bulk>>({})
+
+// Projects with commits not pushed yet (GET /push, 812); the Push panel and the Today line read it, the `push` event refreshes it.
+export const pushes = $state({ rows: [] as PushRow[], loaded: false })

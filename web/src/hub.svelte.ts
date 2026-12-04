@@ -3,8 +3,9 @@ import { chats, loadChat, loadSaved, onChat } from './chat.svelte'
 import { windowId } from './presence'
 import { demo } from './demo'
 import { loadProjects, type FileError } from './projects'
+import { loadPushes } from './push'
 import { loadStep, loadSteps, type OpenQuestion, type Step } from './steps'
-import { bulks, etas, explainingOf, key, lists, mark, put, setExplaining, steps } from './store.svelte'
+import { bulks, etas, explainingOf, key, lists, mark, pushes, put, setExplaining, steps } from './store.svelte'
 import { applyTheme, loadTheme } from './theme'
 import { loadEta, loadWeek, type Week } from './week'
 
@@ -80,6 +81,14 @@ async function relist() {
   }
 }
 
+// What is not pushed yet; a failed read keeps the last list.
+export async function loadPush() {
+  try {
+    pushes.rows = await loadPushes()
+    pushes.loaded = true
+  } catch {}
+}
+
 // The queue of every `review: sprint` project: events missed while hubd was away are gone.
 async function loadBulks() {
   try {
@@ -149,7 +158,8 @@ function connect() {
     const { type: _, project, ...b } = JSON.parse(e.data)
     bulks[project] = b
   })
-  events.addEventListener('sprint', () => sprintSeen.n++)
+  events.addEventListener('sprint', () => (sprintSeen.n++, loadPush()))
+  events.addEventListener('push', loadPush)
   for (const type of ['report_started', 'report_done', 'report_failed'])
     events.addEventListener(type, (e) => {
       reportSeen.failed = type === 'report_failed' ? (JSON.parse(e.data).reason ?? 'the report failed') : ''
@@ -161,6 +171,7 @@ function connect() {
     load()
     loadTheme()
     loadBulks()
+    loadPush()
     loadSaved().catch(() => {})
     for (const id of Object.keys(chats)) loadChat(id).catch(() => {})
     const since = mark()
