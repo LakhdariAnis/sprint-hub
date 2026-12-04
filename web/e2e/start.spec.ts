@@ -48,7 +48,7 @@ test('the merge conflict note reads in full at half screen', async ({ page, requ
     await page.setViewportSize({ width: 743, height: 540 })
     await page.goto('/#/steps/notes/995')
     const shown = page.locator('p.note', { hasText: 'merge conflict' })
-    await expect(shown).toHaveText(`sprint/3: ${note}. The next step of the sprint waits: merge it by hand, or request changes.`)
+    await expect(shown).toHaveText(`sprint/3: ${note}. The next step of the sprint waits: merge it by hand, or request changes.Fix by hand in the repo: git switch sprint/3 && git merge step/995-x, resolve the files, git commit. copy`)
     await expect(shown).toBeInViewport({ ratio: 1 })
     expect(await shown.evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight)).toBe(true)
     expect(await page.locator('main').evaluate((m) => m.scrollHeight <= m.clientHeight && m.scrollWidth <= m.clientWidth)).toBe(true)
