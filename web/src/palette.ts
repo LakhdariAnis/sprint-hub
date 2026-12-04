@@ -13,6 +13,8 @@ export type Item = {
   hay: [string, number][]
   // Step order: project/id.
   at: string
+  // Runs instead of going to `go` (an action that opens a panel).
+  run?: () => void
 }
 
 const enc = encodeURIComponent

@@ -46,6 +46,7 @@
     ['g', 'New chat of a project with the code graph on: show / hide the graph beside the chat (the sidebar folds meanwhile; ← → on the handle between them resize). `g` + letter is off there'],
     [']  [  j k', 'Diff view: next / previous file; Enter jumps to the file under the cursor (or click it in the list)'],
     ['z', 'Diff view: fold / unfold the file under the cursor; a file over 400 lines starts folded'],
+    ['P', 'Push panel, from any screen: every project with commits not pushed; j k move, Enter or → shows the commits, p pushes the row, a pushes all, y or Enter confirms, Esc cancels. Also in the palette'],
     ['?', 'show / hide this help'],
   ]
 </script>

@@ -19,6 +19,7 @@
   import Confirm from './Confirm.svelte'
   import Help from './Help.svelte'
   import Palette from './Palette.svelte'
+  import Push from './Push.svelte'
   import Sidebar from './Sidebar.svelte'
   import StatusLine from './StatusLine.svelte'
   import TopBar from './TopBar.svelte'
@@ -30,6 +31,7 @@
   <Help />
   <Confirm />
   <Errors />
+  {#if keys.push}<Push cancel={() => (keys.push = false)} />{/if}
   <Palette />
   <Sidebar />
   <div class="mn">
