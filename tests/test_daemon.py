@@ -119,3 +119,17 @@ def test_invalid_ticks(vault: Path, hub: Hub) -> None:
         assert step_file.read_bytes() == before
 
     asyncio.run(main())
+
+
+def test_a_run_whose_login_was_out_goes_back_to_todo(hub: Hub, notifier: Recorder) -> None:
+    async def main() -> None:
+        hub.runner.logged_out.add("3f2a…c91")  # 102 is `doing` in the fixture, in this session
+        step = await hub.run_ended("3f2a…c91", "102")
+        assert step.state == State.todo
+        assert step.runs[-1].minutes == 0
+
+    asyncio.run(main())
+    assert notifier.sent[-1] == (
+        "Not logged in",
+        "demo 102: claude claude not logged in: run `claude`, /login, then s again",
+    )

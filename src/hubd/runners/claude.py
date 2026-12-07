@@ -151,6 +151,22 @@ class ClaudeCodeRunner:
         else:
             await self._spawn(argv, cwd, self.env(step, account))
 
+    def login_failed(self, session_id: str, projects: Path | None = None) -> bool:
+        from hubd.runners.chat import PROJECTS, transcript_roots  # chat imports this module
+
+        # The session file is not documented (ROADMAP rule 4): anything odd reads as False.
+        projects = projects or PROJECTS
+        for path in (
+            p for r in transcript_roots(projects) for p in r.glob(f"*/{session_id}.jsonl")
+        ):
+            try:
+                lines = path.read_text(errors="replace").splitlines()
+                said = [m for line in lines if (m := json.loads(line)).get("type") == "assistant"]
+            except (OSError, ValueError, AttributeError):
+                return False
+            return bool(said) and all(m.get("error") == "authentication_failed" for m in said)
+        return False
+
     async def focus(self, workspace: int) -> None:
         if shutil.which("hyprctl") is None:
             raise Unavailable("hyprctl not on PATH of hubd: workspaces need Hyprland")

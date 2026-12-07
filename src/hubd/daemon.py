@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from watchfiles import awatch
 
-from hubd import bulk, close, focus, importer, init, night, review, weeks
+from hubd import bulk, close, focus, importer, init, night, review, session, weeks
 from hubd.close import Closed
 from hubd.context import Context, build, graph_block
 from hubd.explainer import FILE as EXPLAINER_FILE
@@ -1130,6 +1130,8 @@ class Hub:
                 raise InvalidTransition(f"step {step_id}: {session_id} is not the latest run")
             if entry.step.state != State.doing:
                 return entry.step  # a late hook: `f` already ended this run
+            if self.runner.login_failed(session_id):
+                return self._login_failed(entry)
             if not self._in_bulk(entry):
                 new = await self._end_run(entry)
                 self.notifier.notify(
@@ -1185,10 +1187,34 @@ class Hub:
             runs = entry.step.runs
             # A session already gone ended at some unknown time: no end, the run counts 0.
             ended_now = bool(runs) and self.runner.running(runs[-1].session)
+            if (
+                entry.step.state == State.doing
+                and runs
+                and self.runner.login_failed(runs[-1].session)
+            ):
+                return self._login_failed(entry)
             if entry.step.state != State.doing or not self._in_bulk(entry):
                 return await self._end_run(entry, ended_now)
             new, why = await self._bulk_end(entry, ended_now)
         await self._bulk_after(project, step_id, why)
+        return new
+
+    def _login_failed(self, entry: StepEntry) -> Step:
+        """Its login was out, so nothing ran: back to `todo`, `s` runs it again in a new chat."""
+        new = transition(entry.step, Event.login_failed, Actor.daemon)
+        if new.runs[-1].minutes is None:  # the run line stays: runs are only appended
+            new.runs = [*new.runs[:-1], new.runs[-1].model_copy(update={"minutes": 0})]
+        save_step(entry.path, new)
+        entry.step = new
+        self.emit({"type": "step", **self.step_json(entry)})
+        account = self.index.projects[entry.project].account
+        where = f"{entry.project} {entry.step.step}"
+        login = f"CLAUDE_CONFIG_DIR={d} claude" if (d := session.config_dir(account)) else "claude"
+        why = f"claude {account} not logged in: run `{login}`, /login, then s again"
+        if self._in_bulk(entry):
+            self._bulk_stop(entry.project, entry.step.step, why)
+        else:
+            self.notifier.notify("Not logged in", f"{where}: {why}")
         return new
 
     async def _end_run(self, entry: StepEntry, ended_now: bool = True) -> Step:

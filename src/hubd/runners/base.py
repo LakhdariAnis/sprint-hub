@@ -35,6 +35,10 @@ class AgentRunner(Protocol):
         """Is this session alive right now? Asked when hubd starts."""
         ...
 
+    def login_failed(self, session_id: str) -> bool:
+        """Did this session only get "not logged in" answers? Asked when its run ends."""
+        ...
+
     async def focus(self, workspace: int) -> None:
         """Switch the desktop to this Hyprland workspace; raises `Unavailable` with the reason."""
         ...

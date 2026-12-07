@@ -139,6 +139,8 @@ todo ──start──▶ doing ──run ends──▶ done ──approve──
 - `reopen` (daemon): the step's terminal was closed, so the run ended; the last run's chat opens again
   (`claude --resume <session>`) and the step goes back to `doing` with a new run line, same session.
   A `doing` step whose run is gone (hubd found no session) reopens too and stays `doing`.
+- `login_failed` (daemon): the run ended and its chat holds only "not logged in" answers, so nothing
+  ran. The step goes back to `todo` (its run line stays, 0 min); `s` starts a new chat.
 
 ### Vault layout
 ```
