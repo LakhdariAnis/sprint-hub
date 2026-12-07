@@ -8,12 +8,13 @@ const railKey = 'sprint-hub:rail'
 const saved = (() => { try { return localStorage.getItem(railKey) === '1' } catch { return false } })()
 export const keys = $state({ help: false, errors: false, palette: false, push: false, pending: false, rail: saved, shown: null as string | null, notice: null as { text: string; bad: boolean } | null, confirm: null as Ask | null })
 // A yes / no popup (Confirm.svelte): y or Enter runs `run`, n or Esc closes; every other key waits.
-export type Ask = { title: string; text: string; yes: string; run: () => void }
+// With `choices`: one button each, 1 to 9 runs `run` with that choice instead of y.
+export type Ask = { title: string; text: string; yes: string; run: (choice?: string) => void; choices?: string[] }
 export const ask = (a: Ask) => (keys.confirm = a)
-export function answer(yes: boolean) {
+export function answer(yes: boolean, choice?: string) {
   const a = keys.confirm
   keys.confirm = null
-  if (yes) a?.run()
+  if (yes) a?.run(choice)
 }
 
 export function toggleRail() {
@@ -96,7 +97,9 @@ addEventListener('keydown', (e) => {
   // The palette's box has its own keys.
   if (keys.palette) return
   if (keys.confirm) {
-    if (e.key === 'y' || e.key === 'Enter') answer(true)
+    const choices = keys.confirm.choices
+    if (choices) { if (choices[Number(e.key) - 1]) answer(true, choices[Number(e.key) - 1]) }
+    else if (e.key === 'y' || e.key === 'Enter') answer(true)
     else if (e.key === 'n' || e.key === 'Escape') answer(false)
     return e.preventDefault()
   }

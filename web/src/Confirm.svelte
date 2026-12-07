@@ -9,7 +9,8 @@
       <h2>{keys.confirm.title}</h2>
       <p>{keys.confirm.text}</p>
       <div class="bt">
-        <button class="yes" type="button" onclick={() => answer(true)}>{keys.confirm.yes} <span class="kb">y</span></button>
+        {#each keys.confirm.choices ?? [] as c, i (c)}<button class:yes={c === keys.confirm.yes} type="button" onclick={() => answer(true, c)}>{c} <span class="kb">{i + 1}</span></button>{/each}
+        {#if !keys.confirm.choices}<button class="yes" type="button" onclick={() => answer(true)}>{keys.confirm.yes} <span class="kb">y</span></button>{/if}
         <button class="no" type="button" onclick={() => answer(false)}>Cancel <span class="kb">n</span></button>
       </div>
     </div>

@@ -155,7 +155,7 @@ export async function setWorkspace(project: string, workspace: number | null): P
   }
 }
 
-// `A`: cycle the project's Claude login (`ACCOUNTS`); the reason when hubd refuses.
+// `A`: pick the project's Claude login (`ACCOUNTS`); the reason when hubd refuses.
 export const ACCOUNTS = ['claude', 'personal', 'backup']
 export const setAccount = (project: string, account: string) => patchProject(project, { account })
 export const setArchived = (project: string, archived: boolean) => patchProject(project, { archived })

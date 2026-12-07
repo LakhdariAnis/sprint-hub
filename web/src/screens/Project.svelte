@@ -118,10 +118,13 @@
     const why = await setWorkspace(project, n)
     say(why ?? (n ? `Runs of ${project} open on workspace ${n}` : `Runs of ${project} open anywhere`), !!why)
   }
-  async function toggleAccount() {
-    const next = ACCOUNTS[(ACCOUNTS.indexOf(accountOf(project)) + 1) % ACCOUNTS.length]
-    const why = await setAccount(project, next)
-    say(why ?? `Runs and chats of ${project} use ${next === 'claude' ? 'claude' : `claude-${next}`}`, !!why)
+  // `yes` marks the account in use; Esc keeps it.
+  function toggleAccount() {
+    ask({ title: 'Claude account', text: `Runs and chats of ${project} use:`, yes: accountOf(project), choices: ACCOUNTS, run: async (next) => {
+      if (!next || next === accountOf(project)) return
+      const why = await setAccount(project, next)
+      say(why ?? `Runs and chats of ${project} use ${next === 'claude' ? 'claude' : `claude-${next}`}`, !!why)
+    } })
   }
   // The list changes at once; hubd's answer only undoes it on a refusal.
   async function toggleArchived() {

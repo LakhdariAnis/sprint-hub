@@ -17,7 +17,7 @@
     ['h  l  ← →', 'Project: focus the Sprints / Steps column; Enter on a step opens it'],
     ['s', 'start the step (Step screen)'],
     ['w', 'jump to the Hyprland workspace of this project (Project, Step); `W` on Project sets it (2 to 9, empty = none), its number shows as a chip'],
-    ['A', 'switch the Claude login of this project (Project): claude or claude-personal, for its runs and chats'],
+    ['A', 'pick the Claude login of this project (Project): claude, personal or backup, for its runs and chats'],
     ['G', 'code graph on / off for this project (Project): a popup asks; on builds it now and after each run and approve'],
     ['s  e  g', 'Project tabs: Steps, Explainer, Graph (the graph while it is on)'],
     ['R', 'Refresh the explainer (Project, Explainer tab): a popup shows the cost and asks; the page keeps its text until the new one is written'],
