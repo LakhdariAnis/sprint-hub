@@ -13,7 +13,6 @@ ALLOWED = {
     (State.done, Event.approve, Actor.me): State.approved,
     (State.done, Event.request_changes, Actor.me): State.changes,
     (State.done, Event.reopen, Actor.daemon): State.doing,
-    (State.doing, Event.login_failed, Actor.daemon): State.todo,
     (State.doing, Event.reset, Actor.me): State.todo,
     (State.done, Event.reset, Actor.me): State.todo,
     (State.changes, Event.reset, Actor.me): State.todo,

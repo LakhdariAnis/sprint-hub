@@ -197,13 +197,13 @@ def test_focus_refused_is_unavailable(hypr: Hypr) -> None:
         asyncio.run(ClaudeCodeRunner(["foot"], URL).focus(3))
 
 
-def test_login_failed_reads_the_session_file(tmp_path: Path) -> None:
+def test_api_error_reads_the_last_answer(tmp_path: Path) -> None:
     runner = ClaudeCodeRunner(["true"], "http://hub")
     folder = tmp_path / "-repo"
     folder.mkdir()
     out = '{"type": "assistant", "error": "authentication_failed"}\n'
     (folder / "s1.jsonl").write_text('{"type": "user"}\n' + out)
     (folder / "s2.jsonl").write_text(out + '{"type": "assistant", "message": {}}\n')
-    assert runner.login_failed("s1", tmp_path)
-    assert not runner.login_failed("s2", tmp_path)  # it answered after a /login
-    assert not runner.login_failed("none", tmp_path)
+    assert runner.api_error("s1", tmp_path) == "authentication_failed"
+    assert runner.api_error("s2", tmp_path) is None  # it answered after a /login
+    assert runner.api_error("none", tmp_path) is None

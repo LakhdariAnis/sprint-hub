@@ -165,9 +165,6 @@ Taken from `uv run hubd --demo` (built-in data, fake runner).
 > **TODO(Anis): step 614 added `reopen` (daemon, `done` to `doing`).** Say in your words why a closed terminal may
 > bring a `done` step back to `doing` without your review, and why only the daemon may do it.
 >
-> **TODO(Anis): `login_failed` (daemon, `doing` to `todo`).** A run whose Claude login was out ends with
-> nothing done. Say in your words why it goes back to `todo` and not to `done`.
->
 > **TODO(Anis): `reset` (me, `doing`/`done`/`changes` to `todo`, `R` on the Step screen).** Say when you
 > reset a step instead of requesting changes, and why the daemon never does it.
 

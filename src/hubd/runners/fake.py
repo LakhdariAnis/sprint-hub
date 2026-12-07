@@ -22,7 +22,7 @@ class FakeRunner:
         self.focused: list[int] = []  # workspaces asked for; the fake never calls `hyprctl`
         self.ended: set[str] = set()  # sessions whose fake run ended: their chat can reopen
         self.bulk: dict[str, str] = {}  # session -> the bulk rules it got (803)
-        self.logged_out: set[str] = set()  # sessions whose login was out
+        self.errors: dict[str, str] = {}  # session -> the API error its last answer was
 
     def refusal(
         self, step_id: str, cwd: Path, fresh: bool, running: str | None, account: str = "claude"
@@ -36,8 +36,8 @@ class FakeRunner:
         # The demo's `doing` steps show a run in progress; a fake run that ended is gone.
         return session_id not in self.ended
 
-    def login_failed(self, session_id: str) -> bool:
-        return session_id in self.logged_out
+    def api_error(self, session_id: str) -> str | None:
+        return self.errors.get(session_id)
 
     async def focus(self, workspace: int) -> None:
         self.focused.append(workspace)

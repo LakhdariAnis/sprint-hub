@@ -13,7 +13,6 @@ class Event(StrEnum):
     tick = "tick"  # a `by: me` step: a task was ticked or unticked
     all_ticked = "all_ticked"
     reopen = "reopen"  # the run's chat opens again after its terminal closed
-    login_failed = "login_failed"  # the run's Claude login was out: nothing ran
     reset = "reset"  # Anis sends a stuck step back to `todo`, `s` starts a new chat
 
 
@@ -30,7 +29,6 @@ TABLE: dict[tuple[State, Event], tuple[State, frozenset[Actor]]] = {
     (State.done, Event.approve): (State.approved, frozenset({Actor.me})),
     (State.done, Event.request_changes): (State.changes, frozenset({Actor.me})),
     (State.done, Event.reopen): (State.doing, frozenset({Actor.daemon})),
-    (State.doing, Event.login_failed): (State.todo, frozenset({Actor.daemon})),
     (State.doing, Event.reset): (State.todo, frozenset({Actor.me})),
     (State.done, Event.reset): (State.todo, frozenset({Actor.me})),
     (State.changes, Event.reset): (State.todo, frozenset({Actor.me})),

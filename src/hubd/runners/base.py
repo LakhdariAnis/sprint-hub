@@ -35,8 +35,8 @@ class AgentRunner(Protocol):
         """Is this session alive right now? Asked when hubd starts."""
         ...
 
-    def login_failed(self, session_id: str) -> bool:
-        """Did this session only get "not logged in" answers? Asked when its run ends."""
+    def api_error(self, session_id: str) -> str | None:
+        """The API error of Claude's last answer in this session (`rate_limit`…), else None."""
         ...
 
     async def focus(self, workspace: int) -> None:

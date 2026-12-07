@@ -139,8 +139,8 @@ todo ──start──▶ doing ──run ends──▶ done ──approve──
 - `reopen` (daemon): the step's terminal was closed, so the run ended; the last run's chat opens again
   (`claude --resume <session>`) and the step goes back to `doing` with a new run line, same session.
   A `doing` step whose run is gone (hubd found no session) reopens too and stays `doing`.
-- `login_failed` (daemon): the run ended and its chat holds only "not logged in" answers, so nothing
-  ran. The step goes back to `todo` (its run line stays, 0 min); `s` starts a new chat.
+- A run whose last answer is an API error (login out, usage limit) does not move: the step stays
+  `doing` with its run gone, a popup says why. `o` reopens the chat once it can go on, `R` resets it.
 - `reset` (me, `R` on the Step screen): a stuck `doing`, `done` or `changes` step goes back to `todo`.
   Refused while its chat is open. Run lines, branch and commits stay; `s` starts a new chat.
 

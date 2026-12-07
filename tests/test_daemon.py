@@ -121,17 +121,21 @@ def test_invalid_ticks(vault: Path, hub: Hub) -> None:
     asyncio.run(main())
 
 
-def test_a_run_whose_login_was_out_goes_back_to_todo(hub: Hub, notifier: Recorder) -> None:
+def test_a_run_cut_off_by_an_api_error_stays_doing(hub: Hub, notifier: Recorder) -> None:
     async def main() -> None:
-        hub.runner.logged_out.add("3f2a…c91")  # 102 is `doing` in the fixture, in this session
+        hub.runner.errors["3f2a…c91"] = "rate_limit"  # 102 is `doing` in the fixture
         step = await hub.run_ended("3f2a…c91", "102")
-        assert step.state == State.todo
-        assert step.runs[-1].minutes == 0
+        assert step.state == State.doing
+        assert step.runs[-1].minutes is not None
+        assert hub.entry("demo", "102").run_gone  # so o reopens it
+        hub.runner.ended.add("3f2a…c91")
+        assert (await hub.reopen("demo", "102")).state == State.doing
 
     asyncio.run(main())
-    assert notifier.sent[-1] == (
-        "Not logged in",
-        "demo 102: claude claude not logged in: run `claude`, /login, then s again",
+    assert notifier.sent[0] == (
+        "Run cut off",
+        "demo 102: claude claude hit its usage limit: wait, or A picks another login; "
+        "then o reopens the chat, or R resets the step",
     )
 
 
@@ -151,14 +155,3 @@ def test_reset_sends_a_stuck_step_back_to_todo(vault: Path, hub: Hub) -> None:
 
     asyncio.run(main())
     assert _load_step(step_file).state == State.todo
-
-
-def test_reopen_of_a_chat_that_never_ran_says_reset(hub: Hub) -> None:
-    async def main() -> None:
-        last = hub.entry("demo", "103").step.runs[-1].session
-        hub.runner.ended.add(last)
-        hub.runner.logged_out.add(last)
-        with pytest.raises(InvalidTransition, match="R resets it"):
-            await hub.reopen("demo", "103")
-
-    asyncio.run(main())
