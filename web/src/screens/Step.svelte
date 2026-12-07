@@ -7,7 +7,7 @@
   import { chatAbout } from '../chat.svelte'
   import { ask, jump, newChat, say, useKeys } from '../keys.svelte'
   import { nav } from '../nav.svelte'
-  import { ago, finishStep, goal, reopenStep, resetStep, startedOn, startStep, tickTask } from '../steps'
+  import { ago, finishStep, goal, markDone, reopenStep, resetStep, startedOn, startStep, tickTask } from '../steps'
   import { router } from '../route.svelte'
   import { key, put, remoteControlOf, steps, workspaceOf } from '../store.svelte'
 
@@ -64,6 +64,16 @@
         .finally(() => (busy = false))
     } })
   }
+  const canMark = $derived(!manual && (s?.state === 'todo' || s?.state === 'changes'))
+  const mark = () => {
+    if (!canMark || busy) return
+    ask({ title: `Mark ${id} done?`, text: `For work done outside the hub: ${id} goes to review${s?.sprint_branch ? `, its branch merges into ${s.sprint_branch}` : ''}. No run is added.`, yes: 'Mark done', run: () => {
+      busy = true
+      markDone(project, id)
+        .then((d) => (put(project, d), say(`${id} is done: review it`)), (e: Error) => say(e.message, true))
+        .finally(() => (busy = false))
+    } })
+  }
   const back = () => (location.hash = `#/projects/${encodeURIComponent(project)}`)
 
   // The cursor starts on the current task: the one doing, else the first todo.
@@ -102,7 +112,7 @@
   // First paragraph under `## Goal`, else the first paragraph of the spec.
   const lead = $derived((goal(s?.spec) || s?.spec || '').split(/\n\s*\n/)[0].replace(/^#+\s.*\n?/, '').trim())
 
-  useKeys({ j: () => walk(1), k: () => walk(-1), x: () => manual && s?.tasks.length && tick(sel), p: () => (focus = 'p'), c: () => chatAbout(project, id), t: () => (focus = 't'), s: () => canStart && !busy && start(), n: () => (canFresh ? !busy && start(true) : newChat()), f: finishKey, o: reopen, R: reset, w: () => jump(project), y: () => confirming && finishKey(), Escape: () => (confirming ? (confirming = false) : back()) })
+  useKeys({ j: () => walk(1), k: () => walk(-1), x: () => manual && s?.tasks.length && tick(sel), p: () => (focus = 'p'), c: () => chatAbout(project, id), t: () => (focus = 't'), s: () => canStart && !busy && start(), n: () => (canFresh ? !busy && start(true) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), y: () => confirming && finishKey(), Escape: () => (confirming ? (confirming = false) : back()) })
 
   // Ticked tasks show the clock time, the current one its minutes so far (re-read every 30 s).
   let now = $state(Date.now())
@@ -152,6 +162,9 @@
     {/if}
     {#if canReopen}
       <button class="btn" type="button" disabled={busy} onclick={reopen}><span class="t">Reopen chat</span> <span class="kb">o</span></button>
+    {/if}
+    {#if canMark}
+      <button class="btn" type="button" disabled={busy} onclick={mark}><span class="t">Mark done</span> <span class="kb">D</span></button>
     {/if}
     {#if canReset}
       <button class="btn" type="button" disabled={busy} onclick={reset}><span class="t">Reset</span> <span class="kb">R</span></button>

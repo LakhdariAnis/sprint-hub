@@ -61,6 +61,8 @@ export const finishStep = (project: string, id: string) => post(project, id, 'fi
 export const reopenStep = (project: string, id: string) => post(project, id, 'reopen')
 // `R`: a stuck step back to todo; its run lines, branch and commits stay.
 export const resetStep = (project: string, id: string) => post(project, id, 'reset')
+// `D`: a step done outside hubd goes to review (merged into its sprint, as a run end).
+export const markDone = (project: string, id: string) => post(project, id, 'done')
 // `commit`: what the base branch is on after the merge; null when there was nothing to merge.
 export const approveStep = (project: string, id: string, own_hours: number | null) => post(project, id, 'approve', { own_hours }) as Promise<Step & { commit: string | null }>
 export const tickTask = (project: string, id: string, n: number) => post(project, id, `tasks/${n}/tick`)
