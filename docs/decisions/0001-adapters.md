@@ -31,7 +31,9 @@ can run the demo or the tests without Claude or Omarchy installed.
   The notifier (`Notifier`, step 112) and the theme source are not built yet, so options 2 and 3 differ only in code not written yet.
 
 ## Decision
-TODO(Anis)
+<!-- TODO(Anis)
+-->
 
 ## Why
-TODO(Anis)
+<!-- TODO(Anis)
+-->
