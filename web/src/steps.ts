@@ -59,6 +59,8 @@ export const startStep = (project: string, id: string, fresh = false) => post(pr
 export const finishStep = (project: string, id: string) => post(project, id, 'finish')
 // The last run's chat again (`claude --resume`), after its terminal closed.
 export const reopenStep = (project: string, id: string) => post(project, id, 'reopen')
+// `R`: a stuck step back to todo; its run lines, branch and commits stay.
+export const resetStep = (project: string, id: string) => post(project, id, 'reset')
 // `commit`: what the base branch is on after the merge; null when there was nothing to merge.
 export const approveStep = (project: string, id: string, own_hours: number | null) => post(project, id, 'approve', { own_hours }) as Promise<Step & { commit: string | null }>
 export const tickTask = (project: string, id: string, n: number) => post(project, id, `tasks/${n}/tick`)
