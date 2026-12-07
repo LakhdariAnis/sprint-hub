@@ -69,9 +69,6 @@
           <p class="cmd"><code>uv run hubd import</code> <Copy text="uv run hubd import" label="command" /></p>
         </div>
       {/if}
-      {#each hub.errors as e}
-        <div class="warn">⚠ <span class="mono">{e.path}{e.line ? `:${e.line}` : ''}</span> {e.message}</div>
-      {/each}
     </section>
   </div>
 {/if}
@@ -103,7 +100,6 @@
   .num { font: 13px var(--mono); text-align: center; }
   .s-doing, .s-done { color: var(--x); }
   .z { color: var(--fgm); }
-  .warn { padding: 10px 16px; color: var(--y); background: color-mix(in srgb, var(--y) 10%, var(--dk)); border-bottom: 1px solid var(--sel); }
   @container (max-width: 1060px) {
     .grid { grid-template-columns: 28px minmax(0, 1fr) 180px 60px 60px 60px; }
     .where { display: none; }
