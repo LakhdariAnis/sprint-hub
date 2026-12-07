@@ -167,6 +167,9 @@ Taken from `uv run hubd --demo` (built-in data, fake runner).
 >
 > **TODO(Anis): `reset` (me, `doing`/`done`/`changes` to `todo`, `R` on the Step screen).** Say when you
 > reset a step instead of requesting changes, and why the daemon never does it.
+>
+> **TODO(Anis): `mark_done` (me, `todo`/`changes` to `done`, `D` on the Step screen).** Say why work done
+> outside hubd still goes through review.
 
 ## Tests and CI
 

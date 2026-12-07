@@ -16,6 +16,8 @@ ALLOWED = {
     (State.doing, Event.reset, Actor.me): State.todo,
     (State.done, Event.reset, Actor.me): State.todo,
     (State.changes, Event.reset, Actor.me): State.todo,
+    (State.todo, Event.mark_done, Actor.me): State.done,
+    (State.changes, Event.mark_done, Actor.me): State.done,
     (State.todo, Event.tick, Actor.me): State.doing,
     (State.changes, Event.tick, Actor.me): State.doing,
     (State.done, Event.tick, Actor.me): State.doing,

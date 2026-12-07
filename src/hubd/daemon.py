@@ -1073,6 +1073,27 @@ class Hub:
             self.rebuild(project)
             return new
 
+    async def mark_done(self, project: str, step_id: str) -> Step:
+        """`D`: a step done outside hubd goes to review, merged into its sprint like a run end."""
+        async with self.lock:
+            entry = self.entry(project, step_id)
+            if entry.step.by == "me":
+                raise InvalidTransition(f"step {step_id}: manual step, tick its tasks")
+            new = transition(entry.step, Event.mark_done, Actor.me)
+            if not new.branch and entry.spec:
+                new.branch = f"step/{entry.spec.stem}"  # the name `s` would have given it
+            old, entry.step = entry.step, new
+            if sprint := self.sprint_branch(entry):
+                new.sprint_commit, new.sprint_note = await self._into_sprint(entry, sprint)
+            try:
+                save_step(entry.path, new)
+            except BaseException:
+                entry.step = old
+                raise
+            self.emit({"type": "step", **self.step_json(entry)})
+            self.rebuild(project)
+            return new
+
     async def tick(self, project: str, step_id: str, n: int) -> StepEntry:
         """Toggle task `n` of a `by: me` step; first tick -> doing, all done -> done."""
         async with self.lock:

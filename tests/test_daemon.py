@@ -155,3 +155,19 @@ def test_reset_sends_a_stuck_step_back_to_todo(vault: Path, hub: Hub) -> None:
 
     asyncio.run(main())
     assert _load_step(step_file).state == State.todo
+
+
+def test_mark_done_sends_outside_work_to_review(vault: Path, hub: Hub) -> None:
+    step_file = vault / "projects" / "demo" / "steps" / "104.md"
+
+    async def main() -> None:
+        step = await hub.mark_done("demo", "104")  # 104 is in `changes`
+        assert step.state == State.done
+        assert step.runs == hub.entry("demo", "104").step.runs  # no run line added
+        with pytest.raises(InvalidTransition, match="no 'mark_done' from 'done'"):
+            await hub.mark_done("demo", "104")
+        with pytest.raises(InvalidTransition, match="manual step"):
+            await hub.mark_done("demo", "101")
+
+    asyncio.run(main())
+    assert _load_step(step_file).state == State.done

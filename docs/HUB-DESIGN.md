@@ -143,6 +143,8 @@ todo ──start──▶ doing ──run ends──▶ done ──approve──
   `doing` with its run gone, a popup says why. `o` reopens the chat once it can go on, `R` resets it.
 - `reset` (me, `R` on the Step screen): a stuck `doing`, `done` or `changes` step goes back to `todo`.
   Refused while its chat is open. Run lines, branch and commits stay; `s` starts a new chat.
+- `mark_done` (me, `D` on the Step screen): a `todo` or `changes` step done outside hubd goes to
+  `done`, merged into its sprint as a run end would. No run line is added.
 
 ### Vault layout
 ```

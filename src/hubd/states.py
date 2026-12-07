@@ -14,6 +14,7 @@ class Event(StrEnum):
     all_ticked = "all_ticked"
     reopen = "reopen"  # the run's chat opens again after its terminal closed
     reset = "reset"  # Anis sends a stuck step back to `todo`, `s` starts a new chat
+    mark_done = "mark_done"  # Anis did the step outside hubd: to review
 
 
 class Actor(StrEnum):
@@ -32,6 +33,8 @@ TABLE: dict[tuple[State, Event], tuple[State, frozenset[Actor]]] = {
     (State.doing, Event.reset): (State.todo, frozenset({Actor.me})),
     (State.done, Event.reset): (State.todo, frozenset({Actor.me})),
     (State.changes, Event.reset): (State.todo, frozenset({Actor.me})),
+    (State.todo, Event.mark_done): (State.done, frozenset({Actor.me})),
+    (State.changes, Event.mark_done): (State.done, frozenset({Actor.me})),
     # `by: me` steps: hubd never runs them, I tick their tasks.
     (State.todo, Event.tick): (State.doing, frozenset({Actor.me})),
     (State.changes, Event.tick): (State.doing, frozenset({Actor.me})),
