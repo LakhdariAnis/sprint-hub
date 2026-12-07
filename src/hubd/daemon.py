@@ -1019,6 +1019,10 @@ class Hub:
             last = entry.step.runs[-1]
             if self.runner.running(last.session):
                 raise InvalidTransition(f"step {step_id}: the chat is still open")
+            if self.runner.login_failed(last.session):
+                raise InvalidTransition(
+                    f"step {step_id}: its chat never ran (not logged in), R resets it"
+                )
             gone = entry.step.state == State.doing and entry.run_gone
             new = (
                 entry.step.model_copy()
@@ -1052,6 +1056,25 @@ class Hub:
                 entry.step, entry.run_gone = old, gone
                 raise
             self.emit({"type": "step", **self.step_json(entry)})
+            return new
+
+    async def reset(self, project: str, step_id: str) -> Step:
+        """`R`: a stuck step back to `todo`. Run lines, branch and commits stay; `s` starts anew."""
+        async with self.lock:
+            entry = self.entry(project, step_id)
+            if entry.step.by == "me":
+                raise InvalidTransition(f"step {step_id}: manual step, tick its tasks")
+            new = transition(entry.step, Event.reset, Actor.me)
+            if new.runs and self.runner.running(new.runs[-1].session):
+                raise InvalidTransition(f"step {step_id}: its chat is still open, exit it first")
+            if new.runs and new.runs[-1].minutes is None:  # the run line stays, ended now
+                last = new.runs[-1]
+                minutes = max((datetime.now() - last.started) // timedelta(minutes=1), 0)
+                new.runs = [*new.runs[:-1], last.model_copy(update={"minutes": minutes})]
+            save_step(entry.path, new)
+            entry.step, entry.run_gone = new, False
+            self.emit({"type": "step", **self.step_json(entry)})
+            self.rebuild(project)
             return new
 
     async def tick(self, project: str, step_id: str, n: int) -> StepEntry:

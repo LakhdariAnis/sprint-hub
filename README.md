@@ -167,6 +167,9 @@ Taken from `uv run hubd --demo` (built-in data, fake runner).
 >
 > **TODO(Anis): `login_failed` (daemon, `doing` to `todo`).** A run whose Claude login was out ends with
 > nothing done. Say in your words why it goes back to `todo` and not to `done`.
+>
+> **TODO(Anis): `reset` (me, `doing`/`done`/`changes` to `todo`, `R` on the Step screen).** Say when you
+> reset a step instead of requesting changes, and why the daemon never does it.
 
 ## Tests and CI
 

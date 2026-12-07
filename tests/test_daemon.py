@@ -133,3 +133,32 @@ def test_a_run_whose_login_was_out_goes_back_to_todo(hub: Hub, notifier: Recorde
         "Not logged in",
         "demo 102: claude claude not logged in: run `claude`, /login, then s again",
     )
+
+
+def test_reset_sends_a_stuck_step_back_to_todo(vault: Path, hub: Hub) -> None:
+    step_file = vault / "projects" / "demo" / "steps" / "103.md"
+
+    async def main() -> None:
+        hub.runner.ended.add("7b1e…a04")  # 103's terminal is closed
+        before = len(hub.entry("demo", "103").step.runs)
+        step = await hub.reset("demo", "103")  # 103 is `done` in the fixture
+        assert step.state == State.todo
+        assert len(step.runs) == before  # the run lines stay
+        with pytest.raises(InvalidTransition, match="no 'reset' from 'todo'"):
+            await hub.reset("demo", "103")
+        with pytest.raises(InvalidTransition, match="still open"):
+            await hub.reset("demo", "102")
+
+    asyncio.run(main())
+    assert _load_step(step_file).state == State.todo
+
+
+def test_reopen_of_a_chat_that_never_ran_says_reset(hub: Hub) -> None:
+    async def main() -> None:
+        last = hub.entry("demo", "103").step.runs[-1].session
+        hub.runner.ended.add(last)
+        hub.runner.logged_out.add(last)
+        with pytest.raises(InvalidTransition, match="R resets it"):
+            await hub.reopen("demo", "103")
+
+    asyncio.run(main())

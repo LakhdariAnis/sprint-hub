@@ -141,6 +141,8 @@ todo ──start──▶ doing ──run ends──▶ done ──approve──
   A `doing` step whose run is gone (hubd found no session) reopens too and stays `doing`.
 - `login_failed` (daemon): the run ended and its chat holds only "not logged in" answers, so nothing
   ran. The step goes back to `todo` (its run line stays, 0 min); `s` starts a new chat.
+- `reset` (me, `R` on the Step screen): a stuck `doing`, `done` or `changes` step goes back to `todo`.
+  Refused while its chat is open. Run lines, branch and commits stay; `s` starts a new chat.
 
 ### Vault layout
 ```
