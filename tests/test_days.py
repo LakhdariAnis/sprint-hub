@@ -1,7 +1,12 @@
 from datetime import date
 from pathlib import Path
 
-from hubd.model import DayPlan
+import pytest
+from pydantic import ValidationError
+
+from hubd import days
+from hubd.model import DayPlan, DayProject
+from hubd.states import InvalidTransition
 from hubd.vault import load_day, load_vault, save_day
 
 DAY = date(2026, 12, 15)
@@ -51,3 +56,86 @@ def test_a_broken_day_file_is_listed(vault: Path) -> None:
         ("2026-12-16.md", None),
     ]
     assert "mode" in errors[0].message
+
+
+def lane(goal: str, mode: str = "with-me", project: str = "demo") -> DayProject:
+    return DayProject(project=project, mode=mode, goal=goal)
+
+
+def test_lane_steps_run_from_the_first_open_step_to_the_goal(vault: Path) -> None:
+    index = load_vault(vault)  # sprint 1: 101 todo, 102 doing, 103 done, 104 changes, 105 approved
+    assert [e.step.step for e in days.lane_steps(index, lane("102"))] == ["101", "102"]
+    assert [e.step.step for e in days.lane_steps(index, lane("104"))] == ["101", "102", "104"]
+
+
+def test_a_goal_outside_the_sprint_or_project_is_refused(vault: Path) -> None:
+    (vault / "projects/demo/steps/201.md").write_text(
+        "---\nstep: 201\ntitle: Next\nstate: todo\n---\n"
+    )
+    index = load_vault(vault)
+    cases = {
+        "201": "demo 201 is in sprint 2, not the current sprint 1",
+        "103": "demo 103 is done: a goal is todo, changes, doing or done today",
+        "105": "demo 105 is approved",
+        "999": "demo has no step 999",
+    }
+    for goal, why in cases.items():
+        with pytest.raises(InvalidTransition, match=why):
+            days.check(index, plan(projects=[lane(goal)]), DAY)
+    with pytest.raises(InvalidTransition, match="no project nope"):
+        days.check(index, plan(projects=[lane("101", project="nope")]), DAY)
+    days.check(index, plan(projects=[lane("104")]), DAY)
+
+
+def test_a_step_done_today_may_be_the_goal(vault: Path) -> None:
+    index = load_vault(vault)  # 103's run: 2026-10-15 22:10, 42 min: it ended the 15th
+    days.check(index, plan(projects=[lane("103")]), date(2026, 10, 15))
+    with pytest.raises(InvalidTransition):
+        days.check(index, plan(projects=[lane("103")]), date(2026, 10, 16))
+
+
+def test_a_bad_mode_is_refused() -> None:
+    with pytest.raises(ValidationError, match="mode"):
+        plan(projects=[{"project": "demo", "mode": "vibe", "goal": "101"}])
+    with pytest.raises(ValidationError, match="twice"):
+        plan(projects=[lane("101"), lane("102")])
+    with pytest.raises(ValidationError, match="own time"):
+        plan(own_time={"demo": 4})
+
+
+def test_minutes_use_the_median_of_recorded_runs(vault: Path) -> None:
+    index = load_vault(vault)  # runs: 42, 20 and 15 min (102's has no end yet)
+    [view] = days.view(index, plan(projects=[lane("104")]))["projects"]
+    assert view["minutes"] == 3 * 20
+    assert view["steps"][0] == {"step": "101", "title": "Set up the repo"}
+    index.steps = [e for e in index.steps if e.step.step in ("101", "102")]  # no run ended
+    assert days.view(index, plan(projects=[lane("104")]))["projects"][0]["minutes"] == 2 * 13
+
+
+def test_a_third_with_me_project_warns(vault: Path) -> None:
+    index = load_vault(vault)
+    two = [lane("101"), lane("101", project="b")]
+    assert days.view(index, plan(projects=two))["warn"] is None
+    three = days.view(index, plan(projects=[*two, lane("101", project="c")]))
+    assert three["warn"] == "3 projects with me: more than 2"
+    alone = days.view(index, plan(projects=[*two, lane("101", "alone", "c")]))
+    assert alone["warn"] is None
+
+
+def test_candidates_carry_the_last_mode_and_goal(vault: Path) -> None:
+    index = load_vault(vault)
+    index.days = {
+        date(2026, 12, 13): plan(date=date(2026, 12, 13), projects=[lane("101", "alone")]),
+        date(2026, 12, 14): plan(date=date(2026, 12, 14), projects=[]),
+        date(2026, 12, 16): plan(date=date(2026, 12, 16), projects=[lane("104")]),
+    }
+    [demo] = [c for c in days.candidates(index, DAY) if c["project"] == "demo"]
+    assert (demo["project"], demo["sprint"], demo["mode"], demo["goal"]) == (
+        "demo",
+        1,
+        "alone",
+        "101",
+    )
+    assert [s["step"] for s in demo["steps"]] == ["101", "102", "104"]
+    index.days = {}
+    assert {c["mode"] for c in days.candidates(index, DAY)} == {None}
