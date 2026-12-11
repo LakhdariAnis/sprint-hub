@@ -131,3 +131,72 @@ def test_start_refused_on_another_date_or_a_day_off(vault: Path, repo: Path, sta
         r = client.post(f"/days/{DAY}/start")
         assert (r.status_code, r.json()["detail"]) == (409, "2026-12-15 is a day off")
     assert hub.runner.started == []
+
+
+def at(hub: Hub, day: int, hour: int, minute: int = 0) -> None:
+    hub.now = lambda: datetime(2026, 12, day, hour, minute)
+
+
+def test_outside_the_shifts_nothing_starts_until_one_opens(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    hub = new_hub(vault, state, hour=8)
+    plan(hub, shifts={"day": "10-19"})
+    answer = asyncio.run(hub.start_day(DAY))
+    assert (answer["next_shift"], answer["wait"]) == (
+        "2026-12-15T10:00",
+        "the next shift opens at 10:00",
+    )
+    assert hub.runner.started == []
+    assert hub.notifier.sent == [
+        ("Day started", "Day started: 2 lanes; the next shift opens at 10:00")
+    ]
+    assert {p: lane["state"] for p, lane in lanes(hub).items()} == {
+        "demo": "waiting",
+        "side": "waiting",
+    }
+    asyncio.run(hub.check_bulk())  # still 08:00
+    assert hub.runner.started == []
+    at(hub, 15, 10)
+    asyncio.run(hub.check_bulk())
+    assert hub.bulk_status("demo")["running"] == "201"
+    assert hub.entry("side", "401").step.state == "doing"
+    at(hub, 15, 19)  # a run already going is never stopped; the next one waits
+    checklist(repo, "201")
+    asyncio.run(hub.run_stopped(run(hub, "201"), "201"))
+    assert hub.bulk_status("demo") | {"stopped": None} == {
+        "queue": ["202", "203"],
+        "running": None,
+        "sprint": 2,
+        "stopped": None,
+    }
+    asyncio.run(hub.check_bulk())
+    assert hub.entry("demo", "202").step.state == "todo"
+
+
+def test_a_night_shift_runs_past_midnight(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state, hour=20)
+    plan(hub, shifts={"night": "22-01"})
+    assert asyncio.run(hub.start_day(DAY))["wait"] == "the next shift opens at 22:00"
+    at(hub, 15, 22)
+    asyncio.run(hub.check_bulk())
+    assert hub.bulk_status("demo")["running"] == "201"
+    at(hub, 16, 0, 30)  # the next date, still the night shift of the 15th
+    checklist(repo, "201")
+    asyncio.run(hub.run_stopped(run(hub, "201"), "201"))
+    assert hub.bulk_status("demo")["running"] == "202"
+    at(hub, 16, 1)
+    checklist(repo, "202")
+    asyncio.run(hub.run_stopped(run(hub, "202"), "202"))
+    asyncio.run(hub.check_bulk())
+    assert hub.bulk_status("demo")["queue"] == ["203"]
+    assert hub.bulk_status("demo")["running"] is None
+
+
+def test_all_shifts_past_says_none_is_left(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state, hour=20)
+    plan(hub, shifts={"day": "8-10"})
+    with TestClient(create_app(hub)) as client:
+        body = client.post(f"/days/{DAY}/start").json()
+    assert (body["next_shift"], body["wait"]) == (None, "no shift left today")
+    assert hub.runner.started == []

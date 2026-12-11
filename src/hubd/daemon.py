@@ -597,14 +597,28 @@ class Hub:
             self._day_changed()
         for p in started:
             await self._lane_go(p)
+        out = self.day_status() | {"started": started}
+        now = self.now()
+        if not days.in_shift(plan, now):
+            at = days.next_shift(plan, now)
+            out["next_shift"] = at.isoformat(timespec="minutes") if at else None
+            out["wait"] = f"the next shift opens at {at:%H:%M}" if at else "no shift left today"
         if started:
             n = len(started)
-            self.notifier.notify("Day started", f"Day started: {n} lane{'s' * (n > 1)}")
-        return self.day_status() | {"started": started}
+            wait = f"; {out['wait']}" if "wait" in out else ""
+            self.notifier.notify("Day started", f"Day started: {n} lane{'s' * (n > 1)}{wait}")
+        return out
+
+    def _shift_open(self, day: str | None) -> bool:
+        """Now in a shift of `day`; always for a bulk run that is not a day's lane."""
+        plan = self.index.days.get(date.fromisoformat(day)) if day else None
+        return plan is None or days.in_shift(plan, self.now())
 
     async def _lane_go(self, project: str) -> None:
         """Start the lane's next step: from the bulk queue, or the with-me one due."""
         lane = self.day_run["lanes"][project]
+        if lane["stopped"] or not self._shift_open(self.day_run["date"]):
+            return  # it waits for the next shift
         if lane["mode"] == "alone":
             q = self.bulks[project]
             if q["queue"] and not q.get("running") and not q.get("retry_at"):
@@ -1080,6 +1094,10 @@ class Hub:
                 f"Bulk done: {q['done']} steps of {project}, review sprint {q['sprint']}{left}",
             )
             return
+        if not self._shift_open(q.get("day")):
+            q["running"] = None  # the lane waits: `check_bulk` starts it when a shift opens
+            self._bulk_changed(project)
+            return
         step_id = q["queue"].pop(0)
         q["running"], q["started"] = step_id, datetime.now().isoformat(timespec="seconds")
         self._bulk_changed(project)
@@ -1090,7 +1108,7 @@ class Hub:
 
     async def check_bulk(self, now: datetime | None = None) -> None:
         """A bulk run going for over `CAP_HOURS` ends and stops its queue; its window stays."""
-        now = now or datetime.now()
+        now = now or self.now()
         cap = timedelta(hours=bulk.CAP_HOURS)
         for project, q in list(self.bulks.items()):
             if (at := q.get("retry_at")) and now >= datetime.fromisoformat(at):
@@ -1104,6 +1122,8 @@ class Hub:
                     if (entry := self.entry(project, step_id)).step.state == State.doing:
                         await self._end_run(entry)
             self._bulk_stop(project, step_id, f"over {bulk.CAP_HOURS} h")
+        for project in list(self.day_run.get("lanes", {})):
+            await self._lane_go(project)  # a lane that waited for its shift
 
     async def bulk_loop(self, stop: asyncio.Event) -> None:
         """Check the bulk cap every minute, until `stop`."""
