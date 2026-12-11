@@ -163,6 +163,15 @@ def test_save_adds_and_removes_fields(tmp_path: Path) -> None:
     assert _load_step(path).needs == ["100", "99"]
 
 
+def test_save_checked_round_trips(tmp_path: Path) -> None:
+    path = _copy_step(tmp_path, "101")
+    step = _load_step(path)
+    step.checked = datetime(2026, 12, 11, 10, 5, 7)
+    save_step(path, step)
+    assert "checked: 2026-12-11T10:05:07\n" in path.read_text()
+    assert _load_step(path).checked == step.checked
+
+
 def test_save_review_keeps_trailing_comment(tmp_path: Path) -> None:
     path = _copy_step(tmp_path, "104")
     before = path.read_text().splitlines()

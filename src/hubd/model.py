@@ -132,6 +132,8 @@ class Step(BaseModel):
     ] = []
     # Why that merge did not happen: `merge conflict in <files>`, `nothing to merge`, ...
     sprint_note: str | None = None
+    # A `done` step Anis looked at (903): its with-me lane goes on. Not approve; any move clears it.
+    checked: datetime | None = None
 
 
 class Deadline(BaseModel):
