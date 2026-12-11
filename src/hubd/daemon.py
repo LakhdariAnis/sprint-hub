@@ -896,6 +896,7 @@ class Hub:
         """Empty the bulk queue; the step running goes on. None running: forget the stop."""
         if q := self.bulks.get(project):
             q["queue"] = []
+            q.pop("retry_at", None)
             if not q.get("running"):
                 q.pop("stopped", None)
             self._bulk_changed(project)
@@ -907,9 +908,11 @@ class Hub:
         if not q["queue"]:
             q["running"] = None
             self._bulk_changed(project)
+            skipped = q.get("skipped")
+            left = f", skipped {', '.join(skipped)} (cut off twice)" if skipped else ""
             self.notifier.notify(
                 "Bulk done",
-                f"Bulk done: {q['done']} steps of {project}, review sprint {q['sprint']}",
+                f"Bulk done: {q['done']} steps of {project}, review sprint {q['sprint']}{left}",
             )
             return
         step_id = q["queue"].pop(0)
@@ -925,6 +928,9 @@ class Hub:
         now = now or datetime.now()
         cap = timedelta(hours=bulk.CAP_HOURS)
         for project, q in list(self.bulks.items()):
+            if (at := q.get("retry_at")) and now >= datetime.fromisoformat(at):
+                del q["retry_at"]
+                await self._bulk_next(project)
             step_id = q.get("running")
             if not step_id or now - datetime.fromisoformat(q["started"]) < cap:
                 continue
@@ -947,6 +953,25 @@ class Hub:
         q.update(queue=[], running=None, stopped={"step": step_id, "reason": reason})
         self._bulk_changed(project)
         self.notifier.notify(f"Bulk stopped: {project}", f"Bulk stopped at {step_id}: {reason}")
+
+    def _bulk_skip(self, entry: StepEntry, why: str) -> None:
+        """A bulk run cut off by an API error: the step goes back to todo and last in the queue,
+        once; cut off again it stays as it is. The queue goes on after `RETRY_MINUTES`."""
+        q, step_id = self.bulks[entry.project], entry.step.step
+        tries = q.setdefault("tries", {})
+        tries[step_id] = tries.get(step_id, 0) + 1
+        if tries[step_id] == 1:
+            new = transition(entry.step, Event.reset, Actor.me)
+            save_step(entry.path, new)
+            entry.step, entry.run_gone = new, False
+            q["queue"].append(step_id)
+            self.rebuild(entry.project)
+        else:
+            q.setdefault("skipped", []).append(step_id)
+        wait = timedelta(minutes=bulk.RETRY_MINUTES)
+        q.update(running=None, retry_at=(datetime.now() + wait).isoformat(timespec="seconds"))
+        self._bulk_changed(entry.project)
+        self.notifier.notify(f"Bulk: {step_id} cut off", f"{entry.project} {step_id}: {why}")
 
     def _bulk_changed(self, project: str) -> None:
         bulk.save(self.bulk_path, self.bulks)
@@ -1253,7 +1278,10 @@ class Hub:
         }.get(error, f"Claude answered {error}")
         why += "; then o reopens the chat, or R resets the step"
         if self._in_bulk(entry):
-            self._bulk_stop(entry.project, entry.step.step, why)
+            if error in bulk.STOP_ERRORS:
+                self._bulk_stop(entry.project, entry.step.step, why)
+            else:
+                self._bulk_skip(entry, why)
         else:
             self.notifier.notify("Run cut off", f"{where}: {why}")
         return new

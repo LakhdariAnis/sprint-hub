@@ -10,6 +10,8 @@ from hubd.model import TaskState
 from hubd.vault import _write_atomic, live_file, parse_tasks
 
 CAP_HOURS = 4  # a bulk run still going after this stops the queue
+RETRY_MINUTES = 5  # a run cut off by an API error (connection…): wait, go on, retry it last
+STOP_ERRORS = {"authentication_failed", "rate_limit"}  # every later step would fail too
 
 # Appended to a bulk run's system prompt (`--append-system-prompt`); `{step}` is its id,
 # `{repo}` the step's repo: absolute, since a run that works in a second repo lost them (705).

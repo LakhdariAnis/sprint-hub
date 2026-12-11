@@ -317,3 +317,38 @@ def test_bulk_can_pick_a_later_sprint(vault: Path, repo: Path, state: Path) -> N
     with pytest.raises(InvalidTransition, match="sprint 7 has no todo step"):
         asyncio.run(hub.bulk("demo", 3, 7))
     assert asyncio.run(hub.bulk("demo", 3, 3))["queued"] == ["301"]
+
+
+def test_connection_error_retries_the_step_last(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 2))
+    hub.runner.errors[hub.entry("demo", "201").step.runs[-1].session] = "unknown"
+    asyncio.run(hub.run_ended(hub.entry("demo", "201").step.runs[-1].session, "201"))
+    status = hub.bulk_status("demo")
+    assert status["queue"] == ["202", "201"] and status["running"] is None
+    assert hub.entry("demo", "201").step.state == "todo"
+    asyncio.run(hub.check_bulk(datetime.now() + timedelta(minutes=6)))
+    assert hub.bulk_status("demo")["running"] == "202"
+    assert hub.bulk_status("demo")["stopped"] is None
+
+
+def test_second_cut_off_skips_the_step(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 1))
+    for _ in range(2):
+        session = hub.entry("demo", "201").step.runs[-1].session
+        hub.runner.errors[session] = "unknown"
+        asyncio.run(hub.run_ended(session, "201"))
+        asyncio.run(hub.check_bulk(datetime.now() + timedelta(minutes=6)))
+    assert hub.bulk_status("demo")["running"] is None
+    assert hub.notifier.sent[-1][0] == "Bulk done"
+    assert "skipped 201" in hub.notifier.sent[-1][1]
+
+
+def test_login_or_usage_error_still_stops(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 2))
+    session = hub.entry("demo", "201").step.runs[-1].session
+    hub.runner.errors[session] = "rate_limit"
+    asyncio.run(hub.run_ended(session, "201"))
+    assert hub.bulk_status("demo")["stopped"]["step"] == "201"
