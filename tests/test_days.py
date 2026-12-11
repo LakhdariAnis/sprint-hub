@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from hubd import days
-from hubd.model import DayPlan, DayProject
+from hubd.model import DayPlan, DayProject, State
 from hubd.states import InvalidTransition
 from hubd.vault import load_day, load_vault, save_day
 
@@ -139,3 +139,13 @@ def test_candidates_carry_the_last_mode_and_goal(vault: Path) -> None:
     assert [s["step"] for s in demo["steps"]] == ["101", "102", "104"]
     index.days = {}
     assert {c["mode"] for c in days.candidates(index, DAY)} == {None}
+
+
+def test_a_sprint_all_done_is_not_the_current_one(vault: Path) -> None:
+    index = load_vault(vault)
+    for e in index.steps:
+        if e.project == "demo" and e.step.state in days.OPEN:
+            e.step.state = State.done
+    index.steps[0].step.sprint = 2  # 101: still todo, in the next sprint
+    index.steps[0].step.state = State.todo
+    assert days.current_sprint(index, "demo") == 2

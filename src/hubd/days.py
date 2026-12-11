@@ -20,11 +20,13 @@ def project_steps(index: Index, project: str) -> list[StepEntry]:
 
 
 def current_sprint(index: Index, project: str) -> int | None:
-    """The lowest sprint with a step not approved yet; None when every step is."""
-    left = [
-        e.step.sprint
-        for e in index.steps
-        if e.project == project and e.step.sprint and e.step.state != State.approved
+    """The lowest sprint with an open step; none open: the lowest not approved yet, or None.
+
+    A sprint all done waits for its review: the work of the day is in the next one.
+    """
+    mine = [e.step for e in index.steps if e.project == project and e.step.sprint]
+    left = [s.sprint for s in mine if s.state in OPEN] or [
+        s.sprint for s in mine if s.state != State.approved
     ]
     return min(left, default=None)
 
@@ -51,12 +53,14 @@ def check(index: Index, plan: DayPlan, today: date) -> None:
         )
         if entry is None:
             raise InvalidTransition(f"{lane.project} has no step {lane.goal}")
+        if done_on(entry.step, today):
+            continue
         if entry.step.sprint != sprint:
             raise InvalidTransition(
                 f"{lane.project} {lane.goal} is in sprint {entry.step.sprint}, "
                 f"not the current sprint {sprint}"
             )
-        if entry.step.state not in OPEN and not done_on(entry.step, today):
+        if entry.step.state not in OPEN:
             raise InvalidTransition(
                 f"{lane.project} {lane.goal} is {entry.step.state}: a goal is todo, changes, "
                 "doing or done today"
