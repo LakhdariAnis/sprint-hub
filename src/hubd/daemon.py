@@ -71,6 +71,7 @@ from hubd.weeks import Sprint, parse_sprints
 log = logging.getLogger(__name__)
 
 COMMANDS = Path(".claude/commands")
+END = ("at goal", "stopped", "needs you")  # a day lane in one of these starts nothing more
 WAIT_GAP = 30.0  # seconds between two "waits for you" popups of one session and kind
 
 
@@ -592,22 +593,43 @@ class Hub:
                         "day": day.isoformat(),
                         "needs": ended,
                     }
-                    self._bulk_changed(p)
                 started.append(p)
+            out: dict = {"started": started}
+            now = self.now()
+            if not days.in_shift(plan, now):
+                at = days.next_shift(plan, now)
+                out["next_shift"] = at.isoformat(timespec="minutes") if at else None
+                out["wait"] = f"the next shift opens at {at:%H:%M}" if at else "no shift left today"
+            if started:
+                n = len(started)
+                wait = f"; {out['wait']}" if "wait" in out else ""
+                self.notifier.notify("Day started", f"Day started: {n} lane{'s' * (n > 1)}{wait}")
+                self.day_run.pop("done", None)
+            for p in started:  # after "Day started": a lane done at once may end the day
+                if p in self.bulks and self.bulks[p].get("day") == day.isoformat():
+                    self._bulk_changed(p)
             self._day_changed()
         for p in started:
             await self._lane_go(p)
-        out = self.day_status() | {"started": started}
-        now = self.now()
-        if not days.in_shift(plan, now):
-            at = days.next_shift(plan, now)
-            out["next_shift"] = at.isoformat(timespec="minutes") if at else None
-            out["wait"] = f"the next shift opens at {at:%H:%M}" if at else "no shift left today"
-        if started:
-            n = len(started)
-            wait = f"; {out['wait']}" if "wait" in out else ""
-            self.notifier.notify("Day started", f"Day started: {n} lane{'s' * (n > 1)}{wait}")
-        return out
+        return self.day_status() | out
+
+    async def stop_day(self, day: date) -> dict:
+        """Empty every lane's queue; the steps running go on. Lanes at their goal or waiting for
+        Anis stay so; the others are stopped."""
+        async with self.lock:
+            if self.day_run.get("date") != day.isoformat():
+                raise InvalidTransition(f"{day} was not started")
+            stop = {p for p in self.day_run["lanes"] if self.lane_state(p)["state"] not in END}
+            for p, lane in self.day_run["lanes"].items():
+                lane["next"] = None
+                if p in stop:
+                    lane["stopped"] = "the day was stopped"
+                if (q := self.bulks.get(p)) and q.get("day") == day.isoformat():
+                    q["queue"] = []
+                    q.pop("retry_at", None)
+                    self._bulk_changed(p)
+            self._day_changed()
+        return self.day_status()
 
     def _shift_open(self, day: str | None) -> bool:
         """Now in a shift of `day`; always for a bulk run that is not a day's lane."""
@@ -673,9 +695,21 @@ class Hub:
         return {"date": day, "lanes": lanes}
 
     def _day_changed(self) -> None:
+        self._day_check()
         bulk.save(self.day_path, self.day_run)
         if day := self.day_run.get("date"):
             self.emit({"type": "day", "date": day})
+
+    def _day_check(self) -> None:
+        """Every lane at its goal, stopped or waiting for Anis: tell Anis, once a day."""
+        lanes = self.day_status()["lanes"]
+        if self.day_run.get("done") or not lanes or any(x["state"] not in END for x in lanes):
+            return
+        self.day_run["done"] = True
+        bulk.save(self.day_path, self.day_run)
+        n = {s: sum(x["state"] == s for x in lanes) for s in END}
+        said = ", ".join(f"{v} {s}" for s, v in n.items() if v)
+        self.notifier.notify("Day done", f"Day done: {said}")
 
     def eta(self, project: str, today: date | None = None) -> dict:
         if project not in self.index.projects:
@@ -1099,7 +1133,7 @@ class Hub:
             self._bulk_changed(project)
             return
         step_id = q["queue"].pop(0)
-        q["running"], q["started"] = step_id, datetime.now().isoformat(timespec="seconds")
+        q["running"], q["started"] = step_id, self.now().isoformat(timespec="seconds")
         self._bulk_changed(project)
         try:
             await self.start(project, step_id, in_bulk=True)
@@ -1161,6 +1195,8 @@ class Hub:
     def _bulk_changed(self, project: str) -> None:
         bulk.save(self.bulk_path, self.bulks)
         self.emit({"type": "bulk", "project": project, **self.bulk_status(project)})
+        if self.bulks[project].get("day"):
+            self._day_check()
 
     def _unmerged(self, entry: StepEntry, repo: Path, sprint: str) -> StepEntry | None:
         """A `done` step of the same sprint with commits `sprint` lacks (a conflict, say)."""
@@ -1483,6 +1519,8 @@ class Hub:
         entry.step = new
         self.emit({"type": "step", **self.step_json(entry)})
         self.rebuild(entry.project)
+        if entry.project in self.day_run.get("lanes", {}):
+            self._day_check()  # a with-me lane's goal is done
         return new
 
     async def _into_sprint(self, entry: StepEntry, sprint: str) -> tuple[list[str], str | None]:

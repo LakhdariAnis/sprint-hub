@@ -200,3 +200,44 @@ def test_all_shifts_past_says_none_is_left(vault: Path, repo: Path, state: Path)
         body = client.post(f"/days/{DAY}/start").json()
     assert (body["next_shift"], body["wait"]) == (None, "no shift left today")
     assert hub.runner.started == []
+
+
+def test_stop_empties_every_queue_and_ends_the_day(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state, hour=8)
+    plan(hub)
+    asyncio.run(hub.start_day(DAY))
+    at(hub, 15, 10)
+    asyncio.run(hub.check_bulk())
+    with TestClient(create_app(hub)) as client:
+        assert client.post("/days/2026-12-16/stop").status_code == 409
+        body = client.post(f"/days/{DAY}/stop").json()
+    assert {x["project"]: x["state"] for x in body["lanes"]} == {
+        "demo": "stopped",
+        "side": "stopped",
+    }
+    assert hub.bulk_status("demo")["queue"] == [] and hub.bulk_status("demo")["running"] == "201"
+    assert hub.entry("side", "401").step.state == "doing"  # running steps go on
+    assert hub.notifier.sent[-1] == ("Day done", "Day done: 2 stopped")
+    checklist(repo, "201")
+    asyncio.run(hub.run_stopped(run(hub, "201"), "201"))
+    asyncio.run(hub.check_bulk())
+    assert hub.entry("demo", "202").step.state == "todo"
+    assert [t for t, _ in hub.notifier.sent].count("Day done") == 1
+    asyncio.run(hub.start_day(DAY))  # a stopped lane starts again
+    assert hub.bulk_status("demo")["running"] == "202"
+
+
+def test_day_done_once_every_lane_is_at_its_goal(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state)
+    plan(hub, goal="201")
+    asyncio.run(hub.start_day(DAY))
+    checklist(repo, "201")
+    asyncio.run(hub.run_stopped(run(hub, "201"), "201"))
+    assert lanes(hub)["demo"]["state"] == "at goal"
+    assert hub.notifier.sent[-1][0] != "Day done"  # side still runs
+    for step_id in ("401", "402"):  # 903 starts 402 on "checked"; here by hand
+        if step_id == "402":
+            asyncio.run(hub.start("side", "402"))
+        asyncio.run(hub.finish("side", step_id))
+    assert lanes(hub)["side"]["state"] == "at goal"
+    assert hub.notifier.sent[-1] == ("Day done", "Day done: 2 at goal")
