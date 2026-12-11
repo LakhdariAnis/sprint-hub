@@ -34,6 +34,7 @@ from hubd.vault import (
     _write_atomic,
     clear_verdict,
     live_file,
+    load_day,
     load_deadlines,
     load_vault,
     parse_questions,
@@ -370,6 +371,8 @@ class Hub:
                     self.verdicts.append(new)
             elif len(parts) == 3 and parts[0] == "projects" and parts[2] == "project.md":
                 self._reload_all()
+            elif len(parts) == 2 and parts[0] == "days":
+                self._reload_day(path)
             elif parts == ("deadlines.md",):
                 deadlines, errors = load_deadlines(path)
                 kept = [e for e in self.index.errors if e.path != path]
@@ -455,6 +458,20 @@ class Hub:
             created = True
         if created:
             self._reload_all()
+
+    def _reload_day(self, path: Path) -> None:
+        """A day file written outside hubd (Obsidian, Syncthing): `day` when its plan changed."""
+        try:
+            old = self.index.days.pop(date.fromisoformat(path.stem), None)
+        except ValueError:  # not a date: load_day lists it as a broken file
+            old = None
+        was = [e for e in self.index.errors if e.path == path]
+        self.index.errors = [e for e in self.index.errors if e.path != path]
+        plan = _guard(self.index, path, load_day) if path.is_file() else None
+        if plan:
+            self.index.days[plan.date] = plan
+        if plan != old or was != [e for e in self.index.errors if e.path == path]:
+            self.emit({"type": "day", "date": path.stem})
 
     def _readme_project(self, path: Path) -> str | None:
         """The project whose repo has `path` as its `sprint/README.md`."""
