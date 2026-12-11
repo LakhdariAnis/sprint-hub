@@ -20,7 +20,18 @@ from hubd.explainer import FILE as EXPLAINER_FILE
 from hubd.explainer import refresh_weakspots, weakspots
 from hubd.graph import Built, FakeGraph, GraphSource
 from hubd.importer import git
-from hubd.model import DayPlan, Deadline, Project, Review, Run, State, Step, TaskState, one_line
+from hubd.model import (
+    DayPlan,
+    DayProject,
+    Deadline,
+    Project,
+    Review,
+    Run,
+    State,
+    Step,
+    TaskState,
+    one_line,
+)
 from hubd.notify import Click, Notifier
 from hubd.runners.base import AgentRunner, RunEnded
 from hubd.states import Actor, Event, InvalidTransition, transition
@@ -131,6 +142,9 @@ class Hub:
         self.again: set[str] = set()  # projects asked for while their build ran
         self.bulk_path = state
         self.bulks = bulk.load(state)  # project -> its bulk queue (803), kept across restarts
+        self.now = datetime.now  # tests move it: the day's shifts (902)
+        self.day_path = state.with_name("day.json") if state else None
+        self.day_run = bulk.load(self.day_path)  # the day started: its date and lanes (902)
         for project, settings in self.index.projects.items():
             if settings.graph and (g := self.graph.load(project)):
                 self.graphs[project] = {"state": "built", "nodes": len(g.nodes), "at": g.built_at}
@@ -533,6 +547,122 @@ class Hub:
     def day_candidates(self, day: date) -> list[dict]:
         return days.candidates(self.index, day)
 
+    async def start_day(self, day: date) -> dict:
+        """Start today's lanes: an alone lane's bulk queue holds its steps up to the goal, a
+        with-me lane's first step starts as a normal run. A lane already going is left alone."""
+        async with self.lock:
+            if day != self.now().date():
+                raise InvalidTransition(f"{day} is not today: only today's plan starts")
+            plan = self.index.days.get(day)
+            if plan is None or not plan.projects:
+                raise InvalidTransition(f"{day} has no lane: plan it on Tomorrow first")
+            if not plan.shifts:
+                raise InvalidTransition(f"{day} is a day off")
+            if self.day_run.get("date") != day.isoformat():
+                self.day_run = {"date": day.isoformat(), "lanes": {}}
+            lanes, started = self.day_run["lanes"], []
+            for lane in plan.projects:
+                p = lane.project
+                if p in lanes and self.lane_state(p)["state"] != "stopped":
+                    continue  # going, waiting, at its goal or waiting for Anis
+                if (q := self.bulks.get(p)) and (q.get("running") or q.get("queue")):
+                    continue  # a bulk run of the project goes on
+                lanes[p] = {"mode": lane.mode, "goal": lane.goal, "next": None, "stopped": None}
+                steps = [
+                    e for e in days.lane_steps(self.index, lane) if e.step.state != State.doing
+                ]
+                if lane.mode == "with-me":
+                    lanes[p]["next"] = steps[0].step.step if steps else None
+                elif self.index.projects[p].review != "sprint":
+                    lanes[p]["stopped"] = "alone needs review: sprint"
+                    continue
+                else:
+                    # A rerun resumes its chat without the bulk rules: it waits for Anis.
+                    if fix := next((e for e in steps if e.step.state == State.changes), None):
+                        steps = steps[: steps.index(fix)]
+                    queued, ended = _bulk_list(steps)
+                    if fix and ended is None:
+                        ended = {"step": fix.step.step, "reason": "changes: rerun it with Anis"}
+                    if queued:
+                        await asyncio.to_thread(bulk.prepare, self._run_repo(p))
+                    self.bulks[p] = {
+                        "sprint": days.current_sprint(self.index, p),
+                        "queue": queued,
+                        "done": 0,
+                        "day": day.isoformat(),
+                        "needs": ended,
+                    }
+                    self._bulk_changed(p)
+                started.append(p)
+            self._day_changed()
+        for p in started:
+            await self._lane_go(p)
+        if started:
+            n = len(started)
+            self.notifier.notify("Day started", f"Day started: {n} lane{'s' * (n > 1)}")
+        return self.day_status() | {"started": started}
+
+    async def _lane_go(self, project: str) -> None:
+        """Start the lane's next step: from the bulk queue, or the with-me one due."""
+        lane = self.day_run["lanes"][project]
+        if lane["mode"] == "alone":
+            q = self.bulks[project]
+            if q["queue"] and not q.get("running") and not q.get("retry_at"):
+                await self._bulk_next(project)
+            return
+        if not (step_id := lane["next"]):
+            return
+        lane["next"] = None
+        try:
+            await self.start(project, step_id)
+        except (InvalidTransition, NotFound) as exc:
+            lane["stopped"] = f"{step_id}: {getattr(exc, 'reason', str(exc))}"
+        self._day_changed()
+
+    def lane_state(self, project: str) -> dict:
+        """`not started`, `waiting` (its next step), `running`, `to check`, `needs you`,
+        `stopped` (with the reason) or `at goal`."""
+        lane = self.day_run.get("lanes", {}).get(project)
+        if lane is None:
+            return {"state": "not started"}
+        if lane["stopped"]:
+            return {"state": "stopped", "reason": lane["stopped"]}
+        if lane["mode"] == "alone":
+            q = self.bulks.get(project, {})
+            if stopped := q.get("stopped"):
+                return {"state": "stopped", **stopped}
+            if q.get("running"):
+                return {"state": "running", "step": q["running"], "queue": q["queue"]}
+            if q.get("queue"):
+                return {"state": "waiting", "step": q["queue"][0], "queue": q["queue"]}
+            if needs := q.get("needs"):
+                return {"state": "needs you", **needs}
+            return {"state": "at goal"}
+        if lane["next"]:
+            return {"state": "waiting", "step": lane["next"]}
+        goal = DayProject(project=project, mode="with-me", goal=lane["goal"])
+        if not (steps := days.lane_steps(self.index, goal)):
+            return {"state": "at goal"}
+        if steps[0].step.state == State.doing:
+            return {"state": "running", "step": steps[0].step.step}
+        return {"state": "to check"}
+
+    def day_status(self) -> dict:
+        """The started day: each lane of its plan, A, B, C…, with its state."""
+        day = self.day_run.get("date")
+        plan = self.index.days.get(date.fromisoformat(day)) if day else None
+        lanes = [
+            {"lane": chr(ord("A") + i), "project": p.project, "mode": p.mode, "goal": p.goal}
+            | self.lane_state(p.project)
+            for i, p in enumerate(plan.projects if plan else [])
+        ]
+        return {"date": day, "lanes": lanes}
+
+    def _day_changed(self) -> None:
+        bulk.save(self.day_path, self.day_run)
+        if day := self.day_run.get("date"):
+            self.emit({"type": "day", "date": day})
+
     def eta(self, project: str, today: date | None = None) -> dict:
         if project not in self.index.projects:
             raise NotFound(f"no project {project}")
@@ -914,17 +1044,8 @@ class Hub:
                 sprint = min(e.step.sprint for e in todo if e.step.sprint)
             elif not any(e.step.sprint == sprint for e in todo):
                 raise InvalidTransition(f"{project}: sprint {sprint} has no todo step")
-            queued: list[str] = []
-            ended = None
             todo.sort(key=lambda e: bulk.id_order(e.step.step))
-            for e in (e for e in todo if e.step.sprint == sprint):
-                if len(queued) == count:
-                    break
-                why = "by: me, Anis ticks it" if e.step.by == "me" else bulk.bulk_no(spec_text(e))
-                if why:
-                    ended = {"step": e.step.step, "reason": why}
-                    break
-                queued.append(e.step.step)
+            queued, ended = _bulk_list([e for e in todo if e.step.sprint == sprint][:count])
             if queued:
                 await asyncio.to_thread(bulk.prepare, repo)
                 self.bulks[project] = {"sprint": sprint, "queue": list(queued), "done": 0}
@@ -950,6 +1071,8 @@ class Hub:
         if not q["queue"]:
             q["running"] = None
             self._bulk_changed(project)
+            if q.get("day"):
+                return  # a lane at its goal: the day tells Anis once every lane is done
             skipped = q.get("skipped")
             left = f", skipped {', '.join(skipped)} (cut off twice)" if skipped else ""
             self.notifier.notify(
@@ -1549,6 +1672,18 @@ class Hub:
             return None
         project_md = self.vault / "projects" / project / "project.md"
         return graph_block(path, graph, settings.graph_docs, project_md)
+
+
+def _bulk_list(entries: list[StepEntry]) -> tuple[list[str], dict | None]:
+    """The steps a bulk queue takes, in order, and the `Bulk: no` (or `by: me`) step that ended
+    the list before it, with its reason: later steps may need it."""
+    queued: list[str] = []
+    for e in entries:
+        why = "by: me, Anis ticks it" if e.step.by == "me" else bulk.bulk_no(spec_text(e))
+        if why:
+            return queued, {"step": e.step.step, "reason": why}
+        queued.append(e.step.step)
+    return queued, None
 
 
 def _hours(step: Step) -> float:
