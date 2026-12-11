@@ -39,6 +39,7 @@ _FRONTMATTER_FIELDS = (
     "own_hours",
     "sprint_commit",
     "sprint_note",
+    "checked",
 )
 # `- [ ] 2026-11-05 PFE report draft #school [[sprint-hub v2/301]]`; the checkbox is optional.
 _DEADLINE = re.compile(r"^- (?:\[(?P<mark>[ xX])\] )?(?P<date>\S+)(?P<rest>.*)$")
