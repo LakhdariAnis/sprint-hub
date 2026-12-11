@@ -1,6 +1,6 @@
 """A day's plan against the steps: which goal a lane may have, its steps and its minutes (901)."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from statistics import median
 
 from hubd.bulk import id_order
@@ -132,3 +132,24 @@ def candidates(index: Index, day: date) -> list[dict]:
             }
         )
     return out
+
+
+def shifts(plan: DayPlan) -> list[tuple[datetime, datetime]]:
+    """The day's shifts as (start, end), in order; one ending at or before its start ends the
+    next day (`22-01`)."""
+    out = []
+    for span in plan.shifts.values():
+        a, b = (int(h) for h in span.split("-"))
+        start = datetime.combine(plan.date, time(a))
+        end = datetime.combine(plan.date, time()) + timedelta(hours=b)  # `24` is midnight
+        out.append((start, end if end > start else end + timedelta(days=1)))
+    return sorted(out)
+
+
+def in_shift(plan: DayPlan, now: datetime) -> bool:
+    return any(start <= now < end for start, end in shifts(plan))
+
+
+def next_shift(plan: DayPlan, now: datetime) -> datetime | None:
+    """When the day's next shift opens; None when none is left."""
+    return next((start for start, _ in shifts(plan) if start > now), None)

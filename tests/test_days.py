@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -149,3 +149,19 @@ def test_a_sprint_all_done_is_not_the_current_one(vault: Path) -> None:
     index.steps[0].step.sprint = 2  # 101: still todo, in the next sprint
     index.steps[0].step.state = State.todo
     assert days.current_sprint(index, "demo") == 2
+
+
+def test_shifts_and_a_night_past_midnight() -> None:
+    day = plan(shifts={"day": "10-19", "night": "22-01"})
+    at = lambda d, h, m=0: datetime(2026, 12, d, h, m)  # noqa: E731
+    assert days.shifts(day) == [(at(15, 10), at(15, 19)), (at(15, 22), at(16, 1))]
+    assert [days.in_shift(day, at(*t)) for t in ((15, 9, 59), (15, 10), (15, 19), (16, 0, 30))] == [
+        False,
+        True,
+        False,
+        True,
+    ]
+    assert not days.in_shift(day, at(16, 1))
+    assert days.next_shift(day, at(15, 19, 30)) == at(15, 22)
+    assert days.next_shift(day, at(15, 23)) is None
+    assert days.shifts(plan(shifts={"day": "8-24"})) == [(at(15, 8), at(16, 0))]
