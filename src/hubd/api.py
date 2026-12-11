@@ -380,6 +380,14 @@ def create_app(
             return JSONResponse({"detail": reason(exc)}, status_code=422)
         return await hub.save_day(plan)
 
+    @app.post("/days/{day}/start")
+    async def start_day(day: date) -> dict:
+        return await hub.start_day(day)
+
+    @app.post("/days/{day}/stop")
+    async def stop_day(day: date) -> dict:
+        return await hub.stop_day(day)
+
     @app.get("/days/{day}/candidates")
     def day_candidates(day: date) -> list[dict]:
         return hub.day_candidates(day)
