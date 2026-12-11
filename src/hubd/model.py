@@ -6,7 +6,14 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
 
 class State(StrEnum):
@@ -135,3 +142,43 @@ class Deadline(BaseModel):
     done: bool = False
     tags: list[str] = []
     link: str | None = None  # `project/step`, from `[[project/step]]`
+
+
+# `10-19`, `22-01`: whole hours, a shift past midnight ends the next day.
+Shift = Annotated[str, StringConstraints(pattern=r"^([01]?\d|2[0-3])-([01]?\d|2[0-4])$")]
+OWN_TIME = (0, 0.5, 1, 2, 3)  # hours; 3 = "3+"
+
+
+class DayProject(BaseModel):
+    """One lane of a day: a project, how Anis works on it, and the last step wanted."""
+
+    model_config = ConfigDict(coerce_numbers_to_str=True)  # `goal: 903` is a step id
+
+    project: str
+    mode: Literal["with-me", "alone"]
+    goal: str
+
+
+class DayPlan(BaseModel):
+    """`days/<YYYY-MM-DD>.md` frontmatter; the body is Anis's."""
+
+    date: date
+    # A shift left out is off; `{}` = a day off. No `shifts:` at all: the default day.
+    shifts: dict[Literal["day", "night"], Shift] = {"day": "10-19", "night": "22-01"}
+    projects: list[DayProject] = []  # in lane order: A, B, C...
+    own_time: dict[str, float] = {}  # Anis's own hours per project, set the next evening
+
+    @field_validator("projects")
+    @classmethod
+    def _once(cls, projects: list[DayProject]) -> list[DayProject]:
+        names = [p.project for p in projects]
+        if dup := next((n for n in names if names.count(n) > 1), None):
+            raise ValueError(f"{dup} is in the day twice")
+        return projects
+
+    @field_validator("own_time")
+    @classmethod
+    def _steps(cls, own: dict[str, float]) -> dict[str, float]:
+        if bad := next((k for k, v in own.items() if v not in OWN_TIME), None):
+            raise ValueError(f"{bad}: own time is one of 0, 0.5, 1, 2, 3 (3+)")
+        return own

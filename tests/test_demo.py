@@ -247,3 +247,17 @@ def test_demo_night_push() -> None:
     assert [c.split(" ", 1)[1] for c in rows["demo"]["commits"]] == ["Add the changelog"]
     assert rows["demo"]["can_push"] and rows["demo"]["upstream"] == "origin/main"
     assert rows["notes"]["reason"] == "local only" and not rows["notes"]["can_push"]
+
+
+def test_demo_plans_today_and_tomorrow() -> None:
+    client = TestClient(demo_app())
+    tomorrow = client.get(f"/days/{date.today() + timedelta(days=1)}").json()
+    assert [(p["project"], p["mode"], p["goal"]) for p in tomorrow["projects"]] == [
+        ("demo", "with-me", "104"),
+        ("notes", "alone", "303"),
+    ]
+    assert [len(p["steps"]) for p in tomorrow["projects"]] == [3, 3]
+    assert client.get(f"/days/{date.today()}").json()["own_time"] == {"demo": 1}
+    # The demo's day files are valid plans: saving one again is not refused.
+    today = client.get(f"/days/{date.today()}").json()
+    assert client.put(f"/days/{date.today()}", json=today).status_code == 200

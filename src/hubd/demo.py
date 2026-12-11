@@ -14,9 +14,10 @@ from hubd.api import create_app
 from hubd.daemon import Hub, MergeConflict, _into_sprint
 from hubd.explainer import page, refresh_weakspots, weakspots, write
 from hubd.graph import FAKE_REPORT, FakeGraph
+from hubd.model import DayPlan
 from hubd.notify import Click, NullNotifier
 from hubd.runners.fake import EXPLAINER, FakeRunner
-from hubd.vault import save_graph, save_type
+from hubd.vault import save_day, save_graph, save_type
 from hubd.weeks import week_of
 
 # shortcut: the demo data is the test fixture, so it only runs from a source checkout.
@@ -126,7 +127,28 @@ def demo_vault() -> Path:
         demo_batch(vault)
     demo_review(vault)
     demo_explainer(vault)
+    for plan in demo_days(date.today()):
+        save_day(vault, plan)
     return vault
+
+
+def demo_days(today: date) -> list[DayPlan]:
+    """Today and tomorrow, one lane with me and one alone; today has Anis's time on demo."""
+    lanes = (
+        [("demo", "with-me", "102"), ("notes", "alone", "302")],
+        [
+            ("demo", "with-me", "104"),
+            ("notes", "alone", "303"),
+        ],
+    )
+    return [
+        DayPlan(
+            date=today + timedelta(days=n),
+            projects=[{"project": p, "mode": m, "goal": g} for p, m, g in lanes[n]],
+            own_time={"demo": 1} if n == 0 else {},
+        )
+        for n in (0, 1)
+    ]
 
 
 # notes' sprint 2, waiting for its review (805): (step, title, file its branch adds).

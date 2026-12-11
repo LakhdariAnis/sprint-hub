@@ -13,14 +13,14 @@ from uuid import uuid4
 
 from watchfiles import awatch
 
-from hubd import bulk, close, focus, importer, init, night, review, session, weeks
+from hubd import bulk, close, days, focus, importer, init, night, review, session, weeks
 from hubd.close import Closed
 from hubd.context import Context, build, graph_block
 from hubd.explainer import FILE as EXPLAINER_FILE
 from hubd.explainer import refresh_weakspots, weakspots
 from hubd.graph import Built, FakeGraph, GraphSource
 from hubd.importer import git
-from hubd.model import Deadline, Project, Review, Run, State, Step, TaskState, one_line
+from hubd.model import DayPlan, Deadline, Project, Review, Run, State, Step, TaskState, one_line
 from hubd.notify import Click, Notifier
 from hubd.runners.base import AgentRunner, RunEnded
 from hubd.states import Actor, Event, InvalidTransition, transition
@@ -34,6 +34,7 @@ from hubd.vault import (
     _write_atomic,
     clear_verdict,
     live_file,
+    load_day,
     load_deadlines,
     load_vault,
     parse_questions,
@@ -41,6 +42,7 @@ from hubd.vault import (
     planned_hours,
     save_account,
     save_archived,
+    save_day,
     save_graph,
     save_sprint,
     save_step,
@@ -369,6 +371,8 @@ class Hub:
                     self.verdicts.append(new)
             elif len(parts) == 3 and parts[0] == "projects" and parts[2] == "project.md":
                 self._reload_all()
+            elif len(parts) == 2 and parts[0] == "days":
+                self._reload_day(path)
             elif parts == ("deadlines.md",):
                 deadlines, errors = load_deadlines(path)
                 kept = [e for e in self.index.errors if e.path != path]
@@ -455,6 +459,20 @@ class Hub:
         if created:
             self._reload_all()
 
+    def _reload_day(self, path: Path) -> None:
+        """A day file written outside hubd (Obsidian, Syncthing): `day` when its plan changed."""
+        try:
+            old = self.index.days.pop(date.fromisoformat(path.stem), None)
+        except ValueError:  # not a date: load_day lists it as a broken file
+            old = None
+        was = [e for e in self.index.errors if e.path == path]
+        self.index.errors = [e for e in self.index.errors if e.path != path]
+        plan = _guard(self.index, path, load_day) if path.is_file() else None
+        if plan:
+            self.index.days[plan.date] = plan
+        if plan != old or was != [e for e in self.index.errors if e.path == path]:
+            self.emit({"type": "day", "date": path.stem})
+
     def _readme_project(self, path: Path) -> str | None:
         """The project whose repo has `path` as its `sprint/README.md`."""
         return next(
@@ -490,6 +508,30 @@ class Hub:
         tables, _ = self.sprint_tables()
         names = {k: p.name for k, p in self.index.projects.items()}
         return weeks.week_view(tables, self.index.steps, names, today or date.today())
+
+    def day(self, day: date) -> dict:
+        """The plan of `day` (none saved: the default day, no lane) with its lanes' steps.
+
+        A broken day file: the default day, and `error` says what is wrong with the file.
+        """
+        out = days.view(self.index, self.index.days.get(day) or DayPlan(date=day))
+        path = self.vault / "days" / f"{day}.md"
+        if error := next((e for e in self.index.errors if e.path == path), None):
+            out["error"] = error.message
+        return out
+
+    async def save_day(self, plan: DayPlan) -> dict:
+        """Check each lane's goal (409 with the reason), write `days/<date>.md`, emit `day`."""
+        async with self.lock:
+            days.check(self.index, plan, date.today())
+            path = await asyncio.to_thread(save_day, self.vault, plan)
+            self.index.days[plan.date] = plan
+            self.index.errors = [e for e in self.index.errors if e.path != path]
+            self.emit({"type": "day", "date": plan.date.isoformat()})
+        return self.day(plan.date)
+
+    def day_candidates(self, day: date) -> list[dict]:
+        return days.candidates(self.index, day)
 
     def eta(self, project: str, today: date | None = None) -> dict:
         if project not in self.index.projects:

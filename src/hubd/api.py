@@ -23,7 +23,7 @@ from hubd.explainer import Explainers
 from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
 from hubd.importer import git
 from hubd.init import PROJECTS
-from hubd.model import Project, one_line
+from hubd.model import DayPlan, Project, one_line
 from hubd.notify import Click, NotifySend
 from hubd.runners.base import Unavailable
 from hubd.runners.chat import ChatEvent, ChatRunner, ClaudeChat
@@ -367,6 +367,22 @@ def create_app(
     @app.get("/week")
     def week() -> dict:
         return hub.week()
+
+    @app.get("/days/{day}")
+    def get_day(day: date) -> dict:
+        return hub.day(day)
+
+    @app.put("/days/{day}", response_model=None)
+    async def put_day(day: date, body: dict) -> JSONResponse | dict:
+        try:
+            plan = DayPlan.model_validate(body | {"date": day})
+        except ValidationError as exc:  # nothing written
+            return JSONResponse({"detail": reason(exc)}, status_code=422)
+        return await hub.save_day(plan)
+
+    @app.get("/days/{day}/candidates")
+    def day_candidates(day: date) -> list[dict]:
+        return hub.day_candidates(day)
 
     @app.get("/projects/{project}/eta")
     def project_eta(project: str) -> dict:
