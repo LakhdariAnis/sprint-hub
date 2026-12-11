@@ -573,7 +573,9 @@ class Hub:
                     e for e in days.lane_steps(self.index, lane) if e.step.state != State.doing
                 ]
                 if lane.mode == "with-me":
-                    lanes[p]["next"] = steps[0].step.step if steps else None
+                    # A `by: me` step is Anis's to do: the lane waits on it, nothing starts.
+                    if steps and steps[0].step.by != "me":
+                        lanes[p]["next"] = steps[0].step.step
                 elif self.index.projects[p].review != "sprint":
                     lanes[p]["stopped"] = "alone needs review: sprint"
                     continue
@@ -652,7 +654,7 @@ class Hub:
         try:
             await self.start(project, step_id)
         except (InvalidTransition, NotFound) as exc:
-            lane["stopped"] = f"{step_id}: {getattr(exc, 'reason', str(exc))}"
+            lane["stopped"] = getattr(exc, "reason", str(exc))
         self._day_changed()
 
     def lane_state(self, project: str) -> dict:
@@ -681,6 +683,9 @@ class Hub:
             return {"state": "at goal"}
         if steps[0].step.state == State.doing:
             return {"state": "running", "step": steps[0].step.step}
+        if steps[0].step.by == "me":
+            step = steps[0].step.step
+            return {"state": "needs you", "step": step, "reason": "by: me, Anis ticks it"}
         return {"state": "to check"}
 
     def day_status(self) -> dict:

@@ -241,3 +241,22 @@ def test_day_done_once_every_lane_is_at_its_goal(vault: Path, repo: Path, state:
         asyncio.run(hub.finish("side", step_id))
     assert lanes(hub)["side"]["state"] == "at goal"
     assert hub.notifier.sent[-1] == ("Day done", "Day done: 2 at goal")
+
+
+def test_a_by_me_step_in_a_with_me_lane_waits_for_anis(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    path = vault / SIDE / "steps" / "401.md"
+    path.write_text(path.read_text().replace("by: claude", "by: me"))
+    hub = new_hub(vault, state)
+    plan(hub)
+    asyncio.run(hub.start_day(DAY))
+    assert hub.entry("side", "401").step.state == "todo"
+    assert lanes(hub)["side"] | {"lane": None} == {
+        "lane": None,
+        "mode": "with-me",
+        "goal": "402",
+        "state": "needs you",
+        "step": "401",
+        "reason": "by: me, Anis ticks it",
+    }
