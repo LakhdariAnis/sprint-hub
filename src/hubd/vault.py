@@ -17,7 +17,7 @@ import frontmatter
 import yaml
 from pydantic import ValidationError
 
-from hubd.model import Deadline, Project, Question, Review, Run, Step, Task
+from hubd.model import DayPlan, Deadline, Project, Question, Review, Run, Step, Task
 
 _HEADING = re.compile(r"^## (.+?)\s*$")
 # ` # ...` after a value is a YAML-style comment, e.g. `verdict: changes  # approve | changes`.
@@ -77,6 +77,7 @@ class Index:
     projects: dict[str, Project] = field(default_factory=dict)
     steps: list[StepEntry] = field(default_factory=list)
     deadlines: list[Deadline] = field(default_factory=list)
+    days: dict[date, DayPlan] = field(default_factory=dict)  # `days/<date>.md`
     errors: list[FileError] = field(default_factory=list)
 
 
@@ -182,6 +183,9 @@ def load_vault(path: Path) -> Index:
     """Read every project and step under `path/projects`. A broken file becomes one FileError."""
     index = Index()
     index.deadlines, index.errors = load_deadlines(path / "deadlines.md")
+    for day_path in sorted((path / "days").glob("*.md")):
+        if synced(day_path) and (plan := _guard(index, day_path, load_day)):
+            index.days[plan.date] = plan
     if not (path / "projects").is_dir():
         return index  # first run, not a broken file: the app says to run `hubd init`
     for project_dir in sorted(p for p in (path / "projects").iterdir() if p.is_dir()):
@@ -234,6 +238,30 @@ def parse_deadline(line: str) -> Deadline:
         tags=tags,
         link=links[0] if links else None,
     )
+
+
+def load_day(path: Path) -> DayPlan:
+    """`days/<date>.md`: the frontmatter is the plan; its `date:` must be the file's name."""
+    meta = frontmatter.load(path).metadata
+    plan = DayPlan.model_validate({"date": path.stem, **meta})
+    if plan.date.isoformat() != path.stem:
+        raise ValueError(f"date: {plan.date} in a file named {path.name}")
+    return plan
+
+
+def save_day(vault: Path, plan: DayPlan) -> Path:
+    """Write `days/<date>.md`: the frontmatter is the plan, Anis's body text stays."""
+    path = vault / "days" / f"{plan.date}.md"
+    path.parent.mkdir(exist_ok=True)
+    try:
+        body = frontmatter.load(path).content
+    except (OSError, yaml.YAMLError):  # none yet, or broken: the plan replaces it
+        body = ""
+    data = plan.model_dump(mode="json")
+    data["date"] = plan.date  # a YAML date, not a quoted string
+    head = yaml.safe_dump(data, sort_keys=False, default_flow_style=None, allow_unicode=True)
+    _write_atomic(path, (f"---\n{head}---\n" + (f"{body}\n" if body else "")).encode())
+    return path
 
 
 def _load_project(path: Path) -> Project:
