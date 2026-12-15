@@ -174,22 +174,27 @@ def candidates(index: Index, day: date) -> list[dict]:
     return out
 
 
-def shifts(plan: DayPlan) -> list[tuple[datetime, datetime]]:
-    """The day's shifts as (start, end), in order; one ending at or before its start ends the
-    next day (`22-01`)."""
+def shifts(plan: DayPlan) -> list[tuple[datetime, datetime, str]]:
+    """The day's shifts as (start, end, name), in order; one ending at or before its start ends
+    the next day (`22-01`)."""
     out = []
-    for span in plan.shifts.values():
+    for name, span in plan.shifts.items():
         a, b = (int(h) for h in span.split("-"))
         start = datetime.combine(plan.date, time(a))
         end = datetime.combine(plan.date, time()) + timedelta(hours=b)  # `24` is midnight
-        out.append((start, end if end > start else end + timedelta(days=1)))
+        out.append((start, end if end > start else end + timedelta(days=1), name))
     return sorted(out)
 
 
+def shift_at(plan: DayPlan, now: datetime) -> tuple[str, datetime] | None:
+    """The shift `now` is in: its name and end; None outside every shift."""
+    return next(((name, end) for start, end, name in shifts(plan) if start <= now < end), None)
+
+
 def in_shift(plan: DayPlan, now: datetime) -> bool:
-    return any(start <= now < end for start, end in shifts(plan))
+    return shift_at(plan, now) is not None
 
 
 def next_shift(plan: DayPlan, now: datetime) -> datetime | None:
     """When the day's next shift opens; None when none is left."""
-    return next((start for start, _ in shifts(plan) if start > now), None)
+    return next((start for start, _, _ in shifts(plan) if start > now), None)

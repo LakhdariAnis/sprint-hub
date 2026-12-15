@@ -2,6 +2,7 @@ import asyncio
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from test_live import drain
 
 from hubd.api import create_app
 from hubd.daemon import Hub
@@ -59,7 +60,7 @@ def test_a_day_file_edited_on_disk_emits_day(hub: Hub) -> None:
             await hub.reload(path)  # same content again: no second event
             path.write_text("---\nprojects: [oops\n---\n")
             await hub.reload(path)
-            return [queue.get_nowait() for _ in range(queue.qsize())]
+            return drain(queue)
 
     assert asyncio.run(main()) == [{"type": "day", "date": DAY}] * 2
     body = TestClient(create_app(hub)).get(f"/days/{DAY}").json()
@@ -76,7 +77,7 @@ def test_a_removed_day_file_emits_day(hub: Hub, vault: Path) -> None:
         with hub.subscribe() as queue:
             path.unlink()
             await hub.reload(path)
-            return [queue.get_nowait() for _ in range(queue.qsize())]
+            return drain(queue)
 
     assert asyncio.run(main()) == [{"type": "day", "date": DAY}]
     assert hub.index.days == {}

@@ -369,6 +369,10 @@ def create_app(
     def today() -> dict[str, list[dict]]:
         return {k: [hub.step_json(e) for e in v] for k, v in hub.today().items()}
 
+    @app.get("/now")
+    def now() -> dict:
+        return hub.now_view()
+
     @app.get("/week")
     def week() -> dict:
         return hub.week()
@@ -548,6 +552,12 @@ def create_app(
     @app.post("/steps/{project}/{step_id}/start")
     async def start(project: str, step_id: str, fresh: bool = False) -> dict:
         return (await hub.start(project, step_id, fresh)).model_dump(mode="json")
+
+    @app.post("/steps/{project}/{step_id}/looked")
+    async def looked(project: str, step_id: str) -> dict:  # the Step page opened (Now's strip)
+        hub.entry(project, step_id)
+        hub.look(project)
+        return {"ok": True}
 
     @app.post("/steps/{project}/{step_id}/checked")
     async def checked(project: str, step_id: str) -> dict:
