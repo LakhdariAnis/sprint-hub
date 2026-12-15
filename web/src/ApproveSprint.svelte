@@ -2,13 +2,15 @@
   import { tick } from 'svelte'
   import { say } from './keys.svelte'
   import { fmtHours } from './steps'
-  import { approveSprint, previewApprove, type ApprovePlan } from './week'
+  import { approveSprint, ownFilled, ownSource, previewApprove, type ApprovePlan, type Close } from './week'
 
   // `a` on a ready sprint review (the screen checks it is ready). Same keys as the close panel: Enter approves, Esc cancels.
   // `report`: the client report's state on a `client:` project (811b), null on the others. Not written asks once more before Enter approves.
   let { project, sprint, report = null, done, cancel }: { project: string; sprint: number; report?: string | null; done: () => void; cancel: () => void } = $props()
   let sure = $state(false)
   let own = $state('')
+  let typed = $state(false)
+  let filled = false
   let plan = $state<ApprovePlan | null>(null)
   let error = $state('')
   let busy = $state(false)
@@ -22,6 +24,12 @@
     const n = Number(x)
     return Number.isFinite(n) && n >= 0 ? n : undefined
   }
+  // The first answer fills the empty box with the own time of the day files; after that the box is Anis's.
+  function fill(c: Close) {
+    if (filled) return
+    filled = true
+    if (!typed) own = ownFilled(c)
+  }
   // Each key typed asks again, so the numbers follow the field; an old answer never overwrites a newer one.
   let seq = 0
   async function look() {
@@ -30,7 +38,7 @@
     const mine = ++seq
     try {
       const p = await previewApprove(project, sprint, n)
-      if (mine === seq) (plan = p), (error = p.ready ? '' : `Sprint ${sprint} is not ready: ${p.why}`)
+      if (mine === seq) (plan = p), (error = p.ready ? '' : `Sprint ${sprint} is not ready: ${p.why}`), fill(p.close)
     } catch (e) {
       if (mine === seq) (plan = null), (error = (e as Error).message)
     }
@@ -93,7 +101,8 @@
     {#if error}<p class="err" role="alert">{error}</p>{/if}
     {#if report}<p class={sure ? 'err' : 'dim'} role={sure ? 'alert' : undefined}>Client report: {report}{#if sure}. Approve without a report? Enter = yes, Esc = cancel{/if}</p>{/if}
     <p class="dim">Not pushed: push tonight from Push (<span class="mono">P</span>)</p>
-    <label class="f">Your hours not in a run <input inputmode="decimal" placeholder="none" bind:this={box} bind:value={own} /></label>
+    <label class="f">Your hours not in a run <input inputmode="decimal" placeholder="none" bind:this={box} bind:value={own} oninput={() => (typed = true)} /></label>
+    {#if plan}<p class="dim src" data-testid="own-source">{ownSource(plan.close, typed)}</p>{/if}
     <div class="bt">
       <button class="yes" type="button" disabled={busy || plan?.ready === false} onclick={submit}>Approve sprint <span class="kb">↵</span></button>
       <button class="no" type="button" onclick={cancel}>Cancel <span class="kb">Esc</span></button>

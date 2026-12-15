@@ -2,7 +2,7 @@
   import { tick } from 'svelte'
   import { say } from './keys.svelte'
   import { fmtHours } from './steps'
-  import { closeSprint, previewClose, type Close } from './week'
+  import { closeSprint, ownFilled, ownSource, previewClose, type Close } from './week'
 
   // `c` is taken on Project, so this opens from the palette. `status` is the sprint's row in the project's sprint table.
   let { project, sprint, status, done, cancel }: { project: string; sprint: number | null; status: string | undefined; done: () => void; cancel: () => void } = $props()
@@ -13,6 +13,8 @@
       : null,
   )
   let own = $state('')
+  let typed = $state(false)
+  let filled = false
   let plan = $state<Close | null>(null)
   let error = $state('')
   let busy = $state(false)
@@ -26,6 +28,12 @@
     const n = Number(x)
     return Number.isFinite(n) && n >= 0 ? n : undefined
   }
+  // The first answer fills the empty box with the own time of the day files; after that the box is Anis's.
+  function fill(c: Close) {
+    if (filled) return
+    filled = true
+    if (!typed) own = ownFilled(c)
+  }
   // Each key typed asks again, so the numbers follow the field; an old answer never overwrites a newer one.
   let seq = 0
   async function look() {
@@ -35,7 +43,7 @@
     const mine = ++seq
     try {
       const p = await previewClose(project, sprint, n)
-      if (mine === seq) (plan = p), (error = '')
+      if (mine === seq) (plan = p), (error = ''), fill(p)
     } catch (e) {
       if (mine === seq) (plan = null), (error = (e as Error).message)
     }
@@ -99,7 +107,8 @@
     </div>
     {#if error}<p class="err" role="alert">{error}</p>{/if}
     {#if !why}
-      <label class="f">Your hours not in a run <input inputmode="decimal" placeholder="none" bind:this={box} bind:value={own} /></label>
+      <label class="f">Your hours not in a run <input inputmode="decimal" placeholder="none" bind:this={box} bind:value={own} oninput={() => (typed = true)} /></label>
+    {#if plan}<p class="dim src" data-testid="own-source">{ownSource(plan, typed)}</p>{/if}
     {/if}
     <div class="bt">
       {#if !why}<button class="yes" type="button" disabled={busy} onclick={submit}>Close sprint <span class="kb">↵</span></button>{/if}
