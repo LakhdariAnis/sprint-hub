@@ -31,12 +31,12 @@ def current_sprint(index: Index, project: str) -> int | None:
     return min(left, default=None)
 
 
-def done_on(step: Step, day: date) -> bool:
-    """Done, and its last run ended on `day`.
+def done_on(step: Step, day: date, states: tuple[State, ...] = (State.done,)) -> bool:
+    """In `states` (done), and its last run ended on `day`.
 
     shortcut: a step marked done outside hubd has no run end; it counts by its last run start.
     """
-    if step.state != State.done or not step.runs:
+    if step.state not in states or not step.runs:
         return False
     run = step.runs[-1]
     return (run.started + timedelta(minutes=run.minutes or 0)).date() == day
@@ -113,7 +113,7 @@ def strip(index: Index, plan: DayPlan) -> list[dict]:
     day = plan.date
     done = {name: 0 for name in index.projects}
     for e in index.steps:
-        if e.project in done and done_on(e.step, day):
+        if e.project in done and done_on(e.step, day, (State.done, State.approved)):
             done[e.project] += 1
     ran = {
         e.project
