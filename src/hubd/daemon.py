@@ -792,6 +792,114 @@ class Hub:
         ]
         return {"date": day, "lanes": lanes}
 
+    def now_view(self) -> dict:
+        """All the Now screen shows (906): the day and its shift, its steps, and each lane."""
+        now = self.now()
+        day = now.date()
+        if (run := self.day_run.get("date")) and run != day.isoformat():
+            # a night shift past midnight is still the day it started on
+            plan = self.index.days.get(date.fromisoformat(run))
+            day = plan.date if plan and days.in_shift(plan, now) else day
+        plan = self.index.days.get(day) or DayPlan(date=day)
+        started = self.day_run.get("date") == day.isoformat()
+        plan_lanes = [p for p in plan.projects if p.project in self.index.projects]
+        lanes = [
+            self._now_lane(chr(ord("A") + i), p, started, now) for i, p in enumerate(plan_lanes)
+        ]
+        shift, at = days.shift_at(plan, now), days.next_shift(plan, now)
+        squares = []
+        for lane, p in zip(lanes, plan_lanes, strict=True):
+            today = [
+                e
+                for e in days.project_steps(self.index, p.project)
+                if days.done_on(e.step, day, (State.done, State.approved))
+            ]
+            squares += [
+                {"lane": lane["lane"], "project": p.project, "step": e.step.step}
+                | {"state": e.step.state, "checked": e.step.checked is not None}
+                for e in today + days.lane_steps(self.index, p)
+            ]
+        return {
+            "day": {
+                "date": day.isoformat(),
+                "started": started,
+                "shift": shift[0] if shift else None,
+                "ends": f"{shift[1]:%H:%M}" if shift else None,
+                "left": int((shift[1] - now).total_seconds() // 60) if shift else None,
+                "next_shift": f"{at:%H:%M}" if at else None,
+            },
+            # Start the day does something: lanes not started yet, or stopped ones
+            "start": bool(lanes)
+            and bool(plan.shifts)
+            and (not started or any(x["state"] == "stopped" for x in lanes)),
+            "steps": {
+                "done": sum(s["state"] in (State.done, State.approved) for s in squares),
+                "planned": len(squares),
+                "items": squares,
+            },
+            "lanes": lanes,
+        }
+
+    def _now_lane(self, letter: str, lane: DayProject, started: bool, now: datetime) -> dict:
+        """A lane on Now: its state, its step now with the ring's minutes, and how the next ones
+        start: `after <id>`, `after you check`, `auto` or `needs you`."""
+        p = lane.project
+        state = self.lane_state(p) if started else {"state": "idle"}
+        steps = days.lane_steps(self.index, lane)
+        at = state.get("step") or (steps[0].step.step if steps else None)
+        if state["state"] == "at goal":
+            at = None
+        current = None
+        if at:
+            entry = self.entry(p, at)
+            step, runs = entry.step, entry.step.runs
+            running = step.state == State.doing and runs
+            current = {
+                "step": at,
+                "title": step.title,
+                "state": step.state,
+                "tasks": [sum(t.state == TaskState.done for t in entry.tasks), len(entry.tasks)],
+                # running: minutes since the run started (runs keep the wall clock, not `now`);
+                # else the last run's minutes
+                "minutes": int((datetime.now() - runs[-1].started).total_seconds() // 60)
+                if running
+                else (runs[-1].minutes if runs else None),
+                "median": round(days.step_minutes(self.index, p)),
+            }
+        nxt, prev, stop = [], at, None
+        for e in steps:
+            if at and bulk.id_order(e.step.step) <= bulk.id_order(at):
+                continue
+            waits = e.step.by == "me" or (
+                lane.mode == "alone"
+                and (e.step.state == State.changes or bulk.bulk_no(spec_text(e)))
+            )
+            if waits:
+                how = "needs you"
+            elif stop:
+                how = f"after {stop}"
+            elif lane.mode == "alone":
+                how = "auto"
+            elif prev == at and current and current["state"] == State.done:
+                how = "after you check"
+            else:
+                how = f"after {prev}"
+            nxt.append({"step": e.step.step, "title": e.step.title, "how": how})
+            stop = stop or (e.step.step if waits else None)
+            prev = e.step.step
+        settings = self.index.projects[p]
+        return {
+            "lane": letter,
+            "project": p,
+            "name": settings.name,
+            "mode": lane.mode,
+            "goal": lane.goal,
+            "workspace": settings.workspace,
+            **state,
+            "current": current,
+            "next": nxt,
+        }
+
     def _day_changed(self) -> None:
         self._day_check()
         bulk.save(self.day_path, self.day_run)

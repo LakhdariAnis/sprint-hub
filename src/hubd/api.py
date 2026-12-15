@@ -369,6 +369,10 @@ def create_app(
     def today() -> dict[str, list[dict]]:
         return {k: [hub.step_json(e) for e in v] for k, v in hub.today().items()}
 
+    @app.get("/now")
+    def now() -> dict:
+        return hub.now_view()
+
     @app.get("/week")
     def week() -> dict:
         return hub.week()
