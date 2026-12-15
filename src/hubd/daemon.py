@@ -628,14 +628,15 @@ class Hub:
                         ended = {"step": fix.step.step, "reason": "changes: rerun it with Anis"}
                     if queued:
                         await asyncio.to_thread(bulk.prepare, self._run_repo(p))
-                    running = (self.bulks.get(p) or {}).get("running") if paused else None
+                    old = self.bulks.get(p) or {}
+                    running = old.get("running") if paused else None
                     self.bulks[p] = {
                         "sprint": days.current_sprint(self.index, p),
                         "queue": queued,
                         "done": 0,
                         "day": day.isoformat(),
                         "needs": ended,
-                    } | ({"running": running} if running else {})
+                    } | ({"running": running, "started": old["started"]} if running else {})
                 started.append(p)
             out: dict = {"started": started}
             now = self.now()
