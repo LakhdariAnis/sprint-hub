@@ -104,6 +104,45 @@ def view(index: Index, plan: DayPlan) -> dict:
     return plan.model_dump(mode="json") | {"projects": lanes, "warn": warn}
 
 
+def strip(index: Index, plan: DayPlan) -> list[dict]:
+    """The evening strip of a day (905): each lane, then each other project that ran that day.
+
+    `done` = steps whose last run ended on the day; `planned` = done + the lane's open steps.
+    `own` = the time Anis set (None: not yet).
+    """
+    day = plan.date
+    done = {name: 0 for name in index.projects}
+    for e in index.steps:
+        if e.project in done and done_on(e.step, day):
+            done[e.project] += 1
+    ran = {
+        e.project
+        for e in index.steps
+        if e.project in done and any(r.started.date() == day for r in e.step.runs)
+    }
+    rows = [
+        (lane.project, chr(ord("A") + i), done[lane.project] + len(lane_steps(index, lane)))
+        for i, lane in enumerate(plan.projects)
+        if lane.project in index.projects
+    ]
+    lane_names = {r[0] for r in rows}
+    rows += [  # not in the plan: started by hand
+        (name, None, done[name])
+        for name in sorted((ran | {n for n in done if done[n]}) - lane_names)
+    ]
+    return [
+        {
+            "project": name,
+            "name": index.projects[name].name,
+            "letter": letter,
+            "done": min(done[name], planned),
+            "planned": planned,
+            "own": plan.own_time.get(name),
+        }
+        for name, letter, planned in rows
+    ]
+
+
 def candidates(index: Index, day: date) -> list[dict]:
     """Every project not archived: its sprint, its open steps, its mode and goal of the last day.
 

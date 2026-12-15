@@ -69,6 +69,11 @@ class Close(Approve):
     """Anis's own hours of the sprint, not tied to a step."""
 
 
+class OwnTime(BaseModel):
+    project: str
+    hours: float
+
+
 class RunEnded(BaseModel):
     session_id: str
     step: str
@@ -387,6 +392,17 @@ def create_app(
     @app.post("/days/{day}/stop")
     async def stop_day(day: date) -> dict:
         return await hub.stop_day(day)
+
+    @app.get("/days/{day}/strip")
+    def day_strip(day: date) -> list[dict]:
+        return hub.day_strip(day)
+
+    @app.put("/days/{day}/own-time", response_model=None)
+    async def put_own_time(day: date, body: OwnTime) -> JSONResponse | list[dict]:
+        try:
+            return await hub.set_own_time(day, body.project, body.hours)
+        except ValidationError as exc:
+            return JSONResponse({"detail": reason(exc)}, status_code=422)
 
     @app.get("/days/{day}/candidates")
     def day_candidates(day: date) -> list[dict]:
