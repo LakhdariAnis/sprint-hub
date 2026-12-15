@@ -146,7 +146,7 @@
     ArrowLeft: () => show(at - 1),
     l: () => show(at + 1),
     ArrowRight: () => show(at + 1),
-    Escape: () => (asking ? (asking = false) : (location.hash = '#/review')),
+    Escape: () => (asking ? (asking = false) : (location.hash = `#/projects/${encodeURIComponent(project)}`)),
     c: changes,
     a: approve,
     ']': k(']'),

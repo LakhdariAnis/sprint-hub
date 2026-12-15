@@ -2,7 +2,7 @@
   import { hub } from './hub.svelte'
 </script>
 
-<!-- Today, Review and Questions have nothing to show without projects: say why, once. -->
+<!-- Now and Questions have nothing to show without projects: say why, once. -->
 {#if hub.ready && hub.projects === 0}
   <p class="np">No projects yet. Run <code>uv run hubd init</code>, <a href="#/projects">Projects</a> shows how.</p>
 {/if}

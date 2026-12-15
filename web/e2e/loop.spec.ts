@@ -11,15 +11,11 @@ const demoProjects = (page: Page, edit = (rows: Row[]) => rows) =>
     } catch {} // the page went on (or closed) while hubd answered
   })
 
-// The core loop on the demo vault: Today → start notes/301 → FakeRunner ticks it to done → approve refused.
-test('start a step, wait for done, approve it', async ({ page }) => {
+// The core loop on the demo vault: Now on open → start notes/301 → FakeRunner ticks it to done → changes → a second run.
+test('start a step, wait for done, ask for changes', async ({ page, request }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible() // the app opens on Projects
-  await page.goto('/#/today')
-  await expect(page.getByRole('heading', { name: /^Good (morning|afternoon|evening), Anis$/ })).toBeVisible()
-
-  const next = page.locator('.pn', { hasText: 'Now' })
-  await next.getByRole('link', { name: /301\s+Parse the notes/ }).click()
+  await expect(page.getByRole('heading', { name: 'Now' })).toBeVisible() // the app opens on Now
+  await page.goto('/#/steps/notes/301')
 
   await expect(page).toHaveURL(/#\/steps\/notes\/301$/)
   const chip = page.locator('.hd .chip:not(.ws)')
@@ -31,14 +27,8 @@ test('start a step, wait for done, approve it', async ({ page }) => {
   await expect(chip).toHaveText(/done/, { timeout: 30_000 })
 
   // One round of changes: the comment (with a ` #`) shows on the Step screen, `n` opens a new chat.
-  await page.goto('/#/review/notes/301')
-  await page.keyboard.press('c')
-  const box = page.getByLabel('Review comment')
-  await expect(box).toBeFocused()
-  await box.fill('Add banana #important')
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.head .chip')).toHaveText(/changes/)
-  await page.goto('/#/steps/notes/301')
+  // notes is `review: sprint`: no request-changes box on its Step page (that is the sprint review's), so the call is made directly.
+  expect((await request.post('/steps/notes/301/changes', { data: { comment: 'Add banana #important', whole: false } })).status()).toBe(200)
   await expect(chip).toHaveText(/changes/)
   await expect(page.getByText('Add banana #important')).toBeVisible()
   await expect(page.getByText(/^1 run · last started/)).toBeVisible()
@@ -48,12 +38,9 @@ test('start a step, wait for done, approve it', async ({ page }) => {
   await expect(chip).toHaveText(/done/, { timeout: 30_000 })
 
   // notes is `review: sprint` (802): the run's end merged 301 into sprint/3, it waits in the sprint's
-  // review, not the queue, and a single approve is refused.
-  await page.goto('/#/review/notes/301')
-  await expect(page.locator('.queue').getByRole('link', { name: /301/ })).toHaveCount(0)
-  await page.getByRole('button', { name: /^Approve/ }).click()
-  await page.getByRole('button', { name: /^Yes, approve/ }).click()
-  await expect(page.getByText(/part of sprint\/3, approve the sprint/)).toBeVisible()
+  // review, and the Step page has no approve for it.
+  await expect(page.getByText(/sprint\/3: /)).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Approve/ })).toHaveCount(0)
 })
 
 test('plain keys switch tabs, open steps and the sidebar rail', async ({ page }) => {
@@ -62,7 +49,7 @@ test('plain keys switch tabs, open steps and the sidebar rail', async ({ page })
   await page.goto('/#/steps/notes/301')
   const open = page.getByRole('link', { name: 'notes 301' })
   await expect(open).toBeVisible()
-  await page.keyboard.press('1')
+  await page.keyboard.press('4')
   await expect(page).toHaveURL(/#\/projects$/)
   // The step's own digit is in its row.
   const digit = (await open.locator('.k').innerText()).trim()
@@ -75,7 +62,7 @@ test('plain keys switch tabs, open steps and the sidebar rail', async ({ page })
 
 test('Enter opens the selected row after a sidebar click', async ({ page }) => {
   await demoProjects(page)
-  await page.goto('/#/today')
+  await page.goto('/#/now')
   await page.getByRole('link', { name: 'Projects' }).click()
   // The URL changes before `hashchange` blurs the clicked link: wait for the screen.
   await expect(page.locator('main')).toHaveAttribute('data-shown', '#/projects')
@@ -83,11 +70,11 @@ test('Enter opens the selected row after a sidebar click', async ({ page }) => {
   await expect(page).toHaveURL(/#\/projects\/demo$/)
 })
 
-test('Ctrl+2 opens Today, Ctrl+1 Projects', async ({ page }) => {
+test('Ctrl+2 opens Now, Ctrl+4 Projects', async ({ page }) => {
   await page.goto('/#/projects')
   await page.keyboard.press('Control+2')
-  await expect(page).toHaveURL(/#\/today$/)
-  await page.keyboard.press('Control+1')
+  await expect(page).toHaveURL(/#\/now$/)
+  await page.keyboard.press('Control+4')
   await expect(page).toHaveURL(/#\/projects$/)
 })
 
@@ -179,8 +166,6 @@ test('Step screen: the cursor starts on the current task', async ({ page }) => {
 })
 
 test('x ticks the tasks of a manual step: todo, doing, done', async ({ page }) => {
-  await page.goto('/#/today')
-  await expect(page.locator('.pn', { hasText: 'Now' }).getByRole('link', { name: /101/ })).toContainText('demo · me')
   await page.goto('/#/steps/demo/101')
   const chip = page.locator('.hd .chip:not(.ws)').first()
   await expect(chip).toHaveText(/todo/)
@@ -201,20 +186,20 @@ test('x ticks the tasks of a manual step: todo, doing, done', async ({ page }) =
   await expect(tasks.nth(2)).not.toHaveClass(/done/)
 })
 
-test('Today lists the overdue deadline first, in red', async ({ page }) => {
-  await page.goto('/#/today')
-  const rows = page.locator('.pn', { hasText: 'Deadlines' }).locator('.dl')
+test('Now lists the overdue deadline first, in red', async ({ page }) => {
+  await page.goto('/#/now')
+  const rows = page.getByLabel('Deadlines, next 7 days').locator('.dl')
   await expect(rows.nth(2)).toBeVisible()
   await expect(rows.filter({ hasText: 'PFE topic form' })).toHaveCount(0) // done
   await expect(rows.first()).toContainText('Compilation TP report')
   await expect(rows.first()).toContainText('2 d late')
-  await expect(rows.first()).toHaveAttribute('style', /var\(--r\)/)
+  await expect(rows.first()).toHaveClass(/late/)
   await expect(rows.nth(1)).toContainText('today')
 })
 
 test('Questions inbox lists the open demo questions', async ({ page }) => {
-  await page.goto('/#/today')
-  await page.keyboard.press('4')
+  await page.goto('/#/now')
+  await page.keyboard.press('5')
   await expect(page).toHaveURL(/#\/questions$/)
   const rows = page.locator('.row')
   await expect(rows).toHaveCount(2) // the answered one is not listed
@@ -265,19 +250,6 @@ const noPageScroll = (page: import('@playwright/test').Page) =>
   page.locator('main').evaluate((m) => m.scrollHeight <= m.clientHeight && m.scrollWidth <= m.clientWidth)
 
 for (const [w, h] of [[1920, 1080], [960, 1080], [960, 540], [1280, 720]]) {
-  test(`Today at ${w}x${h}: Now is on top and visible, no page scroll`, async ({ page }) => {
-    await page.setViewportSize({ width: w, height: h })
-    await page.goto('/#/today')
-    const now = page.locator('.pn', { hasText: 'Now' }).first()
-    await expect(now.getByRole('link', { name: /102/ })).toBeVisible()
-    const box = (await now.boundingBox())!
-    expect(box.y + box.height).toBeLessThanOrEqual(h)
-    // Both in one read: a Bulk or Push line showing up above the panels (other specs) moves them in between.
-    const [top, col] = await now.evaluate((n) => [n.getBoundingClientRect().y, document.querySelector('.side')!.getBoundingClientRect().y])
-    expect(top).toBeLessThan(col + 4)
-    expect(await noPageScroll(page)).toBe(true)
-  })
-
   test(`Step at ${w}x${h}: buttons and current task visible, no page scroll`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h })
     await page.goto('/#/steps/demo/102')
@@ -294,9 +266,9 @@ for (const [w, h] of [[1920, 1080], [960, 1080], [960, 540], [1280, 720]]) {
     expect(await noPageScroll(page)).toBe(true)
   })
 
-  test(`Review and Questions at ${w}x${h}: no page scroll, approve bar in view`, async ({ page }) => {
+  test(`Step approve bar and Questions at ${w}x${h}: no page scroll, approve bar in view`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h })
-    await page.goto('/#/review/demo/103')
+    await page.goto('/#/steps/demo/103')
     const approve = page.getByRole('button', { name: /^Approve/ })
     await expect(approve).toBeVisible()
     const bb = (await approve.boundingBox())!
@@ -317,15 +289,13 @@ const noOverlap = (page: import('@playwright/test').Page, sel: string) =>
 
 for (const [w, h] of [[743, 730], [743, 540]]) {
   for (const rail of [false, true]) {
-    test(`Today, Review, Questions at ${w}x${h}${rail ? ' rail' : ''}: rows apart, nothing cut across the width`, async ({ page }) => {
+    test(`Now, Step, Questions at ${w}x${h}${rail ? ' rail' : ''}: rows apart, nothing cut across the width`, async ({ page }) => {
       await page.setViewportSize({ width: w, height: h })
-      await page.goto('/#/today')
+      await page.goto('/#/now')
       if (rail) await page.keyboard.press('b')
-      await expect(page.getByRole('link', { name: /102/ }).first()).toBeVisible()
-      for (const sel of ['.cols', '.rm', '.dl']) expect(await noOverlap(page, sel)).toBe(true)
-      expect(await page.locator('.body').evaluate((b) => b.scrollWidth <= b.clientWidth)).toBe(true)
-      expect(await noPageScroll(page)).toBe(true)
-      await page.goto('/#/review/demo/103')
+      await expect(page.getByLabel('Deadlines, next 7 days')).toBeVisible()
+      expect(await page.locator('.top').evaluate((b) => b.scrollWidth <= b.clientWidth)).toBe(true) // the deadlines wrap, never cut
+      await page.goto('/#/steps/demo/103')
       const bb = (await page.getByRole('button', { name: /^Approve/ }).boundingBox())!
       expect(bb.y + bb.height).toBeLessThanOrEqual(h)
       expect(await noPageScroll(page)).toBe(true)
@@ -402,7 +372,7 @@ for (const [w, h] of [[1920, 1080], [960, 540]]) {
 
 test('sidebar: b and the hide button toggle the rail, which survives a reload', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 400 })
-  await page.goto('/#/today')
+  await page.goto('/#/projects') // on Now `b` is lane B once the day has one
   const rail = page.locator('nav.sb.rail')
   await expect(rail).toHaveCount(0)
   await page.keyboard.press('b')
@@ -475,13 +445,13 @@ for (const [w, h] of [[743, 730], [960, 1080]]) {
   })
 }
 
-const SCREENS = ['chat', 'today', 'projects', 'projects/demo', 'steps/demo/102', 'review/demo/103', 'questions', 'settings']
+const SCREENS = ['chat', 'projects', 'projects/demo', 'steps/demo/102', 'steps/demo/103', 'questions', 'settings']
 for (const [w, h] of [[743, 730], [743, 540], [960, 540], [960, 1080], [1920, 1080]]) {
   for (const rail of [false, true]) {
     test(`every screen at ${w}x${h}${rail ? ' rail' : ''}: no overlap, no row cut, no page scroll`, async ({ page }) => {
       await demoProjects(page) // a dozen projects make Projects scroll the page: the demo's two fit
       await page.setViewportSize({ width: w, height: h })
-      await page.goto('/#/today')
+      await page.goto('/#/projects')
       await expect(page.locator('.body')).toBeVisible()
       if (rail) await page.keyboard.press('b')
       for (const s of SCREENS) {

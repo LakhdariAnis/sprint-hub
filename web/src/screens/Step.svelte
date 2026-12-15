@@ -153,7 +153,7 @@
   }
   const walk = (d: number) => manual && s && (pick = Math.max(0, Math.min(s.tasks.length - 1, sel + d)))
 
-  // Close the tab (the sidebar's OPEN entry) and fall back to Today.
+  // Close the tab (the sidebar's OPEN entry) and fall back to Now.
   let focus = $state<'p' | 't'>('p') // p: checklist (from sprint/progress), t: chat or spec
   const chat = $derived(hub.demo && hub.demo.chat.step === key(project, id) ? hub.demo.chat : null)
   // Open questions first, answered ones after (stable sort keeps file order).
@@ -161,7 +161,7 @@
 
   const close = () => {
     router.open = router.open.filter((k) => k !== key(project, id))
-    location.hash = '#/today'
+    location.hash = '#/now'
   }
   // The vault step wins over its command file; the screen says so when they differ.
   // The step's own `remote_control:` wins over the project's (same rule as hubd).

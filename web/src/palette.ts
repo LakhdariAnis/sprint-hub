@@ -23,11 +23,9 @@ export const stepHash = (p: string, i: string) => `#/steps/${enc(p)}/${enc(i)}`
 const SCREENS: [string, string, string][] = [
   ['New chat', '#/chat', 'n'],
   ['Now', '#/now', 'g n'],
-  ['Today', '#/today', 'g t'],
   ['Tomorrow', '#/tomorrow', 'g m'],
   ['Projects', '#/projects', 'g p'],
   ['Archived projects', '#/archived', 'a on Projects'],
-  ['Review', '#/review', 'g r'],
   ['Questions', '#/questions', 'g q'],
   ['Settings', '#/settings', 'g s'],
 ]

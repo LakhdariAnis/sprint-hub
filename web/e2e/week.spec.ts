@@ -32,29 +32,6 @@ test.afterAll(async () => {
   await rm(join(vault, 'weekly-repo'), { recursive: true })
 })
 
-test('This week lists the work and the personal sprint of the demo', async ({ page }) => {
-  await page.goto('/#/today')
-  await page.keyboard.press('w')
-  const pane = page.locator('.pn', { hasText: 'This week' })
-  await expect(pane).toContainText('Search the notes') // notes: work
-  await expect(pane).toContainText('Show the list and serve the API') // demo: personal
-  await expect(pane.locator('.sp', { hasText: 'Search the notes' })).toContainText(/\d\/3 steps/) // other specs approve notes steps
-  await expect(pane.locator('.sp', { hasText: 'Search the notes' })).toContainText(/[\d.]+ \/ 8 h/) // other specs' runs add agent hours
-  await expect(pane.locator('.sp', { hasText: 'Search the notes' })).toContainText(/[1-7] d left/)
-})
-
-test('two sprints in one track warn, and so does a week without work', async ({ page, request }) => {
-  await page.goto('/#/today')
-  const pane = page.locator('.pn', { hasText: 'This week' })
-  // The demo has one work sprint this week: no warning. A second one makes two.
-  await expect(pane.locator('.wn')).toHaveCount(0)
-  await writeFile(readme(), table(row(1, 'work', inWeeks(0), '4 h', 'current')))
-  await expect(pane.locator('.wn')).toHaveText(/2 work sprints in \d{4}-W\d\d \(notes 3, weekly 1\)\. One per track\./, { timeout: 5000 })
-  expect((await (await request.get('/week')).json()).warnings).toHaveLength(1)
-  await rm(readme())
-  await expect(pane.locator('.wn')).toHaveCount(0, { timeout: 5000 })
-})
-
 test('the ETA line, its factor, a live edit and the flags', async ({ page }) => {
   const rows = (planned: string) => [
     row(1, 'personal', inWeeks(-3), '10 h', 'closed', '5 h'),
@@ -106,22 +83,11 @@ async function fits(page: Page, selector: string, label: string) {
   expect(bad, label).toEqual([])
 }
 
-test('Today and Project read in full at 743 px, 960 px and 1920 px', async ({ page }) => {
+test('Project reads in full at 743 px, 960 px and 1920 px', async ({ page }) => {
   await writeFile(readme(), table(row(1, 'work', inWeeks(0), '4 h', 'current'), row(2, 'personal', inWeeks(-1), '8 h', 'planned'), row(3, 'personal', inWeeks(1), '~14 h', 'planned')))
   for (const [width, height] of [[743, 730], [743, 540], [960, 540], [1920, 1080]]) {
     const label = `${width}x${height}`
     await page.setViewportSize({ width, height })
-    await page.goto('/#/today')
-    await page.keyboard.press('w')
-    const pane = page.locator('.pn', { hasText: 'This week' })
-    await expect(pane.locator('.sp').first()).toBeVisible()
-    await pane.locator('.sp').last().scrollIntoViewIfNeeded()
-    await expect(pane.locator('.wn')).toBeVisible() // two work sprints
-    await fits(page, '.wp .sp, .wp .wn, .wp .goal', label)
-    await page.keyboard.press('b')
-    await fits(page, '.wp .sp, .wp .wn, .wp .goal', label + ' rail')
-    await page.keyboard.press('b')
-
     await page.goto('/#/projects/weekly')
     await expect(page.locator('.eta .line')).toBeVisible()
     await fits(page, '.eta .line, .eta .note, .eta .flag', label)

@@ -1,7 +1,7 @@
 import { saved } from './chat.svelte'
 import { router } from './route.svelte'
 
-// The sidebar's OPEN section: steps opened this session and the chats kept in the vault, newest first. Keys 6 to 9 open the first four.
+// The sidebar's OPEN section: steps opened this session and the chats kept in the vault, newest first. Keys 7 to 9 open the first three.
 export type Row =
   | { kind: 'step'; key: string; project: string; id: string; at: number }
   | { kind: 'chat'; id: string; title: string; at: number }

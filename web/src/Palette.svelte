@@ -16,7 +16,7 @@
   // The step on show, for the actions.
   const current = $derived.by(() => {
     const r = nav.route
-    return r && (r.name === 'step' || (r.name === 'review' && r.id)) ? steps[key(r.project!, r.id!)] : undefined
+    return r && r.name === 'step' ? steps[key(r.project!, r.id!)] : undefined
   })
   // Not in `items()`: it is pure, and this one opens a panel.
   const push: Item = { kind: 'action', label: 'Push', sub: 'P', go: '', run: openPush, hay: [['Push', 0]], at: 'Push' }

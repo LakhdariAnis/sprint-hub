@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test'
 
 // Step 807, smoke only (the full e2e is 814a). The demo's `notes` sprint 2: 201-203 merged, 204 in conflict.
-test('Review lists the sprint, the tabs show the diff, reports, conflict and decisions', async ({ page }) => {
-  await page.goto('/#/review')
-  const row = page.getByRole('link', { name: /Sprint 2 review/ })
-  await expect(row).toBeVisible()
-  await row.focus()
+test('Review sprint opens from the Project page, the tabs show the diff, reports, conflict and decisions', async ({ page }) => {
+  // The review queue page is gone (909): the sprint's review opens from its Project page, through the palette.
+  await page.goto('/#/projects/notes')
+  await page.getByRole('button', { name: /Sprint 2/ }).click()
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('Review sprint')
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/#\/projects\/notes\/sprints\/2\/review$/)
 
