@@ -137,6 +137,7 @@ def test_candidates_carry_the_last_mode_and_goal(vault: Path) -> None:
         "101",
     )
     assert [s["step"] for s in demo["steps"]] == ["101", "102", "104"]
+    assert demo["minutes"] == round(days.step_minutes(index, "demo"))
     index.days = {}
     assert {c["mode"] for c in days.candidates(index, DAY)} == {None}
 
