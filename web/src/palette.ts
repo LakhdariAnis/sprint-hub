@@ -19,7 +19,6 @@ export type Item = {
 
 const enc = encodeURIComponent
 export const stepHash = (p: string, i: string) => `#/steps/${enc(p)}/${enc(i)}`
-const reviewHash = (p: string, i: string) => `#/review/${enc(p)}/${enc(i)}`
 
 const SCREENS: [string, string, string][] = [
   ['New chat', '#/chat', 'n'],
@@ -42,8 +41,9 @@ export function actions(s: Step | undefined): Item[] {
   const claude = s.by !== 'me'
   if (claude && (s.state === 'todo' || s.state === 'changes')) out.push(act('Start', stepHash(s.project, s.step), 's'))
   if (s.state === 'done') {
-    out.push(act('Approve', reviewHash(s.project, s.step), 'a'))
-    out.push(act('Request changes', reviewHash(s.project, s.step), 'c'))
+    out.push(act('Checked: start the next', stepHash(s.project, s.step), 'y'))
+    out.push(act('Approve', stepHash(s.project, s.step), 'a'))
+    out.push(act('Request changes', stepHash(s.project, s.step), 'c'))
   }
   if (!claude && s.tasks.length) out.push(act('Tick task', stepHash(s.project, s.step), 'x'))
   if (claude && s.state === 'doing') out.push(act('Finish run', stepHash(s.project, s.step), 'f'))

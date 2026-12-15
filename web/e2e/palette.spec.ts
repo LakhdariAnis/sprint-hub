@@ -122,11 +122,11 @@ test('actions: Approve only for a done step, and it still asks to confirm', asyn
   await expect(first(page)).toContainText('Approve')
   await expect(first(page)).toContainText('pal/951')
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(/#\/review\/pal\/951$/)
+  await expect(page).toHaveURL(/#\/steps\/pal\/951$/)
   await expect(page.getByText(/ into main\?/)).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByText(/ into main\?/)).toHaveCount(0)
-  await expect(page.locator('.head .chip')).toHaveText(/done/)
+  await expect(page.locator('.hd .chip')).toHaveText(/done/)
 
   // Request changes lands in the comment box, on the screen already open.
   await page.keyboard.press('Control+k')

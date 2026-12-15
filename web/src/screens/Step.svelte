@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Approve from '../Approve.svelte'
   import Copy from '../Copy.svelte'
   import Inline from '../Inline.svelte'
   import Spec from '../Spec.svelte'
@@ -7,7 +8,8 @@
   import { chatAbout } from '../chat.svelte'
   import { ask, jump, newChat, say, useKeys } from '../keys.svelte'
   import { nav } from '../nav.svelte'
-  import { ago, finishStep, goal, markDone, reopenStep, resetStep, startedOn, startStep, tickTask } from '../steps'
+  import { loadNow, now as day } from '../now.svelte'
+  import { ago, approveWith, checkStep, finishStep, goal, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, tickTask } from '../steps'
   import { router } from '../route.svelte'
   import { key, put, remoteControlOf, steps, workspaceOf } from '../store.svelte'
 
@@ -74,6 +76,62 @@
         .finally(() => (busy = false))
     } })
   }
+  // The bar of a done step (908): `y` checked in a with-me lane of the started day, `a` approve in a `review: step` project
+  // (a `review: sprint` step waits in its sprint's review), `c` request changes.
+  const lane = $derived(day.view?.lanes.find((l) => l.project === project && l.mode === 'with-me' && l.state === 'waits' && l.current?.step === id))
+  const canCheck = $derived(s?.state === 'done' && !s.checked && !!lane)
+  const canApprove = $derived(s?.state === 'done' && !s.sprint_branch)
+  const bar = $derived(!!s && (canCheck || canApprove) && s.state === 'done')
+  const upNext = $derived(lane?.next[0]?.step)
+  let approving = $state(false)
+  let own = $state('')
+  let comment = $state('')
+  let box = $state<HTMLInputElement>()
+  let said = $state('')
+  let leaving: ReturnType<typeof setTimeout> | undefined
+  // Checked: shows what started, then goes back to Now; Esc in that moment stays here.
+  const check = () => {
+    if (!canCheck || busy || !lane) return
+    const nextId = upNext
+    busy = true
+    error = ''
+    checkStep(project, id)
+      .then(async (d) => {
+        put(project, d)
+        await loadNow().catch(() => {})
+        const l = day.view?.lanes.find((x) => x.project === project)
+        said = !nextId ? 'Checked · the lane is at its goal' : l?.current?.step === nextId && (l.state === 'running' || l.state === 'asks') ? `Checked · ${nextId} started` : `Checked · ${nextId} waits for the next shift`
+        leaving = setTimeout(() => ((leaving = undefined), (location.hash = '#/now')), 1100)
+      }, (e: Error) => (error = `Check failed: ${e.message}`))
+      .finally(() => (busy = false))
+  }
+  const approve = () => {
+    if (!s || busy) return
+    busy = true
+    error = ''
+    approveWith(s, s.base ?? 'base', own).then(({ step, said: line }) => {
+      put(project, step)
+      approving = false
+      own = ''
+      said = line
+    }, (e: Error) => (error = e.message)).finally(() => (busy = false))
+  }
+  const changes = () => {
+    if (!s || busy) return
+    if (!comment.trim()) return void (error = 'Write what should change first.')
+    busy = true
+    error = ''
+    requestChanges(project, id, comment.trim()).then((d) => (put(project, d), (comment = '')), (e: Error) => (error = e.message)).finally(() => (busy = false))
+  }
+  // A one-line box: pasted lines are joined with spaces (the browser would run them together).
+  const paste = (e: ClipboardEvent) => {
+    const text = e.clipboardData?.getData('text')
+    if (!text || !box) return
+    e.preventDefault()
+    box.setRangeText(text.replace(/\s*[\r\n]+\s*/g, ' '), box.selectionStart ?? 0, box.selectionEnd ?? 0, 'end')
+    comment = box.value
+  }
+  const yes = () => (approving ? approve() : confirming ? finishKey() : check())
   const back = () => (location.hash = `#/projects/${encodeURIComponent(project)}`)
 
   // The cursor starts on the current task: the one doing, else the first todo.
@@ -112,7 +170,7 @@
   // First paragraph under `## Goal`, else the first paragraph of the spec.
   const lead = $derived((goal(s?.spec) || s?.spec || '').split(/\n\s*\n/)[0].replace(/^#+\s.*\n?/, '').trim())
 
-  useKeys({ j: () => walk(1), k: () => walk(-1), x: () => manual && s?.tasks.length && tick(sel), p: () => (focus = 'p'), c: () => chatAbout(project, id), t: () => (focus = 't'), s: () => canStart && !busy && start(), n: () => (canFresh ? !busy && start(true) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), y: () => confirming && finishKey(), Escape: () => (confirming ? (confirming = false) : back()) })
+  useKeys({ j: () => walk(1), k: () => walk(-1), x: () => manual && s?.tasks.length && tick(sel), p: () => (focus = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (focus = 't'), s: () => canStart && !busy && start(), n: () => (canFresh ? !busy && start(true) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: () => (leaving ? (clearTimeout(leaving), (leaving = undefined)) : approving ? (approving = false) : confirming ? (confirming = false) : back()) })
 
   // Ticked tasks show the clock time, the current one its minutes so far (re-read every 30 s).
   let now = $state(Date.now())
@@ -143,6 +201,13 @@
     void [project, id]
     error = ''
     confirming = false
+    approving = false
+    own = ''
+    comment = ''
+    said = ''
+    clearTimeout(leaving)
+    leaving = undefined
+    loadNow().catch(() => {})
   })
 </script>
 
@@ -186,6 +251,23 @@
   <p class="note">All tasks ticked. Exit Claude (<code>/exit</code>) to send it to review.</p>
 {/if}
 <!-- 802: why the run's end did not merge the step into its sprint branch. -->
+{#if said}<p class="note" role="status">{said}</p>{/if}
+{#if bar}
+  <div class="bar" role="group" aria-label="Check this step">
+    {#if approving}
+      <Approve step={s!} base={s!.base ?? 'base'} {busy} bind:own onyes={approve} oncancel={() => (approving = false)} />
+    {:else}
+      {#if canCheck}<span class="q">Looked at it? <span class="kb">y</span> checked{#if upNext}, next: <b>{upNext}</b> starts{/if}</span>
+        <button class="btn pri" type="button" disabled={busy} onclick={check}>Checked <span class="kb">y</span></button>{/if}
+      {#if canApprove}<button class="btn" type="button" disabled={busy} onclick={() => (approving = true)}>Approve <span class="kb">a</span></button>{/if}
+    {/if}
+    <form onsubmit={(e) => (e.preventDefault(), changes())}>
+      <input bind:this={box} bind:value={comment} onpaste={paste} oninput={() => (error = '')} onkeydown={(e) => e.key === 'Escape' && box?.blur()} placeholder="What should change? (c)" aria-label="Review comment" />
+      <button class="btn" type="submit" disabled={busy}>Request changes</button>
+    </form>
+  </div>
+{/if}
+<!-- 802 -->
 {#if s?.sprint_note && s.state === 'done'}
   {@const stuck = s.sprint_note !== 'nothing to merge'}
   <!-- One box with the fix command: two did not fit a half-screen tile. -->
@@ -303,6 +385,14 @@
   .err { margin: 14px 20px 0; padding: 8px 12px; border: 1px solid var(--r); border-radius: 6px; color: var(--r); }
   .note { flex: none; margin: 14px 20px 0; padding: 8px 12px; border: 1px solid var(--g); border-radius: 6px; color: var(--g); }
   .note.ask { border-color: var(--y); color: var(--y); }
+  .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 12px 20px 0; padding: 10px 14px; border: 1px solid var(--y); border-radius: 8px; background: color-mix(in srgb, var(--y) 8%, transparent); animation: rise 160ms ease-out; }
+  .bar .q { color: var(--y); }
+  .bar form { display: flex; flex: 1; gap: 8px; min-width: 240px; }
+  .bar input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--mu); border-radius: 7px; background: var(--bg); }
+  .bar :global(.btn.ghost) { background: transparent; }
+  .bar input:focus-visible, .bar .btn:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+  @keyframes rise { from { opacity: 0; transform: translateY(-4px); } }
+  @media (prefers-reduced-motion: reduce) { .bar { animation: none; } }
   .hd { height: 60px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 24px; border-bottom: 1px solid var(--sel); }
   .crumb { font: 12.5px var(--mono); color: var(--fg2); white-space: nowrap; }
   .crumb a { color: var(--fg2); text-decoration: none; }

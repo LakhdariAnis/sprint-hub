@@ -33,7 +33,7 @@ test('the Approve action beats a title that says approve, and only shows for a d
 })
 test('actions follow the state and who works', () => {
   const names = (s: Step) => actions(s).map((a) => a.label)
-  assert.deepEqual(names(all[2]), ['Approve', 'Request changes'])
+  assert.deepEqual(names(all[2]), ['Checked: start the next', 'Approve', 'Request changes'])
   assert.deepEqual(names(all[1]), ['Finish run'])
   assert.deepEqual(names(all[3]), ['Start'])
   assert.deepEqual(names({ ...all[4], by: 'me', tasks: [{ text: 'a', state: 'todo' }] }), ['Tick task'])

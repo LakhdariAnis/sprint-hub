@@ -32,6 +32,8 @@ export type Step = {
   sprint_branch?: string | null
   // Why the run's end did not merge it into `sprint_branch`, e.g. `merge conflict in a.txt`.
   sprint_note?: string | null
+  // When Anis checked the done step (903); null = not yet.
+  checked?: string | null
   // `Bulk: no — <why>` in the step's spec: a bulk run stops before it. Null = it may run in bulk.
   bulk_no?: string | null
 }
@@ -74,6 +76,8 @@ export async function approveWith(s: Step, base: string, text: string) {
   const said = (commit ? `${s.step} merged into ${base} as ${commit}, not pushed.` : `${s.step} approved, nothing to merge.`) + (good ? '' : ` Hours "${t}" not understood: not recorded.`)
   return { step, said }
 }
+// `y`: the done step looked at; in a with-me lane of today the next one starts.
+export const checkStep = (project: string, id: string) => post(project, id, 'checked')
 export const tickTask = (project: string, id: string, n: number) => post(project, id, `tasks/${n}/tick`)
 export const requestChanges = (project: string, id: string, comment: string, whole = false) => post(project, id, 'changes', { comment, whole })
 
