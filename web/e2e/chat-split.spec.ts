@@ -80,6 +80,9 @@ test('dragging the handle resizes both sides', async ({ page }) => {
   await pickProject(page, 'demo')
   await page.keyboard.press('g')
   await expect.poll(() => railWidth(page)).toBeLessThan(80) // the sidebar's slide moves the grid
+  // under 80 is not the end of the slide: wait until the handle stops moving
+  let last = -1
+  await expect.poll(async () => ((await handle(page).boundingBox())!.x === last ? true : ((last = (await handle(page).boundingBox())!.x), false)), { intervals: [250] }).toBe(true)
   const b = (await handle(page).boundingBox())!
   const grid = (await page.locator('.split').boundingBox())!
   await page.mouse.move(b.x + 3, b.y + 100)
