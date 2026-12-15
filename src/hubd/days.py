@@ -127,6 +127,7 @@ def candidates(index: Index, day: date) -> list[dict]:
                 "name": project.name,
                 "sprint": sprint,
                 "steps": steps,
+                "minutes": round(step_minutes(index, name)),  # per step, for a day not saved yet
                 "mode": last.mode if last else None,
                 "goal": last.goal if last else None,
             }

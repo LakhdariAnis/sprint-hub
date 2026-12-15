@@ -1,6 +1,7 @@
 export type Route =
   | { name: 'chat'; id?: string }
   | { name: 'today' }
+  | { name: 'tomorrow'; date?: string } // `#/tomorrow`, or `#/tomorrow/<date>` for another day (the day after)
   | { name: 'projects' }
   | { name: 'archived' }
   | { name: 'project'; project: string }
@@ -22,6 +23,7 @@ export function parse(hash: string): Route {
   if (a === 'archived') return { name: 'archived' }
   if (a === 'questions') return { name: 'questions' }
   if (a === 'settings') return { name: 'settings' }
+  if (a === 'tomorrow') return /^\d{4}-\d\d-\d\d$/.test(b ?? '') ? { name: 'tomorrow', date: b } : { name: 'tomorrow' }
   if (a === 'review') return { name: 'review', project: b, id: c }
   return a === 'today' ? { name: 'today' } : { name: 'projects' }
 }
