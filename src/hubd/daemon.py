@@ -849,11 +849,13 @@ class Hub:
         shift, at = days.shift_at(plan, now), days.next_shift(plan, now)
         squares = []
         for lane, p in zip(lanes, plan_lanes, strict=True):
+            current = (lane["current"] or {}).get("step")  # done, not checked: maybe no run
             today = [
                 e
                 for e in days.project_steps(self.index, p.project)
                 if days.done_on(e.step, day, (State.done, State.approved))
                 or (e.step.checked and e.step.checked.date() == day)  # a `by: me` one has no run
+                or (e.step.step == current and e.step.state == State.done)
             ]
             squares += [
                 {"lane": lane["lane"], "project": p.project, "step": e.step.step}

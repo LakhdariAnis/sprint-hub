@@ -307,7 +307,9 @@ def test_a_by_me_step_ticked_and_checked_counts_done_today(
     asyncio.run(hub.start_day(DAY))
     assert [(x["kind"], x["step"]) for x in now(hub)["needs"]] == [("needs you", "401")]
     asyncio.run(hub.tick("side", "401", 0))
-    assert [(x["kind"], x["step"]) for x in now(hub)["needs"]] == [("check", "401")]
+    body = now(hub)
+    assert [(x["kind"], x["step"]) for x in body["needs"]] == [("check", "401")]
+    assert body["steps"]["planned"] == 5  # done, not checked: still a square
     asyncio.run(hub.checked("side", "401"))
     steps = now(hub)["steps"]
     assert steps["done"] == 1 and steps["planned"] == 5
