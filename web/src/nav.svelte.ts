@@ -1,6 +1,7 @@
 import { tick } from 'svelte'
 import { release } from './keys.svelte'
 import { loadDay } from './day.svelte'
+import { loadNow } from './now.svelte'
 import { loadProjects } from './projects'
 import { loadSettings, sx } from './settings.svelte'
 import { router, type Route } from './route.svelte'
@@ -29,6 +30,7 @@ const projects = () => cached(lists.projects, () => loadProjects().then((d) => (
 function data(r: Route): Promise<unknown> {
   if (r.name === 'projects' || r.name === 'archived' || r.name === 'today' || r.name === 'graph') return projects()
   if (r.name === 'tomorrow') return loadDay(r.date)
+  if (r.name === 'now') return loadNow()
   // The workspace chip of a project and of its steps comes from the project rows.
   if (r.name === 'project' || r.name === 'sprintreview') return Promise.all([cached(lists.steps[r.project], () => loadProject(r.project)), projects()])
   if (r.name === 'step') {

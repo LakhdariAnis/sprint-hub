@@ -23,6 +23,7 @@ const reviewHash = (p: string, i: string) => `#/review/${enc(p)}/${enc(i)}`
 
 const SCREENS: [string, string, string][] = [
   ['New chat', '#/chat', 'n'],
+  ['Now', '#/now', 'g n'],
   ['Today', '#/today', 'g t'],
   ['Tomorrow', '#/tomorrow', 'g m'],
   ['Projects', '#/projects', 'g p'],
@@ -60,6 +61,8 @@ export function items(steps: Step[], projects: { id: string; name: string }[], c
   const out: Item[] = [...actions(current), ...(project ? projectActions(project) : [])]
   for (const [label, go, sub] of SCREENS) out.push({ kind: 'screen', label, sub, go, hay: [[label, 0]], at: label })
   out.push({ kind: 'action', label: 'Your time today', sub: 'Tab on Tomorrow', go: '#/tomorrow', key: 'Tab', hay: [['Your time today', 0], ['own time', 0]], at: 'Your time today' })
+  for (const [label, key] of [['Start the day', 'StartDay'], ['Hide / show Needs you', '\\'], ['Open the lane\'s step', 'o'], ['Start next in the lane', 's'], ['Pause / go on with the lane', 'p'], ['Jump to the lane\'s workspace', 'w']])
+    out.push({ kind: 'action', label, sub: 'Now', go: '#/now', key, hay: [[label, 0]], at: label })
   for (const p of projects) out.push({ kind: 'project', label: p.name, sub: p.id, go: `#/projects/${enc(p.id)}`, hay: [[p.name, 0], [p.id, 0]], at: p.id })
   for (const s of steps) {
     const at = `${s.project}/${s.step}`

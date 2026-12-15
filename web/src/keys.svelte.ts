@@ -71,6 +71,7 @@ export function useKeys(map: Handlers) {
 const go: Handlers = {
   t: () => (location.hash = '#/today'),
   m: () => (location.hash = '#/tomorrow'),
+  n: () => (location.hash = '#/now'),
   s: () => (location.hash = '#/settings'),
   p: () => (location.hash = '#/projects'),
   r: () => (location.hash = '#/review'),
@@ -81,7 +82,7 @@ const openRow = (n: number) => {
   const row = rows()[n]
   if (row) location.hash = hashOf(row)
 }
-const plain: Handlers = { '/': openPalette, P: openPush, '1': go.p, '2': go.t, '3': go.r, '4': go.q, '5': go.s, b: toggleRail, e: () => (current.e ? current.e() : (keys.errors = true)) }
+const plain: Handlers = { '/': openPalette, P: openPush, '1': go.p, '2': go.t, '3': go.r, '4': go.q, '5': go.s, b: () => (current.b ? current.b() : toggleRail()), e: () => (current.e ? current.e() : (keys.errors = true)) }
 for (const n of [6, 7, 8, 9]) plain[n] = () => openRow(n - 6)
 // A normal Chrome tab keeps Ctrl+1…9 for its own tabs; the `--app` window (bin/sprint-hub-app) has none, so the page gets them.
 const ctrl: Handlers = { '1': go.p, '2': go.t, '3': go.r, '4': go.q, '5': go.s }

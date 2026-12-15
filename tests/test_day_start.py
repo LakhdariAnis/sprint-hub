@@ -228,6 +228,21 @@ def test_stop_empties_every_queue_and_ends_the_day(vault: Path, repo: Path, stat
     assert hub.bulk_status("demo")["running"] == "202"
 
 
+def test_pause_stops_one_lane_and_start_goes_on(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state)
+    plan(hub)
+    asyncio.run(hub.start_day(DAY))
+    with TestClient(create_app(hub)) as client:
+        assert client.post(f"/days/{DAY}/lanes/nope/pause").status_code == 409
+        body = client.post(f"/days/{DAY}/lanes/demo/pause").json()
+    got = {x["project"]: x for x in body["lanes"]}
+    assert got["demo"]["state"] == "stopped" and got["demo"]["reason"] == "paused"
+    assert got["side"]["state"] != "stopped"
+    assert hub.bulk_status("demo")["queue"] == [] and hub.bulk_status("demo")["running"] == "201"
+    asyncio.run(hub.start_day(DAY))  # resume: only the paused lane is refilled
+    assert lanes(hub)["demo"]["state"] != "stopped"
+
+
 def test_day_done_once_every_lane_is_at_its_goal(vault: Path, repo: Path, state: Path) -> None:
     hub = new_hub(vault, state)
     plan(hub, goal="201")

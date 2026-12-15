@@ -11,6 +11,7 @@
   // Icons from the canvas. The Chats screen comes in a later sprint. `key`: the digit that opens the tab.
   const tabs = [
     { id: 'projects', key: 1, label: 'Projects', icon: '<path d="M2 5.5h6l1.8 2H18v9H2z"/>' },
+    { id: 'now', label: 'Now', icon: '<circle cx="10" cy="10" r="7.5"/><path d="M10 5.5V10l3 2"/>' },
     { id: 'today', key: 2, label: 'Today', icon: '<rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8h14M7 2.5v3M13 2.5v3"/>' },
     { id: 'tomorrow', label: 'Tomorrow', icon: '<rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8h14M7 2.5v3M13 2.5v3M7.5 12h5M10.5 10l2 2-2 2"/>' },
     { id: 'review', key: 3, label: 'Review', icon: '<circle cx="10" cy="10" r="7.5"/><path d="M6.5 10l2.5 2.5 4.5-5"/>' },
@@ -43,7 +44,7 @@
         <svg viewBox="0 0 20 20" aria-hidden="true">{@html t.icon}</svg><span class="lbl">{t.label}</span>
         {#if t.id === 'review' && hub.review > 0}<span class="bd">{hub.review}</span>{/if}
         {#if t.id === 'questions' && hub.questions.length > 0}<span class="bd">{hub.questions.length}</span>{/if}
-        {#if t.key}<span class="k">{t.key}</span>{:else}<span class="k">g m</span>{/if}
+        {#if t.key}<span class="k">{t.key}</span>{:else}<span class="k">{t.id === 'now' ? 'g n' : 'g m'}</span>{/if}
       </a>
     {/if}
   {/each}
