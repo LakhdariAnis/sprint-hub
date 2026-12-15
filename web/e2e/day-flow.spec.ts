@@ -6,7 +6,7 @@ import { sprintProject } from './sprint-project'
 // Step 911a: one whole day, by keyboard, on a fake clock. hubd's clock moves through `/demo/clock`, the page's through
 // `page.clock`. The "next day" is the real today: runs keep the wall clock and close sprint sums own time over their dates.
 // Four projects of its own (new names each run, so a repeat never finds the last run's lanes); today's plan is put back.
-// It moves hubd's clock: it runs alone, last (playwright.config.ts), and its repeats one at a time (`--workers=1`).
+// It moves hubd's clock: it runs alone, last, and its repeats one at a time (playwright.config.ts).
 test.describe.configure({ mode: 'serial' })
 const shots = '../sprint/shots/911a'
 let [A, B, C, D] = ['', '', '', '']
