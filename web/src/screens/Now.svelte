@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { cubicOut } from 'svelte/easing'
-  import { fly } from 'svelte/transition'
+  import { flip } from 'svelte/animate'
+  import { fade, fly } from 'svelte/transition'
   import Header from '../Header.svelte'
   import NoProjects from '../NoProjects.svelte'
   import { hub, loadPush } from '../hub.svelte'
@@ -19,6 +20,7 @@
   const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
   const dur = (ms: number) => (reduced() ? 0 : ms)
   const slide = (x: number) => ({ x, duration: dur(180), easing: cubicOut })
+  const rise = (delay = 0) => ({ y: 10, duration: dur(180), delay: dur(delay), easing: cubicOut })
   const C = 2 * Math.PI * 42
 
   let at = $state(0)
@@ -186,13 +188,13 @@
 <div class="wrap" class:shut={!panel.open}>
   <div class="main">
     {#if !started}
-      <section class="start" aria-label="Start the day">
+      <section class="start" aria-label="Start the day" out:fade={{ duration: dur(120) }}>
         {#if v.lanes.length && v.start}
           <button type="button" class="big" onclick={click(startDay)}><span class="kb">Enter</span> Start the day</button>
           <p class="hint">{v.lanes.length} lane{v.lanes.length > 1 ? 's' : ''} run today. Nothing starts by itself.</p>
           <ul class="plan">
             {#each v.lanes as l, i (l.lane)}
-              <li style="--x: {tint(i)}"><span class="tag">{l.lane}</span><b>{l.name}</b><span class="sub">{l.mode === 'alone' ? 'alone, to its goal' : 'with you, each step checked'} · goal {l.goal}</span></li>
+              <li style="--x: {tint(i)}"><span class="tag">{l.lane}</span><b title={l.name}>{l.name}</b><span class="sub">{l.mode === 'alone' ? 'alone, to its goal' : 'with you, each step checked'} · goal {l.goal}</span></li>
             {/each}
           </ul>
         {:else}
@@ -201,7 +203,7 @@
         {/if}
       </section>
     {:else}
-      <section class="today" aria-label="Steps today">
+      <section class="today" aria-label="Steps today" in:fly={rise(120)}>
         <div class="count"><span class="n">{v.steps.done}</span><span class="of">/ {v.steps.planned} steps</span></div>
         <div class="squares" role="img" aria-label="{v.steps.done} of {v.steps.planned} steps done today">
           {#each v.steps.items as s (s.lane + s.step)}
@@ -221,7 +223,7 @@
         </div>
       </section>
 
-      <section class="lanes" aria-label="Lanes">
+      <section class="lanes" aria-label="Lanes" in:fly={rise(120)}>
         {#each lanes as l, i (l.lane)}
           {@const st = stateOf(l)}
           {@const x = colorOf(l.lane)}
@@ -230,7 +232,7 @@
           <article class="lane" class:me={l.mode === 'with-me'} class:focus={cur === l} style="--x: {x}; --s: {st.color}" aria-label="Lane {l.lane}: {l.name}" onclick={() => pick(i)}>
             <div class="lt">
               <span class="tag">{l.lane}</span>
-              <div class="who"><div class="nm">{l.name}</div><div class="sub">{l.mode === 'alone' ? 'alone · runs to its goal' : 'with me · you check each step'}</div></div>
+              <div class="who"><div class="nm" title={l.name}>{l.name}</div><div class="sub">{l.mode === 'alone' ? 'alone · runs to its goal' : 'with me · you check each step'}</div></div>
               <span class="mono done">{done}/{mine(l.lane).length} today</span>
             </div>
             <span class="state"><span class="pulse" class:live={st.live}></span>{st.text}</span>
@@ -248,7 +250,7 @@
               </div>
               <div class="cur">
                 {#if l.current}
-                  <div><span class="mono id">{l.current.step}</span> {l.current.title}</div>
+                  <div class="clamp" title="{l.current.step} {l.current.title}"><span class="mono id">{l.current.step}</span> {l.current.title}</div>
                   <div class="sub">checklist {l.current.tasks[0]}/{l.current.tasks[1]}</div>
                 {:else}<div class="sub">no step yet</div>{/if}
                 {#if l.reason && l.state !== 'stopped'}<div class="sub">{l.reason}</div>{/if}
@@ -257,7 +259,7 @@
             <div class="nx">
               <span class="lbl">Next in lane · goal {l.goal}</span>
               {#each l.next as n (n.step)}
-                <div class="q"><span class="mono id">{n.step}</span><span class="t">{n.title}</span><span class="chip" class:auto={n.how === 'auto'} class:you={n.how === 'needs you'}>{n.how}</span></div>
+                <div class="q"><span class="mono id">{n.step}</span><span class="t clamp" title={n.title}>{n.title}</span><span class="chip" class:auto={n.how === 'auto'} class:you={n.how === 'needs you'}>{n.how}</span></div>
               {:else}<div class="q none">nothing after this</div>{/each}
             </div>
             <div class="acts">
@@ -300,10 +302,10 @@
         <div class="list">
           {#each needs as n, i (n.kind + n.project + n.step + n.since + n.why)}
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-            <div class="ni" class:first={i === 0} class:focus={i === sel} style="--x: {colorOf(n.lane)}" role="group" aria-label="{n.project} {n.step}: {n.action}" in:fly={slide(24)} onclick={() => (sel = i)}>
+            <div class="ni" class:first={i === 0} class:focus={i === sel} style="--x: {colorOf(n.lane)}" role="group" aria-label="{n.project} {n.step}: {n.action}" in:fly={slide(24)} out:fly={slide(24)} animate:flip={{ duration: dur(160), easing: cubicOut }} onclick={() => (sel = i)}>
               <div class="nt">
                 <span class="tag sm">{n.lane ?? '·'}</span>
-                <div class="who"><div class="nm">{n.project} · {n.step} {n.kind === 'question' ? 'asks' : n.kind === 'check' ? 'finished' : n.kind === 'stopped' ? 'stopped' : 'needs you'}</div><div class="mono sub" data-tick={tickAt}>{agoOf(n.since, tickAt)}</div></div>
+                <div class="who"><div class="nm" title="{n.project} · {n.step}">{n.project} · {n.step} {n.kind === 'question' ? 'asks' : n.kind === 'check' ? 'finished' : n.kind === 'stopped' ? 'stopped' : 'needs you'}</div><div class="mono sub" data-tick={tickAt}>{agoOf(n.since, tickAt)}</div></div>
               </div>
               <div class="why">{n.why}</div>
               <div><button type="button" class="btn" class:pri={i === sel} onclick={click(() => ((sel = i), doNeed(i)))}>{#if i === sel}<span class="kb">Enter</span>{/if} {actLabel(n)}</button></div>
@@ -324,7 +326,7 @@
 </div>
 
 <style>
-  .page { min-height: 100%; display: flex; flex-direction: column; container-type: inline-size; }
+  .page { height: 100%; display: flex; flex-direction: column; container-type: inline-size; }
   .top { flex: none; padding: 0 28px 4px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
   .dls { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; color: var(--fg2); }
   .dls .lbl { font: 11px var(--mono); letter-spacing: 0.1em; color: var(--fgm); text-transform: uppercase; }
@@ -339,7 +341,7 @@
   @container (max-width: 600px) { .top { padding: 0 16px 4px; } }
   .empty { padding: 12px 28px; color: var(--fgd); }
   .wrap { flex: 1; display: flex; min-height: 0; position: relative; }
-  .main { flex: 1; min-width: 0; padding: 8px 28px 0; display: flex; flex-direction: column; gap: 22px; }
+  .main { flex: 1; min-width: 0; overflow-y: auto; padding: 8px 28px 0; display: flex; flex-direction: column; gap: 22px; }
   .start { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 20px 0; }
   .start h2 { margin: 0; font-size: 22px; font-weight: 500; }
   .big { min-height: 64px; padding: 0 28px; border-radius: 12px; border: 1px solid var(--y); background: var(--y); color: var(--dkr); font: 600 20px var(--sans); display: inline-flex; align-items: center; gap: 14px; cursor: pointer; transition: transform 150ms ease-out; }
@@ -356,11 +358,11 @@
   .n { font-size: 44px; font-weight: 600; line-height: 1; }
   .of { font-size: 18px; color: var(--fg2); }
   .squares { display: flex; gap: 5px; flex-wrap: wrap; }
-  .sq { width: 16px; height: 16px; border-radius: 5px; border: 2px solid var(--x); background: transparent; transition: background-color 180ms ease-out; }
+  .sq { width: 16px; height: 16px; border-radius: 5px; border: 2px solid var(--x); background: transparent; transition: background-color 180ms ease-out, border-color 180ms ease-out; }
+  .sq.now { background: color-mix(in srgb, var(--x) 25%, transparent); }
   .sq.fill { background: var(--x); }
   .sq.half { background: color-mix(in srgb, var(--x) 45%, transparent); }
-  .sq.now { animation: breathe 1.6s ease-in-out infinite; }
-  .strip { flex: 1 1 320px; min-width: 0; }
+    .strip { flex: 1 1 320px; min-width: 0; }
   .lbl { font: 11px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fgm); }
   .strip .lbl { margin-bottom: 6px; }
   .bars { display: flex; height: 20px; border-radius: 4px; overflow: hidden; gap: 2px; }
@@ -369,19 +371,21 @@
   .none { font-size: 13px; color: var(--fgm); }
 
   .lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-  .lane { background: var(--dk); border: 1px solid var(--sel); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; cursor: pointer; outline: 2px solid transparent; outline-offset: 3px; transition: outline-color 150ms ease-out, border-color 150ms ease-out; }
+  .lane { background: var(--dk); border: 1px solid var(--sel); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; cursor: pointer; outline: 2px solid transparent; outline-offset: 3px; transition: outline-color 150ms ease-out, border-color 160ms ease-out, background-color 160ms ease-out; }
   .lane.me { border-color: color-mix(in srgb, var(--y) 70%, transparent); }
   .lane.focus { outline-color: var(--fg); }
   .lt { display: flex; align-items: center; gap: 12px; }
-  .tag { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; font: 700 16px var(--mono); color: var(--dkr); background: var(--x); flex: none; }
+  .tag { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; font: 700 16px var(--mono); color: var(--dkr); background: var(--x); flex: none; transition: background-color 160ms ease-out; }
   .tag.sm { width: 28px; height: 28px; font-size: 13px; border-radius: 8px; }
   .who { min-width: 0; flex: 1; }
-  .nm { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+  .nm { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clamp { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .plan b { min-width: 0; flex: 1 1 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { font: 11.5px var(--mono); color: var(--fg2); }
   .done { margin-left: auto; font-size: 13px; color: var(--fg2); white-space: nowrap; }
-  .state { display: inline-flex; align-items: center; gap: 8px; font: 600 13px var(--sans); color: var(--s); transition: color 160ms ease-out; }
-  .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--s); box-shadow: 0 0 0 4px color-mix(in srgb, var(--s) 25%, transparent); transition: background-color 160ms ease-out; flex: none; }
-  .pulse.live { animation: breathe 1.6s ease-in-out infinite; }
+  .state { display: inline-flex; align-items: center; gap: 8px; font: 600 13px var(--sans); color: var(--s); transition: color 160ms ease-out; min-width: 0; }
+  .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--s); box-shadow: 0 0 0 4px color-mix(in srgb, var(--s) 25%, transparent); transition: background-color 160ms ease-out, box-shadow 160ms ease-out; flex: none; }
+  .pulse.live { animation: breathe 2.4s ease-in-out infinite; }
   .body { display: flex; align-items: center; gap: 16px; }
   .ring { position: relative; width: 92px; height: 92px; flex: none; }
   .arc { stroke: var(--s); transition: stroke-dasharray 200ms ease-out, stroke 160ms ease-out; }
@@ -407,12 +411,12 @@
   .msg { margin-left: auto; color: var(--ac); }
   .msg.bad { color: var(--o); }
 
-  .side { width: 340px; flex: none; border-left: 1px solid var(--sel); background: var(--dk); display: flex; flex-direction: column; gap: 10px; padding: 18px 16px; box-sizing: border-box; }
+  .side { width: 340px; flex: none; min-height: 0; border-left: 1px solid var(--sel); background: var(--dk); display: flex; flex-direction: column; gap: 10px; padding: 18px 16px; box-sizing: border-box; }
   .sh { display: flex; align-items: center; gap: 10px; }
   .h { font-size: 16px; font-weight: 600; }
   .cnt { min-width: 22px; height: 22px; border-radius: 11px; background: var(--y); color: var(--dkr); display: grid; place-items: center; font: 700 12px var(--mono); padding: 0 6px; box-sizing: border-box; }
   .hide { margin-left: auto; min-height: 28px; padding: 0 8px; }
-  .list { display: flex; flex-direction: column; gap: 10px; }
+  .list { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-height: 0; padding: 3px 3px 3px 0; margin: -3px 0; overscroll-behavior: contain; }
   .ni { border: 1px solid var(--sel); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; cursor: pointer; background: var(--bg); outline: 2px solid transparent; outline-offset: 2px; transition: outline-color 150ms ease-out, border-color 150ms ease-out, background-color 150ms ease-out; }
   .ni.first { border-color: var(--y); background: color-mix(in srgb, var(--y) 10%, var(--bg)); }
   .ni.focus { outline-color: var(--fg); }
@@ -432,7 +436,7 @@
   }
   @keyframes breathe { 50% { opacity: 0.45; } }
   @media (prefers-reduced-motion: reduce) {
-    .big, .sq, .lane, .state, .pulse, .arc, .btn, .ni { transition: none; }
-    .sq.now, .pulse.live { animation: none; }
+    .big, .sq, .lane, .state, .pulse, .arc, .btn, .ni, .tag { transition: none; }
+    .pulse.live { animation: none; }
   }
 </style>
