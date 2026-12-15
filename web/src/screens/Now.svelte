@@ -328,9 +328,9 @@
   .top { flex: none; padding: 0 28px 4px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
   .dls { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; color: var(--fg2); }
   .dls .lbl { font: 11px var(--mono); letter-spacing: 0.1em; color: var(--fgm); text-transform: uppercase; }
-  .dl b { font-weight: 500; color: var(--fg); }
+  .dl b { font-weight: 500; color: var(--fg); white-space: nowrap; margin-right: 4px; }
   .dl.late, .dl.late b { color: var(--r); }
-  .dl a { color: var(--fg2); }
+  .dl a { color: var(--fg2); margin-left: 6px; }
   .sc { color: var(--y); overflow-wrap: anywhere; }
   .scb { all: unset; cursor: pointer; color: var(--y); }
   .scb:focus-visible { outline: 1px solid var(--y); }
