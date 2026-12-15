@@ -397,6 +397,10 @@ def create_app(
     async def stop_day(day: date) -> dict:
         return await hub.stop_day(day)
 
+    @app.post("/days/{day}/lanes/{project}/pause")
+    async def pause_lane(day: date, project: str) -> dict:
+        return await hub.pause_lane(day, project)
+
     @app.get("/days/{day}/strip")
     def day_strip(day: date) -> list[dict]:
         return hub.day_strip(day)

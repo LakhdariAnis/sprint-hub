@@ -605,7 +605,8 @@ class Hub:
                 p = lane.project
                 if p in lanes and self.lane_state(p)["state"] != "stopped":
                     continue  # going, waiting, at its goal or waiting for Anis
-                if (q := self.bulks.get(p)) and (q.get("running") or q.get("queue")):
+                paused = p in lanes and lanes[p]["stopped"] == "paused"
+                if (q := self.bulks.get(p)) and (q.get("running") or q.get("queue")) and not paused:
                     continue  # a bulk run of the project goes on
                 lanes[p] = {"mode": lane.mode, "goal": lane.goal, "next": None, "stopped": None}
                 if lane.mode == "with-me":
@@ -627,13 +628,14 @@ class Hub:
                         ended = {"step": fix.step.step, "reason": "changes: rerun it with Anis"}
                     if queued:
                         await asyncio.to_thread(bulk.prepare, self._run_repo(p))
+                    running = (self.bulks.get(p) or {}).get("running") if paused else None
                     self.bulks[p] = {
                         "sprint": days.current_sprint(self.index, p),
                         "queue": queued,
                         "done": 0,
                         "day": day.isoformat(),
                         "needs": ended,
-                    }
+                    } | ({"running": running} if running else {})
                 started.append(p)
             out: dict = {"started": started}
             now = self.now()
@@ -669,6 +671,24 @@ class Hub:
                     q["queue"] = []
                     q.pop("retry_at", None)
                     self._bulk_changed(p)
+            self._day_changed()
+        return self.day_status()
+
+    async def pause_lane(self, day: date, project: str) -> dict:
+        """Pause one lane (Now's `p`): its queue empties, the step running goes on, the lane is
+        `stopped`. Start the day starts it again."""
+        async with self.lock:
+            lane = self.day_run.get("lanes", {}).get(project)
+            if self.day_run.get("date") != day.isoformat() or lane is None:
+                raise InvalidTransition(f"{project} is not a lane of {day}")
+            if self.lane_state(project)["state"] in END:
+                raise InvalidTransition(f"{project} has nothing left to pause")
+            lane["next"] = None
+            lane["stopped"] = "paused"
+            if (q := self.bulks.get(project)) and q.get("day") == day.isoformat():
+                q["queue"] = []
+                q.pop("retry_at", None)
+                self._bulk_changed(project)
             self._day_changed()
         return self.day_status()
 
