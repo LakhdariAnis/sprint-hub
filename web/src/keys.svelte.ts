@@ -87,6 +87,8 @@ for (const n of [6, 7, 8, 9]) plain[n] = () => openRow(n - 6)
 const ctrl: Handlers = { '1': go.p, '2': go.t, '3': go.r, '4': go.q, '5': go.s }
 const alias: Record<string, string> = { ArrowDown: 'j', ArrowUp: 'k', ArrowRight: 'Enter', ArrowLeft: 'Escape' }
 let timer: ReturnType<typeof setTimeout>
+// A screen that sets a number (Tomorrow's strip, 905) takes 0–9 and `.` before the tabs; the screen calls this when the number is not its own.
+export const plainKey = (key: string) => plain[key]?.()
 
 // A clicked sidebar tab keeps focus, so the next Enter would click it again instead of opening the selected row.
 addEventListener('hashchange', () => {
@@ -135,7 +137,7 @@ addEventListener('keydown', (e) => {
   } else if (k === '?') {
     keys.help = true
   } else {
-    run = plain[k] ?? (location.hash !== keys.shown ? () => held.push(e.key) : current[e.key] ?? screenKey(k))
+    run = (/^[0-9.]$/.test(k) && current[k]) || plain[k] || (location.hash !== keys.shown ? () => held.push(e.key) : current[e.key] ?? screenKey(k))
   }
   if (keys.pending && k !== 'g') keys.pending = false
   if (run) run()

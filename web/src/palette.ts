@@ -59,6 +59,7 @@ export const projectActions = (project: string): Item[] => [
 export function items(steps: Step[], projects: { id: string; name: string }[], current?: Step, project?: string): Item[] {
   const out: Item[] = [...actions(current), ...(project ? projectActions(project) : [])]
   for (const [label, go, sub] of SCREENS) out.push({ kind: 'screen', label, sub, go, hay: [[label, 0]], at: label })
+  out.push({ kind: 'action', label: 'Your time today', sub: 'Tab on Tomorrow', go: '#/tomorrow', key: 'Tab', hay: [['Your time today', 0], ['own time', 0]], at: 'Your time today' })
   for (const p of projects) out.push({ kind: 'project', label: p.name, sub: p.id, go: `#/projects/${enc(p.id)}`, hay: [[p.name, 0], [p.id, 0]], at: p.id })
   for (const s of steps) {
     const at = `${s.project}/${s.step}`

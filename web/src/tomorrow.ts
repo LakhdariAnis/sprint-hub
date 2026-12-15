@@ -73,3 +73,10 @@ export const payload = (d: Day, shifts: Record<string, string>, own: Record<stri
   own_time: own,
   projects: lanes(d).map(({ card }) => ({ project: card.project, mode: card.mode, goal: card.steps[card.goal - 1].step })),
 })
+
+// Today's own-time strip (905): one row per project of today's plan, then the projects that ran by hand (no letter).
+export type Strip = { project: string; name: string; letter: string | null; done: number; planned: number; own: number | null }
+// The pills: 0, ½, 1, 2, 3+ hours (hubd refuses any other number).
+export const PILLS = [{ v: 0, label: '0', key: '0' }, { v: 0.5, label: '½', key: '.' }, { v: 1, label: '1', key: '1' }, { v: 2, label: '2', key: '2' }, { v: 3, label: '3+', key: '3' }]
+export const pillOf = (key: string) => PILLS.find((p) => p.key === key || (key === ',' && p.key === '.'))
+export const ownText = (h: number) => (h === 3 ? '3+ h' : h === 0.5 ? '½ h' : `${h} h`)
