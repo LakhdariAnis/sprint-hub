@@ -7,6 +7,7 @@ import { expect, type APIRequestContext } from '@playwright/test'
 // another (or loop.spec) on the demo's steps. A real git repo, its `main` tracking a bare remote, sprint 1 current.
 export type StepDef = {
   id: string
+  title?: string
   tasks?: number // FakeRunner ticks one every 0.5 s
   spec?: string // more spec lines above `## Tasks`, e.g. `Bulk: no — <why>`
   // The step branch made before the run, with this one commit: what Claude would have committed during it.
@@ -37,8 +38,8 @@ export async function sprintProject(request: APIRequestContext, name: string, st
   git('branch', '-q', '-u', 'origin/main', 'main')
   for (const s of steps) {
     const tasks = Array.from({ length: s.tasks ?? 2 }, (_, i) => `- Task ${i + 1} of ${s.id}\n`).join('')
-    await writeFile(join(repo, 'sprint', `${s.id}-s.md`), `# Step ${s.id} — Step ${s.id}\n\n${s.spec ?? ''}## Tasks\n${tasks}`)
-    await writeFile(join(vault, 'projects', name, 'steps', `${s.id}.md`), `---\nstep: ${s.id}\ntitle: Step ${s.id}\nstate: todo\nby: claude\nsprint: 1\n---\n\n## Runs\n\n## Review\nverdict:\ncomment:\n`)
+    await writeFile(join(repo, 'sprint', `${s.id}-s.md`), `# Step ${s.id} — ${s.title ?? `Step ${s.id}`}\n\n${s.spec ?? ''}## Tasks\n${tasks}`)
+    await writeFile(join(vault, 'projects', name, 'steps', `${s.id}.md`), `---\nstep: ${s.id}\ntitle: ${s.title ?? `Step ${s.id}`}\nstate: todo\nby: claude\nsprint: 1\n---\n\n## Runs\n\n## Review\nverdict:\ncomment:\n`)
     if (s.work) {
       git('checkout', '-q', '-b', `step/${s.id}-s`)
       await writeFile(join(repo, s.work.file), s.work.text)
