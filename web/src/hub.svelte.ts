@@ -4,6 +4,7 @@ import { windowId } from './presence'
 import { demo } from './demo'
 import { loadProjects, type FileError } from './projects'
 import { loadPushes } from './push'
+import { loadNow, now } from './now.svelte'
 import { loadStep, loadSteps, type OpenQuestion, type Step } from './steps'
 import { bulks, etas, explainingOf, key, lists, mark, pushes, put, setExplaining, steps } from './store.svelte'
 import { applyTheme, loadTheme } from './theme'
@@ -127,6 +128,8 @@ function connect() {
     // Gone from the lists first, then from the store: a screen still holding the key would read nothing.
     Promise.all([load(), relist()]).then(() => delete steps[key(project, step)])
   })
+  // hubd says what Now shows may have changed: read it again (only once the screen has been on).
+  events.addEventListener('now', () => now.view && loadNow().catch(() => {}))
   events.addEventListener('chat', (e) => onChat(JSON.parse(e.data)))
   // A click on a chat popup: the window Anis used last shows that chat (the app script only focuses a window).
   events.addEventListener('goto', (e) => {
@@ -179,6 +182,7 @@ function connect() {
     loadTheme()
     loadBulks()
     loadPush()
+    if (now.view) loadNow().catch(() => {})
     loadSaved().catch(() => {})
     for (const id of Object.keys(chats)) loadChat(id).catch(() => {})
     const since = mark()

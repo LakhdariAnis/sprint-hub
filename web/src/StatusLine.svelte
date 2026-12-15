@@ -19,6 +19,7 @@
   const when = (on: boolean, h: [string, string][]) => (on ? h : [])
   const hints = $derived<Record<string, [string, string][]>>({
     chat: [['c i', 'compose'], ['n', 'new chat']],
+    now: [['a b c', 'lane'], ['o', 'open'], ['s', 'start next'], ['p', 'pause'], ['j k', 'Needs you'], ['↵', 'do it'], ['\\', 'panel'], ['t', 'Tomorrow']],
     today: [['p o m w q d', 'pane'], ['j k', 'move'], ['↵', 'open']],
     tomorrow: [['← →', 'project'], ['↑ ↓', 'goal'], ['e', 'to end'], ['␣', 'on / off'], ['m', 'with me / alone'], ['t d n', 'day, shifts'], ['↵', 'save']],
     projects: [['↑ ↓', 'move'], ['→ ↵', 'open project']],

@@ -12,6 +12,7 @@
   import Projects from './screens/Projects.svelte'
   import Step from './screens/Step.svelte'
   import Settings from './screens/Settings.svelte'
+  import Now from './screens/Now.svelte'
   import Today from './screens/Today.svelte'
   import Tomorrow from './screens/Tomorrow.svelte'
   import SprintReview from './screens/SprintReview.svelte'
@@ -48,6 +49,7 @@
       {#if nav.slow}<div class="slow"></div>{/if}
       {#if !r}<!-- first load: nothing to keep on show -->
       {:else if r.name === 'chat'}<NewChat id={r.id} />
+      {:else if r.name === 'now'}<Now />
       {:else if r.name === 'today'}<Today />
       {:else if r.name === 'tomorrow'}{#key dayData.date}<Tomorrow />{/key}
       {:else if r.name === 'questions'}<Questions />
