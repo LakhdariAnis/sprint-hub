@@ -22,7 +22,7 @@ test.afterAll(async () => {
 
 test('P lists both merged sprints, Push sends pushy to its remote, localy stays local', async ({ page, request }) => {
   const before = localy.remote('rev-parse', 'main')
-  await page.goto('/#/today')
+  await page.goto('/#/now')
   await page.keyboard.press('Shift+P')
   const panel = page.getByRole('dialog', { name: 'Push' })
   const row = panel.locator('[data-project="pushy"]')

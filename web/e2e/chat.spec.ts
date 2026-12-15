@@ -32,10 +32,10 @@ test('New chat: a message gets an answer', async ({ page }) => {
   await expect(page.locator('.ai').first()).not.toBeEmpty()
   await expect(page.getByText('thinking…')).toBeHidden()
 
-  // Esc leaves the box, then the plain keys work: 2 = Today, n = New chat.
+  // Esc leaves the box, then the plain keys work: 2 = Now, n = New chat.
   await box.press('Escape')
   await page.keyboard.press('2')
-  await expect(page).toHaveURL(/#\/today$/)
+  await expect(page).toHaveURL(/#\/now$/)
   await page.keyboard.press('n')
   await expect(page).toHaveURL(/#\/chat$/)
   await expect(page.getByText('What are we working on?')).toBeVisible()
@@ -487,7 +487,7 @@ test('Claude answered pops up when the window looks elsewhere, not when it shows
   await box.fill('stall away 612b')
   await box.press('Enter')
   await expect(page).toHaveURL(/#\/chat\/[0-9a-f-]+$/)
-  await page.evaluate(() => (location.hash = '#/today')) // reports "no chat shown"
+  await page.evaluate(() => (location.hash = '#/now')) // reports "no chat shown"
   await expect.poll(popups, { timeout: 20_000 }).toEqual([{ title: 'Claude answered', body: 'stall away 612b' }])
 })
 

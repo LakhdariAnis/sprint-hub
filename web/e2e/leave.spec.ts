@@ -10,7 +10,7 @@ const prevented = (page: import('@playwright/test').Page) =>
 
 for (const gesture of ['key', 'click'] as const) {
   test(`beforeunload is set after a ${gesture}`, async ({ page }) => {
-    await page.goto('/#/today')
+    await page.goto('/#/now')
     await expect(page.locator('main h1, main .hd').first()).toBeVisible()
     expect(await prevented(page)).toBe(false)
     if (gesture === 'key') await page.keyboard.press('j')

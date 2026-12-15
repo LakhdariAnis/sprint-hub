@@ -33,11 +33,11 @@ test('no vault: Projects says how to init, the others point to it, the vault app
     await expect(page.getByText('uv run hubd init')).toBeVisible()
     // A missing vault is not a broken file (the theme notice of this empty home is the only one).
     expect((await (await fetch(`${url}/errors`)).json()).filter((e: { path: string }) => e.path.startsWith(vault))).toEqual([])
-    for (const key of ['2', '3', '4']) {
+    for (const key of ['2', '5']) {
       await page.keyboard.press(key)
       await expect(page.getByText(/No projects yet. Run uv run hubd init/).first()).toBeVisible()
     }
-    await page.keyboard.press('1')
+    await page.keyboard.press('4')
 
     // `hubd init` makes the vault: the project shows, with no reload, and says to import.
     const repo = join(home, 'repo')
@@ -84,7 +84,7 @@ test('a broken step file counts in the status line, lists with file, line and fi
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await page.goto('/#/today') // on Project `e` is the Explainer tab
+    await page.goto('/#/projects') // on Project `e` is the Explainer tab; on Now a lane E
     await page.keyboard.press('e') // the key opens it too
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.keyboard.press('Escape')
@@ -94,5 +94,5 @@ test('a broken step file counts in the status line, lists with file, line and fi
   await expect(page.getByRole('dialog')).toHaveCount(0)
   if (before) await expect(count(before)).toBeVisible({ timeout: 5000 })
   else await expect(page.getByText(/broken file/)).toHaveCount(0, { timeout: 5000 })
-  await expect(page.getByText('Parse the notes').first()).toBeVisible()
+  await expect(page.getByText('notes', { exact: true }).first()).toBeVisible()
 })

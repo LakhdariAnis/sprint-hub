@@ -34,7 +34,7 @@ test.afterAll(async () => {
   await rm(repo(), { recursive: true })
 })
 
-test('B lists the steps up to Bulk: no, Enter queues, the line on Today follows it', async ({ page }) => {
+test('B lists the steps up to Bulk: no, Enter queues, the line follows it', async ({ page }) => {
   await page.goto('/#/projects/bulky')
   const badge = page.locator('.need', { hasText: 'needs you' })
   await expect(badge).toHaveCount(1)
@@ -55,10 +55,9 @@ test('B lists the steps up to Bulk: no, Enter queues, the line on Today follows 
   await page.keyboard.press('n')
   await expect(line).toHaveText('Bulk: 931 · next 932')
 
-  await page.goto('/#/today')
-  await expect(page.getByRole('status').filter({ hasText: 'bulky' }).filter({ hasText: 'Bulk:' })).toHaveText(/^bulkyBulk: (931 · next 932|932 · next none)$/)
-  await expect(page.getByRole('status').filter({ hasText: 'Bulk: 932' })).toBeVisible({ timeout: 30_000 }) // the line moved on when 931 ended
-  await expect(page.getByRole('status').filter({ hasText: 'Bulk:' })).toHaveCount(0, { timeout: 30_000 }) // and is gone when the queue is done
+  // The line is on the Project page (Today, which showed it too, is gone): it moves on when 931 ends, and goes when the queue is done.
+  await expect(page.getByRole('status').filter({ hasText: 'Bulk: 932' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('status').filter({ hasText: 'Bulk:' })).toHaveCount(0, { timeout: 30_000 })
 })
 
 test('B on a project without review: sprint says so', async ({ page }) => {

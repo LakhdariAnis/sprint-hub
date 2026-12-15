@@ -57,12 +57,11 @@
     document.querySelector('.lane.focus')?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' })
   }
   const letter = (c: string) => () => {
-    if (!started) return
-    const i = lanes.findIndex((l) => l.lane === c.toUpperCase())
+    const i = started ? lanes.findIndex((l) => l.lane === c.toUpperCase()) : -1
     if (i >= 0) pick(i)
     else if (c === 'b') toggleRail()
     else if (c === 'e') keys.errors = true
-    else say_(`no lane ${c.toUpperCase()}`)
+    else if (started) say_(`no lane ${c.toUpperCase()}`)
   }
   const letterKeys = Object.fromEntries([...'abcdef'].map((c) => [c, letter(c)]))
   const sure = (r: Response | null) => r?.ok

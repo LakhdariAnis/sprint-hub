@@ -84,10 +84,7 @@ test('c asks for changes, Esc leaves the box', async ({ page, request }) => {
   await expect.poll(async () => (await b.step(request, '9812')).state).toBe('changes')
 })
 
-test('a step with no bar has no check bar, and A approves nothing on Review', async ({ page }) => {
+test('a step with no bar has no check bar', async ({ page }) => {
   await page.goto('/#/steps/chk-b/9813')
   await expect(page.getByRole('group', { name: 'Check this step' })).toHaveCount(0)
-  await page.goto('/#/review')
-  await page.keyboard.press('Shift+A')
-  await expect(page.getByText(/^Approve and merge all/)).toHaveCount(0)
 })

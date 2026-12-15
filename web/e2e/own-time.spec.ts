@@ -56,10 +56,10 @@ test('Tab, arrows and digits set the pills and the day file has them', async ({ 
   expect((await own(page))['own-a']).toBe(0)
   await page.screenshot({ path: `${shots}/e2e-strip-keys-1440.png` })
 
-  // Back on the cards, the digits are the tabs again (1 = Projects).
+  // Back on the cards, the digits are the tabs again (4 = Projects).
   await page.keyboard.press('Tab')
   await expect(status(page)).toContainText('tomorrow:')
-  await page.keyboard.press('1')
+  await page.keyboard.press('4')
   await expect(page).toHaveURL(/#\/projects$/)
 })
 
