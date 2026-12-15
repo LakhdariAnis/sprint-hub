@@ -42,6 +42,7 @@
     ['Ctrl+K', 'Review sprint (Project): opens the review of the sprint under the cursor, also Enter on its row; h / l switch the tabs, [ ] z move in the diff'],
     ['p  t', 'Step: focus the Checklist / the Chat or Spec pane'],
     ['j k  Enter', 'Settings: pick a row; Enter edits a setting (Enter saves, Esc leaves) or copies a fix command'],
+    ['← →  h l', 'Tomorrow: the project; ↑ ↓ j k move its goal (the last step wanted), e puts it at the end of the sprint, Space turns it on / off (it keeps its goal), m with me / alone, t tomorrow / the day after, d n the day and night shift, Enter saves; leaving with changes asks first'],
     ['e', 'list the broken files: file, line, message (also click the count in the status line); on Project it is the Explainer tab'],
     ['c  i', 'New chat: put the cursor in the message box; Enter sends, Shift+Enter is a new line, Esc leaves the box'],
     ['x  R', 'New chat: x closes the chat (out of OPEN, kept in the vault); R renames it'],

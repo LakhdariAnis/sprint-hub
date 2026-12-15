@@ -2,7 +2,7 @@
   import { tick } from 'svelte'
   import Header from '../Header.svelte'
   import { dateOf, dayData } from '../day.svelte'
-  import { say, useKeys } from '../keys.svelte'
+  import { ask, say, useKeys } from '../keys.svelte'
   import { build, DEFAULT_SHIFTS, fit, flip, lanes, minutes, move, payload, setGoal, sum, toEnd, toggle, total, warning, type Card, type Day } from '../tomorrow'
 
   const date = dayData.date
@@ -90,6 +90,21 @@
     m: () => mode(cur.project),
     t: other, d: () => shift('day'), n: () => shift('night'),
     Enter: save,
+  })
+
+  // Leaving with changes not saved asks first (the Navigation API; a reload or a closed window is `beforeunload`, main.ts).
+  type Nav = { addEventListener: (t: 'navigate', f: (e: { cancelable: boolean; destination: { url: string }; preventDefault: () => void }) => void) => void; removeEventListener: Nav['addEventListener'] }
+  $effect(() => {
+    const navigation = (window as unknown as { navigation?: Nav }).navigation
+    if (!navigation) return
+    const guard: Parameters<Nav['addEventListener']>[1] = (e) => {
+      if (!dirty || !e.cancelable) return
+      e.preventDefault()
+      const to = e.destination.url
+      ask({ title: 'Leave without saving?', text: `The plan for ${word} has changes that are not saved.`, yes: 'Leave', run: () => ((baseline = body()), (location.href = to)) })
+    }
+    navigation.addEventListener('navigate', guard)
+    return () => navigation.removeEventListener('navigate', guard)
   })
 
   const click = (f: () => void) => (e: MouseEvent) => ((e.currentTarget as HTMLElement).blur(), f())
