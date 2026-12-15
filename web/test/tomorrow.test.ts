@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { build, fit, flip, lanes, move, payload, setGoal, sum, toEnd, toggle, total, warning, type Cand } from '../src/tomorrow.ts'
+import { build, fit, flip, lanes, move, ownText, payload, pillOf, setGoal, sum, toEnd, toggle, total, warning, type Cand } from '../src/tomorrow.ts'
 
 const cand = (project: string, n: number, over: Partial<Cand> = {}): Cand =>
   ({ project, name: project, sprint: 1, steps: Array.from({ length: n }, (_, i) => ({ step: `${i + 1}`, title: `t${i + 1}`, state: 'todo' })), minutes: 10, mode: null, goal: null, ...over })
@@ -62,4 +62,10 @@ test('the fit line', () => {
   assert.equal(fit(4), 'light day')
   assert.equal(fit(15), 'your usual is 15 · fits')
   assert.equal(fit(19), 'more than your usual 15')
+})
+
+test('own-time pills: . is a half, 3 is 3+, a comma works as a point', () => {
+  assert.deepEqual(['0', '.', ',', '1', '2', '3', '4'].map((k) => pillOf(k)?.v), [0, 0.5, 0.5, 1, 2, 3, undefined])
+  assert.equal(ownText(3), '3+ h')
+  assert.equal(ownText(0.5), '½ h')
 })

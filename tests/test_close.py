@@ -195,3 +195,69 @@ def test_api_refusals(hub: Hub, repo: Path) -> None:
     (repo / "sprint" / "README.md").write_text(HEAD + ROWS.split("\n")[0] + "\n")
     r = client.post("/projects/demo/sprints/1/close")
     assert r.status_code == 409 and "Sprint 2 has no row" in r.json()["detail"]
+
+
+def _own(hub: Hub, **by_day: dict[str, float]) -> None:
+    from hubd.model import DayPlan
+
+    for day, own in by_day.items():
+        d = date.fromisoformat(day.replace("d", "").replace("_", "-"))
+        hub.index.days[d] = DayPlan(date=d, own_time=own)
+
+
+def _clear_runs(hub: Hub) -> None:
+    for e in hub.index.steps:  # the fixture's own runs would widen the sprint's dates
+        e.step.runs = []
+
+
+def _ran(hub: Hub, step: str, started: str, minutes: int) -> None:
+    from datetime import datetime
+
+    from hubd.model import Run
+
+    entry = next(e for e in hub.index.steps if e.project == "demo" and e.step.step == step)
+    entry.step.runs.append(
+        Run(started=datetime.fromisoformat(started), model="x", session="s", minutes=minutes)
+    )
+
+
+def test_own_time_sums_over_the_sprints_dates(hub: Hub, repo: Path) -> None:
+    _clear_runs(hub)
+    _ran(hub, "101", "2026-11-10T10:00", 30)
+    _ran(hub, "102", "2026-11-12T23:50", 30)  # ends on the 13th
+    _own(
+        hub,
+        d2026_11_09={"demo": 3},  # before the sprint
+        d2026_11_10={"demo": 1},
+        d2026_11_11={"other": 2},  # a day without the project adds 0
+        d2026_11_13={"demo": 0.5},
+        d2026_11_14={"demo": 2},  # after
+    )
+    tables, _ = hub.sprint_tables()
+    c = close.plan(
+        hub.repo("demo"),
+        "demo",
+        1,
+        None,
+        hub.index.steps,
+        tables,
+        None,
+        hub.index.days,  # type: ignore[arg-type]
+    )
+    assert (c.own_sum, c.own_days) == (1.5, 2)
+    assert (c.own_from, c.own_to) == (date(2026, 11, 10), date(2026, 11, 13))
+
+
+def test_own_time_is_zero_without_runs_or_days(hub: Hub, repo: Path) -> None:
+    _clear_runs(hub)
+    c = plan(hub)
+    assert (c.own_sum, c.own_from, c.own_to, c.own_days) == (0, None, None, 0)
+
+
+def test_close_preview_carries_the_own_time_sum(hub: Hub, repo: Path) -> None:
+    _clear_runs(hub)
+    _ran(hub, "101", "2026-11-10T10:00", 30)
+    _own(hub, d2026_11_10={"demo": 2})
+    body = TestClient(create_app(hub)).get("/projects/demo/sprints/1/close").json()
+    assert (body["own_sum"], body["own_from"], body["own_days"]) == (2, "2026-11-10", 1)
+    assert body["own_hours"] is None  # the box is the UI's to fill

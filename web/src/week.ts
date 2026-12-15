@@ -1,3 +1,4 @@
+import { fmtHours } from './steps'
 // The week view and the project ETA, both read from the `## Sprints` tables (GET /week, GET /projects/<id>/eta).
 export type WeekSprint = { project: string; name: string; sprint: number; goal: string; status: string; steps_done: number; steps_total: number; planned: number | null; hours_done: number }
 export type Week = { week: string; monday: string; sunday: string; days_left: number; tracks: Record<'work' | 'personal', WeekSprint[]>; warnings: string[] }
@@ -31,7 +32,7 @@ export function factorNote(e: Eta): string {
 
 // What closing a sprint does (GET) or did (POST); a refusal throws hubd's reason.
 export type Close = {
-  sprint: number; planned: number | null; hours: Record<string, number>; no_time: string[]; own_hours: number | null; actual: number
+  sprint: number; planned: number | null; hours: Record<string, number>; no_time: string[]; own_hours: number | null; own_sum: number; own_from: string | null; own_to: string | null; own_days: number; actual: number
   moved: string[]; next: number; next_status: string | null; factor: number; factor_sprints: number; factor_from: 'project' | 'track' | 'none'
 }
 async function closeCall(project: string, n: number, own: number | null, write: boolean): Promise<Close> {
@@ -60,3 +61,13 @@ async function approveCall<T>(project: string, n: number, own: number | null, wr
 }
 export const previewApprove = (project: string, n: number, own: number | null) => approveCall<ApprovePlan>(project, n, own, false)
 export const approveSprint = (project: string, n: number, own: number | null) => approveCall<Approved>(project, n, own, true)
+
+// The "your hours" box of the close and approve panels (905): filled once with the own time of the day files over the sprint's dates; the line says where it came from.
+export const ownFilled = (c: Close) => (c.own_sum > 0 ? String(c.own_sum) : '')
+export function ownSource(c: Close, typed: boolean): string {
+  if (!c.own_from) return 'No run in this sprint yet: no days to add up.'
+  const span = c.own_from === c.own_to ? c.own_from : `${c.own_from} to ${c.own_to}`
+  if (!c.own_days) return `No own time recorded in the day files, ${span}.`
+  const days = `${c.own_days} ${c.own_days === 1 ? 'day' : 'days'}`
+  return typed ? `Day files add up to ${fmtHours(c.own_sum)} h (${days}, ${span}). You changed it.` : `From your day files: ${fmtHours(c.own_sum)} h over ${days}, ${span}. You can change it.`
+}

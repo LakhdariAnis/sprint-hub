@@ -80,3 +80,41 @@ def test_a_removed_day_file_emits_day(hub: Hub, vault: Path) -> None:
 
     assert asyncio.run(main()) == [{"type": "day", "date": DAY}]
     assert hub.index.days == {}
+
+
+def test_strip_lists_the_lanes_and_what_ran_by_hand(hub: Hub) -> None:
+    client = TestClient(create_app(hub))
+    client.put(f"/days/{DAY}", json={"projects": [LANE]})
+    [row] = client.get(f"/days/{DAY}/strip").json()
+    assert row == {
+        "project": "demo",
+        "name": "demo",
+        "letter": "A",
+        "done": 0,
+        "planned": 3,
+        "own": None,
+    }
+    # 105 ran on 2026-10-13 and was never in a plan: it shows, without a letter.
+    [ran] = client.get("/days/2026-10-13/strip").json()
+    assert (ran["project"], ran["letter"], ran["done"], ran["planned"]) == ("demo", None, 1, 1)
+
+
+def test_own_time_is_saved_at_once_and_keeps_the_plan(hub: Hub) -> None:
+    client = TestClient(create_app(hub))
+    client.put(f"/days/{DAY}", json={"projects": [LANE]})
+    with hub.subscribe() as queue:
+        r = client.put(f"/days/{DAY}/own-time", json={"project": "demo", "hours": 0.5})
+        assert queue.get_nowait() == {"type": "day", "date": DAY}
+    assert r.status_code == 200 and r.json()[0]["own"] == 0.5
+    day = client.get(f"/days/{DAY}").json()
+    assert day["own_time"] == {"demo": 0.5} and [p["goal"] for p in day["projects"]] == ["104"]
+    assert "own_time" in (hub.vault / "days" / f"{DAY}.md").read_text()
+
+
+def test_own_time_refuses_what_is_not_a_pill_or_a_project(hub: Hub) -> None:
+    client = TestClient(create_app(hub))
+    r = client.put(f"/days/{DAY}/own-time", json={"project": "demo", "hours": 0.7})
+    assert r.status_code == 422 and "own time is one of" in r.json()["detail"]
+    r = client.put(f"/days/{DAY}/own-time", json={"project": "nope", "hours": 1})
+    assert r.status_code == 404
+    assert not (hub.vault / "days").exists()

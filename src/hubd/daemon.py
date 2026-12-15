@@ -551,6 +551,24 @@ class Hub:
             self.emit({"type": "day", "date": plan.date.isoformat()})
         return self.day(plan.date)
 
+    def day_strip(self, day: date) -> list[dict]:
+        return days.strip(self.index, self.index.days.get(day) or DayPlan(date=day))
+
+    async def set_own_time(self, day: date, project: str, hours: float) -> list[dict]:
+        """One project's own time of `day`, written at once (905); the rest of the file stays."""
+        async with self.lock:
+            if project not in self.index.projects:
+                raise NotFound(f"no project {project}")
+            old = self.index.days.get(day) or DayPlan(date=day)
+            plan = DayPlan.model_validate(  # the model refuses a time that is not a pill
+                old.model_dump() | {"own_time": {**old.own_time, project: hours}}
+            )
+            path = await asyncio.to_thread(save_day, self.vault, plan)
+            self.index.days[day] = plan
+            self.index.errors = [e for e in self.index.errors if e.path != path]
+            self.emit({"type": "day", "date": day.isoformat()})
+        return self.day_strip(day)
+
     def day_candidates(self, day: date) -> list[dict]:
         return days.candidates(self.index, day)
 
@@ -820,7 +838,15 @@ class Hub:
         tables, _ = self.sprint_tables()
         steps = self.index.steps
         closed = await asyncio.to_thread(
-            close.plan, repo, project, number, own_hours, steps, tables, approving
+            close.plan,
+            repo,
+            project,
+            number,
+            own_hours,
+            steps,
+            tables,
+            approving,
+            self.index.days,
         )
         if not write:
             return closed

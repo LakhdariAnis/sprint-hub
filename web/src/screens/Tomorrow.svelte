@@ -2,8 +2,8 @@
   import { tick } from 'svelte'
   import Header from '../Header.svelte'
   import { dateOf, dayData } from '../day.svelte'
-  import { ask, say, useKeys } from '../keys.svelte'
-  import { build, DEFAULT_SHIFTS, fit, flip, lanes, minutes, move, payload, setGoal, sum, toEnd, toggle, total, warning, type Card, type Day } from '../tomorrow'
+  import { ask, plainKey, say, useKeys } from '../keys.svelte'
+  import { build, DEFAULT_SHIFTS, fit, flip, lanes, minutes, move, ownText, payload, pillOf, PILLS, setGoal, sum, toEnd, toggle, total, warning, type Card, type Day, type Strip } from '../tomorrow'
 
   const date = dayData.date
   const tomorrow = dateOf(1)
@@ -36,6 +36,34 @@
   const letters = $derived(Object.fromEntries(lanes(day).map((l) => [l.card.project, l.letter])))
   const goalOf = (c: Card) => (c.goal ? c.steps[c.goal - 1] : null)
   const line = (c: Card) => `goal ${goalOf(c)?.step} (${c.goal} of ${c.steps.length} steps)`
+
+  // The strip of today's own time (905): Tab moves between it and the cards. A pick is saved at once, no Save.
+  let zone = $state<'plan' | 'strip'>('plan')
+  let strip = $state<Strip[]>(dayData.strip)
+  let sat = $state(0)
+  const today = dateOf(0)
+  const pick = (by: number) => ((sat = (sat + by + strip.length) % strip.length), say_(`${strip[sat].name}: ${strip[sat].own == null ? 'time not set' : ownText(strip[sat].own!)}`))
+  function swap() {
+    if (zone === 'strip') return ((zone = 'plan'), say_(`tomorrow: ${cur.name}`))
+    if (!strip.length) return say_('nothing planned or run today: no time to set', true)
+    zone = 'strip'
+    say_(`today: ${strip[sat].name}, set your time`)
+  }
+  async function setOwn(key: string) {
+    if (zone !== 'strip') return plainKey(key)
+    const pill = pillOf(key)
+    const row = strip[sat]
+    if (!pill || !row) return
+    const before = row.own
+    row.own = pill.v
+    const r = await fetch(`/days/${today}/own-time`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: row.project, hours: pill.v }) }).catch(() => null)
+    if (!r?.ok) {
+      row.own = before
+      const why = r && (await r.json().catch(() => null))?.detail
+      return say_(`not saved: ${typeof why === 'string' ? why : r ? r.status : 'hubd did not answer'}`, true)
+    }
+    say_(`${row.name}: ${ownText(pill.v)} today, saved`)
+  }
 
   const card = (project: string) => day.cards.find((c) => c.project === project)!
   function focusOn(i: number) {
@@ -82,12 +110,15 @@
   }
 
   useKeys({
-    ArrowLeft: () => focusOn(at - 1), h: () => focusOn(at - 1), ArrowRight: () => focusOn(at + 1), l: () => focusOn(at + 1),
-    ArrowDown: () => goal(cur.project, (d) => move(d, cur.project, 1)), j: () => goal(cur.project, (d) => move(d, cur.project, 1)),
-    ArrowUp: () => goal(cur.project, (d) => move(d, cur.project, -1)), k: () => goal(cur.project, (d) => move(d, cur.project, -1)),
-    e: () => goal(cur.project, (d) => toEnd(d, cur.project)),
-    ' ': () => flipOn(cur.project),
-    m: () => mode(cur.project),
+    Tab: swap,
+    ArrowLeft: () => (zone === 'strip' ? pick(-1) : focusOn(at - 1)), h: () => (zone === 'strip' ? pick(-1) : focusOn(at - 1)),
+    ArrowRight: () => (zone === 'strip' ? pick(1) : focusOn(at + 1)), l: () => (zone === 'strip' ? pick(1) : focusOn(at + 1)),
+    ArrowDown: () => zone === 'plan' && goal(cur.project, (d) => move(d, cur.project, 1)), j: () => zone === 'plan' && goal(cur.project, (d) => move(d, cur.project, 1)),
+    ArrowUp: () => zone === 'plan' && goal(cur.project, (d) => move(d, cur.project, -1)), k: () => zone === 'plan' && goal(cur.project, (d) => move(d, cur.project, -1)),
+    e: () => zone === 'plan' && goal(cur.project, (d) => toEnd(d, cur.project)),
+    ' ': () => zone === 'plan' && flipOn(cur.project),
+    m: () => zone === 'plan' && mode(cur.project),
+    0: () => setOwn('0'), 1: () => setOwn('1'), 2: () => setOwn('2'), 3: () => setOwn('3'), '.': () => setOwn('.'), ',': () => setOwn('.'),
     t: other, d: () => shift('day'), n: () => shift('night'),
     Enter: save,
   })
@@ -117,7 +148,23 @@
 </Header>
 
 <div class="body">
-  <!-- The strip with today's time (905) goes here. -->
+  {#if strip.length}
+    <section class="strip" class:on={zone === 'strip'} aria-label="Your time today">
+      <div class="shead"><h2>Your time today</h2><span class="sub">{dateLabel(today)} · one tap per project, saved at once</span>{#if zone === 'strip'}<span class="kb">Tab</span>{/if}</div>
+      <div class="srows">
+        {#each strip as r, i (r.project)}
+          <div class="srow" class:focus={zone === 'strip' && sat === i} style="--x: {tint(r.project)}" role="group" aria-label="Your time on {r.name}">
+            <span class="tag">{r.letter ?? '–'}</span>
+            <div class="who"><div class="nm">{r.name}</div><div class="sub mono">{r.letter ? `${r.done} of ${r.planned} steps` : `${r.done} step${r.done === 1 ? '' : 's'} by hand`}</div></div>
+            <div class="sq" aria-hidden="true">{#each { length: r.planned } as _, j}<span class:fill={j < r.done}></span>{/each}</div>
+            <div class="pills">
+              {#each PILLS as p (p.v)}<button type="button" class="pill" aria-pressed={r.own === p.v} aria-label="{r.name} {ownText(p.v)}" onclick={click(() => ((sat = i), (zone = 'strip'), setOwn(p.key)))}>{p.label}</button>{/each}
+            </div>
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
 
   <section class="days" aria-label="Which day">
     <div class="seg" role="group" aria-label="Which day">
@@ -138,7 +185,7 @@
           {@const s = sum(c)}
           {@const x = tint(c.project)}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-          <article class="card" class:in={c.goal > 0} class:out={!c.goal} class:focus={at === i} style="--x: {x}" aria-label={c.name} onclick={() => (at = i)}>
+          <article class="card" class:in={c.goal > 0} class:out={!c.goal} class:focus={zone === 'plan' && at === i} style="--x: {x}" aria-label={c.name} onclick={() => (at = i)}>
             <div class="top">
               <span class="tag">{letters[c.project] ?? '–'}</span>
               <div class="who"><div class="nm">{c.name}</div><div class="sub">{c.sprint ? `Sprint ${c.sprint}` : 'no sprint'}</div></div>
@@ -172,6 +219,8 @@
       <button type="button" class="btn pri" onclick={click(save)}><span class="kb">Enter</span> Save</button>
     </section>
     <footer class="keys mono">
+      <span><span class="kb">Tab</span> today's time / goals</span>
+      <span><span class="kb">0</span><span class="kb">.</span><span class="kb">1</span><span class="kb">2</span><span class="kb">3</span> your time</span>
       <span><span class="kb">←</span><span class="kb">→</span> project</span>
       <span><span class="kb">↑</span><span class="kb">↓</span> move the goal</span>
       <span><span class="kb">e</span> goal = end of sprint</span>
@@ -189,6 +238,21 @@
   .page { min-height: 100%; display: flex; flex-direction: column; container-type: inline-size; }
   .body { flex: 1; width: 100%; max-width: 1440px; margin: 0 auto; padding: 8px 28px 0; display: flex; flex-direction: column; gap: 20px; }
   @container (max-width: 600px) { .body { padding: 8px 16px 0; } }
+  .strip { border: 1px solid var(--sel); border-radius: 14px; padding: 12px 14px; background: var(--dk); display: flex; flex-direction: column; gap: 10px; }
+  .shead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+  .shead h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  .shead .sub { font-size: 12.5px; }
+  .srows { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px 14px; }
+  .srow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'tag who pills' 'sq sq sq'; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid transparent; outline: 2px solid transparent; outline-offset: 2px; transition: outline-color 150ms ease-out, background-color 150ms ease-out; }
+  .srow.focus { outline-color: var(--fg); background: color-mix(in srgb, var(--x) 8%, transparent); }
+  .srow .tag { grid-area: tag; background: var(--x); color: var(--dkr); }
+  .srow .who { grid-area: who; }
+  .sq { grid-area: sq; display: flex; flex-wrap: wrap; gap: 3px; }
+  .sq span { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--x); transition: background-color 150ms ease-out; }
+  .sq span.fill { background: var(--x); }
+  .pills { grid-area: pills; display: inline-flex; gap: 4px; }
+  .pill { min-height: 30px; min-width: 34px; padding: 0 8px; border-radius: 15px; border: 1px solid var(--mu); background: transparent; color: var(--fg2); font: 13px var(--mono); cursor: pointer; transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out; }
+  .pill[aria-pressed='true'] { background: var(--x); border-color: var(--x); color: var(--dkr); font-weight: 700; }
   .days { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
   .dayoff { color: var(--y); font-weight: 600; }
   .hint { margin: 0 0 12px; font-size: 13px; color: var(--fg2); }
@@ -248,6 +312,6 @@
   .msg.bad { color: var(--o); }
 
   @media (prefers-reduced-motion: reduce) {
-    .seg button, .sw, .knob, .knob::after, .card, .tag, .st { transition: none; }
+    .seg button, .sw, .knob, .knob::after, .card, .tag, .st, .srow, .sq span, .pill { transition: none; }
   }
 </style>

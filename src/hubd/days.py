@@ -31,12 +31,12 @@ def current_sprint(index: Index, project: str) -> int | None:
     return min(left, default=None)
 
 
-def done_on(step: Step, day: date) -> bool:
-    """Done, and its last run ended on `day`.
+def done_on(step: Step, day: date, states: tuple[State, ...] = (State.done,)) -> bool:
+    """In `states` (done), and its last run ended on `day`.
 
     shortcut: a step marked done outside hubd has no run end; it counts by its last run start.
     """
-    if step.state != State.done or not step.runs:
+    if step.state not in states or not step.runs:
         return False
     run = step.runs[-1]
     return (run.started + timedelta(minutes=run.minutes or 0)).date() == day
@@ -102,6 +102,45 @@ def view(index: Index, plan: DayPlan) -> dict:
     with_me = sum(lane.mode == "with-me" for lane in plan.projects)
     warn = f"{with_me} projects with me: more than {WITH_ME}" if with_me > WITH_ME else None
     return plan.model_dump(mode="json") | {"projects": lanes, "warn": warn}
+
+
+def strip(index: Index, plan: DayPlan) -> list[dict]:
+    """The evening strip of a day (905): each lane, then each other project that ran that day.
+
+    `done` = steps whose last run ended on the day; `planned` = done + the lane's open steps.
+    `own` = the time Anis set (None: not yet).
+    """
+    day = plan.date
+    done = {name: 0 for name in index.projects}
+    for e in index.steps:
+        if e.project in done and done_on(e.step, day, (State.done, State.approved)):
+            done[e.project] += 1
+    ran = {
+        e.project
+        for e in index.steps
+        if e.project in done and any(r.started.date() == day for r in e.step.runs)
+    }
+    rows = [
+        (lane.project, chr(ord("A") + i), done[lane.project] + len(lane_steps(index, lane)))
+        for i, lane in enumerate(plan.projects)
+        if lane.project in index.projects
+    ]
+    lane_names = {r[0] for r in rows}
+    rows += [  # not in the plan: started by hand
+        (name, None, done[name])
+        for name in sorted((ran | {n for n in done if done[n]}) - lane_names)
+    ]
+    return [
+        {
+            "project": name,
+            "name": index.projects[name].name,
+            "letter": letter,
+            "done": min(done[name], planned),
+            "planned": planned,
+            "own": plan.own_time.get(name),
+        }
+        for name, letter, planned in rows
+    ]
 
 
 def candidates(index: Index, day: date) -> list[dict]:

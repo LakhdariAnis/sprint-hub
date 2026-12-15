@@ -5,11 +5,11 @@ Repo files only: the vault's `sprint:` lines are the daemon's to write.
 
 import re
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from hubd.importer import git
-from hubd.model import State
+from hubd.model import DayPlan, State
 from hubd.states import InvalidTransition
 from hubd.vault import StepEntry, _write_atomic, add_on_top
 from hubd.weeks import Sprint, _cells, calibration
@@ -26,6 +26,10 @@ class Closed:
     hours: dict[str, float]  # step id -> its `Time:` hours
     no_time: list[str]  # steps with no `Time:` line, counted 0
     own_hours: float | None  # Anis's time not tied to a step
+    own_sum: float  # his `own_time` in the day files over the sprint's dates (905)
+    own_from: date | None  # the sprint's first and last run day; None: no run yet
+    own_to: date | None
+    own_days: int  # days in that span with a file that has this project's own time
     actual: float
     moved: list[str]  # unfinished steps, to sprint `next`
     next: int
@@ -47,6 +51,26 @@ def step_times(progress: str) -> dict[str, float]:
     return times
 
 
+def own_sum(
+    entries: list[StepEntry], project: str, days: dict[date, DayPlan]
+) -> tuple[float, date | None, date | None, int]:
+    """Anis's own time of `project` over the sprint's dates (first run start to last run end).
+
+    A day without the project adds 0. No run: no dates, 0.
+    """
+    runs = [r for e in entries for r in e.step.runs]
+    if not runs:
+        return 0.0, None, None, 0
+    first = min(r.started for r in runs).date()
+    last = max(r.started + timedelta(minutes=r.minutes or 0) for r in runs).date()
+    given = [
+        d.own_time[project]
+        for day, d in days.items()
+        if first <= day <= last and project in d.own_time
+    ]
+    return sum(given), first, last, len(given)
+
+
 def plan(
     repo: Path,
     project: str,
@@ -55,6 +79,7 @@ def plan(
     steps: list[StepEntry],
     tables: dict[str, list[Sprint]],
     approving: dict[str, float] | None = None,
+    days: dict[date, DayPlan] | None = None,
 ) -> Closed:
     """What closing sprint `number` writes; refuses (InvalidTransition) what it must not write.
 
@@ -89,6 +114,7 @@ def plan(
     after = replace(sprint, actual=actual, status="closed")
     table = [after if s.number == number else s for s in tables[project]]
     factor, used, source = calibration(project, {**tables, project: table})
+    own_total, own_from, own_to, own_days = own_sum(entries, project, days or {})
     return Closed(
         project=project,
         sprint=number,
@@ -96,6 +122,10 @@ def plan(
         hours=hours,
         no_time=[i for i in mine if i not in times],
         own_hours=own_hours,
+        own_sum=own_total,
+        own_from=own_from,
+        own_to=own_to,
+        own_days=own_days,
         actual=actual,
         moved=moved,
         next=number + 1,
