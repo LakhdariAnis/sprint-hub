@@ -569,14 +569,14 @@ class Hub:
                 if (q := self.bulks.get(p)) and (q.get("running") or q.get("queue")):
                     continue  # a bulk run of the project goes on
                 lanes[p] = {"mode": lane.mode, "goal": lane.goal, "next": None, "stopped": None}
+                if lane.mode == "with-me":
+                    lanes[p] |= self._lane_at(lane)
+                    started.append(p)
+                    continue
                 steps = [
                     e for e in days.lane_steps(self.index, lane) if e.step.state != State.doing
                 ]
-                if lane.mode == "with-me":
-                    # A `by: me` step is Anis's to do: the lane waits on it, nothing starts.
-                    if steps and steps[0].step.by != "me":
-                        lanes[p]["next"] = steps[0].step.step
-                elif self.index.projects[p].review != "sprint":
+                if self.index.projects[p].review != "sprint":
                     lanes[p]["stopped"] = "alone needs review: sprint"
                     continue
                 else:
@@ -651,11 +651,54 @@ class Hub:
         if not (step_id := lane["next"]):
             return
         lane["next"] = None
+        if self.entry(project, step_id).step.state not in (State.todo, State.changes):
+            self._day_changed()  # done outside hubd (`D`) while it waited: it waits for checked
+            return
         try:
             await self.start(project, step_id)
         except (InvalidTransition, NotFound) as exc:
             lane["stopped"] = getattr(exc, "reason", str(exc))
         self._day_changed()
+
+    def _lane_at(self, lane: DayProject) -> dict:
+        """A with-me lane's step now (`at`) and the one to start (`next`): the first open step up
+        to the goal. A running one goes on; a `by: me` one is Anis's to do, nothing starts."""
+        steps = days.lane_steps(self.index, lane)
+        if not steps:
+            return {"at": None, "next": None}
+        step = steps[0].step
+        go = step.state in (State.todo, State.changes) and step.by != "me"
+        return {"at": step.step, "next": step.step if go else None}
+
+    async def checked(self, project: str, step_id: str) -> Step:
+        """Anis looked at a done step, it is OK: the flag, not approve. In a with-me lane of
+        today it was the lane's step: the next one starts (inside a shift, else it waits)."""
+        async with self.lock:
+            entry = self.entry(project, step_id)
+            if entry.step.state != State.done:
+                raise InvalidTransition(
+                    f"step {step_id} is {entry.step.state}: only a done step is checked"
+                )
+            new = entry.step.model_copy(update={"checked": self.now().replace(microsecond=0)})
+            await asyncio.to_thread(save_step, entry.path, new)
+            entry.step = new
+            self.emit({"type": "step", **self.step_json(entry)})
+            lane = self.day_run.get("lanes", {}).get(project)
+            today = self.day_run.get("date") == self.now().date().isoformat()
+            go = (
+                today
+                and lane is not None
+                and lane["mode"] == "with-me"
+                and not lane["stopped"]
+                and lane.get("at") == step_id
+            )
+            if go:
+                goal = DayProject(project=project, mode="with-me", goal=lane["goal"])
+                lane |= self._lane_at(goal)
+                self._day_changed()
+        if go:
+            await self._lane_go(project)
+        return new
 
     def lane_state(self, project: str) -> dict:
         """`not started`, `waiting` (its next step), `running`, `to check`, `needs you`,
@@ -678,15 +721,24 @@ class Hub:
             return {"state": "at goal"}
         if lane["next"]:
             return {"state": "waiting", "step": lane["next"]}
-        goal = DayProject(project=project, mode="with-me", goal=lane["goal"])
-        if not (steps := days.lane_steps(self.index, goal)):
-            return {"state": "at goal"}
-        if steps[0].step.state == State.doing:
-            return {"state": "running", "step": steps[0].step.step}
-        if steps[0].step.by == "me":
-            step = steps[0].step.step
-            return {"state": "needs you", "step": step, "reason": "by: me, Anis ticks it"}
-        return {"state": "to check"}
+        at = lane.get("at")  # None: at its goal, or a lane started before 903
+        step = next(
+            (e.step for e in self.index.steps if (e.project, e.step.step) == (project, at)), None
+        )
+        if step is None or step.state == State.approved or step.checked:
+            goal = DayProject(project=project, mode="with-me", goal=lane["goal"])
+            if not (steps := days.lane_steps(self.index, goal)):
+                return {"state": "at goal"}
+            step = steps[0].step
+        if step.state == State.doing:
+            return {"state": "running", "step": step.step}
+        if step.state == State.done:
+            return {"state": "waits", "step": step.step}  # for Anis's "checked"
+        if step.by == "me":
+            return {"state": "needs you", "step": step.step, "reason": "by: me, Anis ticks it"}
+        if step.state == State.changes:
+            return {"state": "idle", "step": step.step, "reason": "changes requested: s reruns it"}
+        return {"state": "idle", "step": step.step}
 
     def day_status(self) -> dict:
         """The started day: each lane of its plan, A, B, C…, with its state."""

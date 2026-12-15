@@ -533,6 +533,10 @@ def create_app(
     async def start(project: str, step_id: str, fresh: bool = False) -> dict:
         return (await hub.start(project, step_id, fresh)).model_dump(mode="json")
 
+    @app.post("/steps/{project}/{step_id}/checked")
+    async def checked(project: str, step_id: str) -> dict:
+        return (await hub.checked(project, step_id)).model_dump(mode="json")
+
     @app.post("/steps/{project}/{step_id}/finish")
     async def finish(project: str, step_id: str) -> dict:
         return (await hub.finish(project, step_id)).model_dump(mode="json")

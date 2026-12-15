@@ -235,10 +235,10 @@ def test_day_done_once_every_lane_is_at_its_goal(vault: Path, repo: Path, state:
     asyncio.run(hub.run_stopped(run(hub, "201"), "201"))
     assert lanes(hub)["demo"]["state"] == "at goal"
     assert hub.notifier.sent[-1][0] != "Day done"  # side still runs
-    for step_id in ("401", "402"):  # 903 starts 402 on "checked"; here by hand
-        if step_id == "402":
-            asyncio.run(hub.start("side", "402"))
+    for step_id in ("401", "402"):
         asyncio.run(hub.finish("side", step_id))
+        assert lanes(hub)["side"]["state"] == "waits"
+        asyncio.run(hub.checked("side", step_id))
     assert lanes(hub)["side"]["state"] == "at goal"
     assert hub.notifier.sent[-1] == ("Day done", "Day done: 2 at goal")
 
@@ -260,3 +260,81 @@ def test_a_by_me_step_in_a_with_me_lane_waits_for_anis(
         "step": "401",
         "reason": "by: me, Anis ticks it",
     }
+
+
+def test_checked_starts_the_next_with_me_step(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state)
+    plan(hub)
+    asyncio.run(hub.start_day(DAY))
+    asyncio.run(hub.finish("side", "401"))
+    assert lanes(hub)["side"] | {"lane": None} == {
+        "lane": None,
+        "mode": "with-me",
+        "goal": "402",
+        "state": "waits",
+        "step": "401",
+    }
+    assert hub.entry("side", "402").step.state == "todo"  # nothing starts before checked
+    with TestClient(create_app(hub)) as client, hub.subscribe() as events:
+        r = client.post("/steps/side/401/checked")
+        kinds = [events.get_nowait()["type"] for _ in range(events.qsize())]
+    assert r.status_code == 200 and r.json()["checked"] == "2026-12-15T11:00:00"
+    assert "step" in kinds and "day" in kinds
+    assert hub.entry("side", "401").step.state == "done"  # checked is not approve
+    assert hub.entry("side", "402").step.state == "doing"
+    assert lanes(hub)["side"]["state"] == "running"
+    assert lanes(hub)["side"]["step"] == "402"
+
+
+def test_checked_refused_unless_done(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state)
+    plan(hub)
+    asyncio.run(hub.start_day(DAY))
+    with TestClient(create_app(hub)) as client:
+        r = client.post("/steps/side/402/checked")
+    assert (r.status_code, r.json()["detail"]) == (
+        409,
+        "step 402 is todo: only a done step is checked",
+    )
+    assert hub.entry("side", "402").step.checked is None
+
+
+def test_checked_outside_the_shift_waits_for_it(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state)
+    plan(hub, shifts={"day": "10-19"})
+    asyncio.run(hub.start_day(DAY))
+    asyncio.run(hub.finish("side", "401"))
+    at(hub, 15, 20)
+    asyncio.run(hub.checked("side", "401"))
+    assert hub.entry("side", "402").step.state == "todo"
+    assert lanes(hub)["side"]["step"] == "402"
+    at(hub, 16, 10)  # the plan of the 15th has no shift on the 16th
+    asyncio.run(hub.check_bulk())
+    assert hub.entry("side", "402").step.state == "todo"
+
+
+def test_changes_then_done_waits_for_checked_again(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state)
+    plan(hub)
+    asyncio.run(hub.start_day(DAY))
+    asyncio.run(hub.finish("side", "401"))
+    asyncio.run(hub.request_changes("side", "401", "name the test better"))
+    assert lanes(hub)["side"]["state"] == "idle"
+    asyncio.run(hub.start("side", "401"))  # the rerun, as before
+    assert lanes(hub)["side"]["state"] == "running"
+    asyncio.run(hub.finish("side", "401"))
+    assert lanes(hub)["side"]["state"] == "waits"
+    asyncio.run(hub.checked("side", "401"))
+    assert hub.entry("side", "402").step.state == "doing"
+
+
+def test_done_outside_hubd_waits_for_checked(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state, hour=8)
+    plan(hub, shifts={"day": "10-19"})
+    asyncio.run(hub.start_day(DAY))
+    asyncio.run(hub.mark_done("side", "401"))  # `D` while the lane waits for its shift
+    at(hub, 15, 10)
+    asyncio.run(hub.check_bulk())
+    assert lanes(hub)["side"]["state"] == "waits"
+    asyncio.run(hub.checked("side", "401"))
+    assert hub.entry("side", "402").step.state == "doing"
