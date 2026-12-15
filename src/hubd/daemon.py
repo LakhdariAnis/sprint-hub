@@ -861,8 +861,11 @@ class Hub:
             plan = self.index.days.get(date.fromisoformat(run))
             day = plan.date if plan and days.in_shift(plan, now) else day
         plan = self.index.days.get(day) or DayPlan(date=day)
-        started = self.day_run.get("date") == day.isoformat()
         plan_lanes = [p for p in plan.projects if p.project in self.index.projects]
+        # started: a lane of this plan was; a plan made new after the start starts again
+        started = self.day_run.get("date") == day.isoformat() and any(
+            p.project in self.day_run["lanes"] for p in plan_lanes
+        )
         lanes = [
             self._now_lane(chr(ord("A") + i), p, started, now) for i, p in enumerate(plan_lanes)
         ]
