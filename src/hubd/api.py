@@ -4,7 +4,7 @@ import os
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import asdict
-from datetime import date
+from datetime import date, datetime
 from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Literal
@@ -72,6 +72,10 @@ class Close(Approve):
 class OwnTime(BaseModel):
     project: str
     hours: float
+
+
+class Clock(BaseModel):
+    at: datetime | None = None  # None: the wall clock again
 
 
 class RunEnded(BaseModel):
@@ -603,6 +607,16 @@ def create_app(
         @app.get("/demo/notifications")
         def demo_notifications() -> list[dict[str, str]]:
             return hub.notifier.sent  # type: ignore[attr-defined]  # RecordingNotifier
+
+        @app.post("/demo/clock")
+        async def demo_clock(body: Clock) -> dict:
+            """Move hubd's clock (e2e of the day flow, 911a): it goes on from `at`. A lane that
+            waited for its shift starts at once, not on the next minute's check."""
+            off = body.at - datetime.now() if body.at else None
+            hub.now = (lambda: datetime.now() + off) if off else datetime.now
+            await hub.check_bulk()
+            hub._now_changed()
+            return {"now": hub.now().isoformat(timespec="seconds")}
 
     @app.post("/presence")
     async def presence(body: Presence) -> dict:  # on the loop: no race on `windows`
