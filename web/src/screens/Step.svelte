@@ -9,6 +9,7 @@
   import { ask, jump, newChat, say, useKeys } from '../keys.svelte'
   import { nav } from '../nav.svelte'
   import { loadNow, now as day } from '../now.svelte'
+  import type { NowView } from '../now'
   import { ago, approveWith, checkStep, finishStep, goal, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, tickTask } from '../steps'
   import { router } from '../route.svelte'
   import { key, put, remoteControlOf, steps, workspaceOf } from '../store.svelte'
@@ -98,8 +99,10 @@
     checkStep(project, id)
       .then(async (d) => {
         put(project, d)
-        await loadNow().catch(() => {})
-        const l = day.view?.lanes.find((x) => x.project === project)
+        // Read apart from the store: a `now` event's own read may be newer than ours and not in yet.
+        const v: NowView | null = await fetch('/now').then((r) => r.json(), () => null)
+        loadNow().catch(() => {})
+        const l = v?.lanes.find((x) => x.project === project)
         said = !nextId ? 'Checked · the lane is at its goal' : l?.current?.step === nextId && (l.state === 'running' || l.state === 'asks') ? `Checked · ${nextId} started` : `Checked · ${nextId} waits for the next shift`
         leaving = setTimeout(() => ((leaving = undefined), (location.hash = '#/now')), 1100)
       }, (e: Error) => (error = `Check failed: ${e.message}`))
