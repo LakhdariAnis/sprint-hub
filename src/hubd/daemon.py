@@ -1471,6 +1471,8 @@ class Hub:
         now = now or self.now()
         cap = timedelta(hours=bulk.CAP_HOURS)
         for project, q in list(self.bulks.items()):
+            if project not in self.index.projects:
+                continue  # removed while its queue ran: nothing of it can start or end
             if (at := q.get("retry_at")) and now >= datetime.fromisoformat(at):
                 del q["retry_at"]
                 await self._bulk_next(project)
@@ -1483,7 +1485,8 @@ class Hub:
                         await self._end_run(entry)
             self._bulk_stop(project, step_id, f"over {bulk.CAP_HOURS} h")
         for project in list(self.day_run.get("lanes", {})):
-            await self._lane_go(project)  # a lane that waited for its shift
+            if project in self.index.projects:
+                await self._lane_go(project)  # a lane that waited for its shift
 
     async def bulk_loop(self, stop: asyncio.Event) -> None:
         """Check the bulk cap every minute, until `stop`."""
