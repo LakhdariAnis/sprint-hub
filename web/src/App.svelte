@@ -7,13 +7,11 @@
   import { sx } from './settings.svelte'
   import NewChat from './screens/NewChat.svelte'
   import Project from './screens/Project.svelte'
-  import Review from './screens/Review.svelte'
   import Questions from './screens/Questions.svelte'
   import Projects from './screens/Projects.svelte'
   import Step from './screens/Step.svelte'
   import Settings from './screens/Settings.svelte'
   import Now from './screens/Now.svelte'
-  import Today from './screens/Today.svelte'
   import Tomorrow from './screens/Tomorrow.svelte'
   import SprintReview from './screens/SprintReview.svelte'
   import GraphPane from './graph/GraphPane.svelte'
@@ -50,7 +48,6 @@
       {#if !r}<!-- first load: nothing to keep on show -->
       {:else if r.name === 'chat'}<NewChat id={r.id} />
       {:else if r.name === 'now'}<Now />
-      {:else if r.name === 'today'}<Today />
       {:else if r.name === 'tomorrow'}{#key dayData.date}<Tomorrow />{/key}
       {:else if r.name === 'questions'}<Questions />
       {:else if r.name === 'settings'}{#if sx.settings && sx.doctor}<Settings />{:else}<p style="padding: 12px 16px; margin: 0; color: var(--fgd)">Cannot load settings. Is hubd running?</p>{/if}
@@ -59,8 +56,7 @@
       {:else if r.name === 'project'}<Project project={r.project} />
       {:else if r.name === 'sprintreview'}<SprintReview project={r.project} sprint={r.sprint} />
       {:else if r.name === 'graph'}<GraphPane project={r.project} onask={() => chatAbout(r.project)} />
-      {:else if r.name === 'step'}<Step project={r.project} id={r.id} />
-      {:else}<Review project={r.project} id={r.id} />{/if}
+      {:else}<Step project={r.project} id={r.id} />{/if}
     </main>
     <StatusLine />
   </div>
