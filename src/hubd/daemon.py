@@ -73,6 +73,7 @@ log = logging.getLogger(__name__)
 COMMANDS = Path(".claude/commands")
 END = ("at goal", "stopped", "needs you")  # a day lane in one of these starts nothing more
 LOOK_MINUTES = 30  # a look at a lane's step counts as work on it this long, or until the next
+NOW_EVENTS = ("step", "tasks", "day", "bulk", "removed")  # events that may change `/now`
 WAIT_GAP = 30.0  # seconds between two "waits for you" popups of one session and kind
 
 
@@ -140,6 +141,7 @@ class Hub:
         # Now's needs (906): when each was first seen, so the list is oldest first.
         # shortcut: memory only, a restart dates them all anew; keep them in day.json if it matters
         self.since: dict[tuple[str, ...], str] = {}
+        self.now_version = 0  # the `now` event's number, one more per change
         self.lock = asyncio.Lock()
         self.verdicts: list[StepEntry] = []  # new verdicts a full reload found, acted on by reload
         self.graph = graph or FakeGraph()  # `hubd serve` passes GraphifyGraph
@@ -271,6 +273,15 @@ class Hub:
         if event.get("type") in ("step", "tasks") and event.get("sprint_branch"):
             # A step of a `review: sprint` sprint merged or changed: its review (807) refreshes.
             self.emit({"type": "sprint", "project": event["project"], "sprint": event["sprint"]})
+        if event.get("type") in NOW_EVENTS:
+            self._now_changed()
+
+    def _now_changed(self) -> None:
+        """Now may have changed: a new version; the page refetches `/now` (906)."""
+        self.now_version += 1
+        with suppress(NotFound):  # a lane's step file just removed: dated on the next change
+            self.now_view()  # dates the needs that just appeared
+        self.emit({"type": "now", "version": self.now_version})
 
     @contextmanager
     def subscribe(self) -> Iterator[asyncio.Queue[dict]]:
@@ -849,6 +860,7 @@ class Hub:
                 for e in today + days.lane_steps(self.index, p)
             ]
         return {
+            "version": self.now_version,
             "day": {
                 "date": day.isoformat(),
                 "started": started,
@@ -1667,6 +1679,8 @@ class Hub:
         if entry.step.state == State.doing and self._ask(session_id, kind == "permission"):
             if entry.project in self.day_run.get("lanes", {}):
                 self.emit({"type": "day", "date": self.day_run["date"]})
+            else:
+                self._now_changed()  # a step run by hand: its prompt is in Now's needs
         if not notify or entry.step.state != State.doing:
             return False  # off in Settings, or a late hook after the run ended
         where = f"{entry.project} {step_id}"

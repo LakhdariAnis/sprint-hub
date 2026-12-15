@@ -252,3 +252,32 @@ def test_the_strip_spans_who_anis_worked_on(vault: Path, repo: Path, state: Path
     ]
     assert now(new_hub(vault, state, hour=14))["strip"][-1]["to"] == "13:30"  # kept in day.json
     assert now(hub)["day"]["shifts"] == [["10:00", "19:00"], ["22:00", "01:00"]]
+
+
+def test_now_event_carries_a_version_and_dates_needs_at_once(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    hub = new_hub(vault, state)
+    plan(hub)
+    asyncio.run(hub.start_day(DAY))
+    version = now(hub)["version"]
+    with hub.subscribe() as events:
+        at(hub, 15, 11, 5)
+        asyncio.run(hub.finish("side", "401"))
+        at(hub, 15, 11, 30)  # no one asked for /now in between: the event dated it
+        seen = [events.get_nowait() for _ in range(events.qsize())]
+    versions = [e["version"] for e in seen if e["type"] == "now"]
+    assert versions and versions == sorted(versions) and versions[0] > version
+    body = now(hub)
+    assert body["version"] == versions[-1]
+    assert [(x["kind"], x["since"][11:16]) for x in body["needs"]] == [("check", "11:05")]
+
+
+def test_a_prompt_on_a_step_run_by_hand_is_live_too(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state)
+    asyncio.run(hub.start("demo", "201"))  # no day plan: a run by hand
+    with hub.subscribe() as events:
+        hub.run_waiting(run(hub, "201"), "201", "permission", notify=False)
+        assert events.get_nowait()["type"] == "now"
+    [item] = now(hub)["needs"]
+    assert (item["kind"], item["lane"], item["step"]) == ("permission", None, "201")

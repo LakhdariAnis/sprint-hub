@@ -11,9 +11,11 @@ STEPS = Path("projects") / "demo" / "steps"
 
 
 def drain(queue: asyncio.Queue[dict]) -> list[dict]:
+    """The events sent, but `now`: it follows most of them (906)."""
     events = []
     while not queue.empty():
-        events.append(queue.get_nowait())
+        if (event := queue.get_nowait())["type"] != "now":
+            events.append(event)
     return events
 
 
