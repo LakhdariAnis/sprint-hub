@@ -134,6 +134,7 @@ class Hub:
         self.notifier = notifier
         self.clock = time.monotonic  # tests move it
         self.waited: dict[tuple[str, str], float] = {}  # (session, kind) -> last popup
+        self.asking: set[str] = set()  # sessions whose permission prompt is open (903)
         self.rc_warned = False  # the "no --remote-control" popup is sent once
         self.lock = asyncio.Lock()
         self.verdicts: list[StepEntry] = []  # new verdicts a full reload found, acted on by reload
@@ -530,6 +531,11 @@ class Hub:
         A broken day file: the default day, and `error` says what is wrong with the file.
         """
         out = days.view(self.index, self.index.days.get(day) or DayPlan(date=day))
+        if day == self.now().date():  # today: each lane, A, B, C…, with its state (903)
+            started = self.day_run.get("date") == day.isoformat()
+            for i, lane in enumerate(out["projects"]):
+                state = self.lane_state(lane["project"]) if started else {"state": "idle"}
+                lane |= {"lane": chr(ord("A") + i)} | state
         path = self.vault / "days" / f"{day}.md"
         if error := next((e for e in self.index.errors if e.path == path), None):
             out["error"] = error.message
@@ -701,11 +707,28 @@ class Hub:
         return new
 
     def lane_state(self, project: str) -> dict:
-        """`not started`, `waiting` (its next step), `running`, `to check`, `needs you`,
-        `stopped` (with the reason) or `at goal`."""
+        """`idle`, `outside shift` (its next step waits for a shift), `running`, `asks` (its step
+        has a question or a permission open), `waits` (done, not checked), `needs you`, `stopped`
+        (with the reason) or `at goal`."""
+        out = self._lane_state(project)
+        if out["state"] == "waiting":
+            shut = not self._shift_open(self.day_run.get("date"))
+            out["state"] = "outside shift" if shut else "idle"
+        elif out["state"] == "running" and self._asks(project, out["step"]):
+            out["state"] = "asks"
+        return out
+
+    def _asks(self, project: str, step_id: str) -> bool:
+        entry = self.entry(project, step_id)
+        runs = entry.step.runs
+        return any(not q.answered for q in entry.questions) or (
+            bool(runs) and runs[-1].session in self.asking
+        )
+
+    def _lane_state(self, project: str) -> dict:
         lane = self.day_run.get("lanes", {}).get(project)
         if lane is None:
-            return {"state": "not started"}
+            return {"state": "idle"}  # not started
         if lane["stopped"]:
             return {"state": "stopped", "reason": lane["stopped"]}
         if lane["mode"] == "alone":
@@ -1440,6 +1463,9 @@ class Hub:
         At most one per session and kind every `WAIT_GAP` s. True = a popup was sent.
         """
         entry = self._run_entry(session_id, step_id)
+        if entry.step.state == State.doing and self._ask(session_id, kind == "permission"):
+            if entry.project in self.day_run.get("lanes", {}):
+                self.emit({"type": "day", "date": self.day_run["date"]})
         if not notify or entry.step.state != State.doing:
             return False  # off in Settings, or a late hook after the run ended
         where = f"{entry.project} {step_id}"
@@ -1456,6 +1482,16 @@ class Hub:
             body,
             lambda: focus.open_run(session_id, project, step_id, workspace),
         )
+
+    def _ask(self, session_id: str, on: bool) -> bool:
+        """A permission prompt opened (on) or Claude went on (any other hook): True if changed.
+
+        shortcut: no hook says a prompt was answered; the next turn end clears it. A PostToolUse
+        hook would clear it sooner, add one if `asks` lingers.
+        """
+        was = session_id in self.asking
+        (self.asking.add if on else self.asking.discard)(session_id)
+        return was != on
 
     def popup(self, key: tuple[str, str], title: str, body: str, on_click: Click) -> bool:
         """A "waits for you" popup, at most one per `key` (session or chat, kind) per `WAIT_GAP`."""
@@ -1566,6 +1602,8 @@ class Hub:
 
     async def _end_run(self, entry: StepEntry, ended_now: bool = True) -> Step:
         new = transition(entry.step, Event.run_ended, Actor.daemon)
+        if entry.step.runs:
+            self.asking.discard(entry.step.runs[-1].session)
         if ended_now and new.runs and new.runs[-1].minutes is None:
             last = new.runs[-1]
             minutes = max((datetime.now() - last.started) // timedelta(minutes=1), 0)

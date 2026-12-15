@@ -13,6 +13,7 @@ from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.model import DayPlan
 from hubd.runners.fake import FakeRunner
+from hubd.vault import parse_questions
 
 DAY = date(2026, 12, 15)
 SIDE = Path("projects") / "side"
@@ -152,8 +153,8 @@ def test_outside_the_shifts_nothing_starts_until_one_opens(
         ("Day started", "Day started: 2 lanes; the next shift opens at 10:00")
     ]
     assert {p: lane["state"] for p, lane in lanes(hub).items()} == {
-        "demo": "waiting",
-        "side": "waiting",
+        "demo": "outside shift",
+        "side": "outside shift",
     }
     asyncio.run(hub.check_bulk())  # still 08:00
     assert hub.runner.started == []
@@ -338,3 +339,40 @@ def test_done_outside_hubd_waits_for_checked(vault: Path, repo: Path, state: Pat
     assert lanes(hub)["side"]["state"] == "waits"
     asyncio.run(hub.checked("side", "401"))
     assert hub.entry("side", "402").step.state == "doing"
+
+
+def test_today_lists_each_lane_state(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state)
+    plan(hub, goal="201")
+
+    def states() -> dict[str, tuple]:
+        with TestClient(create_app(hub)) as client:
+            body = client.get(f"/days/{DAY}").json()
+        return {x["project"]: (x["lane"], x["state"]) for x in body["projects"]}
+
+    assert states() == {"demo": ("A", "idle"), "side": ("B", "idle")}  # not started
+    asyncio.run(hub.start_day(DAY))
+    assert states() == {"demo": ("A", "running"), "side": ("B", "running")}
+    session = hub.entry("side", "401").step.runs[-1].session
+    with hub.subscribe() as events:
+        hub.run_waiting(session, "401", "permission", notify=False)
+        assert events.get_nowait() == {"type": "day", "date": "2026-12-15"}
+    assert states()["side"] == ("B", "asks")
+    hub.run_waiting(session, "401", "turn", notify=False)  # Claude went on
+    assert states()["side"] == ("B", "running")
+    questions = repo / "sprint" / "questions"
+    questions.mkdir(parents=True, exist_ok=True)
+    (questions / "201.md").write_text("# Step 201\n- [ ] Which name?\n")
+    hub.entry("demo", "201").questions = parse_questions((questions / "201.md").read_text())
+    assert states()["demo"] == ("A", "asks")
+    checklist(repo, "201")
+    asyncio.run(hub.run_stopped(run(hub, "201"), "201"))
+    asyncio.run(hub.finish("side", "401"))
+    assert states() == {"demo": ("A", "at goal"), "side": ("B", "waits")}
+    asyncio.run(hub.checked("side", "401"))
+    at(hub, 15, 20)  # 402 runs on after the shift ends
+    assert states()["side"] == ("B", "running")
+    asyncio.run(hub.stop_day(DAY))
+    with TestClient(create_app(hub)) as client:
+        side = client.get(f"/days/{DAY}").json()["projects"][1]
+    assert (side["state"], side["reason"]) == ("stopped", "the day was stopped")
