@@ -123,9 +123,12 @@ test('Ask Claude about it puts the question in the message box', async ({ page }
   await pickProject(page, 'demo')
   await page.keyboard.press('g')
   const canvas = page.locator('canvas')
-  await expect(canvas).toHaveAttribute('data-top-at', /^\d+,\d+$/)
-  const [x, y] = (await canvas.getAttribute('data-top-at'))!.split(',').map(Number)
-  await canvas.click({ position: { x, y } })
+  // The pane can re-fit after the first read (the split settles), so read the node's place again on each try.
+  await expect(async () => {
+    const [x, y] = (await canvas.getAttribute('data-top-at'))!.split(',').map(Number)
+    await canvas.click({ position: { x, y } })
+    await expect(page.getByRole('button', { name: 'Ask Claude about it' })).toBeVisible({ timeout: 1500 })
+  }).toPass({ timeout: 15_000 })
   await page.getByRole('button', { name: 'Ask Claude about it' }).click()
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^Explain list_items\(\)/)
 })
