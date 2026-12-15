@@ -1,6 +1,6 @@
 import subprocess
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -261,3 +261,14 @@ def test_demo_plans_today_and_tomorrow() -> None:
     # The demo's day files are valid plans: saving one again is not refused.
     today = client.get(f"/days/{date.today()}").json()
     assert client.put(f"/days/{date.today()}", json=today).status_code == 200
+
+
+def test_demo_clock_moves_the_day_and_goes_back(hub: Hub) -> None:
+    with TestClient(demo_app()) as client:
+        at = (datetime.now() + timedelta(days=1)).replace(hour=8, minute=0, second=0)
+        r = client.post("/demo/clock", json={"at": at.isoformat()})
+        assert r.json()["now"].startswith(at.isoformat(timespec="minutes"))
+        assert client.get("/now").json()["day"]["date"] == at.date().isoformat()
+        client.post("/demo/clock", json={"at": None})
+        assert client.get("/now").json()["day"]["date"] == date.today().isoformat()
+    assert TestClient(create_app(hub)).post("/demo/clock", json={}).status_code in (404, 405)

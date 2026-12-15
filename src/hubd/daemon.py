@@ -628,14 +628,15 @@ class Hub:
                         ended = {"step": fix.step.step, "reason": "changes: rerun it with Anis"}
                     if queued:
                         await asyncio.to_thread(bulk.prepare, self._run_repo(p))
-                    running = (self.bulks.get(p) or {}).get("running") if paused else None
+                    old = self.bulks.get(p) or {}
+                    running = old.get("running") if paused else None
                     self.bulks[p] = {
                         "sprint": days.current_sprint(self.index, p),
                         "queue": queued,
                         "done": 0,
                         "day": day.isoformat(),
                         "needs": ended,
-                    } | ({"running": running} if running else {})
+                    } | ({"running": running, "started": old["started"]} if running else {})
                 started.append(p)
             out: dict = {"started": started}
             now = self.now()
@@ -861,8 +862,11 @@ class Hub:
             plan = self.index.days.get(date.fromisoformat(run))
             day = plan.date if plan and days.in_shift(plan, now) else day
         plan = self.index.days.get(day) or DayPlan(date=day)
-        started = self.day_run.get("date") == day.isoformat()
         plan_lanes = [p for p in plan.projects if p.project in self.index.projects]
+        # started: a lane of this plan was; a plan made new after the start starts again
+        started = self.day_run.get("date") == day.isoformat() and any(
+            p.project in self.day_run["lanes"] for p in plan_lanes
+        )
         lanes = [
             self._now_lane(chr(ord("A") + i), p, started, now) for i, p in enumerate(plan_lanes)
         ]
@@ -893,10 +897,15 @@ class Hub:
                 "next_shift": f"{at:%H:%M}" if at else None,
                 "shifts": [[f"{a:%H:%M}", f"{b:%H:%M}"] for a, b, _ in days.shifts(plan)],
             },
-            # Start the day does something: lanes not started yet, or stopped ones
+            # Start the day does something: lanes not started yet (one added to the plan after
+            # the start too), or stopped ones
             "start": bool(lanes)
             and bool(plan.shifts)
-            and (not started or any(x["state"] == "stopped" for x in lanes)),
+            and (
+                not started
+                or any(x["state"] == "stopped" for x in lanes)
+                or any(p.project not in self.day_run["lanes"] for p in plan_lanes)
+            ),
             "steps": {
                 "done": sum(s["state"] in (State.done, State.approved) for s in squares),
                 "planned": len(squares),
@@ -1462,6 +1471,8 @@ class Hub:
         now = now or self.now()
         cap = timedelta(hours=bulk.CAP_HOURS)
         for project, q in list(self.bulks.items()):
+            if project not in self.index.projects:
+                continue  # removed while its queue ran: nothing of it can start or end
             if (at := q.get("retry_at")) and now >= datetime.fromisoformat(at):
                 del q["retry_at"]
                 await self._bulk_next(project)
@@ -1474,7 +1485,8 @@ class Hub:
                         await self._end_run(entry)
             self._bulk_stop(project, step_id, f"over {bulk.CAP_HOURS} h")
         for project in list(self.day_run.get("lanes", {})):
-            await self._lane_go(project)  # a lane that waited for its shift
+            if project in self.index.projects:
+                await self._lane_go(project)  # a lane that waited for its shift
 
     async def bulk_loop(self, stop: asyncio.Event) -> None:
         """Check the bulk cap every minute, until `stop`."""

@@ -299,6 +299,15 @@ def test_four_hour_cap_stops(vault: Path, repo: Path, state: Path) -> None:
     stopped_at(hub, "201", "over 4 h")
 
 
+def test_the_cap_check_skips_a_project_removed_while_its_run_goes(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 3))
+    del hub.index.projects["demo"]
+    asyncio.run(hub.check_bulk(datetime.now() + timedelta(hours=5)))  # no NotFound
+
+
 def test_free_workspace_skips_busy_ones(monkeypatch: pytest.MonkeyPatch) -> None:
     out = json.dumps([{"id": 9, "windows": 2}, {"id": 8, "windows": 0}, {"id": 1, "windows": 3}])
     monkeypatch.setattr(bulk.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": out})())

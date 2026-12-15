@@ -2,8 +2,9 @@ import { defineConfig } from '@playwright/test'
 
 // HUBD_PORT: run on another port while a hubd (or another run of this suite) holds 8765.
 const port = process.env.HUBD_PORT ?? '8765'
-// step-check swaps the day's plan, as now.spec does: apart from it, so they never race.
-const SPRINT_FLOW = /(sprint-(branch|review-flow|changes|approve-flow|client-report|push|bulk)|step-check|motion)\.spec\.ts$/
+const SPRINT_FLOW = /sprint-(branch|review-flow|changes|approve-flow|client-report|push|bulk)\.spec\.ts$/
+// step-check and motion swap today's plan, as now.spec does: apart from it and from each other, so they never race.
+const DAY_PLAN = /(step-check|motion)\.spec\.ts$/
 
 export default defineConfig({
   testDir: 'e2e',
@@ -15,9 +16,12 @@ export default defineConfig({
   // The sprint flow specs (814a) run many fake runs and git merges at once: last, so its timing checks
   // (no flash, no page scroll) never share hubd with them.
   projects: [
-    { name: 'main', testIgnore: ['graph.spec.ts', SPRINT_FLOW] },
+    { name: 'main', testIgnore: ['graph.spec.ts', SPRINT_FLOW, DAY_PLAN, 'day-flow.spec.ts'] },
     { name: 'graph-toggle', testMatch: 'graph.spec.ts', dependencies: ['main'] },
     { name: 'sprint-flow', testMatch: SPRINT_FLOW, dependencies: ['graph-toggle'] }, // graph.spec runs alone
+    { name: 'day-plan', testMatch: DAY_PLAN, dependencies: ['sprint-flow'], workers: 1 },
+    // day-flow.spec (911a) moves hubd's clock: alone, after every other spec; its repeats one at a time.
+    { name: 'day-flow', testMatch: 'day-flow.spec.ts', dependencies: ['day-plan'], workers: 1 },
   ],
   use: {
     baseURL: `http://127.0.0.1:${port}`,
