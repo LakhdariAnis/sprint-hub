@@ -24,6 +24,7 @@ const reviewHash = (p: string, i: string) => `#/review/${enc(p)}/${enc(i)}`
 const SCREENS: [string, string, string][] = [
   ['New chat', '#/chat', 'n'],
   ['Today', '#/today', 'g t'],
+  ['Tomorrow', '#/tomorrow', 'g m'],
   ['Projects', '#/projects', 'g p'],
   ['Archived projects', '#/archived', 'a on Projects'],
   ['Review', '#/review', 'g r'],

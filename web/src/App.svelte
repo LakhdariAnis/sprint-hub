@@ -3,6 +3,7 @@
   import { keys } from './keys.svelte'
   import { hub } from './hub.svelte'
   import { nav } from './nav.svelte'
+  import { dayData } from './day.svelte'
   import { sx } from './settings.svelte'
   import NewChat from './screens/NewChat.svelte'
   import Project from './screens/Project.svelte'
@@ -12,6 +13,7 @@
   import Step from './screens/Step.svelte'
   import Settings from './screens/Settings.svelte'
   import Today from './screens/Today.svelte'
+  import Tomorrow from './screens/Tomorrow.svelte'
   import SprintReview from './screens/SprintReview.svelte'
   import GraphPane from './graph/GraphPane.svelte'
   import { chatAbout } from './chat.svelte'
@@ -47,6 +49,7 @@
       {#if !r}<!-- first load: nothing to keep on show -->
       {:else if r.name === 'chat'}<NewChat id={r.id} />
       {:else if r.name === 'today'}<Today />
+      {:else if r.name === 'tomorrow'}{#key dayData.date}<Tomorrow />{/key}
       {:else if r.name === 'questions'}<Questions />
       {:else if r.name === 'settings'}{#if sx.settings && sx.doctor}<Settings />{:else}<p style="padding: 12px 16px; margin: 0; color: var(--fgd)">Cannot load settings. Is hubd running?</p>{/if}
       {:else if r.name === 'projects'}<Projects />

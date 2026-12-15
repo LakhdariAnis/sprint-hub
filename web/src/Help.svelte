@@ -7,6 +7,7 @@
     ['←  Esc', 'back'],
     ['Ctrl+K  /', 'command palette: type to find a project, step or screen, or run an action; ↑ ↓ or Ctrl+P move, Enter goes, Esc closes'],
     ['g t', 'go to Today'],
+    ['g m', 'go to Tomorrow'],
     ['g p', 'go to Projects'],
     ['g r', 'go to Review'],
     ['g q', 'go to Questions'],

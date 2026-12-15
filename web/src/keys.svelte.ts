@@ -70,6 +70,7 @@ export function useKeys(map: Handlers) {
 
 const go: Handlers = {
   t: () => (location.hash = '#/today'),
+  m: () => (location.hash = '#/tomorrow'),
   s: () => (location.hash = '#/settings'),
   p: () => (location.hash = '#/projects'),
   r: () => (location.hash = '#/review'),
