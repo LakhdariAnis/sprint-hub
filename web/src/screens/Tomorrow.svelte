@@ -155,7 +155,7 @@
         {#each strip as r, i (r.project)}
           <div class="srow" class:focus={zone === 'strip' && sat === i} style="--x: {tint(r.project)}" role="group" aria-label="Your time on {r.name}">
             <span class="tag">{r.letter ?? '–'}</span>
-            <div class="who"><div class="nm">{r.name}</div><div class="sub mono">{r.letter ? `${r.done} of ${r.planned} steps` : `${r.done} step${r.done === 1 ? '' : 's'} by hand`}</div></div>
+            <div class="who"><div class="nm" title={r.name}>{r.name}</div><div class="sub mono">{r.letter ? `${r.done} of ${r.planned} steps` : `${r.done} step${r.done === 1 ? '' : 's'} by hand`}</div></div>
             <div class="sq" aria-hidden="true">{#each { length: r.planned } as _, j}<span class:fill={j < r.done}></span>{/each}</div>
             <div class="pills">
               {#each PILLS as p (p.v)}<button type="button" class="pill" aria-pressed={r.own === p.v} aria-label="{r.name} {ownText(p.v)}" onclick={click(() => ((sat = i), (zone = 'strip'), setOwn(p.key)))}>{p.label}</button>{/each}
@@ -188,7 +188,7 @@
           <article class="card" class:in={c.goal > 0} class:out={!c.goal} class:focus={zone === 'plan' && at === i} style="--x: {x}" aria-label={c.name} onclick={() => (at = i)}>
             <div class="top">
               <span class="tag">{letters[c.project] ?? '–'}</span>
-              <div class="who"><div class="nm">{c.name}</div><div class="sub">{c.sprint ? `Sprint ${c.sprint}` : 'no sprint'}</div></div>
+              <div class="who"><div class="nm" title={c.name}>{c.name}</div><div class="sub">{c.sprint ? `Sprint ${c.sprint}` : 'no sprint'}</div></div>
               <button type="button" class="sw" aria-pressed={c.goal > 0} aria-label="{c.name} {word}" disabled={!c.steps.length} onclick={click(() => ((at = i), flipOn(c.project)))}><span class="knob"></span></button>
             </div>
             <div class="seg small" role="group" aria-label="How you work on {c.name}">
@@ -199,7 +199,7 @@
             <div class="rows">
               {#each c.steps as st, j (st.step)}
                 <button type="button" class="st" class:take={j < c.goal} class:goal={j === c.goal - 1} aria-label="{c.name} goal {st.step}" aria-pressed={j === c.goal - 1} onclick={click(() => ((at = i), goal(c.project, (d) => setGoal(d, c.project, j + 1))))}>
-                  <span class="mono id">{st.step}</span><span class="t">{st.title}</span>{#if j === c.goal - 1}<span class="flag">goal</span>{/if}
+                  <span class="mono id">{st.step}</span><span class="t" title={st.title}>{st.title}</span>{#if j === c.goal - 1}<span class="flag">goal</span>{/if}
                 </button>
               {/each}
               {#if !c.steps.length}<div class="none">no steps yet: plan its sprint first</div>{/if}
@@ -282,12 +282,12 @@
   .tag { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font: 700 15px var(--mono); flex: none; background: var(--lt); color: var(--fg2); transition: background-color 150ms ease-out; }
   .card.in .tag { background: var(--x); color: var(--dkr); }
   .who { min-width: 0; flex: 1; }
-  .nm { font-size: 15.5px; font-weight: 600; overflow-wrap: anywhere; }
+  .nm { font-size: 15.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { font: 11.5px var(--mono); color: var(--fg2); }
   .rows { display: flex; flex-direction: column; gap: 3px; }
   .st { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; font-size: 12.5px; line-height: 1.3; color: var(--fgm); cursor: pointer; border: 1px solid transparent; background: transparent; text-align: left; transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out; }
   .st .id { color: var(--fg2); min-width: 36px; flex: none; }
-  .st .t { min-width: 0; overflow-wrap: anywhere; }
+  .st .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .st.take { background: color-mix(in srgb, var(--x) 16%, transparent); color: var(--fg); }
   .st.goal { border-color: var(--x); background: color-mix(in srgb, var(--x) 26%, transparent); }
   .flag { margin-left: auto; font: 700 10.5px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--dkr); background: var(--x); border-radius: 4px; padding: 0 6px; }
