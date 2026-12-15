@@ -2,7 +2,8 @@ import { defineConfig } from '@playwright/test'
 
 // HUBD_PORT: run on another port while a hubd (or another run of this suite) holds 8765.
 const port = process.env.HUBD_PORT ?? '8765'
-const SPRINT_FLOW = /sprint-(branch|review-flow|changes|approve-flow|client-report|push|bulk)\.spec\.ts$/
+// step-check swaps the day's plan, as now.spec does: apart from it, so they never race.
+const SPRINT_FLOW = /(sprint-(branch|review-flow|changes|approve-flow|client-report|push|bulk)|step-check)\.spec\.ts$/
 
 export default defineConfig({
   testDir: 'e2e',

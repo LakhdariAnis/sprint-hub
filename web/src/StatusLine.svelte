@@ -3,6 +3,7 @@
   import { hub } from './hub.svelte'
   import { nav } from './nav.svelte'
   import { router } from './route.svelte'
+  import { now } from './now.svelte'
   import { key, steps, workspaceOf } from './store.svelte'
 
   // The screen on show, not the URL: the frame swaps with the screen.
@@ -16,6 +17,9 @@
   const canStart = $derived(!!cur && (cur.state === 'todo' || cur.state === 'changes') && cur.by !== 'me')
   // Review without a step in the URL shows the newest waiting one.
   const canReview = $derived(cur ? cur.state === 'done' : r.name === 'review' && hub.review > 0)
+  // The Step page's bar (908): checked when a with-me lane waits for this step, approve in a `review: step` project.
+  const checkable = $derived(r.name === 'step' && cur?.state === 'done' && !cur.checked && !!now.view?.lanes.some((l) => l.project === r.project && l.mode === 'with-me' && l.state === 'waits' && l.current?.step === r.id))
+  const approvable = $derived(r.name === 'step' && cur?.state === 'done' && !cur.sprint_branch)
   const when = (on: boolean, h: [string, string][]) => (on ? h : [])
   const hints = $derived<Record<string, [string, string][]>>({
     chat: [['c i', 'compose'], ['n', 'new chat']],
@@ -24,10 +28,10 @@
     tomorrow: [['← →', 'project'], ['↑ ↓', 'goal'], ['e', 'to end'], ['␣', 'on / off'], ['m', 'with me / alone'], ['t d n', 'day, shifts'], ['↵', 'save']],
     projects: [['↑ ↓', 'move'], ['→ ↵', 'open project']],
     project: [['j k', 'move'], ['h l', 'column'], ['↵', 'open step'], ['c', 'chat about this'], ...when(!!workspaceOf(r.name === 'project' ? r.project : ''), [['w', 'workspace']]), ['A', 'account'], ['Esc', 'back']],
-    step: [...when(canStart, [['s', cur?.state === 'changes' ? 'continue chat' : 'start']]), ...when(cur?.state === 'changes' && cur.by !== 'me', [['n', 'new chat']]), ...when(!!cur?.runs.length && cur.by !== 'me' && (cur.state === 'done' || (cur.state === 'doing' && !!cur.run_gone)), [['o', 'reopen chat']]), ...when(cur?.state === 'doing' && cur.by !== 'me', [['f', 'finish']]), ...when(cur?.by === 'me', [['x', 'tick']]), ['c', 'chat about this'], ...when(!!workspaceOf(r.name === 'step' ? r.project : ''), [['w', 'workspace']]), ['Esc', 'back']],
+    step: [...when(canStart, [['s', cur?.state === 'changes' ? 'continue chat' : 'start']]), ...when(cur?.state === 'changes' && cur.by !== 'me', [['n', 'new chat']]), ...when(!!cur?.runs.length && cur.by !== 'me' && (cur.state === 'done' || (cur.state === 'doing' && !!cur.run_gone)), [['o', 'reopen chat']]), ...when(cur?.state === 'doing' && cur.by !== 'me', [['f', 'finish']]), ...when(cur?.by === 'me', [['x', 'tick']]), ...when(checkable, [['y', 'checked']]), ...when(approvable, [['a', 'approve']]), ...when(checkable || approvable, [['c', 'request changes']]), ...when(!(checkable || approvable), [['c', 'chat about this']]), ...when(!!workspaceOf(r.name === 'step' ? r.project : ''), [['w', 'workspace']]), ['Esc', 'back']],
     questions: [['j k', 'move'], ['↵', 'open step']],
     settings: [['j k', 'move'], ['↵', 'edit / copy']],
-    review: [['j k', 'move'], ...when(canReview, [['a', 'approve'], ['A', 'approve all'], ['c', 'request changes'], ['Esc', 'cancel']])],
+    review: [['j k', 'move'], ...when(canReview, [['a', 'approve'], ['c', 'request changes'], ['Esc', 'cancel']])],
   })
   // Last = first to drop when the line is full: tab keys go before b and ?.
   const common: [string, string][] = [['b', 'sidebar'], ['?', 'help'], ['1 … 5', 'tab']]

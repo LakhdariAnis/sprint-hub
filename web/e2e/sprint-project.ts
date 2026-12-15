@@ -16,7 +16,7 @@ export type StepDef = {
 const README = '# P\n\n## Sprints\n\n| Sprint | Track | Week | Version | Goal | Planned | Actual | Status |\n|---|---|---|---|---|---|---|---|\n| 1 | personal | 2026-W49 | 0.2.0 | Core | 10 h | | current |\n'
 const run = (cwd: string, args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 
-export async function sprintProject(request: APIRequestContext, name: string, steps: StepDef[], front = '') {
+export async function sprintProject(request: APIRequestContext, name: string, steps: StepDef[], front = '', review = 'sprint') {
   const vault: string = (await (await request.get('/health')).json()).vault
   const repo = join(vault, `${name}-repo`)
   const bare = join(vault, 'remotes', `${name}.git`)
@@ -47,7 +47,7 @@ export async function sprintProject(request: APIRequestContext, name: string, st
       git('checkout', '-q', 'main')
     }
   }
-  await writeFile(join(vault, 'projects', name, 'project.md'), `---\nname: ${name}\nrepo: ${name}-repo\nmodel: haiku\nmerge: manual\nreview: sprint\n${front}---\n`)
+  await writeFile(join(vault, 'projects', name, 'project.md'), `---\nname: ${name}\nrepo: ${name}-repo\nmodel: haiku\nmerge: manual\nreview: ${review}\n${front}---\n`)
   await expect.poll(async () => (await (await request.get(`/projects/${name}/steps`)).json()).length).toBe(steps.length)
 
   return {

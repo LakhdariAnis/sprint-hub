@@ -1,12 +1,13 @@
 <script lang="ts">
   import Header from '../Header.svelte'
   import NoProjects from '../NoProjects.svelte'
+  import Approve from '../Approve.svelte'
   import Copy from '../Copy.svelte'
   import Inline from '../Inline.svelte'
   import Spec from '../Spec.svelte'
-  import { say, useKeys } from '../keys.svelte'
+  import { useKeys } from '../keys.svelte'
   import { nav } from '../nav.svelte'
-  import { approveStep, loadDiffstat, loadStep, requestChanges, sprintReviewHash, waitingSprints, type Step } from '../steps'
+  import { approveStep, approveWith, loadDiffstat, loadStep, requestChanges, sprintReviewHash, waitingSprints, type Step } from '../steps'
   import { put, steps } from '../store.svelte'
 
   let { project, id }: { project?: string; id?: string } = $props()
@@ -41,10 +42,6 @@
   let moveError = $state('')
   // The own-hours field. Empty = not recorded; it never stops the merge.
   let own = $state('')
-  let ownBox = $state<HTMLInputElement>()
-  $effect(() => {
-    if (confirming) ownBox?.focus()
-  })
   // Stays after the step leaves `done` and the selection moves on.
   let merged = $state('')
   const move = (run: () => Promise<unknown>) => {
@@ -56,42 +53,17 @@
   }
   const approve = () => {
     if (!sel) return
-    const [p, i, into, text] = [sel.project, sel.step, base, own.trim()]
-    const hours = text ? Number(text.replace(',', '.')) : null
-    const good = hours === null || (Number.isFinite(hours) && hours >= 0)
     // Fast review: the next waiting step opens after the merge, so `a` `a` goes down the list.
     const at = waiting.indexOf(sel)
     const next = waiting[at + 1] ?? waiting[at - 1]
     move(() =>
-      approveStep(p, i, good ? hours : null).then(({ commit, ...d }) => {
-        put(p, d)
+      approveWith(sel, base, own).then(({ step, said }) => {
+        put(step.project, step)
         if (next) open(next.project, next.step)
         own = ''
-        merged = (commit ? `${i} merged into ${into} as ${commit}, not pushed.` : `${i} approved, nothing to merge.`) + (good ? '' : ` Hours "${text}" not understood: not recorded.`)
+        merged = said
       }),
     )
-  }
-  // `A`: every waiting step, oldest id first per project so stacked branches merge in order.
-  // Stops at the first refusal (e.g. a conflict); the rest stay waiting.
-  let confirmingAll = $state(false)
-  const approveAll = async () => {
-    const list = [...waiting].sort((a, b) => a.project.localeCompare(b.project) || a.step.localeCompare(b.step, undefined, { numeric: true }))
-    confirmingAll = false
-    busy = true
-    merged = ''
-    let n = 0
-    for (const s of list) {
-      try {
-        const { commit, ...d } = await approveStep(s.project, s.step, null)
-        put(s.project, d)
-        merged = `${++n}/${list.length} approved` + (commit ? `, ${s.step} merged as ${commit}, not pushed.` : '.')
-      } catch (e) {
-        open(s.project, s.step)
-        say(`${s.project} ${s.step} not approved: ${(e as Error).message}`, true)
-        break
-      }
-    }
-    busy = false
   }
   const changesRequested = () => {
     if (!sel) return
@@ -125,15 +97,14 @@
     if (n) open(n.project, n.step)
   }
   let box = $state<HTMLInputElement>()
-  const confirmKey = () => (busy ? undefined : confirmingAll ? approveAll() : confirming && approve())
+  const confirmKey = () => (busy ? undefined : confirming && approve())
   useKeys({
     j: () => step(1),
     k: () => step(-1),
     a: () => (sel?.state !== 'done' ? undefined : confirming ? confirmKey() : (confirming = true)),
     y: confirmKey,
     c: () => sel?.state === 'done' && box?.focus(),
-    A: () => !busy && waiting.length && (confirmingAll = true),
-    Escape: () => ((confirming = false), (confirmingAll = false)),
+    Escape: () => (confirming = false),
   })
 
   let stat = $state<string | null>(null)
@@ -163,13 +134,6 @@
 <NoProjects />
 {#if error}<p class="err">{error}</p>{/if}
 {#if merged}<p class="merged" role="status">{merged}</p>{/if}
-{#if confirmingAll}
-  <div class="all">
-    <span>Approve and merge all {waiting.length} waiting steps, own hours not recorded?</span>
-    <button class="btn" type="button" onclick={approveAll}>Yes, all <span class="kb">y</span></button>
-    <button class="btn ghost" type="button" onclick={() => (confirmingAll = false)}>Cancel <span class="kb">Esc</span></button>
-  </div>
-{/if}
 <div class="grid">
   <section class="pn queue">
     {#each groups as g}
@@ -211,16 +175,7 @@
         {#if sel.state === 'done'}
           <div class="act">
             {#if confirming}
-              <span>{#if sel.branch}Merge <span class="mono">{sel.branch}</span> into <span class="mono">{base}</span>?{:else}Approve? Nothing to merge.{/if}</span>
-              <label class="own">Your hours, not overlapping a run
-                <input bind:this={ownBox} bind:value={own} inputmode="decimal" placeholder="empty = not recorded" onkeydown={(e) => {
-                  if (e.key === 'Escape') confirming = false
-                  // No number has these letters: `a` then `a` or `y` still merges with the cursor here.
-                  else if (['Enter', 'a', 'y'].includes(e.key) && !busy) (e.preventDefault(), approve())
-                }} />
-              </label>
-              <button class="btn" type="button" disabled={busy} onclick={approve}>Yes, approve <span class="kb">y</span></button>
-              <button class="btn ghost" type="button" disabled={busy} onclick={() => (confirming = false)}>Cancel <span class="kb">Esc</span></button>
+              <Approve step={sel} {base} {busy} bind:own onyes={approve} oncancel={() => (confirming = false)} />
             {:else}
               <button class="btn" type="button" disabled={busy} onclick={() => (confirming = true)}>Approve <span class="kb">a</span></button>
             {/if}
@@ -278,7 +233,6 @@
   .id { font: 12.5px var(--mono); color: var(--fg2); }
   .err { margin: 0 20px 14px; padding: 8px 12px; border: 1px solid var(--r); border-radius: 6px; color: var(--r); }
   .err.in { margin: 12px 16px; }
-  .all { flex: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 28px 6px; }
   .merged { flex: none; margin: 0 28px 6px; color: var(--g); font: 13px var(--mono); overflow-wrap: anywhere; }
   /* Fills the window: no page scroll. The queue, Report, Diffstat and Checklist scroll inside their panes; the head with the action bar stays. */
   .page { height: 100%; display: flex; flex-direction: column; container-type: size; }
@@ -306,8 +260,6 @@
   .act form { display: flex; flex: 1; gap: 8px; min-width: 260px; }
   .act input { flex: 1; height: 34px; padding: 0 10px; border: 1px solid var(--mu); border-radius: 7px; background: var(--bg); }
   .act .err { flex-basis: 100%; margin: 0; }
-  .own { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; color: var(--fg2); }
-  .act .own input { flex: none; width: 170px; }
   .btn { height: 34px; padding: 0 14px; display: inline-flex; align-items: center; gap: 8px; border-radius: 7px; border: 1px solid var(--g); background: var(--g); color: var(--bg); font-weight: 600; cursor: pointer; }
   .btn .kb { background: color-mix(in srgb, var(--bg) 25%, transparent); color: var(--bg); }
   .btn.ghost { background: transparent; color: var(--fg); border-color: var(--mu); font-weight: 400; }
