@@ -553,6 +553,12 @@ def create_app(
     async def start(project: str, step_id: str, fresh: bool = False) -> dict:
         return (await hub.start(project, step_id, fresh)).model_dump(mode="json")
 
+    @app.post("/steps/{project}/{step_id}/looked")
+    async def looked(project: str, step_id: str) -> dict:  # the Step page opened (Now's strip)
+        hub.entry(project, step_id)
+        hub.look(project)
+        return {"ok": True}
+
     @app.post("/steps/{project}/{step_id}/checked")
     async def checked(project: str, step_id: str) -> dict:
         return (await hub.checked(project, step_id)).model_dump(mode="json")

@@ -38,6 +38,7 @@ def test_no_plan_today_no_lane_no_start(vault: Path, repo: Path, state: Path) ->
         "ends": "19:00",
         "left": 480,
         "next_shift": "22:00",
+        "shifts": [["10:00", "19:00"], ["22:00", "01:00"]],
     }
 
 
@@ -224,3 +225,30 @@ def test_bulk_no_and_a_stopped_lane_need_anis(vault: Path, repo: Path, state: Pa
     assert body["needs"][1]["action"] == "start"
     asyncio.run(hub.start_day(DAY))  # B starts again; A still waits for Anis
     assert [x["kind"] for x in now(hub)["needs"]] == ["needs you"]
+
+
+def test_the_strip_spans_who_anis_worked_on(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state)
+    plan(hub)
+    with TestClient(create_app(hub)) as client:
+        assert client.post("/steps/side/401/looked").status_code == 200
+        assert now(hub)["strip"] == []  # the day is not started: no lane to mark
+        asyncio.run(hub.start_day(DAY))
+        at(hub, 15, 11, 5)
+        client.post("/steps/side/401/looked")
+        at(hub, 15, 11, 15)
+        client.post("/steps/demo/201/looked")
+        at(hub, 15, 11, 25)
+        client.post("/steps/demo/201/looked")  # still on A: one span
+        at(hub, 15, 13)  # A ends 30 min after its last look
+        asyncio.run(hub.finish("side", "401"))
+        asyncio.run(hub.checked("side", "401"))
+        at(hub, 15, 13, 10)  # B lasts until now
+        assert client.post("/steps/side/nope/looked").status_code == 404
+    assert now(hub)["strip"] == [
+        {"lane": "B", "project": "side", "from": "11:05", "to": "11:15"},
+        {"lane": "A", "project": "demo", "from": "11:15", "to": "11:55"},
+        {"lane": "B", "project": "side", "from": "13:00", "to": "13:10"},
+    ]
+    assert now(new_hub(vault, state, hour=14))["strip"][-1]["to"] == "13:30"  # kept in day.json
+    assert now(hub)["day"]["shifts"] == [["10:00", "19:00"], ["22:00", "01:00"]]

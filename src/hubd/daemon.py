@@ -72,6 +72,7 @@ log = logging.getLogger(__name__)
 
 COMMANDS = Path(".claude/commands")
 END = ("at goal", "stopped", "needs you")  # a day lane in one of these starts nothing more
+LOOK_MINUTES = 30  # a look at a lane's step counts as work on it this long, or until the next
 WAIT_GAP = 30.0  # seconds between two "waits for you" popups of one session and kind
 
 
@@ -710,6 +711,7 @@ class Hub:
             await asyncio.to_thread(save_step, entry.path, new)
             entry.step = new
             self.emit({"type": "step", **self.step_json(entry)})
+            self.look(project)
             lane = self.day_run.get("lanes", {}).get(project)
             today = self.day_run.get("date") == self.now().date().isoformat()
             go = (
@@ -726,6 +728,30 @@ class Hub:
         if go:
             await self._lane_go(project)
         return new
+
+    def look(self, project: str) -> None:
+        """Anis looked at or acted on a step of a lane of the started day: a mark on Now's strip."""
+        if project in self.day_run.get("lanes", {}):
+            at = self.now().isoformat(timespec="seconds")
+            self.day_run.setdefault("looks", []).append([at, project])
+            self._day_changed()
+
+    def _strip(self, letters: dict[str, str], now: datetime) -> list[dict]:
+        """Who Anis worked on: each look lasts until the next one, `LOOK_MINUTES` at most, or
+        now; side by side looks at one lane are one span."""
+        looks = [(datetime.fromisoformat(t), p) for t, p in self.day_run.get("looks", [])]
+        looks = [(t, p) for t, p in sorted(looks) if p in letters]
+        spans: list[dict] = []
+        for i, (t, p) in enumerate(looks):
+            end = min(t + timedelta(minutes=LOOK_MINUTES), now)
+            if i + 1 < len(looks):
+                end = min(end, looks[i + 1][0])
+            last = spans[-1] if spans else None
+            if last and last["project"] == p and last["to"] == t:
+                last["to"] = end
+            else:
+                spans.append({"lane": letters[p], "project": p, "from": t, "to": end})
+        return [s | {"from": f"{s['from']:%H:%M}", "to": f"{s['to']:%H:%M}"} for s in spans]
 
     def lane_state(self, project: str) -> dict:
         """`idle`, `outside shift` (its next step waits for a shift), `running`, `asks` (its step
@@ -830,6 +856,7 @@ class Hub:
                 "ends": f"{shift[1]:%H:%M}" if shift else None,
                 "left": int((shift[1] - now).total_seconds() // 60) if shift else None,
                 "next_shift": f"{at:%H:%M}" if at else None,
+                "shifts": [[f"{a:%H:%M}", f"{b:%H:%M}"] for a, b, _ in days.shifts(plan)],
             },
             # Start the day does something: lanes not started yet, or stopped ones
             "start": bool(lanes)
@@ -840,6 +867,7 @@ class Hub:
                 "planned": len(squares),
                 "items": squares,
             },
+            "strip": self._strip({x["project"]: x["lane"] for x in lanes}, now) if started else [],
             "lanes": lanes,
             "needs": self._needs(lanes),
         }
@@ -1549,6 +1577,7 @@ class Hub:
                 entry.step, entry.run_gone = old, gone
                 raise
             self.emit({"type": "step", **self.step_json(entry)})
+            self.look(project)
             return new
 
     async def reset(self, project: str, step_id: str) -> Step:
@@ -1617,6 +1646,7 @@ class Hub:
             entry.step, entry.tasks = new, step_tasks(entry.path)
             entry.seen[tasks[n].text] = datetime.now()
             self.emit({"type": "step", **self.step_json(entry)})
+            self.look(project)
             return entry
 
     def _run_entry(self, session_id: str, step_id: str) -> StepEntry:
@@ -1927,6 +1957,7 @@ class Hub:
             save_step(entry.path, new)
             entry.step = new
             self.emit({"type": "step", **self.step_json(entry)})
+            self.look(project)
             return new
 
     async def _sprint_into_step(self, entry: StepEntry, sprint: str) -> None:
