@@ -820,7 +820,15 @@ class Hub:
         tables, _ = self.sprint_tables()
         steps = self.index.steps
         closed = await asyncio.to_thread(
-            close.plan, repo, project, number, own_hours, steps, tables, approving
+            close.plan,
+            repo,
+            project,
+            number,
+            own_hours,
+            steps,
+            tables,
+            approving,
+            self.index.days,
         )
         if not write:
             return closed
