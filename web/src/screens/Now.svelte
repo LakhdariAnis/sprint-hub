@@ -3,7 +3,11 @@
   import { cubicOut } from 'svelte/easing'
   import { fly } from 'svelte/transition'
   import Header from '../Header.svelte'
-  import { jump, keys, say, toggleRail, useKeys } from '../keys.svelte'
+  import NoProjects from '../NoProjects.svelte'
+  import { hub, loadPush } from '../hub.svelte'
+  import { jump, keys, openPush, say, toggleRail, useKeys } from '../keys.svelte'
+  import { pushes } from '../store.svelte'
+  import { todayLine } from '../push'
   import { actLabel, agoOf, fmtMin, ringOf, startWhy, stateOf, stepHash, stepOf, stripBars, tint, type Lane } from '../now'
   import { loadNow, now, panel, togglePanel } from '../now.svelte'
   import { startStep } from '../steps'
@@ -34,6 +38,16 @@
   const bars = $derived(v ? stripBars(v) : [])
   const total = $derived(bars.reduce((a, b) => a + b.w, 0) || 1)
   const hhmm = (iso: string) => iso.slice(11, 16)
+
+  // The top line (from Today): deadlines of the next 7 days, a sync conflict in the vault, commits not pushed.
+  let showConflicts = $state(false)
+  $effect(() => void loadPush())
+  const days = (iso: string) => {
+    const [y, m, d] = iso.split('-').map(Number)
+    const t = new Date(tickAt)
+    return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(t.getFullYear(), t.getMonth(), t.getDate())) / 86_400_000)
+  }
+  const when = (n: number) => (n < 0 ? `${-n} d late` : n === 0 ? 'today' : `in ${n} d`)
 
   // Pick keys for lane letters; `b` and `e` fall back on their app keys when the plan has no such lane.
   function pick(i: number, quiet = false) {
@@ -142,6 +156,30 @@
   Now
   {#snippet aside()}{#if v}{dateText} · {clock}{/if}{/snippet}
 </Header>
+
+<NoProjects />
+{#if hub.deadlines.length || hub.conflicts.length || pushes.rows.length}
+  <div class="top" aria-label="Deadlines and warnings">
+    {#if hub.deadlines.length}
+      <div class="dls" aria-label="Deadlines, next 7 days">
+        <span class="lbl">Due</span>
+        {#each hub.deadlines as dl (dl.date + dl.text)}
+          <span class="dl" class:late={dl.overdue} title={dl.date}><b class="mono">{when(days(dl.date))}</b> {dl.text}{#if dl.link} <a class="mono" href="#/steps/{dl.link}">{dl.link}</a>{/if}</span>
+        {/each}
+      </div>
+    {/if}
+    {#if hub.conflicts.length}
+      <div class="sc">
+        <button type="button" class="scb" title={hub.conflicts.join('\n')} onclick={() => (showConflicts = !showConflicts)}>⚠ {hub.conflicts.length} sync {hub.conflicts.length === 1 ? 'conflict' : 'conflicts'} in the vault</button>
+        {#if showConflicts}
+          {#each hub.conflicts as c}<div class="scf">{c}</div>{/each}
+          <div class="scf">Syncthing kept both versions. Compare them in Obsidian, then delete the copy by hand.</div>
+        {/if}
+      </div>
+    {/if}
+    {#if pushes.rows.length}<button type="button" class="scb np" onclick={openPush}>{todayLine(pushes.rows)}</button>{/if}
+  </div>
+{/if}
 
 {#if !v}
   <p class="empty">{now.failed ? 'Cannot read Now. Is hubd running?' : 'Loading…'}</p>
@@ -288,6 +326,18 @@
 
 <style>
   .page { min-height: 100%; display: flex; flex-direction: column; container-type: inline-size; }
+  .top { flex: none; padding: 0 28px 4px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
+  .dls { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; color: var(--fg2); }
+  .dls .lbl { font: 11px var(--mono); letter-spacing: 0.1em; color: var(--fgm); text-transform: uppercase; }
+  .dl b { font-weight: 500; color: var(--fg); }
+  .dl.late, .dl.late b { color: var(--r); }
+  .dl a { color: var(--fg2); }
+  .sc { color: var(--y); overflow-wrap: anywhere; }
+  .scb { all: unset; cursor: pointer; color: var(--y); }
+  .scb:focus-visible { outline: 1px solid var(--y); }
+  .np { font: 12.5px var(--mono); overflow-wrap: anywhere; }
+  .scf { font: 12.5px var(--mono); color: var(--fg2); padding: 2px 0 0 18px; }
+  @container (max-width: 600px) { .top { padding: 0 16px 4px; } }
   .empty { padding: 12px 28px; color: var(--fgd); }
   .wrap { flex: 1; display: flex; min-height: 0; position: relative; }
   .main { flex: 1; min-width: 0; padding: 8px 28px 0; display: flex; flex-direction: column; gap: 22px; }
