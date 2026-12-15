@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from test_bulk import checklist, run
-from test_day_start import DAY, new_hub, plan
+from test_day_start import DAY, at, new_hub, plan
 from test_day_start import repo as repo  # its fixtures: demo 201-203 alone, side 401-402 with me
 from test_day_start import state as state
 
@@ -149,3 +149,78 @@ def test_past_midnight_the_night_shift_is_still_its_day(
         "01:00",
         30,
     )
+
+
+def needs(hub: Hub) -> list[tuple]:
+    return [(x["kind"], x["lane"], x["step"], x["since"][11:16]) for x in now(hub)["needs"]]
+
+
+def ask(repo: Path, step_id: str, mark: str = " ") -> None:
+    questions = repo / "sprint" / "questions"
+    questions.mkdir(parents=True, exist_ok=True)
+    (questions / f"{step_id}.md").write_text(f"# Step {step_id}\n- [{mark}] Which name?\n")
+
+
+def test_each_need_appears_oldest_first_and_leaves_when_done(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    hub = new_hub(vault, state)
+    plan(hub)
+    asyncio.run(hub.start_day(DAY))
+    assert needs(hub) == []
+    at(hub, 15, 11, 5)
+    asyncio.run(hub.finish("side", "401"))
+    assert needs(hub) == [("check", "B", "401", "11:05")]
+    at(hub, 15, 11, 10)
+    ask(repo, "201")
+    hub._reload_tasks(repo / "sprint" / "questions" / "201.md")
+    assert needs(hub)[1] == ("question", "A", "201", "11:10")
+    at(hub, 15, 11, 20)
+    session = run(hub, "201")
+    hub.run_waiting(session, "201", "permission", notify=False)
+    body = now(hub)
+    assert [(x["kind"], x["lane"], x["step"], x["since"][11:16]) for x in body["needs"]] == [
+        ("check", "B", "401", "11:05"),
+        ("question", "A", "201", "11:10"),
+        ("permission", "A", "201", "11:20"),
+    ]
+    question = body["needs"][1]
+    assert (question["project"], question["why"], question["action"]) == (
+        "demo",
+        "Which name?",
+        "answer",
+    )
+    assert body["needs"][0]["title"] == "Step 401" and body["needs"][0]["action"] == "check"
+    ask(repo, "201", "x")  # answered
+    hub._reload_tasks(repo / "sprint" / "questions" / "201.md")
+    hub.run_waiting(session, "201", "turn", notify=False)  # Claude went on: no prompt open
+    asyncio.run(hub.checked("side", "401"))
+    assert needs(hub) == []
+
+
+def test_bulk_no_and_a_stopped_lane_need_anis(vault: Path, repo: Path, state: Path) -> None:
+    spec = repo / "sprint" / "202-b.md"
+    spec.write_text(spec.read_text() + "\nBulk: no — Anis places the code\n")
+    hub = new_hub(vault, state)
+    plan(hub)
+    asyncio.run(hub.start_day(DAY))
+    checklist(repo, "201")
+    asyncio.run(hub.run_stopped(run(hub, "201"), "201"))
+    [item] = now(hub)["needs"]
+    assert (item["kind"], item["lane"], item["step"], item["why"], item["action"]) == (
+        "needs you",
+        "A",
+        "202",
+        "Anis places the code",
+        "open",
+    )
+    at(hub, 15, 12)
+    asyncio.run(hub.stop_day(DAY))
+    body = now(hub)
+    assert [(x["kind"], x["lane"], x["why"]) for x in body["needs"]] == [
+        ("needs you", "A", "Anis places the code"),  # at the head: it waited longest
+        ("stopped", "B", "the day was stopped"),
+    ]
+    assert body["needs"][1]["action"] == "start"
+    asyncio.run(hub.start_day(DAY))  # B starts again; A still waits for Anis
+    assert [x["kind"] for x in now(hub)["needs"]] == ["needs you"]

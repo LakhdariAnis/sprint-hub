@@ -136,6 +136,9 @@ class Hub:
         self.waited: dict[tuple[str, str], float] = {}  # (session, kind) -> last popup
         self.asking: set[str] = set()  # sessions whose permission prompt is open (903)
         self.rc_warned = False  # the "no --remote-control" popup is sent once
+        # Now's needs (906): when each was first seen, so the list is oldest first.
+        # shortcut: memory only, a restart dates them all anew; keep them in day.json if it matters
+        self.since: dict[tuple[str, ...], str] = {}
         self.lock = asyncio.Lock()
         self.verdicts: list[StepEntry] = []  # new verdicts a full reload found, acted on by reload
         self.graph = graph or FakeGraph()  # `hubd serve` passes GraphifyGraph
@@ -838,7 +841,41 @@ class Hub:
                 "items": squares,
             },
             "lanes": lanes,
+            "needs": self._needs(lanes),
         }
+
+    def _needs(self, lanes: list[dict]) -> list[dict]:
+        """What waits for Anis, oldest first: a with-me step done (check it), an open question
+        or permission prompt of a running step, a lane that needs him or stopped."""
+        letters = {x["project"]: x["lane"] for x in lanes}
+        found: list[tuple[tuple[str, ...], dict]] = []
+
+        def need(kind: str, project: str, step: str | None, why: str, action: str) -> None:
+            title = self.entry(project, step).step.title if step else None
+            item = {"kind": kind, "lane": letters.get(project), "project": project}
+            item |= {"step": step, "title": title, "why": why, "action": action}
+            found.append(((kind, project, step or "", why), item))
+
+        for x in lanes:
+            p, step = x["project"], x.get("step")
+            if x["state"] == "waits":
+                need("check", p, step, "done: look at it, then check it", "check")
+            elif x["state"] == "needs you":
+                need("needs you", p, step, x.get("reason") or "waits for you", "open")
+            elif x["state"] == "stopped":
+                need("stopped", p, step, x.get("reason") or "stopped", "start")
+        for e in self.index.steps:
+            if e.step.state != State.doing:
+                continue
+            for q in e.questions:
+                if not q.answered:
+                    need("question", e.project, e.step.step, q.text, "answer")
+            if e.step.runs and e.step.runs[-1].session in self.asking:
+                need("permission", e.project, e.step.step, "Claude asks for a permission", "open")
+        at = self.now().isoformat(timespec="seconds")
+        self.since = {key: self.since.get(key, at) for key, _ in found}  # a need gone is forgotten
+        out = [item | {"since": self.since[key]} for key, item in found]
+        return sorted(out, key=lambda item: item["since"])
 
     def _now_lane(self, letter: str, lane: DayProject, started: bool, now: datetime) -> dict:
         """A lane on Now: its state, its step now with the ring's minutes, and how the next ones
