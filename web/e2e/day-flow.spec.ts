@@ -157,3 +157,21 @@ test('the evening: own time with digits, close sprint shows the summed hours', a
   await page.keyboard.press('Escape')
   await expect(close).toBeHidden()
 })
+
+test('shifts: a step due before the shift waits and starts when it opens', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const plan = { shifts: { day: '10-19' }, projects: [{ project: D, mode: 'with-me', goal: '9632' }] }
+  expect((await page.request.put(`/days/${today()}`, { data: plan })).status()).toBe(200)
+  await clock(page, at(0, 8))
+  await page.goto('/#/now')
+  await expect(page.getByRole('button', { name: /Start the day/ })).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(lane(page, 'A')).toContainText('Waits for the next shift')
+  await expect(page.getByText('outside the shifts, next 10:00')).toBeVisible()
+  await page.waitForTimeout(2000) // a fake run would be done by now
+  expect(await state(d, page, '9631')).toBe('todo')
+  await shoot(page, '7-shift-waits')
+  await clock(page, at(0, 10))
+  await expect.poll(() => state(d, page, '9631')).toMatch(/doing|done/)
+  await expect(lane(page, 'A')).not.toContainText('Waits for the next shift')
+})
