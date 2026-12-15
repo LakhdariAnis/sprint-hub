@@ -281,3 +281,16 @@ def test_a_prompt_on_a_step_run_by_hand_is_live_too(vault: Path, repo: Path, sta
         assert events.get_nowait()["type"] == "now"
     [item] = now(hub)["needs"]
     assert (item["kind"], item["lane"], item["step"]) == ("permission", None, "201")
+
+
+def test_a_step_run_by_hand_is_the_lane_step_before_the_start(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    hub = new_hub(vault, state)
+    plan(hub)
+    asyncio.run(hub.start("demo", "202"))
+    a = lane(hub, "A")
+    assert (a["current"]["step"], nexts(a)) == ("202", [("201", "auto"), ("203", "auto")])
+    asyncio.run(hub.start("side", "402"))
+    b = lane(hub, "B")
+    assert (b["current"]["step"], nexts(b)) == ("402", [("401", "after 402")])

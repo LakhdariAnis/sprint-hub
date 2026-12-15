@@ -923,7 +923,8 @@ class Hub:
         p = lane.project
         state = self.lane_state(p) if started else {"state": "idle"}
         steps = days.lane_steps(self.index, lane)
-        at = state.get("step") or (steps[0].step.step if steps else None)
+        doing = [e for e in steps if e.step.state == State.doing]  # one may run by hand
+        at = state.get("step") or next((e.step.step for e in doing + steps), None)
         if state["state"] == "at goal":
             at = None
         current = None
@@ -945,13 +946,15 @@ class Hub:
             }
         nxt, prev, stop = [], at, None
         for e in steps:
-            if at and bulk.id_order(e.step.step) <= bulk.id_order(at):
+            if e.step.step == at:
                 continue
             waits = e.step.by == "me" or (
                 lane.mode == "alone"
                 and (e.step.state == State.changes or bulk.bulk_no(spec_text(e)))
             )
-            if waits:
+            if e.step.state == State.doing:
+                how = "running"  # started by hand, outside the lane
+            elif waits:
                 how = "needs you"
             elif stop:
                 how = f"after {stop}"
