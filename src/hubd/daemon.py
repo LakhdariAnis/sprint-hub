@@ -893,10 +893,15 @@ class Hub:
                 "next_shift": f"{at:%H:%M}" if at else None,
                 "shifts": [[f"{a:%H:%M}", f"{b:%H:%M}"] for a, b, _ in days.shifts(plan)],
             },
-            # Start the day does something: lanes not started yet, or stopped ones
+            # Start the day does something: lanes not started yet (one added to the plan after
+            # the start too), or stopped ones
             "start": bool(lanes)
             and bool(plan.shifts)
-            and (not started or any(x["state"] == "stopped" for x in lanes)),
+            and (
+                not started
+                or any(x["state"] == "stopped" for x in lanes)
+                or any(p.project not in self.day_run["lanes"] for p in plan_lanes)
+            ),
             "steps": {
                 "done": sum(s["state"] in (State.done, State.approved) for s in squares),
                 "planned": len(squares),

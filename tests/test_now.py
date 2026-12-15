@@ -128,6 +128,21 @@ def test_a_stopped_lane_can_start_again(vault: Path, repo: Path, state: Path) ->
     assert body["start"] is True
 
 
+def test_a_lane_added_after_the_start_can_start(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state)
+    day = DayPlan.model_validate(
+        {"date": DAY, "projects": [{"project": "demo", "mode": "alone", "goal": "203"}]}
+    )
+    asyncio.run(hub.save_day(day))
+    asyncio.run(hub.start_day(DAY))
+    assert now(hub)["start"] is False
+    plan(hub)  # side joins the day
+    assert now(hub)["start"] is True
+    asyncio.run(hub.start_day(DAY))
+    body = now(hub)
+    assert body["start"] is False and lane(hub, "B")["state"] == "running"
+
+
 def test_a_day_off_does_not_start(vault: Path, repo: Path, state: Path) -> None:
     hub = new_hub(vault, state)
     plan(hub, shifts={})
