@@ -853,6 +853,7 @@ class Hub:
                 e
                 for e in days.project_steps(self.index, p.project)
                 if days.done_on(e.step, day, (State.done, State.approved))
+                or (e.step.checked and e.step.checked.date() == day)  # a `by: me` one has no run
             ]
             squares += [
                 {"lane": lane["lane"], "project": p.project, "step": e.step.step}

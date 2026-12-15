@@ -294,3 +294,23 @@ def test_a_step_run_by_hand_is_the_lane_step_before_the_start(
     asyncio.run(hub.start("side", "402"))
     b = lane(hub, "B")
     assert (b["current"]["step"], nexts(b)) == ("402", [("401", "after 402")])
+
+
+def test_a_by_me_step_ticked_and_checked_counts_done_today(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    path = vault / "projects" / "side" / "steps" / "401.md"
+    text = path.read_text().replace("by: claude", "by: me")
+    path.write_text(text + "\n## Tasks\n- [ ] Do it\n")
+    hub = new_hub(vault, state)
+    plan(hub)
+    asyncio.run(hub.start_day(DAY))
+    assert [(x["kind"], x["step"]) for x in now(hub)["needs"]] == [("needs you", "401")]
+    asyncio.run(hub.tick("side", "401", 0))
+    assert [(x["kind"], x["step"]) for x in now(hub)["needs"]] == [("check", "401")]
+    asyncio.run(hub.checked("side", "401"))
+    steps = now(hub)["steps"]
+    assert steps["done"] == 1 and steps["planned"] == 5
+    assert ("B", "401", "done", True) in [
+        (s["lane"], s["step"], s["state"], s["checked"]) for s in steps["items"]
+    ]
