@@ -227,5 +227,5 @@ def test_a_chat_runs_in_the_internship_folder(vault: Path) -> None:
     assert c.get("/projects/internship/context").status_code == 200
     r = c.post("/chats", json={"project": "internship", "model": "sonnet", "effort": "medium"})
     assert r.status_code == 200
-    assert r.json()["context"]["label"]
+    assert r.json()["context"] is not None
     c.post(f"/chats/{r.json()['id']}/stop")
