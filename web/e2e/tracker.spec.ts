@@ -131,3 +131,22 @@ test('h on Leads shows closed rows; the cell can be clicked; end of the scale', 
   await page.keyboard.press('ArrowLeft') // Acme is good already
   await expect(toast(page)).toContainText('chance stays good')
 })
+
+test('Help, the palette and the status line know the keys of each tab', async ({ page }) => {
+  await page.goto('/#/projects/internship')
+  await expect(tab(page, 'Mails')).toBeVisible()
+  await page.keyboard.press('2')
+  await expect(page.getByText('open form')).toBeVisible()
+  await page.keyboard.press('3')
+  await expect(page.getByText('filter cell')).toBeVisible()
+  await shoot(page, '8-status-line-leads')
+  await page.keyboard.press('?')
+  await expect(page.getByText('Applications (forms and portals by deadline)')).toBeVisible()
+  await expect(page.getByText('picks the status from those the file uses').or(page.getByText('picks the status'))).toBeVisible()
+  await page.keyboard.press('Escape')
+  // The palette switches the tab.
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('applications tab')
+  await page.keyboard.press('Enter')
+  await expect(tab(page, 'Applications')).toHaveAttribute('aria-selected', 'true')
+})
