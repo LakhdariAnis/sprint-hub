@@ -85,6 +85,10 @@ class InternshipSource(Protocol):
         """Newest first, as the log is written."""
         ...
 
+    def edit(self, row: int, company: str, role: str, changes: dict[str, str]) -> Row:
+        """Set cells of one tracker row; `company` + `role` must still be that row's (1003)."""
+        ...
+
 
 class FolderInternship:
     def __init__(self, root: Path):
@@ -121,6 +125,20 @@ class FolderInternship:
         if not path.is_file():
             return []
         return parse_searches(path.read_text(encoding="utf-8"))
+
+    def edit(self, row: int, company: str, role: str, changes: dict[str, str]) -> Row:
+        rows = self.tracker().rows
+        if not 0 <= row < len(rows) or (rows[row].cells["company"], rows[row].cells["role"]) != (
+            company,
+            role,
+        ):
+            raise Conflict(f"row {row} is not {company} / {role} any more: reload the tracker")
+        if (status := changes.get("status")) is not None:
+            known = sorted({s for r in rows if (s := r.cells.get("status", "").strip())})
+            if status not in known:
+                raise Conflict(f"unknown status {status!r}: one of {', '.join(known)}")
+        edit_tracker(self.root / "tracker.csv", {row: changes})
+        return self.tracker().rows[row]
 
 
 class FakeInternship(FolderInternship):

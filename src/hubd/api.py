@@ -131,6 +131,19 @@ class PermissionAnswer(BaseModel):
     answer: Literal["allow", "deny", "chat"]  # chat: Allow for this chat
 
 
+class TrackerEdit(BaseModel):
+    """Only the fields sent change. `company` + `role` key the row: the file may have changed."""
+
+    company: str
+    role: str
+    status: str | None = None  # one already in the file
+    chance: str | None = None
+    follow_up_date: Annotated[str, StringConstraints(pattern=r"^(\d{4}-\d{2}-\d{2})?$")] | None = (
+        None  # "" clears it
+    )
+    notes: Annotated[str, BeforeValidator(one_line)] | None = None
+
+
 class Message(BaseModel):
     text: Annotated[str, StringConstraints(pattern=r"\S")]  # not empty, not only spaces
 
@@ -377,6 +390,18 @@ def create_app(
     @app.get("/internship/tracker")
     async def internship_tracker() -> dict:
         return asdict(await asyncio.to_thread(internship().tracker))
+
+    writes = asyncio.Lock()  # one internship write at a time: each reads, then rewrites a file
+
+    @app.patch("/internship/tracker/{row}")
+    async def internship_edit(row: int, body: TrackerEdit) -> dict:
+        changes = body.model_dump(exclude_none=True, exclude={"company", "role"})
+        async with writes:
+            edited = await asyncio.to_thread(
+                internship().edit, row, body.company, body.role, changes
+            )
+        hub.emit({"type": "internship"})  # the screens refetch
+        return asdict(edited)
 
     @app.get("/internship/searches")
     async def internship_searches() -> list[dict]:

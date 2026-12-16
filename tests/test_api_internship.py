@@ -20,7 +20,11 @@ def client(vault: Path, path: str | None = "path: internship\n") -> TestClient:
         (vault / "projects" / "internship" / "project.md").write_text(PROJECT.format(path=path))
         shutil.copytree(FIXTURE, vault / "internship")
     hub = Hub(vault, lambda ended: FakeRunner(ended, delay=0), NullNotifier())
-    return TestClient(create_app(hub))
+    c = TestClient(create_app(hub))
+    c.events = events = []  # type: ignore[attr-defined]  # the `internship` events hubd emitted
+    emit = hub.emit
+    hub.emit = lambda e: (events.append(e) if e["type"] == "internship" else None, emit(e))
+    return c
 
 
 def test_mails_without_their_body(vault: Path) -> None:
@@ -79,3 +83,43 @@ def test_no_internship_project_is_404(vault: Path) -> None:
 def test_an_internship_project_without_a_path_is_404(vault: Path) -> None:
     r = client(vault, "").get("/internship/tracker")
     assert r.status_code == 404 and "no `path:`" in r.json()["detail"]
+
+
+ACME = {"company": "Acme Robotics", "role": "Embedded robotics internship"}
+
+
+def test_edit_a_row_changes_only_its_cells(vault: Path) -> None:
+    c = client(vault)
+    path = vault / "internship" / "tracker.csv"
+    before = path.read_text()
+    change = {"status": "planned", "chance": "high", "follow_up_date": "2027-01-05"}
+    r = c.patch("/internship/tracker/0", json={**ACME, **change, "notes": "Best\nfit, ROS 2"})
+    assert r.status_code == 200, r.text
+    assert r.json()["cells"]["notes"] == "Best fit, ROS 2"
+    old = before.splitlines()[1]
+    new = "Acme Robotics,Embedded robotics internship,Germany,https://acme-robotics.example/jobs,"
+    new += "demo scan,5,high,yes,,planned,,2027-01-05,"
+    new += '"HR, jobs@acme-robotics.example","Best fit, ROS 2"'
+    assert path.read_text() == before.replace(old, new)
+    assert c.events == [{"type": "internship"}]
+    c.patch("/internship/tracker/0", json={**ACME, "follow_up_date": ""})
+    assert c.get("/internship/tracker").json()["rows"][0]["cells"]["follow_up_date"] == ""
+
+
+def test_edit_refuses_an_unknown_status_a_moved_row_a_bad_date(vault: Path) -> None:
+    c = client(vault)
+    path = vault / "internship" / "tracker.csv"
+    before = path.read_bytes()
+    r = c.patch("/internship/tracker/0", json={**ACME, "status": "won"})
+    assert r.status_code == 409
+    assert r.json()["detail"] == (
+        "unknown status 'won': one of closed, drafted, dropped, hold-account, hold-ros2, new, "
+        "planned, processing, rejected, sent"
+    )
+    r = c.patch("/internship/tracker/1", json={**ACME, "chance": "high"})
+    assert r.status_code == 409 and "reload" in r.json()["detail"]
+    assert c.patch("/internship/tracker/99", json={**ACME, "chance": "x"}).status_code == 409
+    assert (
+        c.patch("/internship/tracker/0", json={**ACME, "follow_up_date": "soon"}).status_code == 422
+    )
+    assert path.read_bytes() == before and c.events == []
