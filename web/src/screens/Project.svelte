@@ -12,6 +12,7 @@
   import Explainer from './Explainer.svelte'
   import Mails from './Mails.svelte'
   import Tracker from './Tracker.svelte'
+  import Runs from './Runs.svelte'
   import CloseSprint from '../CloseSprint.svelte'
   import BulkRun from '../BulkRun.svelte'
   import BulkLine from '../BulkLine.svelte'
@@ -29,16 +30,17 @@
   // The page has three tabs; Graph exists while the project's graph is on. `lit`: what a chip of the explainer lights there.
   // An `internship` project has the Mails tab (1005) instead: its keys, `s` among them, are the mails'.
   const internship = $derived(typeOf(project) === 'internship')
-  let tab = $state<'steps' | 'explainer' | 'graph' | 'mails' | 'apps' | 'leads'>('steps')
+  let tab = $state<'steps' | 'explainer' | 'graph' | 'mails' | 'apps' | 'leads' | 'runs'>('steps')
   let refresher = $state<Explainer>()
   let mails = $state<Mails>()
   let rows = $state<Tracker>()
+  let runs = $state<Runs>()
   let lit = $state.raw<{ ids: Set<string>; note: string } | null>(null)
   type Tab = typeof tab
   $effect(() => {
-    if (internship && (tab === 'mails' || tab === 'apps' || tab === 'leads')) seen.tab = tab
+    if (internship && (tab === 'mails' || tab === 'apps' || tab === 'leads' || tab === 'runs')) seen.tab = tab
   })
-  const tabs = $derived<{ id: Tab; name: string; key: string }[]>(internship ? [{ id: 'mails', name: 'Mails', key: '1' }, { id: 'apps', name: 'Applications', key: '2' }, { id: 'leads', name: 'Leads', key: '3' }] : [{ id: 'steps', name: 'Steps', key: 's' }, { id: 'explainer', name: 'Explainer', key: 'e' }, ...(graphOf(project) ? [{ id: 'graph' as const, name: 'Graph', key: 'g' }] : [])])
+  const tabs = $derived<{ id: Tab; name: string; key: string }[]>(internship ? [{ id: 'mails', name: 'Mails', key: '1' }, { id: 'apps', name: 'Applications', key: '2' }, { id: 'leads', name: 'Leads', key: '3' }, { id: 'runs', name: 'Search runs', key: '4' }] : [{ id: 'steps', name: 'Steps', key: 's' }, { id: 'explainer', name: 'Explainer', key: 'e' }, ...(graphOf(project) ? [{ id: 'graph' as const, name: 'Graph', key: 'g' }] : [])])
   const show = (t: Tab) => (tab = t === 'graph' && !graphOf(project) ? (say(`The graph of ${project} is off: G turns it on`, true), tab) : t)
   // Loaded before the screen shows (nav.svelte.ts), then live from the store: no keys means that load failed.
   const ids = $derived(lists.steps[project])
@@ -182,6 +184,8 @@
     get 1() { return onMails(() => show('mails')) },
     get 2() { return onMails(() => show('apps')) },
     get 3() { return onMails(() => show('leads')) },
+    get 4() { return onMails(() => show('runs')) },
+    r: () => tab === 'runs' && runs?.start(),
     f: inRows((r) => r.follow()),
     o: inRows((r) => r.open()),
     y: inMails(() => mails?.checked()),
@@ -197,14 +201,14 @@
     get e() { return internship ? undefined : () => show('explainer') },
     get g() { return internship ? undefined : () => show('graph') },
     R: () => tab === 'explainer' && refresher?.refresh(),
-    j: () => (tab === 'mails' ? mails?.move(1) : onRows ? rows?.move(1) : onSteps(() => move(1))()),
-    k: () => (tab === 'mails' ? mails?.move(-1) : onRows ? rows?.move(-1) : onSteps(() => move(-1))()),
+    j: () => (tab === 'mails' ? mails?.move(1) : tab === 'runs' ? runs?.move(1) : onRows ? rows?.move(1) : onSteps(() => move(1))()),
+    k: () => (tab === 'mails' ? mails?.move(-1) : tab === 'runs' ? runs?.move(-1) : onRows ? rows?.move(-1) : onSteps(() => move(-1))()),
     h: () => (tab === 'mails' ? mails?.step(-1) : onRows ? rows?.toggleAll() : onSteps(left)()),
     ArrowLeft: () => (tab === 'mails' ? mails?.step(-1) : onRows ? rows?.chance(-1) : onSteps(left)()),
     l: () => (tab === 'mails' ? mails?.step(1) : onRows ? undefined : onSteps(right)()),
     ArrowRight: () => (tab === 'mails' ? mails?.step(1) : onRows ? rows?.chance(1) : onSteps(right)()),
-    Enter: () => (onRows ? rows?.enter() : onSteps(() => (col === 's' ? (group && reviewable(group.sprint) ? reviewKey() : right()) : cur && open(cur)))()),
-    Escape: () => !(onRows && rows?.escape()) && (location.hash = archivedOf(project) ? '#/archived' : '#/projects'),
+    Enter: () => (tab === 'runs' ? runs?.enter() : onRows ? rows?.enter() : onSteps(() => (col === 's' ? (group && reviewable(group.sprint) ? reviewKey() : right()) : cur && open(cur)))()),
+    Escape: () => !(onRows ? rows?.escape() : tab === 'runs' && runs?.escape()) && (location.hash = archivedOf(project) ? '#/archived' : '#/projects'),
     c: () => (internship ? inMails(() => mails?.copy())() : chatAbout(project)),
     w: () => jump(project),
   })
@@ -304,6 +308,8 @@
     <Tracker kind="apps" bind:this={rows} />
   {:else if tab === 'leads'}
     <Tracker kind="leads" bind:this={rows} />
+  {:else if tab === 'runs'}
+    <Runs {project} bind:this={runs} />
   {:else if tab === 'explainer'}
     <div class="etab"><Explainer bind:this={refresher} {project} onshow={(ids, note) => ((lit = { ids: new Set(ids), note }), (tab = 'graph'))} /></div>
   {:else if tab === 'graph'}

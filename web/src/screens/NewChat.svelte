@@ -2,7 +2,7 @@
   import { setContext, tick, untrack } from 'svelte'
   import Header from '../Header.svelte'
   import Markdown from '../Markdown.svelte'
-  import { answer, answerOf, asksOf, toolsOf, change, chats, edit, saved, chip, contextOf, loadChat, pills, send, stop, type Ask, type Context } from '../chat.svelte'
+  import { answer, answerOf, prefill, asksOf, toolsOf, change, chats, edit, saved, chip, contextOf, loadChat, pills, send, stop, type Ask, type Context } from '../chat.svelte'
   import { costLine } from '../cost'
   import { keys, useKeys } from '../keys.svelte'
   import { loadProject } from '../nav.svelte'
@@ -105,6 +105,7 @@
     cid = id
     sel = null
     failed = ''
+    if (!id && prefill.text) ((text = prefill.text), (prefill.text = ''))
     untrack(() => id && !chats[id] && loadChat(id).catch((e) => (failed = e.message)))
     tick().then(focusBox)
   })
