@@ -95,6 +95,13 @@ def test_progress_lines_parse_into_tasks() -> None:
     assert tasks[1].text == "Serve `/health`"
 
 
+def test_project_internship_has_a_path_not_a_repo() -> None:
+    meta = {"name": "Internship", "model": "sonnet", "merge": "manual", "type": "internship"}
+    p = Project.model_validate({**meta, "path": "~/Projects/personal/internship"})
+    assert p.type == "internship" and p.repo is None
+    assert p.path == Path("~/Projects/personal/internship")
+
+
 def test_project_review_defaults_to_step() -> None:
     assert Project(name="p", model="sonnet", merge=Merge.manual).review == "step"
     assert Project(name="p", model="sonnet", merge=Merge.manual, review="sprint").review == "sprint"

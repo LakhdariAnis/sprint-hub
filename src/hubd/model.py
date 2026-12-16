@@ -41,6 +41,9 @@ class Project(BaseModel):
 
     name: str
     repo: Path | None = None
+    # A folder that is not a git repo (`type: internship`): hubd reads it, never runs steps in it.
+    # Not `repo`: a repo gets a watcher, worktrees, graphs and the night push.
+    path: Path | None = None
     base: str = "main"  # the branch approve merges into
     workspace: int | None = Field(None, ge=2, le=9)  # Hyprland workspace of its runs
     account: Literal["claude", "personal", "backup"] = (
@@ -55,7 +58,8 @@ class Project(BaseModel):
     # Docs and URLs Anis had added to the graph in a chat (they cost tokens): a rebuild keeps them.
     graph_docs: list[str] = []
     # What kind of project its explainer teaches (660); None: Claude guesses and says so.
-    type: Literal["ml", "app", "robotics", "report"] | None = None
+    # `internship`: the Internship tabs read `path` through an InternshipSource (1002).
+    type: Literal["ml", "app", "robotics", "report", "internship"] | None = None
     # `sprint`: every step of a sprint runs on a branch made from `sprint/<n>` (801).
     review: Literal["step", "sprint"] = "step"
     # The client's name: set = a work project, its sprint review gets a client report (811a).
