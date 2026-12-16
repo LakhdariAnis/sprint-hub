@@ -14,6 +14,7 @@ from hubd.api import create_app
 from hubd.daemon import Hub, MergeConflict, _into_sprint
 from hubd.explainer import page, refresh_weakspots, weakspots, write
 from hubd.graph import FAKE_REPORT, FakeGraph
+from hubd.internship import FakeInternship
 from hubd.model import DayPlan
 from hubd.notify import Click, NullNotifier
 from hubd.runners.fake import EXPLAINER, FakeRunner
@@ -48,6 +49,9 @@ EXTRA = {
     "projects/notes/project.md": "---\nname: notes\nrepo: notes-repo\nmodel: sonnet\n"
     "workspace: 2\nmerge: manual\nreview: sprint\nclient: Demo client\npush: false\n---\n"
     "Second demo project.\n",
+    # The Internship project (1002): a folder, not a repo; FakeInternship fills it.
+    "projects/internship/project.md": "---\nname: Internship\npath: internship\nmodel: sonnet\n"
+    "merge: manual\ntype: internship\nremote_control: false\n---\n",
     "projects/notes/steps/301.md": "---\nstep: 301\ntitle: Parse the notes\nstate: todo\n"
     "by: claude\nmodel: sonnet\nbranch: step/301-parse\ndue: 2026-10-25\n---\n\n## Runs\n\n"
     "## Review\nverdict:\ncomment:\n\n## Questions\n",
@@ -295,5 +299,7 @@ class RecordingNotifier(NullNotifier):
 
 
 def demo_app() -> FastAPI:
-    hub = Hub(demo_vault(), lambda ended: FakeRunner(ended), RecordingNotifier())
+    vault = demo_vault()
+    internship = FakeInternship(vault / "internship")
+    hub = Hub(vault, lambda ended: FakeRunner(ended), RecordingNotifier(), internship=internship)
     return create_app(hub, demo=True)

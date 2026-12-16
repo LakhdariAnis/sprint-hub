@@ -1,6 +1,7 @@
 import subprocess
 import time
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,6 +12,7 @@ from hubd.daemon import Hub
 from hubd.demo import demo_app, demo_vault
 from hubd.notify import NullNotifier
 from hubd.runners.fake import FakeRunner
+from hubd.vault import load_vault
 
 
 def test_demo_vault_is_a_git_repo_without_broken() -> None:
@@ -25,7 +27,7 @@ def test_demo_vault_is_a_git_repo_without_broken() -> None:
 def test_demo_lists_projects_and_start_runs_fake_runner() -> None:
     with TestClient(demo_app()) as client:
         assert client.get("/health").json()["demo"] is True
-        assert [p["id"] for p in client.get("/projects").json()] == ["demo", "notes"]
+        assert [p["id"] for p in client.get("/projects").json()] == ["demo", "internship", "notes"]
         states = {
             s["state"] for p in ("demo", "notes") for s in client.get(f"/projects/{p}/steps").json()
         }
@@ -121,7 +123,7 @@ def test_demo_focus_and_start_never_call_hyprctl(monkeypatch: pytest.MonkeyPatch
 
     with TestClient(demo_app()) as client:
         projects = {p["id"]: p["workspace"] for p in client.get("/projects").json()}
-        assert projects == {"demo": None, "notes": 2}
+        assert projects == {"demo": None, "internship": None, "notes": 2}
         monkeypatch.setattr(subprocess, "Popen", no_process)  # `subprocess.run` uses it too
         assert client.post("/projects/notes/focus").json() == {"workspace": 2}
         assert client.post("/projects/demo/focus").status_code == 404
@@ -131,7 +133,7 @@ def test_demo_focus_and_start_never_call_hyprctl(monkeypatch: pytest.MonkeyPatch
 def test_demo_sprint_branch_on_notes() -> None:
     with TestClient(demo_app()) as client:
         projects = {p["id"]: p["review"] for p in client.get("/projects").json()}
-        assert projects == {"demo": "step", "notes": "sprint"}
+        assert projects == {"demo": "step", "internship": "step", "notes": "sprint"}
         assert client.post("/steps/notes/301/start").status_code == 200
         step = client.get("/steps/notes/301").json()
     repo = step["path"].split("/projects/")[0] + "/notes-repo"
@@ -200,6 +202,12 @@ def test_demo_serves_its_graph_from_fakegraph() -> None:
         assert client.get(f"{base}/report").json()["god_nodes"]
         assert client.get(f"{base}/find?q=load").json()["nodes"]
         assert client.get("/projects/notes/graph").status_code == 404  # off there
+
+
+def test_demo_has_an_internship_folder_project() -> None:
+    vault = demo_vault()
+    p = load_vault(vault).projects["internship"]
+    assert (p.type, p.path, p.repo) == ("internship", Path("internship"), None)
 
 
 def test_demo_sprint_review_has_three_merged_steps_and_a_conflict() -> None:

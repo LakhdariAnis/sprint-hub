@@ -1,0 +1,13 @@
+company,role,country,link,source,fit_1to5,chance,paid,deadline,status,date_applied,follow_up_date,contact,notes
+Acme Robotics,Embedded robotics internship,Germany,https://acme-robotics.example/jobs,demo scan,5,good,yes,,drafted,,,"HR, jobs@acme-robotics.example",Best fit; ROS 2 and C++
+Lakeside University,Research internship (speculative),Belgium,https://lakeside-uni.example/stein,demo scan,4,medium,unknown,,new,,,"Prof. Mira Stein, mira.stein@lakeside-uni.example",TinyML group
+Nordlab,SLAM internship (speculative),Germany,https://nordlab.example/meyer,demo scan,4,low-med,unknown,,sent,2026-11-10,2026-11-24,"Dr. Kai Meyer, k.meyer@nordlab.example","Mobile robots, SLAM"
+TinyEdge GmbH,Edge AI intern,Germany,https://tinyedge.example/careers,demo scan,3,medium,yes,2027-01-15,planned,,,hello@tinyedge.example,Initiative applications welcome
+Sensorwerk,Condition monitoring intern,Luxembourg,https://sensorwerk.example/jobs,demo scan,4,medium,yes,,processing,2026-11-02,2026-11-16,careers@sensorwerk.example,Replied: back in January
+Portal Systems,Robotics software intern,Germany,https://portal-systems.example/apply,demo scan,4,low,yes,2027-01-31,new,,,,Form only; asks for a cover letter
+Formwerk Institute,Research internship 2027 programme,Germany,https://formwerk.example/programme,demo scan,5,medium,yes,2026-12-31,sent,2026-11-20,,,Applied through the portal
+North Robotics,ROS 2 intern,Canada,https://north-robotics.example/jobs,demo scan,3,,yes,,hold-ros2,,,,Waits for the ROS 2 project
+Cloud Account Ltd,IoT intern,Belgium,https://cloud-account.example/jobs,demo scan,2,low,unknown,,hold-account,,,,Needs an account first
+Rejecting AG,Embedded intern,Germany,https://rejecting.example/jobs,demo scan,3,low,yes,,rejected,2026-10-30,,info@rejecting.example,Position filled
+Dropped Co,Vision intern,Belgium,https://dropped.example/jobs,demo scan,2,,unknown,,dropped,,,,Needs fluent Dutch
+Closed GmbH,Robotics intern 2027,Germany,https://closed.example/jobs,demo scan,4,,yes,2026-10-01,closed,,,,Deadline passed

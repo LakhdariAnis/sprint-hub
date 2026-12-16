@@ -23,6 +23,7 @@ from hubd.explainer import Explainers
 from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
 from hubd.importer import git
 from hubd.init import PROJECTS
+from hubd.internship import FolderInternship, InternshipSource
 from hubd.model import DayPlan, Project, one_line
 from hubd.notify import Click, NotifySend
 from hubd.runners.base import Unavailable
@@ -347,6 +348,39 @@ def create_app(
     @app.get("/projects/{project}/graph/find")
     def graph_find(project: str, q: str = "") -> dict:
         return {"nodes": [node_json(n) for n in find(project_graph(project), q)]}
+
+    def internship() -> InternshipSource:
+        """The `type: internship` project's folder; 404 when there is none (1002)."""
+        found = [(k, p) for k, p in hub.index.projects.items() if p.type == "internship"]
+        if not found:
+            raise NotFound("no internship project: set `type: internship` in its project.md")
+        if hub.internship:  # the demo's FakeInternship
+            return hub.internship
+        name, p = found[0]
+        if p.path is None:
+            raise NotFound(f"{name} has no `path:` in its project.md")
+        return FolderInternship(hub.vault / p.path.expanduser())
+
+    @app.get("/internship/mails")
+    async def internship_mails() -> list[dict]:
+        """Every mail without its body (the one-mail route has it)."""
+        mails = await asyncio.to_thread(internship().mails)
+        return [{k: v for k, v in asdict(m).items() if k != "body"} for m in mails]
+
+    @app.get("/internship/mails/{folder}/{file:path}")
+    async def internship_mail(folder: str, file: str) -> dict:
+        """`file` is `name.md` or `followups/name.md`."""
+        if (mail := await asyncio.to_thread(internship().mail, folder, file)) is None:
+            raise NotFound(f"no mail {folder}/{file}")
+        return asdict(mail)
+
+    @app.get("/internship/tracker")
+    async def internship_tracker() -> dict:
+        return asdict(await asyncio.to_thread(internship().tracker))
+
+    @app.get("/internship/searches")
+    async def internship_searches() -> list[dict]:
+        return [asdict(s) for s in await asyncio.to_thread(internship().searches)]
 
     @app.get("/projects/{project}/steps")
     def project_steps(project: str) -> list[dict]:
