@@ -5,11 +5,14 @@
   import { hub } from '../hub.svelte'
   import { useKeys } from '../keys.svelte'
   import { lists } from '../store.svelte'
+  import type { Row } from '../projects'
 
   // Loaded before the screen shows (nav.svelte.ts): none here means that load failed.
   // Archived (done) projects only show on #/archived.
   let { archived = false }: { archived?: boolean } = $props()
   const shelved = $derived((lists.projects ?? []).filter((r) => r.archived).length)
+  // A folder project (internship) has no steps to import: no hint for it.
+  const noSteps = (r: Row) => !r.total && r.type !== 'internship'
   const rows = $derived((lists.projects ?? []).filter((r) => r.archived === archived))
 
   const open = (id: string) => (location.hash = `#/projects/${encodeURIComponent(id)}`)
@@ -46,7 +49,7 @@
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div class="lr grid row" class:f={i === sel} role="link" tabindex="0" onclick={() => open(r.id)} onfocus={() => (sel = i)}>
           <span class="ic" style="background: var(--{tile[i % tile.length]})">{initials(r.name)}</span>
-          <span class="nm"><span class="n1"><b>{r.name}</b><Workspace n={r.workspace} />{#if r.account !== 'claude'}<span class="chip" title="Uses claude-{r.account}">{r.account}</span>{/if}</span>{#if r.model}<span class="t2">{r.model}</span>{/if}{#if r.repoMissing}<span class="t2 hint">repo not found: {r.path}</span>{/if}{#if !r.total}<span class="t2 hint">no steps: uv run hubd import</span>{/if}</span>
+          <span class="nm"><span class="n1"><b>{r.name}</b><Workspace n={r.workspace} />{#if r.account !== 'claude'}<span class="chip" title="Uses claude-{r.account}">{r.account}</span>{/if}</span>{#if r.model}<span class="t2">{r.model}</span>{/if}{#if r.repoMissing}<span class="t2 hint">repo not found: {r.path}</span>{/if}{#if noSteps(r)}<span class="t2 hint">no steps: uv run hubd import</span>{/if}</span>
           <span class="id where">{r.path || 'vault only'}</span>
           <span class="prog"><span class="pbar"><i style="width: {r.total ? (r.approved / r.total) * 100 : 0}%"></i></span><span class="id">{r.approved}/{r.total}</span></span>
           <!-- State colours as everywhere else; a zero steps back. -->
@@ -63,9 +66,9 @@
         </div>
         {/if}
       {/each}
-      {#if !archived && rows.some((r) => !r.total)}
+      {#if !archived && rows.some(noSteps)}
         <div class="first">
-          <p><b>{rows.every((r) => !r.total) ? 'No steps yet.' : 'Some projects have no steps yet.'}</b> Make them from the specs in each repo's <span class="mono">sprint/</span> folder:</p>
+          <p><b>{rows.every(noSteps) ? 'No steps yet.' : 'Some projects have no steps yet.'}</b> Make them from the specs in each repo's <span class="mono">sprint/</span> folder:</p>
           <p class="cmd"><code>uv run hubd import</code> <Copy text="uv run hubd import" label="command" /></p>
         </div>
       {/if}
