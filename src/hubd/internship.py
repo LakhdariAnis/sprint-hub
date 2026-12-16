@@ -89,6 +89,10 @@ class InternshipSource(Protocol):
         """Set cells of one tracker row; `company` + `role` must still be that row's (1003)."""
         ...
 
+    def check(self, file: str) -> Mail | None:
+        """Anis checked a draft: `to-check/` to `to-send/`. None when no folder has the file."""
+        ...
+
 
 class FolderInternship:
     def __init__(self, root: Path):
@@ -139,6 +143,48 @@ class FolderInternship:
                 raise Conflict(f"unknown status {status!r}: one of {', '.join(known)}")
         edit_tracker(self.root / "tracker.csv", {row: changes})
         return self.tracker().rows[row]
+
+    def check(self, file: str) -> Mail | None:
+        if not (where := self._where(file)):
+            return None
+        if "to-check" not in where:
+            raise Conflict(f"{file} is in {where[0]}/, not to-check/")
+        return self._move(file, "to-check", "to-send", {"drafted": "planned"})
+
+    def _where(self, file: str) -> list[str]:
+        return [
+            f
+            for f in FOLDERS
+            if _FILE.fullmatch(file) and (self.root / "outreach" / f / file).is_file()
+        ]
+
+    def _move(self, file: str, src: str, dest: str, status: dict[str, str]) -> Mail | None:
+        """Move a mail (`followups/` kept), then point the tracker's notes at its new path and
+        change its row's status by `status` (old -> new). A tracker that cannot be written moves
+        the mail back."""
+        mail = self.mail(src, file)
+        assert mail
+        source, target = (self.root / "outreach" / f / file for f in (src, dest))
+        if target.exists():
+            raise Conflict(f"{dest}/{file} is there already")
+        old, new = f"outreach/{src}/{file}", f"outreach/{dest}/{file}"
+        rows = self.tracker().rows
+        edits = {
+            i: {"notes": r.cells["notes"].replace(old, new)}
+            for i, r in enumerate(rows)
+            if old in r.cells.get("notes", "")
+        }
+        if mail.row is not None and (s := rows[mail.row].cells.get("status", "").strip()) in status:
+            edits.setdefault(mail.row, {})["status"] = status[s]
+        target.parent.mkdir(exist_ok=True)
+        source.rename(target)
+        try:
+            if edits:
+                edit_tracker(self.root / "tracker.csv", edits)
+        except BaseException:
+            target.rename(source)
+            raise
+        return self.mail(dest, file)
 
 
 class FakeInternship(FolderInternship):

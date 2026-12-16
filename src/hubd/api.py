@@ -23,7 +23,7 @@ from hubd.explainer import Explainers
 from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
 from hubd.importer import git
 from hubd.init import PROJECTS
-from hubd.internship import FolderInternship, InternshipSource
+from hubd.internship import FolderInternship, InternshipSource, Mail
 from hubd.model import DayPlan, Project, one_line
 from hubd.notify import Click, NotifySend
 from hubd.runners.base import Unavailable
@@ -402,6 +402,19 @@ def create_app(
             )
         hub.emit({"type": "internship"})  # the screens refetch
         return asdict(edited)
+
+    async def move(how: Callable[[str], Mail | None], file: str) -> dict:
+        async with writes:
+            mail = await asyncio.to_thread(how, file)
+        if mail is None:
+            raise NotFound(f"no mail {file}")
+        hub.emit({"type": "internship"})
+        return asdict(mail)
+
+    @app.post("/internship/mails/{file:path}/checked")
+    async def internship_checked(file: str) -> dict:
+        """`file` is `name.md` or `followups/name.md`, in `to-check/`."""
+        return await move(internship().check, file)
 
     @app.get("/internship/searches")
     async def internship_searches() -> list[dict]:

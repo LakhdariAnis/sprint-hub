@@ -167,3 +167,22 @@ def test_a_write_that_would_add_or_drop_a_row_fails(tmp_path: Path, monkeypatch)
             edit_tracker(path, edits)
     assert path.read_bytes() == CRLF.encode()
     assert list(tmp_path.iterdir()) == [path]  # no temp file left
+
+
+def test_a_move_whose_tracker_write_fails_moves_back(folder: FolderInternship, monkeypatch) -> None:
+    def fail(*_) -> None:
+        raise Conflict("no")
+
+    monkeypatch.setattr(internship, "edit_tracker", fail)
+    with pytest.raises(Conflict):
+        folder.check("acme-robotics.md")  # drafted: its row changes
+    assert folder.mail("to-check", "acme-robotics.md") and not folder.mail(
+        "to-send", "acme-robotics.md"
+    )
+
+
+def test_a_move_never_overwrites(folder: FolderInternship) -> None:
+    shutil.copy(folder.root / "outreach/to-check/lakeside-lab.md", folder.root / "outreach/to-send")
+    with pytest.raises(Conflict, match="there already"):
+        folder.check("lakeside-lab.md")
+    assert folder.mail("to-check", "lakeside-lab.md")

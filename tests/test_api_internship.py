@@ -123,3 +123,41 @@ def test_edit_refuses_an_unknown_status_a_moved_row_a_bad_date(vault: Path) -> N
         c.patch("/internship/tracker/0", json={**ACME, "follow_up_date": "soon"}).status_code == 422
     )
     assert path.read_bytes() == before and c.events == []
+
+
+def test_checked_moves_to_send_with_note_path_and_planned(vault: Path) -> None:
+    c = client(vault)
+    folder = vault / "internship"
+    path = folder / "tracker.csv"
+    path.write_text(path.read_text().replace("Best fit;", "outreach/to-check/acme-robotics.md;"))
+    before = path.read_text()
+    r = c.post("/internship/mails/acme-robotics.md/checked")
+    assert r.status_code == 200, r.text
+    assert r.json()["folder"] == "to-send" and r.json()["row"] == 0
+    assert not (folder / "outreach/to-check/acme-robotics.md").exists()
+    assert (folder / "outreach/to-send/acme-robotics.md").is_file()
+    assert path.read_text() == before.replace(",drafted,", ",planned,").replace(
+        "outreach/to-check/acme", "outreach/to-send/acme"
+    )
+    assert c.events == [{"type": "internship"}]
+
+
+def test_checked_keeps_followups_and_a_status_that_is_not_drafted(vault: Path) -> None:
+    c = client(vault)
+    folder = vault / "internship"
+    before = (folder / "tracker.csv").read_bytes()
+    r = c.post("/internship/mails/followups/nordlab-meyer.md/checked")
+    assert r.status_code == 200 and r.json()["file"] == "followups/nordlab-meyer.md"
+    assert (folder / "outreach/to-send/followups/nordlab-meyer.md").is_file()
+    assert (folder / "tracker.csv").read_bytes() == before  # `sent` stays `sent`
+
+
+def test_checked_from_another_folder_is_409(vault: Path) -> None:
+    c = client(vault)
+    r = c.post("/internship/mails/tinyedge.md/checked")
+    assert (
+        r.status_code == 409 and r.json()["detail"] == "tinyedge.md is in to-send/, not to-check/"
+    )
+    assert c.post("/internship/mails/missing.md/checked").status_code == 404
+    assert c.post("/internship/mails/..%2Ftracker.csv/checked").status_code == 404
+    assert (vault / "internship/outreach/to-send/tinyedge.md").is_file() and c.events == []
