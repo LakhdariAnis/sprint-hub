@@ -1,0 +1,188 @@
+<script lang="ts">
+  // The Mails tab of the Internship project (1005): the folders of outreach/, a list, and the mail. The hub never sends: `c` copies the command, Anis runs it, `s` says he did.
+  import Markdown from '../Markdown.svelte'
+  import Copy from '../Copy.svelte'
+  import { say } from '../keys.svelte'
+  import { FOLDERS, companyOf, loadMail, loadMails, loadTracker, mark, readable, type Mail, type Tracker } from '../internship'
+  import { internship } from '../store.svelte'
+
+  let mails = $state.raw<Mail[] | null>(null)
+  let tracker = $state.raw<Tracker | null>(null)
+  let failed = $state<string | null>(null)
+  let fi = $state(0)
+  let mi = $state(0)
+
+  // Read when the tab opens and after every `internship` event (a mail moved, a row changed).
+  const load = () =>
+    Promise.all([loadMails(), loadTracker()]).then(
+      ([m, t]) => ((mails = m), (tracker = t), (failed = null)),
+      (e: Error) => (failed = e.message),
+    )
+  $effect(() => {
+    void internship.version
+    load()
+  })
+
+  const inFolder = (id: string) => (mails ?? []).filter((m) => m.folder === id)
+  const folder = $derived(FOLDERS[fi])
+  const list = $derived(inFolder(folder.id))
+  const sel = $derived(list[Math.min(mi, list.length - 1)])
+  // The list has no body: the selected mail is read on its own, again when its folder or text may have changed.
+  let full = $state.raw<Mail | null>(null)
+  $effect(() => {
+    const m = sel
+    void internship.version
+    if (!m) return void (full = null)
+    let live = true
+    loadMail(m).then((d) => live && (full = d), () => live && (full = null))
+    return () => (live = false)
+  })
+  const detail = $derived(full && sel && full.file === sel.file && full.folder === sel.folder ? full : null)
+
+  // j k walk the list; h l the folders (the first one's left and the last one's right stay).
+  export const move = (d: number) => (mi = Math.max(0, Math.min(mi + d, list.length - 1)))
+  export const step = (d: number) => ((fi = Math.max(0, Math.min(fi + d, FOLDERS.length - 1))), (mi = 0))
+
+  const name = (m: Mail) => companyOf(m, tracker)
+  async function act(what: 'checked' | 'sent', at: string, text: (co: string) => string) {
+    if (folder.id !== at) return say(`${what === 'checked' ? 'y' : 's'} works in ${FOLDERS.find((f) => f.id === at)!.name}`, true)
+    if (!sel) return say('Nothing selected', true)
+    const co = name(sel)
+    const why = await mark(sel, what)
+    if (why) return say(why, true)
+    say(text(co))
+    load()
+  }
+  export const checked = () => act('checked', 'to-check', (co) => `${co}: moved to to-send/, tracker drafted → planned`)
+  export const sent = () => act('sent', 'to-send', (co) => `${co}: moved to sent/`)
+  export async function copy() {
+    if (folder.id !== 'to-send') return say('c works in To send', true)
+    const cmd = detail?.command || sel?.command
+    if (!cmd) return say('Nothing selected', true)
+    try {
+      await navigator.clipboard.writeText(cmd)
+      say('copied, the hub never sends: run it in a terminal, then press s')
+    } catch {
+      say('Cannot copy: select the command and copy it by hand', true)
+    }
+  }
+
+  // The selected rows stay in view.
+  $effect(() => {
+    void [fi, mi, list.length]
+    for (const el of document.querySelectorAll('.mails .lr.f')) el.scrollIntoView({ block: 'nearest' })
+  })
+
+  const hot = (id: string, n: number) => n > 0 && id !== 'sent'
+</script>
+
+<div class="mails">
+  <section class="pn fold" aria-label="Folders">
+    <div class="ph">Folders<span class="r"><span class="kb">h</span><span class="kb">l</span></span></div>
+    <div class="fl">
+      {#each FOLDERS as f, i (f.id)}
+        {@const n = inFolder(f.id).length}
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <div class="lr row" class:f={i === fi} role="button" tabindex="0" aria-label="{f.name}, {n}" aria-pressed={i === fi} onclick={() => ((fi = i), (mi = 0))}>
+          <span class="fn"><span>{f.name}</span><span class="c" class:hot={hot(f.id, n)}>{n}</span></span>
+          <span class="s mono path">outreach/{f.id}/</span>
+        </div>
+      {/each}
+    </div>
+  </section>
+
+  <section class="pn list f" aria-label={folder.name}>
+    <div class="ph">{folder.name}<span class="r">{list.length}</span></div>
+    <div class="scroll">
+      {#each list as m, i (m.folder + m.file)}
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <div class="lr row" class:f={i === Math.min(mi, list.length - 1)} role="button" tabindex="0" onclick={() => (mi = i)}>
+          <span class="t"><b>{name(m)}</b>{#if m.followup}<span class="chip">follow-up</span>{/if}</span>
+          <span class="s">{m.subject}</span>
+        </div>
+      {:else}
+        <p class="dim pad">{failed ?? (mails ? folder.empty : '…')}</p>
+      {/each}
+    </div>
+  </section>
+
+  <section class="pn read" aria-label="Mail">
+    <div class="ph">Mail<span class="r">{#if sel}<span class="mono">{sel.folder}/{sel.file}</span>{/if}</span></div>
+    {#if sel}
+      <div class="rd scroll">
+        <h2>{sel.subject}</h2>
+        <div class="hdrs">
+          <b>To</b><span>{sel.to}</span>
+          <b>Attachments</b><span>{sel.attachments.length ? sel.attachments.map((a) => a.split('/').pop()).join(', ') : 'none'}</span>
+        </div>
+        <div class="bd">{#if detail}<Markdown text={readable(detail.body ?? '')} />{:else}<span class="dim">…</span>{/if}</div>
+        {#if folder.id === 'to-send'}
+          <div>
+            <div class="lb">SEND COMMAND</div>
+            <div class="cmd mono"><span>{sel.command}</span><Copy text={sel.command} label="send command" /></div>
+          </div>
+        {/if}
+        <div class="acts">
+          {#if folder.id === 'to-check'}
+            <button class="btn pri" type="button" onclick={checked}><span class="kb">y</span> Checked: move to To send</button>
+          {:else if folder.id === 'to-send'}
+            <button class="btn pri" type="button" onclick={copy}><span class="kb">c</span> Copy send command</button>
+            <button class="btn" type="button" onclick={sent}><span class="kb">s</span> I sent it: mark sent</button>
+          {/if}
+        </div>
+        <p class="note">
+          {#if folder.id === 'to-check'}Checked moves the file to <span class="mono">to-send/</span> and sets its tracker row <span class="chip">drafted</span> → <span class="chip">planned</span>.
+          {:else if folder.id === 'to-send'}The hub never sends. Copy the command, run it in a terminal, then press <span class="kb">s</span>: the file moves once <span class="mono">sent-log.csv</span> has it.
+          {:else if folder.id === 'sent'}Sent: <span class="mono">sent-log.csv</span> has it.{/if}
+        </p>
+      </div>
+    {:else}
+      <p class="dim pad">Select a mail.</p>
+    {/if}
+  </section>
+</div>
+
+<style>
+  .mails { flex: 1; min-height: 0; padding: 8px 28px 22px; display: grid; grid-template-columns: 210px minmax(0, 360px) minmax(0, 1fr); gap: 20px; align-items: stretch; }
+  .dim { color: var(--fgd); }
+  .pad { padding: 12px 16px; margin: 0; }
+  .scroll { overflow-y: auto; min-height: 0; }
+  .row { cursor: pointer; padding: 8px 14px; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; }
+  .row:hover { background: var(--lt); }
+  .row.f:hover { background: var(--sel); }
+  .fn { display: flex; align-items: center; gap: 10px; }
+  .fn .c { margin-left: auto; font: 12px var(--mono); color: var(--fg2); }
+  .fn .c.hot { color: var(--bg); background: var(--y); border-radius: 10px; padding: 0 8px; font-weight: 700; }
+  .path { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .t { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .t b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .row .s { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rd { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+  h2 { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+  .hdrs { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font: 12.5px var(--mono); color: var(--fg2); overflow-wrap: anywhere; }
+  .hdrs b { color: var(--fgm); font-weight: 400; }
+  .bd { border-top: 1px solid var(--sel); padding-top: 12px; font-size: 14px; }
+  .lb { font: 11px var(--mono); letter-spacing: 0.08em; color: var(--fgm); margin-bottom: 4px; }
+  .cmd { display: flex; align-items: flex-start; gap: 10px; font-size: 12.5px; background: var(--dkr); border: 1px solid var(--sel); border-radius: 6px; padding: 8px 10px; color: var(--g); overflow-wrap: anywhere; }
+  .cmd span { flex: 1; min-width: 0; }
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .acts:empty { display: none; }
+  .btn { height: 34px; padding: 0 12px; border-radius: 7px; display: inline-flex; align-items: center; gap: 8px; font: inherit; font-size: 13px; color: var(--fg); border: 1px solid var(--mu); background: var(--lt); cursor: pointer; }
+  .btn.pri { background: var(--ac); border-color: var(--ac); color: var(--bg); font-weight: 500; }
+  .btn.pri .kb { background: var(--bg); color: var(--ac); }
+  .note { margin: 0; font-size: 12.5px; color: var(--fg2); }
+  .note:empty { display: none; }
+  /* Half screen: the folders become one row of four above the list and the mail. */
+  @container (max-width: 1060px) {
+    .mails { grid-template-columns: minmax(0, 250px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 12px; padding: 8px 16px 14px; }
+    .fold { grid-column: 1 / -1; }
+    .fold .ph { display: none; }
+    .fl { display: flex; }
+    .fl .row { flex: 1; border-right: 1px solid var(--sel); border-bottom: 0; min-height: 40px; }
+    .fl .row .s { display: none; }
+  }
+  @container (max-width: 600px) {
+    .mails { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 36%) minmax(0, 1fr); padding: 4px 12px 10px; gap: 8px; }
+    .rd { padding: 10px 14px; gap: 8px; }
+  }
+</style>

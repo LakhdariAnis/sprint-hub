@@ -6,7 +6,7 @@ import { loadProjects, type FileError } from './projects'
 import { loadPushes } from './push'
 import { loadNow, now } from './now.svelte'
 import { loadStep, loadSteps, type OpenQuestion, type Step } from './steps'
-import { bulks, etas, explainingOf, key, lists, mark, pushes, put, setExplaining, steps } from './store.svelte'
+import { bulks, etas, explainingOf, internship, key, lists, mark, pushes, put, setExplaining, steps } from './store.svelte'
 import { applyTheme, loadTheme } from './theme'
 import { loadEta, loadWeek, type Week } from './week'
 
@@ -137,6 +137,7 @@ function connect() {
     if (g.window === windowId) location.hash = g.hash
   })
   events.addEventListener('chats', () => loadSaved().catch(() => {}))
+  events.addEventListener('internship', () => internship.version++)
   // A graph build started, ended or failed: the project's row carries the status its page shows.
   for (const type of ['graph_building', 'graph_built', 'graph_failed'])
     events.addEventListener(type, (e) => {

@@ -37,6 +37,8 @@ def test_mails_without_their_body(vault: Path) -> None:
         "to": "k.meyer@nordlab.example",
         "subject": "Re: Internship request: SLAM and mobile robots (2027)",
         "row": 2,
+        "attachments": ["internship/cv/Demo_CV.pdf"],
+        "command": "",
     }
 
 
@@ -45,6 +47,14 @@ def test_one_mail_with_its_body_a_followup_too(vault: Path) -> None:
     mail = c.get("/internship/mails/to-check/acme-robotics.md").json()
     assert mail["row"] == 0 and "embedded robotics at Acme Robotics" in mail["body"]
     assert c.get("/internship/mails/sent/followups/sensorwerk.md").json()["followup"] is True
+
+
+def test_only_a_to_send_mail_has_the_send_command(vault: Path) -> None:
+    c = client(vault)
+    cmd = c.get("/internship/mails/to-send/tinyedge.md").json()["command"]
+    assert cmd == "python3 internship/send_mail.py --send internship/outreach/to-send/tinyedge.md"
+    by_folder = {m["folder"]: m["command"] for m in c.get("/internship/mails").json()}
+    assert by_folder["to-check"] == by_folder["sent"] == by_folder["replies"] == ""
 
 
 def test_one_mail_outside_the_folders_is_404(vault: Path) -> None:

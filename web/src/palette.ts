@@ -49,14 +49,18 @@ export function actions(s: Step | undefined): Item[] {
 }
 
 // On a Project screen: the sprint under its cursor (`CloseSprint` is a screen key no keyboard can type).
-export const projectActions = (project: string): Item[] => [
+export const projectActions = (project: string, type?: string | null): Item[] => type === 'internship' ? mailActions(project) : [
   { kind: 'action', label: 'Close sprint', sub: project, go: `#/projects/${enc(project)}`, key: 'CloseSprint', hay: [['Close sprint', 0]], at: project },
   { kind: 'action', label: 'Review sprint', sub: project, go: `#/projects/${enc(project)}`, key: 'ReviewSprint', hay: [['Review sprint', 0]], at: project },
   { kind: 'action', label: 'Bulk run', sub: project, go: `#/projects/${enc(project)}`, key: 'B', hay: [['Bulk run', 0]], at: project },
 ]
 
-export function items(steps: Step[], projects: { id: string; name: string }[], current?: Step, project?: string): Item[] {
-  const out: Item[] = [...actions(current), ...(project ? projectActions(project) : [])]
+// On the Internship project: the Mails tab's keys (1005), typed there by the same code as the keys.
+const mailActions = (project: string): Item[] =>
+  [['Mail: checked, move to To send', 'y'], ['Mail: copy the send command', 'c'], ['Mail: mark sent', 's']].map(([label, key]) => ({ kind: 'action', label, sub: project, go: `#/projects/${enc(project)}`, key, hay: [[label, 0], ['internship mail', 0]], at: project }))
+
+export function items(steps: Step[], projects: { id: string; name: string }[], current?: Step, project?: string, type?: string | null): Item[] {
+  const out: Item[] = [...actions(current), ...(project ? projectActions(project, type) : [])]
   for (const [label, go, sub] of SCREENS) out.push({ kind: 'screen', label, sub, go, hay: [[label, 0]], at: label })
   out.push({ kind: 'action', label: 'Your time today', sub: 'Tab on Tomorrow', go: '#/tomorrow', key: 'Tab', hay: [['Your time today', 0], ['own time', 0]], at: 'Your time today' })
   for (const [label, key] of [['Start the day', 'StartDay'], ['Hide / show Needs you', '\\'], ['Open the lane\'s step', 'o'], ['Start next in the lane', 's'], ['Pause / go on with the lane', 'p'], ['Jump to the lane\'s workspace', 'w']])
