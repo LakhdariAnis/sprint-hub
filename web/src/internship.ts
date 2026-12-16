@@ -80,3 +80,19 @@ export async function edit(e: Entry, changes: { status?: string; chance?: string
     return 'Cannot reach hubd'
   }
 }
+
+// Search runs (1007): one table row of search-log.md, newest first as the file is.
+export type Search = { date: string; what: string; new: string }
+export const loadSearches = (): Promise<Search[]> => get('/internship/searches')
+
+// The date cell reads `2026-12-07 (2) (posted jobs, Sonnet)`: the day and run number, then the label in the second parenthesis.
+export function runDate(s: Search): { day: string; label: string } {
+  const m = /^(\d{4}-\d{2}-\d{2}(?: \(\d+\))?)\s*(?:\((.*)\))?\s*$/.exec(s.date)
+  return m ? { day: m[1], label: m[2] ?? '' } : { day: s.date, label: '' }
+}
+
+// "What was new" in one line: its first sentence ("3 added: A, B, C."), cut where a name ends.
+export const newLine = (s: Search) => s.new.split(/\.\s/)[0].replace(/\.$/, '')
+
+// What `r` puts in the box of a New chat on the Internship project: the folder is the chat's, so SEARCH.md is next to it.
+export const RUN_PROMPT = 'run internship search\n\nFollow SEARCH.md in this folder.'
