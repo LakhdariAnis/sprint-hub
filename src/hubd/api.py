@@ -707,7 +707,7 @@ def create_app(
             cwd.mkdir(parents=True, exist_ok=True)
         elif body.project not in hub.index.projects:
             return JSONResponse({"detail": f"no project {body.project}"}, status_code=422)
-        elif (cwd := hub.repo(body.project)) is None or not cwd.is_dir():
+        elif (cwd := hub.chat_dir(body.project)) is None or not cwd.is_dir():
             return JSONResponse({"detail": f"project {body.project} has no repo"}, status_code=422)
         context = await hub.context(body.project, body.sprint, body.step) if body.project else None
         chat = await chats.open(

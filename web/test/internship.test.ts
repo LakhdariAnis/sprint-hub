@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applications, chanceStep, companyOf, daysTo, leads, readable } from '../src/internship.ts'
+import { applications, chanceStep, companyOf, daysTo, leads, newLine, readable, runDate } from '../src/internship.ts'
 
 test('a line end of a mail stays a break, a list stays a list', () => {
   assert.equal(readable('Dear team,\n\nKind regards,\nAnis'), 'Dear team,\n\nKind regards,\n\nAnis')
@@ -53,4 +53,13 @@ test('days to a deadline', () => {
   assert.equal(daysTo('2026-12-31', today), 15)
   assert.equal(daysTo('2026-12-01', today), -15)
   assert.equal(daysTo('', today), null)
+})
+
+test('a search run: day and label of the date cell, first sentence of what was new', () => {
+  const s = { date: '2026-12-07 (2) (posted jobs, forms OK, Sonnet)', what: 'w', new: '3 added: A, B. Everything else was tracked.' }
+  assert.deepEqual(runDate(s), { day: '2026-12-07 (2)', label: 'posted jobs, forms OK, Sonnet' })
+  assert.deepEqual(runDate({ ...s, date: '2026-11-10' }), { day: '2026-11-10', label: '' })
+  assert.deepEqual(runDate({ ...s, date: 'last week' }), { day: 'last week', label: '' })
+  assert.equal(newLine(s), '3 added: A, B')
+  assert.equal(newLine({ ...s, new: '2 added: Nordlab.' }), '2 added: Nordlab')
 })

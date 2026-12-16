@@ -299,6 +299,13 @@ class Hub:
         settings = self.index.projects.get(project)
         return self.vault / settings.repo if settings and settings.repo else None
 
+    def chat_dir(self, project: str) -> Path | None:
+        """Where a chat about the project runs: its repo, or the Internship project's folder."""
+        settings = self.index.projects.get(project)
+        if settings and settings.type == "internship" and settings.path:
+            return self.vault / settings.path.expanduser()
+        return self.repo(project)
+
     def repo_missing(self, project: str) -> bool:
         repo = self.repo(project)
         return repo is not None and not repo.is_dir()
@@ -2060,7 +2067,7 @@ class Hub:
 
     async def context(self, project: str, sprint: int | None, step_id: str | None) -> Context:
         """What a chat about the project (and its sprint or step) is told; the repo must exist."""
-        repo = self.repo(project)
+        repo = self.chat_dir(project)
         if project not in self.index.projects or repo is None:
             raise NotFound(f"no project {project} with a repo")
         spec = diff = None

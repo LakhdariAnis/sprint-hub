@@ -219,3 +219,13 @@ def test_sent_without_a_log_is_409(vault: Path) -> None:
     c = client(vault)
     (vault / "internship/sent-log.csv").unlink()
     assert c.post("/internship/mails/tinyedge.md/sent").json()["detail"] == "not in sent-log yet"
+
+
+def test_a_chat_runs_in_the_internship_folder(vault: Path) -> None:
+    """1007: `r` opens a chat on the project; it has a `path:`, not a `repo:`."""
+    c = client(vault)
+    assert c.get("/projects/internship/context").status_code == 200
+    r = c.post("/chats", json={"project": "internship", "model": "sonnet", "effort": "medium"})
+    assert r.status_code == 200
+    assert r.json()["context"] is not None
+    c.post(f"/chats/{r.json()['id']}/stop")
