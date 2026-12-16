@@ -20,6 +20,7 @@ from hubd.explainer import FILE as EXPLAINER_FILE
 from hubd.explainer import refresh_weakspots, weakspots
 from hubd.graph import Built, FakeGraph, GraphSource
 from hubd.importer import git
+from hubd.internship import InternshipSource
 from hubd.model import (
     DayPlan,
     DayProject,
@@ -126,6 +127,7 @@ class Hub:
         projects: Path | None = None,
         graph: GraphSource | None = None,
         state: Path | None = None,
+        internship: InternshipSource | None = None,
     ):
         """`state`: the file the bulk queues are kept in (None: memory only)."""
         self.vault = vault = vault.resolve()  # watchfiles reports absolute paths
@@ -145,6 +147,7 @@ class Hub:
         self.lock = asyncio.Lock()
         self.verdicts: list[StepEntry] = []  # new verdicts a full reload found, acted on by reload
         self.graph = graph or FakeGraph()  # `hubd serve` passes GraphifyGraph
+        self.internship = internship  # None: the `type: internship` project's `path:` (1002)
         self.graphs: dict[str, dict] = {}  # project -> its graph's status, for its page
         self.builds: dict[str, asyncio.Task[None]] = {}  # the one build running per project
         self.again: set[str] = set()  # projects asked for while their build ran
