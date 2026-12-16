@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { companyOf, readable } from '../src/internship.ts'
+import { applications, chanceStep, companyOf, daysTo, leads, readable } from '../src/internship.ts'
 
 test('a line end of a mail stays a break, a list stays a list', () => {
   assert.equal(readable('Dear team,\n\nKind regards,\nAnis'), 'Dear team,\n\nKind regards,\n\nAnis')
@@ -14,4 +14,43 @@ test('the company of a mail is its tracker row, else the address', () => {
   assert.equal(companyOf(mail, t), 'Acme Robotics')
   assert.equal(companyOf({ ...mail, row: null }, t), 'jobs@acme.example')
   assert.equal(companyOf(mail, null), 'jobs@acme.example')
+})
+
+const row = (cells: Record<string, string>, application = false, lead = true) => ({ cells, application, lead })
+
+test('applications: deadline first, none last; closed rows only with all', () => {
+  const t = {
+    rows: [
+      row({ company: 'A', deadline: '' }, true),
+      row({ company: 'B', deadline: '2027-02-01' }, true),
+      row({ company: 'C', deadline: '2027-01-01' }, true),
+      row({ company: 'D', deadline: '2026-12-01' }, true, false),
+      row({ company: 'E' }, false),
+    ],
+  }
+  assert.deepEqual(applications(t, false).map((e) => e.cells.company), ['C', 'B', 'A'])
+  assert.deepEqual(applications(t, true).map((e) => e.cells.company), ['D', 'C', 'B', 'A'])
+  assert.equal(applications(t, false)[0].i, 2)
+})
+
+test('leads: fit, then chance with "?" last', () => {
+  const t = { rows: [row({ company: 'A', fit_1to5: '4', chance: '' }), row({ company: 'B', fit_1to5: '4', chance: 'low' }), row({ company: 'C', fit_1to5: '5', chance: 'medium' }), row({ company: 'D', fit_1to5: '4', chance: 'good' }), row({ company: 'X', fit_1to5: '5' }, false, false)] }
+  assert.deepEqual(leads(t, false).map((e) => e.cells.company), ['C', 'D', 'B', 'A'])
+  assert.equal(leads(t, true).length, 5)
+})
+
+test('chance steps along the scale and stops at its ends', () => {
+  assert.equal(chanceStep('good', -1), null)
+  assert.equal(chanceStep('good', 1), 'medium')
+  assert.equal(chanceStep('low', 1), null)
+  assert.equal(chanceStep('low', -1), 'low-med')
+  assert.equal(chanceStep('', 1), 'medium')
+  assert.equal(chanceStep('', -1), 'medium')
+})
+
+test('days to a deadline', () => {
+  const today = new Date(2026, 11, 16, 23, 0)
+  assert.equal(daysTo('2026-12-31', today), 15)
+  assert.equal(daysTo('2026-12-01', today), -15)
+  assert.equal(daysTo('', today), null)
 })
