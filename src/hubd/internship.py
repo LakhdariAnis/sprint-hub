@@ -45,6 +45,11 @@ class Mail:
     subject: str
     body: str
     row: int | None  # the tracker row (0 = first data line) whose `contact` holds the To address
+    attachments: list[
+        str
+    ]  # the paths in `**Attachments:**`, as written (relative to the folder above)
+    # What Anis runs from the folder above the internship folder; only a mail in `to-send/` has one.
+    command: str
 
 
 @dataclass(frozen=True)
@@ -107,7 +112,9 @@ class FolderInternship:
         rows = self.tracker().rows
         out = self.root / "outreach"
         return [
-            parse_mail(path, folder, path.relative_to(out / folder).as_posix(), rows)
+            parse_mail(
+                path, folder, path.relative_to(out / folder).as_posix(), rows, self.root.name
+            )
             for folder in FOLDERS
             for path in sorted(
                 [*(out / folder).glob("*.md"), *(out / folder).glob("followups/*.md")]
@@ -118,7 +125,11 @@ class FolderInternship:
         if folder not in FOLDERS or not _FILE.fullmatch(file):
             return None
         path = self.root / "outreach" / folder / file
-        return parse_mail(path, folder, file, self.tracker().rows) if path.is_file() else None
+        return (
+            parse_mail(path, folder, file, self.tracker().rows, self.root.name)
+            if path.is_file()
+            else None
+        )
 
     def tracker(self) -> Tracker:
         path = self.root / "tracker.csv"
@@ -216,7 +227,7 @@ class FakeInternship(FolderInternship):
         super().__init__(root)
 
 
-def parse_mail(path: Path, folder: str, file: str, rows: list[Row]) -> Mail:
+def parse_mail(path: Path, folder: str, file: str, rows: list[Row], root: str) -> Mail:
     """A mail file as `send_mail.py` reads it: `**To:**`, `**Subject:**` and `## Body`."""
     text = path.read_text(encoding="utf-8")
 
@@ -226,8 +237,18 @@ def parse_mail(path: Path, folder: str, file: str, rows: list[Row]) -> Mail:
 
     to = field("To")
     body = m.group(1).strip() if (m := _BODY.search(text)) else ""
+    # hubd only builds the line: it never runs it
+    command = f"python3 {root}/send_mail.py --send {root}/outreach/to-send/{file}"
     return Mail(
-        folder, file, file.startswith("followups/"), to, field("Subject"), body, link(to, rows)
+        folder,
+        file,
+        file.startswith("followups/"),
+        to,
+        field("Subject"),
+        body,
+        link(to, rows),
+        re.findall(r"`([^`]+)`", field("Attachments")),
+        command if folder == "to-send" else "",
     )
 
 
