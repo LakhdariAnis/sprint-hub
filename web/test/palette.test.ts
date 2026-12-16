@@ -43,6 +43,7 @@ test('the Internship project offers the mail keys, not the sprint actions', () =
   const mine = (type?: string, q = 'mail') => search(items(all, projects, undefined, 'internship', type), q).filter((i) => i.kind === 'action').map((i) => i.key)
   assert.deepEqual(mine('internship'), ['y', 'c', 's', '1'])
   assert.deepEqual(mine('internship', 'leads tab'), ['3'])
+  assert.deepEqual(mine('internship', 'search runs'), ['4', 'r'])
   assert.deepEqual(mine('internship', 'application or lead'), ['o', 'f'])
   assert.deepEqual(mine('ml'), [])
   assert.equal(search(items(all, projects, undefined, 'internship', 'internship'), 'close sprint').filter((i) => i.key === 'CloseSprint').length, 0)
