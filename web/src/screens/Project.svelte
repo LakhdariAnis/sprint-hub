@@ -11,6 +11,7 @@
   import GraphPane from '../graph/GraphPane.svelte'
   import Explainer from './Explainer.svelte'
   import Mails from './Mails.svelte'
+  import Tracker from './Tracker.svelte'
   import CloseSprint from '../CloseSprint.svelte'
   import BulkRun from '../BulkRun.svelte'
   import BulkLine from '../BulkLine.svelte'
@@ -28,12 +29,13 @@
   // The page has three tabs; Graph exists while the project's graph is on. `lit`: what a chip of the explainer lights there.
   // An `internship` project has the Mails tab (1005) instead: its keys, `s` among them, are the mails'.
   const internship = $derived(typeOf(project) === 'internship')
-  let tab = $state<'steps' | 'explainer' | 'graph' | 'mails'>('steps')
+  let tab = $state<'steps' | 'explainer' | 'graph' | 'mails' | 'apps' | 'leads'>('steps')
   let refresher = $state<Explainer>()
   let mails = $state<Mails>()
+  let rows = $state<Tracker>()
   let lit = $state.raw<{ ids: Set<string>; note: string } | null>(null)
   type Tab = typeof tab
-  const tabs = $derived<{ id: Tab; name: string; key: string }[]>(internship ? [{ id: 'mails', name: 'Mails', key: '1' }] : [{ id: 'steps', name: 'Steps', key: 's' }, { id: 'explainer', name: 'Explainer', key: 'e' }, ...(graphOf(project) ? [{ id: 'graph' as const, name: 'Graph', key: 'g' }] : [])])
+  const tabs = $derived<{ id: Tab; name: string; key: string }[]>(internship ? [{ id: 'mails', name: 'Mails', key: '1' }, { id: 'apps', name: 'Applications', key: '2' }, { id: 'leads', name: 'Leads', key: '3' }] : [{ id: 'steps', name: 'Steps', key: 's' }, { id: 'explainer', name: 'Explainer', key: 'e' }, ...(graphOf(project) ? [{ id: 'graph' as const, name: 'Graph', key: 'g' }] : [])])
   const show = (t: Tab) => (tab = t === 'graph' && !graphOf(project) ? (say(`The graph of ${project} is off: G turns it on`, true), tab) : t)
   // Loaded before the screen shows (nav.svelte.ts), then live from the store: no keys means that load failed.
   const ids = $derived(lists.steps[project])
@@ -169,9 +171,16 @@
   // The mails' keys exist on an internship project only: elsewhere the key is the page's own, or the app's (1 is Chat, 0 nothing).
   const onMails = (f: () => void) => (internship ? f : undefined)
   const inMails = (f: () => void) => () => tab === 'mails' && f()
+  // Applications and Leads (1006) share one component; its keys do nothing on the other tabs.
+  const inRows = (f: (r: Tracker) => void) => () => (tab === 'apps' || tab === 'leads') && rows && f(rows)
+  const onRows = $derived(tab === 'apps' || tab === 'leads')
   useKeys({
     get 0() { return onMails(() => (location.hash = '#/now')) },
     get 1() { return onMails(() => show('mails')) },
+    get 2() { return onMails(() => show('apps')) },
+    get 3() { return onMails(() => show('leads')) },
+    f: inRows((r) => r.follow()),
+    o: inRows((r) => r.open()),
     y: inMails(() => mails?.checked()),
     W: editWorkspace,
     CloseSprint: closeKey,
@@ -181,18 +190,18 @@
     G: graphKey,
     A: toggleAccount,
     X: archiveKey,
-    s: () => (internship ? inMails(() => mails?.sent())() : show('steps')),
+    s: () => (internship ? (onRows ? inRows((r) => r.status()) : inMails(() => mails?.sent()))() : show('steps')),
     get e() { return internship ? undefined : () => show('explainer') },
     get g() { return internship ? undefined : () => show('graph') },
     R: () => tab === 'explainer' && refresher?.refresh(),
-    j: () => (tab === 'mails' ? mails?.move(1) : onSteps(() => move(1))()),
-    k: () => (tab === 'mails' ? mails?.move(-1) : onSteps(() => move(-1))()),
-    h: () => (tab === 'mails' ? mails?.step(-1) : onSteps(left)()),
-    ArrowLeft: () => (tab === 'mails' ? mails?.step(-1) : onSteps(left)()),
-    l: () => (tab === 'mails' ? mails?.step(1) : onSteps(right)()),
-    ArrowRight: () => (tab === 'mails' ? mails?.step(1) : onSteps(right)()),
-    Enter: onSteps(() => (col === 's' ? (group && reviewable(group.sprint) ? reviewKey() : right()) : cur && open(cur))),
-    Escape: () => (location.hash = archivedOf(project) ? '#/archived' : '#/projects'),
+    j: () => (tab === 'mails' ? mails?.move(1) : onRows ? rows?.move(1) : onSteps(() => move(1))()),
+    k: () => (tab === 'mails' ? mails?.move(-1) : onRows ? rows?.move(-1) : onSteps(() => move(-1))()),
+    h: () => (tab === 'mails' ? mails?.step(-1) : onRows ? rows?.toggleAll() : onSteps(left)()),
+    ArrowLeft: () => (tab === 'mails' ? mails?.step(-1) : onRows ? rows?.chance(-1) : onSteps(left)()),
+    l: () => (tab === 'mails' ? mails?.step(1) : onRows ? undefined : onSteps(right)()),
+    ArrowRight: () => (tab === 'mails' ? mails?.step(1) : onRows ? rows?.chance(1) : onSteps(right)()),
+    Enter: () => (onRows ? rows?.enter() : onSteps(() => (col === 's' ? (group && reviewable(group.sprint) ? reviewKey() : right()) : cur && open(cur)))()),
+    Escape: () => !(onRows && rows?.escape()) && (location.hash = archivedOf(project) ? '#/archived' : '#/projects'),
     c: () => (internship ? inMails(() => mails?.copy())() : chatAbout(project)),
     w: () => jump(project),
   })
@@ -288,6 +297,10 @@
 {:else}
   {#if tab === 'mails'}
     <Mails bind:this={mails} />
+  {:else if tab === 'apps'}
+    <Tracker kind="apps" bind:this={rows} />
+  {:else if tab === 'leads'}
+    <Tracker kind="leads" bind:this={rows} />
   {:else if tab === 'explainer'}
     <div class="etab"><Explainer bind:this={refresher} {project} onshow={(ids, note) => ((lit = { ids: new Set(ids), note }), (tab = 'graph'))} /></div>
   {:else if tab === 'graph'}
