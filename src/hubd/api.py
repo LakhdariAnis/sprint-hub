@@ -23,7 +23,7 @@ from hubd.explainer import Explainers
 from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
 from hubd.importer import git
 from hubd.init import PROJECTS
-from hubd.internship import FolderInternship, InternshipSource
+from hubd.internship import FolderInternship, InternshipSource, Mail
 from hubd.model import DayPlan, Project, one_line
 from hubd.notify import Click, NotifySend
 from hubd.runners.base import Unavailable
@@ -129,6 +129,19 @@ class Bulk(BaseModel):
 
 class PermissionAnswer(BaseModel):
     answer: Literal["allow", "deny", "chat"]  # chat: Allow for this chat
+
+
+class TrackerEdit(BaseModel):
+    """Only the fields sent change. `company` + `role` key the row: the file may have changed."""
+
+    company: str
+    role: str
+    status: str | None = None  # one already in the file
+    chance: str | None = None
+    follow_up_date: Annotated[str, StringConstraints(pattern=r"^(\d{4}-\d{2}-\d{2})?$")] | None = (
+        None  # "" clears it
+    )
+    notes: Annotated[str, BeforeValidator(one_line)] | None = None
 
 
 class Message(BaseModel):
@@ -377,6 +390,36 @@ def create_app(
     @app.get("/internship/tracker")
     async def internship_tracker() -> dict:
         return asdict(await asyncio.to_thread(internship().tracker))
+
+    writes = asyncio.Lock()  # one internship write at a time: each reads, then rewrites a file
+
+    @app.patch("/internship/tracker/{row}")
+    async def internship_edit(row: int, body: TrackerEdit) -> dict:
+        changes = body.model_dump(exclude_none=True, exclude={"company", "role"})
+        async with writes:
+            edited = await asyncio.to_thread(
+                internship().edit, row, body.company, body.role, changes
+            )
+        hub.emit({"type": "internship"})  # the screens refetch
+        return asdict(edited)
+
+    async def move(how: Callable[[str], Mail | None], file: str) -> dict:
+        async with writes:
+            mail = await asyncio.to_thread(how, file)
+        if mail is None:
+            raise NotFound(f"no mail {file}")
+        hub.emit({"type": "internship"})
+        return asdict(mail)
+
+    @app.post("/internship/mails/{file:path}/checked")
+    async def internship_checked(file: str) -> dict:
+        """`file` is `name.md` or `followups/name.md`, in `to-check/`."""
+        return await move(internship().check, file)
+
+    @app.post("/internship/mails/{file:path}/sent")
+    async def internship_sent(file: str) -> dict:
+        """Anis ran the send command; hubd never sends mail and never runs it."""
+        return await move(internship().sent, file)
 
     @app.get("/internship/searches")
     async def internship_searches() -> list[dict]:
