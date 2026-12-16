@@ -11,6 +11,7 @@ import csv
 import io
 import re
 import shutil
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -93,6 +94,10 @@ class InternshipSource(Protocol):
         """Anis checked a draft: `to-check/` to `to-send/`. None when no folder has the file."""
         ...
 
+    def sent(self, file: str) -> Mail | None:
+        """Anis ran `send_mail.py --send`: to `sent/` once `sent-log.csv` has the file."""
+        ...
+
 
 class FolderInternship:
     def __init__(self, root: Path):
@@ -150,6 +155,19 @@ class FolderInternship:
         if "to-check" not in where:
             raise Conflict(f"{file} is in {where[0]}/, not to-check/")
         return self._move(file, "to-check", "to-send", {"drafted": "planned"})
+
+    def sent(self, file: str) -> Mail | None:
+        if not (where := self._where(file)):
+            return None
+        if not (src := next((f for f in where if f in ("to-check", "to-send")), None)):
+            if where[0] == "sent":  # `send_mail.py --send` moves the file itself
+                return self.mail("sent", file)
+            raise Conflict(f"{file} is in {where[0]}/")
+        log = self.root / "sent-log.csv"
+        with suppress(FileNotFoundError), log.open(newline="", encoding="utf-8") as f:
+            if any(r.get("file") == f"sent/{file}" for r in csv.DictReader(f)):
+                return self._move(file, src, "sent", {})
+        raise Conflict("not in sent-log yet")
 
     def _where(self, file: str) -> list[str]:
         return [

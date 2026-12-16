@@ -416,6 +416,11 @@ def create_app(
         """`file` is `name.md` or `followups/name.md`, in `to-check/`."""
         return await move(internship().check, file)
 
+    @app.post("/internship/mails/{file:path}/sent")
+    async def internship_sent(file: str) -> dict:
+        """Anis ran the send command; hubd never sends mail and never runs it."""
+        return await move(internship().sent, file)
+
     @app.get("/internship/searches")
     async def internship_searches() -> list[dict]:
         return [asdict(s) for s in await asyncio.to_thread(internship().searches)]

@@ -161,3 +161,51 @@ def test_checked_from_another_folder_is_409(vault: Path) -> None:
     assert c.post("/internship/mails/missing.md/checked").status_code == 404
     assert c.post("/internship/mails/..%2Ftracker.csv/checked").status_code == 404
     assert (vault / "internship/outreach/to-send/tinyedge.md").is_file() and c.events == []
+
+
+def log_sent(vault: Path, name: str) -> None:
+    """As `send_mail.py --send` logs a mail (CRLF, as Python's csv writes it)."""
+    with (vault / "internship/sent-log.csv").open("a", newline="") as f:
+        f.write(f"2026-12-16,{name},hello@tinyedge.example,Initiative application\r\n")
+
+
+def test_sent_moves_only_once_the_log_has_it(vault: Path) -> None:
+    c = client(vault)
+    folder = vault / "internship"
+    r = c.post("/internship/mails/tinyedge.md/sent")
+    assert r.status_code == 409 and r.json()["detail"] == "not in sent-log yet"
+    assert (folder / "outreach/to-send/tinyedge.md").is_file() and c.events == []
+    log_sent(vault, "sent/tinyedge.md")
+    r = c.post("/internship/mails/tinyedge.md/sent")
+    assert r.status_code == 200 and r.json()["folder"] == "sent"
+    assert (folder / "outreach/sent/tinyedge.md").is_file()
+    assert not (folder / "outreach/to-send/tinyedge.md").exists()
+    assert c.events == [{"type": "internship"}]
+
+
+def test_sent_keeps_followups_and_the_tracker(vault: Path) -> None:
+    c = client(vault)
+    folder = vault / "internship"
+    before = (folder / "tracker.csv").read_bytes()
+    c.post("/internship/mails/followups/nordlab-meyer.md/checked")
+    log_sent(vault, "sent/followups/nordlab-meyer.md")
+    r = c.post("/internship/mails/followups/nordlab-meyer.md/sent")
+    assert r.status_code == 200 and r.json()["file"] == "followups/nordlab-meyer.md"
+    assert (folder / "outreach/sent/followups/nordlab-meyer.md").is_file()
+    assert (folder / "tracker.csv").read_bytes() == before
+
+
+def test_sent_already_moved_by_send_mail_is_ok_a_reply_is_409(vault: Path) -> None:
+    c = client(vault)
+    r = c.post("/internship/mails/nordlab-meyer.md/sent")
+    assert r.status_code == 200 and r.json()["folder"] == "sent"
+    (vault / "internship/outreach/sent/sensorwerk.md").unlink()
+    r = c.post("/internship/mails/sensorwerk.md/sent")
+    assert r.status_code == 409 and r.json()["detail"] == "sensorwerk.md is in replies/"
+    assert c.post("/internship/mails/missing.md/sent").status_code == 404
+
+
+def test_sent_without_a_log_is_409(vault: Path) -> None:
+    c = client(vault)
+    (vault / "internship/sent-log.csv").unlink()
+    assert c.post("/internship/mails/tinyedge.md/sent").json()["detail"] == "not in sent-log yet"
