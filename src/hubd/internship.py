@@ -4,14 +4,19 @@ The folder's layout is Anis's: `outreach/<folder>/*.md` (his `send_mail.py` read
 `tracker.csv` and `search-log.md`. `FolderInternship` reads the real folder; `FakeInternship` is
 a copy of the test fixture, for tests and `hubd --demo`.
 Missing files read as empty, never an exception: the folder is edited by hand.
+Writes (1003) change only what they must: a tracker cell keeps every other byte of the file.
 """
 
 import csv
+import io
 import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
+
+from hubd.states import InvalidTransition
+from hubd.vault import _write_atomic
 
 FOLDERS = ("to-check", "to-send", "sent", "replies")  # as in send_mail.py
 # A status that ends a row: it is no longer a lead. Every other status is open (new, sent, ...).
@@ -22,6 +27,12 @@ _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _FILE = re.compile(r"(followups/)?[\w.-]+\.md")  # a mail's name under its folder, no `..`
 _BODY = re.compile(r"^## Body\s*\n(.*?)(?=^## |\Z)", re.M | re.S)
 _SEPARATOR = re.compile(r"^\|[\s|:-]+\|$")
+_CELL = re.compile(r'"(?:[^"]|"")*"|[^,\r\n]*')  # a CSV cell as written, its quotes kept
+_EOL = re.compile(r"\r\n|\n|\r|\Z")
+
+
+class Conflict(InvalidTransition):
+    """The write does not fit the files as they are now (409); nothing was changed."""
 
 
 @dataclass(frozen=True)
@@ -152,6 +163,67 @@ def link(to: str, rows: list[Row]) -> int | None:
 def row_of(cells: dict[str, str]) -> Row:
     application = not _EMAIL.search(cells.get("contact", ""))
     return Row(cells, application, cells.get("status", "").strip() not in CLOSED)
+
+
+def edit_tracker(path: Path, edits: dict[int, dict[str, str]]) -> None:
+    """Set cells of data rows (0 = first, as `tracker()` counts them) and nothing else.
+
+    Every other byte stays: quoting, line ends (Anis's file is CRLF), column order. The new file is
+    read back with `csv` and must be the old rows with only those cells changed, else no write.
+    """
+    text = path.read_bytes().decode("utf-8")
+    records = _records(text)
+    columns = [_value(c) for c in records[0][0]] if records else []
+    data = [cells for cells, _ in records[1:] if cells != [""]]  # csv skips blank lines too
+    want = [r for r in _parse(text)[1:]]
+    for i, changes in edits.items():
+        if not 0 <= i < len(data):
+            raise Conflict(f"tracker.csv has no row {i}")
+        for name, value in changes.items():
+            if name not in columns:
+                raise Conflict(f"tracker.csv has no column {name}")
+            j = columns.index(name)
+            for row in (data[i], want[i]):
+                row.extend([""] * (j + 1 - len(row)))
+            data[i][j], want[i][j] = _quote(value), value
+    new = "".join(",".join(cells) + eol for cells, eol in records)
+    if _parse(new)[1:] != want:
+        raise Conflict("tracker.csv: the write would change other rows, nothing written")
+    _write_atomic(path, new.encode("utf-8"))
+
+
+def _records(text: str) -> list[tuple[list[str], str]]:
+    """Each CSV record as written: its cells, quotes kept, and its line end."""
+    out, pos = [], 0
+    while pos < len(text):
+        cells = []
+        while True:
+            m = _CELL.match(text, pos)
+            assert m  # the unquoted branch matches the empty string
+            cells.append(m.group())
+            pos = m.end()
+            if text.startswith(",", pos):
+                pos += 1
+            elif e := _EOL.match(text, pos):
+                out.append((cells, e.group()))
+                pos = e.end()
+                break
+            else:
+                raise Conflict(f"tracker.csv: cannot read the cell at character {pos}")
+    return out
+
+
+def _parse(text: str) -> list[list[str]]:
+    return [r for r in csv.reader(io.StringIO(text, newline="")) if r]
+
+
+def _value(cell: str) -> str:
+    return cell[1:-1].replace('""', '"') if cell.startswith('"') else cell
+
+
+def _quote(value: str) -> str:
+    """As `csv` writes a cell: quoted only when it must be."""
+    return '"' + value.replace('"', '""') + '"' if re.search(r'[,"\r\n]', value) else value
 
 
 def parse_searches(text: str) -> list[Search]:

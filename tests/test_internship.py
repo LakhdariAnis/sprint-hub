@@ -3,7 +3,16 @@ from pathlib import Path
 
 import pytest
 
-from hubd.internship import FIXTURE, FakeInternship, FolderInternship, Search, parse_searches
+from hubd import internship
+from hubd.internship import (
+    FIXTURE,
+    Conflict,
+    FakeInternship,
+    FolderInternship,
+    Search,
+    edit_tracker,
+    parse_searches,
+)
 
 
 @pytest.fixture
@@ -114,3 +123,47 @@ def test_fake_is_a_copy_of_the_fixture(tmp_path: Path) -> None:
     fake = FakeInternship(tmp_path / "demo")
     assert len(fake.mails()) == 9 and len(fake.searches()) == 3
     assert {r.cells["status"] for r in fake.tracker().rows} >= {"new", "sent", "rejected"}
+
+
+# As Anis's file is: CRLF, a cell quoted that need not be, a quoted newline, a short row.
+CRLF = (
+    "company,role,status,notes\r\n"
+    '"Acme",Intern,new,"a, b"\r\n'
+    'Nordlab,"SLAM\nintern",drafted,"say ""hi"""\r\n'
+    "\r\n"
+    "Short,Row\r\n"
+)
+
+
+def test_edit_changes_only_that_cell(tmp_path: Path) -> None:
+    path = tmp_path / "tracker.csv"
+    path.write_bytes(CRLF.encode())
+    edit_tracker(path, {1: {"status": "planned"}})
+    assert path.read_bytes() == CRLF.replace("drafted", "planned").encode()
+    edit_tracker(path, {0: {"notes": 'one "more", line'}, 2: {"notes": "x"}})
+    assert path.read_bytes().decode() == (
+        CRLF.replace("drafted", "planned")
+        .replace('"a, b"', '"one ""more"", line"')
+        .replace("Short,Row", "Short,Row,,x")
+    )
+
+
+def test_fixture_round_trip_is_byte_identical(folder: FolderInternship) -> None:
+    path = folder.root / "tracker.csv"
+    before = path.read_bytes()
+    edit_tracker(path, {3: {"chance": "high"}})
+    edit_tracker(path, {3: {"chance": "medium"}})
+    assert path.read_bytes() == before
+
+
+def test_a_write_that_would_add_or_drop_a_row_fails(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "tracker.csv"
+    path.write_bytes(CRLF.encode())
+    monkeypatch.setattr(internship, "_quote", lambda v: v)  # a newline left unquoted: a new row
+    with pytest.raises(Conflict, match="other rows"):
+        edit_tracker(path, {0: {"notes": "a\nb"}})
+    for edits, why in (({5: {"notes": "x"}}, "no row 5"), ({0: {"chance": "x"}}, "no column")):
+        with pytest.raises(Conflict, match=why):
+            edit_tracker(path, edits)
+    assert path.read_bytes() == CRLF.encode()
+    assert list(tmp_path.iterdir()) == [path]  # no temp file left
