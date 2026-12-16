@@ -1,6 +1,7 @@
 // The Internship project's mails (1005): what hubd's /internship routes give, and the writes of y and s.
 export type Mail = { folder: string; file: string; followup: boolean; to: string; subject: string; row: number | null; attachments: string[]; command: string; body?: string }
-export type Tracker = { rows: { cells: Record<string, string> }[] }
+export type Row = { cells: Record<string, string>; application?: boolean; lead?: boolean }
+export type Tracker = { rows: Row[] }
 
 // As in send_mail.py: where a mail is is the folder it sits in.
 export const FOLDERS: { id: string; name: string; empty: string }[] = [
@@ -32,3 +33,50 @@ export async function mark(m: Pick<Mail, 'file'>, what: 'checked' | 'sent'): Pro
 
 // Mails are plain text where a line end is a real break ("Kind regards," / name) and lines are not hard-wrapped: markdown would join them. A line end becomes a paragraph end, except before a list item.
 export const readable = (body: string) => body.replace(/([^\n])\n(?!\n|\s*(?:[-*] |\d+\. ))/g, '$1\n\n')
+
+// Applications and Leads (1006): rows of tracker.csv, each with its index there (what PATCH /internship/tracker/<row> takes).
+export type Entry = { i: number; cells: Record<string, string> }
+const entries = (t: Tracker | null, keep: (r: Row) => boolean): Entry[] => (t?.rows ?? []).flatMap((r, i) => (keep(r) ? [{ i, cells: r.cells }] : []))
+
+// Forms and portals: no email to write to. Dropped, rejected and closed rows only with `all`. Soonest deadline first, none last.
+export const applications = (t: Tracker | null, all: boolean): Entry[] =>
+  entries(t, (r) => !!r.application && (all || !!r.lead)).sort((a, b) => (a.cells.deadline || '9999').localeCompare(b.cells.deadline || '9999') || a.i - b.i)
+
+// The chance columns of the grid, best first; an empty (or unknown) chance is "?".
+export const CHANCES = ['good', 'medium', 'low-med', 'low', '']
+export const chanceOf = (e: Entry) => (CHANCES.includes(e.cells.chance) ? e.cells.chance : '')
+export const fitOf = (e: Entry) => Math.max(0, Math.min(5, Math.round(Number(e.cells.fit_1to5)) || 0))
+
+// Leads: every open row, best first: fit, then chance.
+export const leads = (t: Tracker | null, all: boolean): Entry[] =>
+  entries(t, (r) => all || !!r.lead).sort((a, b) => fitOf(b) - fitOf(a) || CHANCES.indexOf(chanceOf(a)) - CHANCES.indexOf(chanceOf(b)) || a.i - b.i)
+
+// `←` is a better chance, `→` a worse one; no chance yet: either lands on medium. Null at the end of the scale.
+export function chanceStep(now: string, d: number): string | null {
+  const at = CHANCES.indexOf(now)
+  if (at < 0 || now === '') return 'medium'
+  const to = at + d
+  return to < 0 || to > 3 ? null : CHANCES[to]
+}
+
+// Days from `today` (a date) to `deadline` (YYYY-MM-DD), whole days; null without a valid one.
+export function daysTo(deadline: string, today = new Date()): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline)) return null
+  const [y, m, d] = deadline.split('-').map(Number)
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 864e5)
+}
+
+// Every status the file uses, for the `s` menu (hubd accepts those only).
+export const statuses = (t: Tracker | null) => [...new Set((t?.rows ?? []).map((r) => (r.cells.status ?? '').trim()).filter(Boolean))]
+
+// `←→`, `s`, `f` on one row; hubd's reason (409: the file changed…) when it refuses, else null.
+export async function edit(e: Entry, changes: { status?: string; chance?: string; follow_up_date?: string }): Promise<string | null> {
+  try {
+    const r = await fetch(`/internship/tracker/${e.i}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ company: e.cells.company, role: e.cells.role, ...changes }) })
+    if (r.ok) return null
+    const reply = await r.json().catch(() => null)
+    return typeof reply?.detail === 'string' ? reply.detail : `hubd answered ${r.status}`
+  } catch {
+    return 'Cannot reach hubd'
+  }
+}

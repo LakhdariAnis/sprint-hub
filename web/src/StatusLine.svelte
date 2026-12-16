@@ -4,7 +4,7 @@
   import { nav } from './nav.svelte'
   import { router } from './route.svelte'
   import { now } from './now.svelte'
-  import { key, steps, typeOf, workspaceOf } from './store.svelte'
+  import { internship, key, steps, typeOf, workspaceOf } from './store.svelte'
 
   // The screen on show, not the URL: the frame swaps with the screen.
   const r = $derived(nav.route ?? router.route)
@@ -23,7 +23,7 @@
     now: [['a b c', 'lane'], ['o', 'open'], ['s', 'start next'], ['p', 'pause'], ['j k', 'Needs you'], ['↵', 'do it'], ['\\', 'panel'], ['t', 'Tomorrow']],
     tomorrow: [['← →', 'project'], ['↑ ↓', 'goal'], ['e', 'to end'], ['␣', 'on / off'], ['m', 'with me / alone'], ['t d n', 'day, shifts'], ['↵', 'save']],
     projects: [['↑ ↓', 'move'], ['→ ↵', 'open project']],
-    project: typeOf(r.name === 'project' ? r.project : '') === 'internship' ? [['j k', 'mail'], ['h l', 'folder'], ['y', 'checked'], ['c', 'copy send command'], ['s', 'mark sent'], ['0', 'Now'], ['Esc', 'back']] : [['j k', 'move'], ['h l', 'column'], ['↵', 'open step'], ['c', 'chat about this'], ...when(!!workspaceOf(r.name === 'project' ? r.project : ''), [['w', 'workspace']]), ['A', 'account'], ['Esc', 'back']],
+    project: typeOf(r.name === 'project' ? r.project : '') === 'internship' ? (internship.tab === 'mails' ? [['j k', 'mail'], ['h l', 'folder'], ['y', 'checked'], ['c', 'copy send command'], ['s', 'mark sent'], ['1 2 3', 'tab'], ['0', 'Now'], ['Esc', 'back']] : internship.tab === 'apps' ? [['j k', 'move'], ['o', 'open form'], ['↵', 'notes'], ['s', 'status'], ['f', 'follow-up'], ['h', 'all'], ['1 2 3', 'tab'], ['Esc', 'back']] : [['j k', 'move'], ['← →', 'chance'], ['s', 'status'], ['f', 'follow-up'], ['o', 'open link'], ['↵', 'filter cell'], ['h', 'all'], ['Esc', 'back']]) : [['j k', 'move'], ['h l', 'column'], ['↵', 'open step'], ['c', 'chat about this'], ...when(!!workspaceOf(r.name === 'project' ? r.project : ''), [['w', 'workspace']]), ['A', 'account'], ['Esc', 'back']],
     step: [...when(canStart, [['s', cur?.state === 'changes' ? 'continue chat' : 'start']]), ...when(cur?.state === 'changes' && cur.by !== 'me', [['n', 'new chat']]), ...when(!!cur?.runs.length && cur.by !== 'me' && (cur.state === 'done' || (cur.state === 'doing' && !!cur.run_gone)), [['o', 'reopen chat']]), ...when(cur?.state === 'doing' && cur.by !== 'me', [['f', 'finish']]), ...when(cur?.by === 'me', [['x', 'tick']]), ...when(checkable, [['y', 'checked']]), ...when(approvable, [['a', 'approve']]), ...when(checkable || approvable, [['c', 'request changes']]), ...when(!(checkable || approvable), [['c', 'chat about this']]), ...when(!!workspaceOf(r.name === 'step' ? r.project : ''), [['w', 'workspace']]), ['Esc', 'back']],
     questions: [['j k', 'move'], ['↵', 'open step']],
     settings: [['j k', 'move'], ['↵', 'edit / copy']],
