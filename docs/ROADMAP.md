@@ -131,11 +131,11 @@ e2e and the check pass (663a, 663b). Docs go into the graph only when Anis asks 
 **Rule 2 exception:** graphify is a 5th new tool in 0.5.0 (rule 2 says max two). It has its own ADR,
 `docs/decisions/0004-graphify.md`; the phone tools above are ADRs 0002 and 0003 (704). If ADR 0004 can't justify it, cut the feature.
 
-### 0.6.0 — Focus (Sprints 8–10)
+### 0.6.0 — Focus (Sprints 8–10). Shipped 2026-12-17
 Added 2026-11-29 (Anis), ahead of 1.0.0. Anis runs steps in bulk, then checks; plans one or two days ahead, before
 sleep; ping-pongs between two thinking projects while a vibe project runs alone. Design: canvas "Hub Week + Internship".
 No new tool.
-- **Sprint 8, sprint review. Shipped 2026-12-04** (steps 801–814b, no release: 0.6.0 ships after Sprint 10). Cut or moved:
+- **Sprint 8, sprint review. Shipped 2026-12-04** (steps 801–814b). Cut or moved:
   approve never pushes (Anis, 2026-11-30): pushing moved to a Push panel, `P` (812–813), a button per project, `push: false` keeps
   one local; the client report PDF is the browser's Save as PDF (no new tool); the sprint flow is opt-in per project (`review: sprint`).
   Every step of a sprint goes onto one `sprint/<n>` branch from the project's base; a
@@ -146,16 +146,29 @@ No new tool.
   sprint (701); it never pushes (see above). Bulk run (added 2026-11-30, Anis): queue the next N steps of a sprint; each starts when the last one
   finished and merged, never asks Anis (it takes the recommended choice and logs it for the review), and the queue stops
   at the first step that does not finish or at a step marked `Bulk: no` (one that needs Anis).
-- **Sprint 9, day flow.** Tomorrow replaces Today: switch on the projects of tomorrow (and the day and night shifts),
-  give each a number of steps; the hub takes the next steps of each sprint in order. Thinking projects get lanes A and
-  B, the vibe project V, mails @; a 3rd thinking project warns. Now shows which lane waits for Anis, which runs, and V's
-  queue that starts its next step alone. Steps are the unit, not hours: agent minutes per step are already recorded
-  (median 13 min over 218 runs on 2026-11-29); Anis's own time is one tap per project in the before-sleep strip.
-  Replaces 1.0.0's daily log and time per step.
-- **Sprint 10, internship project.** The internship folder as a hub project with tabs: Mails (folders To check, To
-  send, Sent, Replies; approve copies the `send_mail.py --send` command, the hub never sends), Applications (forms and
-  portals), Leads (fit × chance), Search runs. A daily "check replies" step reads Gmail through Claude's connector and
-  suggests status changes that Anis confirms; no mail password in hubd.
+- **Sprint 9, day flow. Shipped 2026-12-16** (steps 901–911b). Tomorrow replaces
+  Today: per project a **goal** (the last step wanted), on or off, and a mode, **with me** (each step checked, the next
+  starts after "checked") or **alone** (runs to its goal, checked in the sprint review); the day and night shifts; Anis's
+  own time per project in one tap (replaces 1.0.0's daily log and time per step). Now shows lanes A, B, C… in the day's
+  order and a Needs you panel (`\` hides it); the app opens on it. **Start the day** is one key; nothing starts at boot
+  or outside a shift, and a `Bulk: no` step always waits in Needs you. Checked is not approve (approve stays in the
+  sprint review; `review: step` projects approve on the Step page). The Today and per-step Review pages are gone.
+  Cut or moved from the plan above and the mockups (Anis, 2026-12-11): no thinking/vibe kinds and no V lane (any number
+  of projects, more than 2 *with me* warns, never blocks); no "number of steps" per project, a goal instead; **Start the
+  day** instead of starting at boot; the `@` mail lane moved to Sprint 10; "This week" (sprint tracks, two-sprints
+  warning) went with Today and is not rebuilt. Steps are the unit, not hours: agent minutes per step are already
+  recorded (median 13 min over 218 runs on 2026-11-29).
+- **Sprint 10, internship project. Shipped 2026-12-17** (steps 1001–1011b, **0.6.0 released** once Anis approves 1011b).
+  The internship folder `~/Projects/personal/internship` is the hub's Internship project (`type: internship`, a folder
+  that is not a repo) with four tabs: **Mails** (real folders `to-check/`, `to-send/`, `sent/`, `replies/`; `y` checked,
+  `c` copies the `send_mail.py --send` command, `s` marks sent; the hub never sends), **Applications** (forms and portals
+  with deadlines), **Leads** (fit × chance, `tracker.csv` has a `chance` column), **Search runs** (`search-log.md`, `r`
+  starts a run as a chat). A daily "check replies" step reads Gmail through Claude's connector and only suggests status
+  changes; in Replies Anis confirms (`y`) or skips (`n`) each one; no mail password in hubd. The `@` lane joins Now and
+  Tomorrow (what waits to be checked or sent sits in Needs you). Cut or moved: no new tool; nothing in the internship folder
+  is committed (it has no git history and holds private data); "check replies" makes one step per day through
+  `POST /internship/replies/step`, no screen or Tomorrow rule calls it yet (questions in `sprint/questions/1008.md`,
+  open); a search run starts as a chat because steps cannot be created from the app before 1.0.0.
 
 ### 1.0.0 — Insight (Sprints 11–13)
 `needs:` dependencies, create a step from the app, tokens per step, chat history.
