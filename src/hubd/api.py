@@ -425,6 +425,33 @@ def create_app(
     async def internship_searches() -> list[dict]:
         return [asdict(s) for s in await asyncio.to_thread(internship().searches)]
 
+    @app.get("/internship/replies")
+    async def internship_replies() -> dict:
+        """The check-replies suggestions (1008), and a line and error per broken file."""
+        return asdict(await asyncio.to_thread(internship().replies))
+
+    @app.post("/internship/replies/step")
+    async def internship_replies_step() -> dict:
+        """Today's check-replies step, made from the template once a day (1008)."""
+        return (await hub.replies_step(date.today())).model_dump(mode="json")
+
+    async def answer(reply_id: str, confirm: bool) -> dict:
+        async with writes:
+            reply = await asyncio.to_thread(internship().answer, reply_id, confirm)
+        if reply is None:
+            raise NotFound(f"no reply {reply_id}")
+        hub.emit({"type": "internship"})
+        return asdict(reply)
+
+    @app.post("/internship/replies/{reply_id}/confirm")
+    async def internship_confirm(reply_id: str) -> dict:
+        """The suggested status (and follow-up date) goes into the tracker row."""
+        return await answer(reply_id, True)
+
+    @app.post("/internship/replies/{reply_id}/skip")
+    async def internship_skip(reply_id: str) -> dict:
+        return await answer(reply_id, False)
+
     @app.get("/projects/{project}/steps")
     def project_steps(project: str) -> list[dict]:
         if project not in hub.index.projects:

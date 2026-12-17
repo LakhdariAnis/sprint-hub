@@ -1,4 +1,5 @@
 import shutil
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -186,3 +187,85 @@ def test_a_move_never_overwrites(folder: FolderInternship) -> None:
     with pytest.raises(Conflict, match="there already"):
         folder.check("lakeside-lab.md")
     assert folder.mail("to-check", "lakeside-lab.md")
+
+
+def test_replies_file_is_read_into_suggestions(folder: FolderInternship) -> None:
+    got = folder.replies()
+    assert got.errors == []
+    assert [(r.id, r.company, r.row, r.old, r.new, r.state) for r in got.replies] == [
+        ("2026-12-15-1", "Nordlab", 2, "sent", "rejected", "open"),
+        ("2026-12-15-2", "Formwerk Institute", 6, "sent", "processing", "open"),
+    ]
+    first = got.replies[0]
+    assert (first.file, first.line, first.sender, first.date) == (
+        "2026-12-15.md",
+        5,
+        "k.meyer@nordlab.example",
+        "2026-12-14",
+    )
+    assert first.says.startswith("No free internship") and first.follow_up_date == ""
+    assert got.replies[1].follow_up_date == "2027-01-15"
+
+
+def test_a_replies_file_is_not_a_mail(folder: FolderInternship) -> None:
+    assert ("replies", "2026-12-15.md") not in [(m.folder, m.file) for m in folder.mails()]
+    assert folder.mail("replies", "2026-12-15.md") is None
+
+
+GOOD = "## Nordlab\n- row: 2\n- from: a@b.example\n- date: 2026-12-14\n- says: no\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "line", "error"),
+    [
+        (GOOD + "Thanks for writing\n", 6, "not a `- key: value` line"),
+        (GOOD + "- mood: sad\n", 6, "unknown key `mood`"),
+        (GOOD + "- says: twice\n", 6, "`says` twice"),
+        (GOOD, 1, "Nordlab: no `- suggest:`"),
+        (GOOD.replace("row: 2", "row: two") + "- suggest: status a → b\n", 2, "row: a tracker"),
+        (GOOD.replace("12-14", "13-14") + "- suggest: status a → b\n", 4, "date: a date"),
+        (GOOD + "- suggest: reject them\n", 6, "suggest: `status <old> → <new>`"),
+        (GOOD + "- suggest: status a -> b\n- done: maybe\n", 7, "done: confirmed or skipped"),
+    ],
+)
+def test_a_broken_replies_file_gives_its_line_and_error(text, line, error) -> None:
+    replies, err = internship.parse_replies("2026-12-16.md", "# Replies\n\nnotes\n" + text)
+    assert replies == [] and err.line == line + 3 and err.error.startswith(error)
+
+
+def test_a_broken_file_hides_only_its_own_suggestions(folder: FolderInternship) -> None:
+    (folder.root / "outreach" / "replies" / "2026-12-16.md").write_text(GOOD)
+    got = folder.replies()
+    assert [r.id for r in got.replies] == ["2026-12-15-1", "2026-12-15-2"]
+    assert [(e.file, e.line) for e in got.errors] == [("2026-12-16.md", 1)]
+
+
+def test_confirm_changes_the_row_and_marks_the_section(folder: FolderInternship) -> None:
+    reply = folder.answer("2026-12-15-2", confirm=True)
+    assert reply.state == "confirmed"
+    cells = folder.tracker().rows[6].cells
+    assert (cells["status"], cells["follow_up_date"]) == ("processing", "2027-01-15")
+    text = (folder.root / "outreach" / "replies" / "2026-12-15.md").read_text()
+    assert text.endswith(f"- follow_up_date: 2027-01-15\n- done: confirmed {date.today()}\n")
+    with pytest.raises(Conflict, match="confirmed already"):
+        folder.answer("2026-12-15-2", confirm=False)
+
+
+def test_skip_leaves_the_tracker(folder: FolderInternship) -> None:
+    before = (folder.root / "tracker.csv").read_bytes()
+    assert folder.answer("2026-12-15-1", confirm=False).state == "skipped"
+    assert (folder.root / "tracker.csv").read_bytes() == before
+    text = (folder.root / "outreach" / "replies" / "2026-12-15.md").read_text()
+    assert f"status sent → rejected\n- done: skipped {date.today()}\n\n## Formwerk" in text
+    assert folder.answer("nope", confirm=False) is None
+
+
+def test_confirm_needs_the_row_as_the_file_says(folder: FolderInternship) -> None:
+    folder.edit(2, "Nordlab", "SLAM internship (speculative)", {"status": "processing"})
+    with pytest.raises(Conflict, match="status is processing now, not sent"):
+        folder.answer("2026-12-15-1", confirm=True)
+    path = folder.root / "outreach" / "replies" / "2026-12-15.md"
+    path.write_text(path.read_text().replace("row: 2", "row: 3"))
+    with pytest.raises(Conflict, match="tracker row 3 is not Nordlab"):
+        folder.answer("2026-12-15-1", confirm=True)
+    assert folder.replies().replies[0].state == "open"

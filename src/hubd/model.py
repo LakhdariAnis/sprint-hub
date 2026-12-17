@@ -41,7 +41,8 @@ class Project(BaseModel):
 
     name: str
     repo: Path | None = None
-    # A folder that is not a git repo (`type: internship`): hubd reads it, never runs steps in it.
+    # A folder that is not a git repo (`type: internship`): hubd reads it, and its steps run in it
+    # (check replies, 1008) with no branch or merge.
     # Not `repo`: a repo gets a watcher, worktrees, graphs and the night push.
     path: Path | None = None
     base: str = "main"  # the branch approve merges into

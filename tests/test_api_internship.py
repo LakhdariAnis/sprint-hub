@@ -1,13 +1,15 @@
 """Step 1002: the internship routes read the `type: internship` project's folder."""
 
+import re
 import shutil
+from datetime import date
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from hubd.api import create_app
 from hubd.daemon import Hub
-from hubd.internship import FIXTURE
+from hubd.internship import CHECK_REPLIES, FIXTURE, parse_replies
 from hubd.notify import NullNotifier
 from hubd.runners.fake import FakeRunner
 
@@ -229,3 +231,56 @@ def test_a_chat_runs_in_the_internship_folder(vault: Path) -> None:
     assert r.status_code == 200
     assert r.json()["context"] is not None
     c.post(f"/chats/{r.json()['id']}/stop")
+
+
+def test_replies_confirm_and_skip(vault: Path) -> None:
+    c = client(vault)
+    got = c.get("/internship/replies").json()
+    assert got["errors"] == []
+    assert [(r["id"], r["state"]) for r in got["replies"]] == [
+        ("2026-12-15-1", "open"),
+        ("2026-12-15-2", "open"),
+    ]
+    assert c.post("/internship/replies/2026-12-15-2/confirm").json()["state"] == "confirmed"
+    assert c.get("/internship/tracker").json()["rows"][6]["cells"]["status"] == "processing"
+    assert c.post("/internship/replies/2026-12-15-1/skip").json()["state"] == "skipped"
+    assert c.get("/internship/tracker").json()["rows"][2]["cells"]["status"] == "sent"
+    assert len(c.events) == 2
+    assert c.post("/internship/replies/2026-12-15-1/confirm").status_code == 409
+    assert c.post("/internship/replies/nope/skip").status_code == 404
+
+
+def test_a_broken_replies_file_is_an_error_line(vault: Path) -> None:
+    c = client(vault)
+    (vault / "internship" / "outreach" / "replies" / "2026-12-16.md").write_text("## X\noops\n")
+    got = c.get("/internship/replies").json()
+    assert got["errors"] == [
+        {"file": "2026-12-16.md", "line": 2, "error": "not a `- key: value` line"}
+    ]
+    assert len(got["replies"]) == 2
+
+
+def test_check_replies_step_made_once_a_day_and_run_in_the_folder(vault: Path) -> None:
+    c = client(vault)
+    step = c.post("/internship/replies/step").json()
+    assert (step["step"], step["state"], step["sprint"]) == ("1", "todo", 1)
+    assert step["title"] == f"Check replies {date.today()}"
+    command = vault / "internship" / ".claude" / "commands" / "sprint-1.md"
+    assert command.read_text() == CHECK_REPLIES
+    assert c.post("/internship/replies/step").json()["step"] == "1"
+    # No repo: it runs in the folder (before 1008 this was 409 "no repo to run in").
+    assert c.post("/steps/internship/1/start").json()["state"] == "doing"
+
+
+def test_the_template_asks_for_the_format_the_parser_reads() -> None:
+    example = CHECK_REPLIES.split("# Replies <today>", 1)[1].split("\n   The new status")[0]
+    text = example.replace("<the row number>", "2").replace(
+        "<YYYY-MM-DD the reply came>", "2026-12-14"
+    )
+    text = re.sub(r"<YYYY-MM-DD;[^>]*>", "2027-01-15", text).replace(
+        "<the row's status now, as written> → <new status>", "sent → rejected"
+    )
+    replies, error = parse_replies("2026-12-16.md", text)
+    assert error is None and [(r.row, r.old, r.new) for r in replies] == [(2, "sent", "rejected")]
+    for rule in ("Never send", "Write only `outreach/replies/<today>.md`", "sent-log.csv"):
+        assert rule in CHECK_REPLIES

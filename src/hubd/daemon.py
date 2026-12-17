@@ -20,7 +20,7 @@ from hubd.explainer import FILE as EXPLAINER_FILE
 from hubd.explainer import refresh_weakspots, weakspots
 from hubd.graph import Built, FakeGraph, GraphSource
 from hubd.importer import git
-from hubd.internship import InternshipSource
+from hubd.internship import CHECK_REPLIES, InternshipSource
 from hubd.model import (
     DayPlan,
     DayProject,
@@ -1568,7 +1568,7 @@ class Hub:
         return None
 
     def _run_repo(self, project: str) -> Path:
-        repo = self.repo(project)
+        repo = self.chat_dir(project)
         if repo is None:
             raise InvalidTransition(f"project {project}: no repo to run in")
         if not repo.is_dir():
@@ -1639,6 +1639,33 @@ class Hub:
             self.emit({"type": "step", **self.step_json(entry)})
             self.look(project)
             return new
+
+    async def replies_step(self, day: date) -> Step:
+        """`day`'s check-replies step of the Internship project (1008), made once from the
+        template: a step in its current sprint, so a day plan takes it like any other."""
+        async with self.lock:
+            found = [p for p, s in self.index.projects.items() if s.type == "internship"]
+            if not found or not (folder := self.chat_dir(found[0])):
+                raise NotFound("no internship project with a `path:`")
+            project, title = found[0], f"Check replies {day.isoformat()}"
+            mine = days.project_steps(self.index, project)
+            if same := next((e.step for e in mine if e.step.title == title), None):
+                return same
+            numbered = [bulk.id_order(e.step.step)[0] for e in mine if e.step.step[:1].isdigit()]
+            step_id = str(max(numbered, default=0) + 1)
+            sprint = days.current_sprint(self.index, project) or 1
+            command = folder / COMMANDS / f"sprint-{step_id}.md"
+            command.parent.mkdir(parents=True, exist_ok=True)
+            command.write_text(CHECK_REPLIES)
+            path = self.vault / "projects" / project / "steps" / f"{step_id}.md"
+            path.parent.mkdir(exist_ok=True)
+            _write_atomic(
+                path,
+                f"---\nstep: '{step_id}'\ntitle: {title}\nstate: todo\nsprint: {sprint}\n---\n\n"
+                "## Runs\n\n## Review\nverdict:\ncomment:\n".encode(),
+            )
+            self._reload_step(project, path)
+            return self.entry(project, step_id).step
 
     async def reset(self, project: str, step_id: str) -> Step:
         """`R`: a stuck step back to `todo`. Run lines, branch and commits stay; `s` starts anew."""
