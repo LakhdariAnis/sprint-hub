@@ -229,3 +229,30 @@ def test_a_chat_runs_in_the_internship_folder(vault: Path) -> None:
     assert r.status_code == 200
     assert r.json()["context"] is not None
     c.post(f"/chats/{r.json()['id']}/stop")
+
+
+def test_replies_confirm_and_skip(vault: Path) -> None:
+    c = client(vault)
+    got = c.get("/internship/replies").json()
+    assert got["errors"] == []
+    assert [(r["id"], r["state"]) for r in got["replies"]] == [
+        ("2026-12-15-1", "open"),
+        ("2026-12-15-2", "open"),
+    ]
+    assert c.post("/internship/replies/2026-12-15-2/confirm").json()["state"] == "confirmed"
+    assert c.get("/internship/tracker").json()["rows"][6]["cells"]["status"] == "processing"
+    assert c.post("/internship/replies/2026-12-15-1/skip").json()["state"] == "skipped"
+    assert c.get("/internship/tracker").json()["rows"][2]["cells"]["status"] == "sent"
+    assert len(c.events) == 2
+    assert c.post("/internship/replies/2026-12-15-1/confirm").status_code == 409
+    assert c.post("/internship/replies/nope/skip").status_code == 404
+
+
+def test_a_broken_replies_file_is_an_error_line(vault: Path) -> None:
+    c = client(vault)
+    (vault / "internship" / "outreach" / "replies" / "2026-12-16.md").write_text("## X\noops\n")
+    got = c.get("/internship/replies").json()
+    assert got["errors"] == [
+        {"file": "2026-12-16.md", "line": 2, "error": "not a `- key: value` line"}
+    ]
+    assert len(got["replies"]) == 2
