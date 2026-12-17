@@ -96,3 +96,23 @@ export const newLine = (s: Search) => s.new.split(/\.\s/)[0].replace(/\.$/, '')
 
 // What `r` puts in the box of a New chat on the Internship project: the folder is the chat's, so SEARCH.md is next to it.
 export const RUN_PROMPT = 'run internship search\n\nFollow SEARCH.md in this folder.'
+
+// Replies (1009): the check-replies suggestions, `old → new`; `answered` is the day of its `- done:` line.
+export type Reply = { id: string; file: string; line: number; company: string; row: number; sender: string; date: string; says: string; old: string; new: string; follow_up_date: string; state: string; answered: string }
+export type Replies = { replies: Reply[]; errors: { file: string; line: number; error: string }[] }
+export const loadReplies = (): Promise<Replies> => get('/internship/replies')
+
+// `y` (confirm: the tracker row changes) or `n` (skip) on one suggestion; hubd's reason (409: the row changed since) when it refuses, else null.
+export async function answer(r: Pick<Reply, 'id'>, what: 'confirm' | 'skip'): Promise<string | null> {
+  try {
+    const res = await fetch(`/internship/replies/${r.id}/${what}`, { method: 'POST' })
+    if (res.ok) return null
+    const reply = await res.json().catch(() => null)
+    return typeof reply?.detail === 'string' ? reply.detail : `hubd answered ${res.status}`
+  } catch {
+    return 'Cannot reach hubd'
+  }
+}
+
+// The local day, YYYY-MM-DD, as hubd writes it in `- done:`.
+export const dayOf = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`

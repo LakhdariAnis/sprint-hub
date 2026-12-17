@@ -189,6 +189,8 @@
     f: inRows((r) => r.follow()),
     o: inRows((r) => r.open()),
     y: inMails(() => mails?.checked()),
+    // n is New chat everywhere except the Replies folder, where it skips a suggestion.
+    get n() { return internship && tab === 'mails' && mails?.inReplies() ? () => mails?.skip() : undefined },
     W: editWorkspace,
     CloseSprint: closeKey,
     ReviewSprint: reviewKey,
@@ -207,7 +209,7 @@
     ArrowLeft: () => (tab === 'mails' ? mails?.step(-1) : onRows ? rows?.chance(-1) : onSteps(left)()),
     l: () => (tab === 'mails' ? mails?.step(1) : onRows ? undefined : onSteps(right)()),
     ArrowRight: () => (tab === 'mails' ? mails?.step(1) : onRows ? rows?.chance(1) : onSteps(right)()),
-    Enter: () => (tab === 'runs' ? runs?.enter() : onRows ? rows?.enter() : onSteps(() => (col === 's' ? (group && reviewable(group.sprint) ? reviewKey() : right()) : cur && open(cur)))()),
+    Enter: () => (tab === 'mails' ? mails?.enter() : tab === 'runs' ? runs?.enter() : onRows ? rows?.enter() : onSteps(() => (col === 's' ? (group && reviewable(group.sprint) ? reviewKey() : right()) : cur && open(cur)))()),
     Escape: () => !(onRows ? rows?.escape() : tab === 'runs' && runs?.escape()) && (location.hash = archivedOf(project) ? '#/archived' : '#/projects'),
     c: () => (internship ? inMails(() => mails?.copy())() : chatAbout(project)),
     w: () => jump(project),
@@ -303,7 +305,7 @@
   <p class="dim pad">Cannot load {project}. Is hubd running?</p>
 {:else}
   {#if tab === 'mails'}
-    <Mails bind:this={mails} />
+    <Mails bind:this={mails} onrow={(row) => ((seen.row = row), show('leads'))} />
   {:else if tab === 'apps'}
     <Tracker kind="apps" bind:this={rows} />
   {:else if tab === 'leads'}

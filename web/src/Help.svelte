@@ -27,6 +27,7 @@
     ['o  ↵  h', 'Applications and Leads: `o` opens the link of the row, `↵` shows the row with its notes (Applications) or filters the list to its grid cell (Leads), `h` also shows dropped, rejected and closed rows'],
     ['← →  s  f', 'Leads: ← → set the chance (best to worst; none yet → medium); on Applications and Leads `s` picks the status from those the file uses, `f` types the follow-up date (YYYY-MM-DD, empty clears); each writes tracker.csv'],
     ['4  r  ↵', 'Internship project, Search runs tab (`4`): j k pick a run, `↵` shows its full text, `r` opens a New chat with "run internship search" (steps cannot be created from the app yet); Enter there sends it'],
+    ['y  n  ↵', 'Internship, Mails, Replies folder: one card per suggestion of the check-replies step; `y` confirms it (the tracker row changes), `n` skips it (nothing changes), `↵` opens its row on Leads; answered cards move to Done today'],
     ['s', 'mark sent: after you ran the command, the mail moves to Sent once sent-log.csv has it; if not, the message says so (Internship, To send)'],
     ['s  e  g', 'Project tabs: Steps, Explainer, Graph (the graph while it is on)'],
     ['R', 'Refresh the explainer (Project, Explainer tab): a popup shows the cost and asks; the page keeps its text until the new one is written'],

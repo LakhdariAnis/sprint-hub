@@ -72,7 +72,8 @@ test('every key on every folder', async ({ page }) => {
   for (const name of ['Sent', 'Replies']) {
     await page.keyboard.press('l')
     await expect(page.getByRole('region', { name })).toBeVisible()
-    for (const [key, where] of [['y', 'To check'], ['c', 'To send'], ['s', 'To send']]) {
+    // y confirms a suggestion in Replies (1009: replies.spec): there it is no refusal.
+    for (const [key, where] of [['y', 'To check'], ['c', 'To send'], ['s', 'To send']].filter(([k]) => k !== 'y' || name === 'Sent')) {
       await page.keyboard.press(key)
       await expect(toast(page)).toContainText(`${key} works in ${where}`)
     }

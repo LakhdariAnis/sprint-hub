@@ -57,7 +57,7 @@ export const projectActions = (project: string, type?: string | null): Item[] =>
 
 // On the Internship project: the tabs (1006) and the keys that do the same on every tab, then the Mails tab's keys (1005), typed there by the same code as the keys.
 const mailActions = (project: string): Item[] =>
-  [['Internship: Mails tab', '1'], ['Internship: Applications tab', '2'], ['Internship: Leads tab', '3'], ['Internship: Search runs tab', '4'], ['Search runs: start a run', 'r'], ['Application or lead: open its link', 'o'], ['Application or lead: follow-up date', 'f'], ['Mail: checked, move to To send', 'y'], ['Mail: copy the send command', 'c'], ['Mail: mark sent', 's']].map(([label, key]) => ({ kind: 'action', label, sub: project, go: `#/projects/${enc(project)}`, key, hay: [[label, 0], ['internship', 0]], at: project }))
+  [['Internship: Mails tab', '1'], ['Internship: Applications tab', '2'], ['Internship: Leads tab', '3'], ['Internship: Search runs tab', '4'], ['Search runs: start a run', 'r'], ['Application or lead: open its link', 'o'], ['Application or lead: follow-up date', 'f'], ['Mail: checked, move to To send', 'y'], ['Mail: copy the send command', 'c'], ['Mail: mark sent', 's'], ['Reply: confirm the suggested status', 'y'], ['Reply: skip the suggestion', 'n']].map(([label, key]) => ({ kind: 'action', label, sub: project, go: `#/projects/${enc(project)}`, key, hay: [[label, 0], ['internship', 0]], at: project }))
 
 export function items(steps: Step[], projects: { id: string; name: string }[], current?: Step, project?: string, type?: string | null): Item[] {
   const out: Item[] = [...actions(current), ...(project ? projectActions(project, type) : [])]
