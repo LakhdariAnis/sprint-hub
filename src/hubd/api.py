@@ -23,7 +23,7 @@ from hubd.explainer import Explainers
 from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
 from hubd.importer import git
 from hubd.init import PROJECTS
-from hubd.internship import FolderInternship, InternshipSource, Mail
+from hubd.internship import FakeInternship, FolderInternship, InternshipSource, Mail
 from hubd.model import DayPlan, Project, one_line
 from hubd.notify import Click, NotifySend
 from hubd.runners.base import Unavailable
@@ -722,6 +722,27 @@ def create_app(
             await hub.check_bulk()
             hub._now_changed()
             return {"now": hub.now().isoformat(timespec="seconds")}
+
+        def demo_internship() -> FakeInternship:
+            assert isinstance(hub.internship, FakeInternship)
+            return hub.internship
+
+        @app.post("/demo/internship/reset")
+        async def demo_internship_reset() -> dict:
+            """The demo's internship folder back to the fixture (e2e of the flow, 1011a)."""
+            async with writes:
+                await asyncio.to_thread(demo_internship().reset)
+            hub.emit({"type": "internship"})
+            return {"ok": True}
+
+        @app.post("/demo/internship/sent-log/{file:path}")
+        async def demo_sent_log(file: str) -> dict:
+            """Plays Anis running `send_mail.py --send`: its sent-log row, no move (1011a)."""
+            async with writes:
+                mail = await asyncio.to_thread(demo_internship().log_sent, file)
+            if mail is None:
+                raise NotFound(f"no {file} in to-send/")
+            return {"ok": True}
 
     @app.post("/presence")
     async def presence(body: Presence) -> dict:  # on the loop: no race on `windows`

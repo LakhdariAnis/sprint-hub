@@ -362,6 +362,20 @@ class FakeInternship(FolderInternship):
         shutil.copytree(FIXTURE, root, dirs_exist_ok=True)
         super().__init__(root)
 
+    def reset(self) -> None:
+        """Back to the fixture: each e2e run of the internship flow (1011a) starts the same."""
+        shutil.rmtree(self.root)
+        shutil.copytree(FIXTURE, self.root)
+
+    def log_sent(self, file: str) -> Mail | None:
+        """What `send_mail.py --send` logs for a `to-send/` mail. None: no such mail."""
+        if not (mail := self.mail("to-send", file)):
+            return None
+        with (self.root / "sent-log.csv").open("a", newline="", encoding="utf-8") as f:
+            row = [date.today().isoformat(), f"sent/{file}", mail.to, mail.subject]
+            csv.writer(f).writerow(row)
+        return mail
+
 
 def parse_mail(path: Path, folder: str, file: str, rows: list[Row], root: str) -> Mail:
     """A mail file as `send_mail.py` reads it: `**To:**`, `**Subject:**` and `## Body`."""
