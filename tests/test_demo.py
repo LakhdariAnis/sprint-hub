@@ -280,3 +280,16 @@ def test_demo_clock_moves_the_day_and_goes_back(hub: Hub) -> None:
         client.post("/demo/clock", json={"at": None})
         assert client.get("/now").json()["day"]["date"] == date.today().isoformat()
     assert TestClient(create_app(hub)).post("/demo/clock", json={}).status_code in (404, 405)
+
+
+def test_demo_internship_sent_log_then_reset() -> None:
+    """1011a: the e2e plays `send_mail.py --send` (a sent-log row), then puts the fixture back."""
+    with TestClient(demo_app()) as client:
+        assert client.post("/demo/internship/sent-log/missing.md").status_code == 404
+        assert client.post("/internship/mails/tinyedge.md/sent").status_code == 409
+        assert client.post("/demo/internship/sent-log/tinyedge.md").status_code == 200
+        assert client.post("/internship/mails/tinyedge.md/sent").json()["folder"] == "sent"
+        assert client.post("/demo/internship/reset").status_code == 200
+        mails = {m["file"]: m["folder"] for m in client.get("/internship/mails").json()}
+        assert mails["tinyedge.md"] == "to-send"
+        assert client.post("/internship/mails/tinyedge.md/sent").status_code == 409
