@@ -146,6 +146,7 @@ class Reply:
     new: str
     follow_up_date: str  # "" when the reply gives none
     state: str  # open, or one of ANSWERS
+    answered: str = ""  # the day of its `- done:` line, "" while open
 
 
 @dataclass(frozen=True)
@@ -537,6 +538,7 @@ def parse_replies(file: str, text: str) -> tuple[list[Reply], RepliesError | Non
                 suggest[2],
                 value.get("follow_up_date", ""),
                 state,
+                value.get("done", "").partition(" ")[2],
             )
         )
     return out, None

@@ -21,6 +21,16 @@
     load()
   })
 
+  // `enter` on a reply (1009) leaves the row to select; its status may close it, so the closed rows show then.
+  $effect(() => {
+    const row = internship.row
+    if (row === null || !tracker) return
+    internship.row = null
+    at = row
+    all = true
+    cell = null
+  })
+
   const every = $derived(kind === 'apps' ? applications(tracker, all) : leads(tracker, all))
   const same = (e: Entry, c: { fit: number; chance: string }) => fitOf(e) === c.fit && chanceOf(e) === c.chance
   const list = $derived(cell ? every.filter((e) => same(e, cell!)) : every)
