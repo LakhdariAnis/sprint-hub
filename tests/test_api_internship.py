@@ -241,7 +241,9 @@ def test_replies_confirm_and_skip(vault: Path) -> None:
         ("2026-12-15-1", "open"),
         ("2026-12-15-2", "open"),
     ]
-    assert c.post("/internship/replies/2026-12-15-2/confirm").json()["state"] == "confirmed"
+    done = c.post("/internship/replies/2026-12-15-2/confirm").json()
+    assert (done["state"], done["answered"]) == ("confirmed", str(date.today()))
+    assert got["replies"][0]["answered"] == ""
     assert c.get("/internship/tracker").json()["rows"][6]["cells"]["status"] == "processing"
     assert c.post("/internship/replies/2026-12-15-1/skip").json()["state"] == "skipped"
     assert c.get("/internship/tracker").json()["rows"][2]["cells"]["status"] == "sent"
