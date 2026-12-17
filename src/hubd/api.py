@@ -431,9 +431,10 @@ def create_app(
         return asdict(await asyncio.to_thread(internship().replies))
 
     @app.post("/internship/replies/step")
-    async def internship_replies_step() -> dict:
-        """Today's check-replies step, made from the template once a day (1008)."""
-        return (await hub.replies_step(date.today())).model_dump(mode="json")
+    async def internship_replies_step(day: date | None = None) -> dict:
+        """`day`'s (default today's) check-replies step, made from the template once a day (1008).
+        Tomorrow asks for the day it plans (1010), so its card lists the step."""
+        return (await hub.replies_step(day or date.today())).model_dump(mode="json")
 
     async def answer(reply_id: str, confirm: bool) -> dict:
         async with writes:

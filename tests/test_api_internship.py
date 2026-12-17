@@ -274,6 +274,16 @@ def test_check_replies_step_made_once_a_day_and_run_in_the_folder(vault: Path) -
     assert c.post("/steps/internship/1/start").json()["state"] == "doing"
 
 
+def test_tomorrows_card_gets_its_own_days_step_and_lists_it(vault: Path) -> None:
+    c = client(vault)
+    step = c.post("/internship/replies/step?day=2026-12-20").json()
+    assert step["title"] == "Check replies 2026-12-20"
+    card = next(
+        x for x in c.get("/days/2026-12-20/candidates").json() if x["project"] == "internship"
+    )
+    assert [x["step"] for x in card["steps"]] == [step["step"]]
+
+
 def test_the_template_asks_for_the_format_the_parser_reads() -> None:
     example = CHECK_REPLIES.split("# Replies <today>", 1)[1].split("\n   The new status")[0]
     text = example.replace("<the row number>", "2").replace(
