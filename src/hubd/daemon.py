@@ -20,7 +20,7 @@ from hubd.explainer import FILE as EXPLAINER_FILE
 from hubd.explainer import refresh_weakspots, weakspots
 from hubd.graph import Built, FakeGraph, GraphSource
 from hubd.importer import git
-from hubd.internship import CHECK_REPLIES, InternshipSource
+from hubd.internship import CHECK_REPLIES, FolderInternship, InternshipSource
 from hubd.model import (
     DayPlan,
     DayProject,
@@ -74,7 +74,14 @@ log = logging.getLogger(__name__)
 COMMANDS = Path(".claude/commands")
 END = ("at goal", "stopped", "needs you")  # a day lane in one of these starts nothing more
 LOOK_MINUTES = 30  # a look at a lane's step counts as work on it this long, or until the next
-NOW_EVENTS = ("step", "tasks", "day", "bulk", "removed")  # events that may change `/now`
+NOW_EVENTS = (
+    "step",
+    "tasks",
+    "day",
+    "bulk",
+    "removed",
+    "internship",
+)  # events that may change `/now`
 WAIT_GAP = 30.0  # seconds between two "waits for you" popups of one session and kind
 
 
@@ -923,12 +930,44 @@ class Hub:
             },
             "strip": self._strip({x["project"]: x["lane"] for x in lanes}, now) if started else [],
             "lanes": lanes,
-            "needs": self._needs(lanes),
+            "needs": self._needs(lanes, mail := self._mail()),
+            "mail": mail,
         }
 
-    def _needs(self, lanes: list[dict]) -> list[dict]:
+    def _mail(self) -> dict | None:
+        """The @ lane (1010): what waits in the Internship project, None when nothing does.
+        It has no shift time and starts nothing; `folder` is where Enter opens Mails."""
+        found = [p for p, s in self.index.projects.items() if s.type == "internship"]
+        folder = self.chat_dir(found[0]) if found else None
+        source = self.internship or (FolderInternship(folder) if folder else None)
+        if not source:
+            return None
+        try:
+            mails, replies = source.mails(), source.replies().replies
+        except OSError:
+            return None
+        check = [m for m in mails if m.folder == "to-check"]
+        send = [m for m in mails if m.folder == "to-send"]
+        reply = [r for r in replies if r.state == "open"]
+        if not (check or send or reply):
+            return None
+        parts = [(len(check), "to check"), (len(send), "to send"), (len(reply), "reply")]
+        if len(reply) > 1:
+            parts[2] = (len(reply), "replies")
+        return {
+            "project": found[0],
+            "check": len(check),
+            "send": len(send),
+            "reply": len(reply),
+            "why": ", ".join(f"{n} {w}" for n, w in parts if n),
+            "folder": "to-check" if check else "to-send" if send else "replies",
+            "command": send[0].command if send else None,
+            "file": send[0].file if send else None,
+        }
+
+    def _needs(self, lanes: list[dict], mail: dict | None = None) -> list[dict]:
         """What waits for Anis, oldest first: a with-me step done (check it), an open question
-        or permission prompt of a running step, a lane that needs him or stopped."""
+        or permission prompt of a running step, a lane that needs him or stopped, the @ mails."""
         letters = {x["project"]: x["lane"] for x in lanes}
         found: list[tuple[tuple[str, ...], dict]] = []
 
@@ -954,6 +993,10 @@ class Hub:
                     need("question", e.project, e.step.step, q.text, "answer")
             if e.step.runs and e.step.runs[-1].session in self.asking:
                 need("permission", e.project, e.step.step, "Claude asks for a permission", "open")
+        if mail:  # one item while mails wait: its text changes, its age does not
+            item = {"kind": "mail", "lane": "@", "project": mail["project"], "step": None}
+            item |= {"title": "Mails", "why": mail["why"], "action": "open", "mail": mail}
+            found.append((("mail", mail["project"], "", ""), item))
         at = self.now().isoformat(timespec="seconds")
         self.since = {key: self.since.get(key, at) for key, _ in found}  # a need gone is forgotten
         out = [item | {"since": self.since[key]} for key, item in found]
