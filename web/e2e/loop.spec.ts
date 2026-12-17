@@ -201,11 +201,12 @@ test('Questions inbox lists the open demo questions', async ({ page }) => {
   await page.goto('/#/now')
   await page.keyboard.press('5')
   await expect(page).toHaveURL(/#\/questions$/)
-  const rows = page.locator('.row')
+  // Only the demo's own: another spec's project (now.spec's now-b) may have an open question at the same time.
+  const rows = page.locator('.row').filter({ hasText: /notes/ })
   await expect(rows).toHaveCount(2) // the answered one is not listed
   await expect(rows.first()).toContainText('Should the search ignore case?')
   await expect(rows.nth(1)).toContainText('Index the note titles too?')
-  await page.keyboard.press('Enter')
+  await rows.first().click()
   await expect(page).toHaveURL(/#\/steps\/notes\/302$/)
 })
 

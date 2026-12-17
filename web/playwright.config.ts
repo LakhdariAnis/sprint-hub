@@ -17,7 +17,8 @@ export default defineConfig({
   // The sprint flow specs (814a) run many fake runs and git merges at once: last, so its timing checks
   // (no flash, no page scroll) never share hubd with them.
   projects: [
-    { name: 'main', testIgnore: ['graph.spec.ts', 'replies.spec.ts', SPRINT_FLOW, DAY_PLAN, 'day-flow.spec.ts'] },
+    // 4 workers, not one per core: with 8 the older specs that share the demo's state (questions, projects, sprints) race (1011a).
+    { name: 'main', workers: 4, testIgnore: ['graph.spec.ts', 'replies.spec.ts', SPRINT_FLOW, DAY_PLAN, 'day-flow.spec.ts'] },
     // replies.spec (1009) confirms a suggestion: it changes tracker rows other specs read, so it also waits for them.
     { name: 'graph-toggle', testMatch: /(graph|replies)\.spec\.ts$/, dependencies: ['main'] },
     { name: 'sprint-flow', testMatch: SPRINT_FLOW, dependencies: ['graph-toggle'] }, // graph.spec runs alone
