@@ -430,6 +430,11 @@ def create_app(
         """The check-replies suggestions (1008), and a line and error per broken file."""
         return asdict(await asyncio.to_thread(internship().replies))
 
+    @app.post("/internship/replies/step")
+    async def internship_replies_step() -> dict:
+        """Today's check-replies step, made from the template once a day (1008)."""
+        return (await hub.replies_step(date.today())).model_dump(mode="json")
+
     async def answer(reply_id: str, confirm: bool) -> dict:
         async with writes:
             reply = await asyncio.to_thread(internship().answer, reply_id, confirm)

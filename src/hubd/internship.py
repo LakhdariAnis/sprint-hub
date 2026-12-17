@@ -26,6 +26,52 @@ FOLDERS = ("to-check", "to-send", "sent", "replies")  # as in send_mail.py
 # A status that ends a row: it is no longer a lead. Every other status is open (new, sent, ...).
 CLOSED = {"rejected", "dropped", "closed"}
 FIXTURE = Path(__file__).parents[2] / "tests" / "fixtures" / "internship"
+# The check-replies step's command (1008): hubd writes it as `.claude/commands/sprint-<id>.md` in
+# the internship folder. parse_replies reads the format it asks for.
+CHECK_REPLIES = """---
+description: Check replies to the internship mails (sprint-hub template check-replies)
+---
+# Check replies
+
+Read Anis's Gmail through the Gmail connector and write the replies to his internship mails as
+suggestions for sprint-hub. Nothing changes until Anis confirms each one in the hub.
+
+Rules:
+- Gmail is read only: use only its search and read tools (search threads, get a thread or a
+  message). Never send, reply, forward, draft, label, unlabel, archive, trash or mark as spam.
+- Write only `outreach/replies/<today>.md` (today as YYYY-MM-DD). Never change `tracker.csv`,
+  `sent-log.csv` or a mail, never run `send_mail.py`. The folder is not a git repo: no commit.
+
+1. Since: the date in the name of the newest `outreach/replies/YYYY-MM-DD.md`; with none, the
+   first date in `sent-log.csv`.
+2. Addresses: the `to` column of `sent-log.csv`.
+3. Search Gmail for mail from those addresses, and in the threads of those mails, received on or
+   after Since. Leave out the mails Anis sent. An auto-reply or out-of-office counts: say so.
+4. Find each reply's tracker row: the first data row of `tracker.csv` whose `contact` holds the
+   sender's address, else the row of that company. Row 0 is the first line under the header:
+   count with Python's `csv` module, never by hand. A reply with no row goes in the notes above
+   the first `## `, not in a section.
+5. Write the file in exactly this format, one `## ` section per reply, oldest first:
+
+# Replies <today>
+
+Checked Gmail from <since> to <today>: <n> replies. <notes: replies with no row, anything unsure>
+
+## <company, exactly as in the row's `company` cell>
+- row: <the row number>
+- from: <sender address>
+- date: <YYYY-MM-DD the reply came>
+- says: <what it says, in one line>
+- suggest: status <the row's status now, as written> → <new status>
+- follow_up_date: <YYYY-MM-DD; only when the reply gives a date to come back to>
+
+   The new status is one already used in the `status` column (`rejected`, `processing`, ...).
+   A reply that changes no status suggests the same one (`status processing → processing`),
+   with a follow-up date if it gives one. Only the keys above, each once, in `- key: value` lines.
+6. Today's file already there: keep its sections and their `- done:` lines exactly as they are,
+   add only the new replies. Never write a `- done:` line: sprint-hub writes it.
+7. Say how many replies you found and stop.
+"""
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _FILE = re.compile(r"(followups/)?[\w.-]+\.md")  # a mail's name under its folder, no `..`
