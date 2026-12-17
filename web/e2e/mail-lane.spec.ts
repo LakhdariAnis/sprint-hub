@@ -10,6 +10,8 @@ const shoot = async (page: Page, name: string) => {
 }
 const status = (page: Page) => page.locator('.keys .msg')
 const atItem = (page: Page) => page.getByRole('group', { name: /^internship mails/ })
+// /now is refetched on every event of the other specs: a route still in flight when the test ends is no failure.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
 
 async function openNow(page: Page, mails: boolean) {
   await page.route('**/now', async (route) => {

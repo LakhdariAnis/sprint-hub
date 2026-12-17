@@ -76,7 +76,11 @@ test('y confirms, n skips, done cards fade to Done today, Leads shows the new st
   await expect(page.locator('.trk .lr.f')).toContainText('sent') // skipped: unchanged
   await page.keyboard.press('1')
   for (let i = 0; i < 3; i++) await page.keyboard.press('l')
+  // Each key waits for the one before: a j pressed while the list loads is lost.
+  await expect(list(page)).toBeVisible()
+  await expect(reading(page)).toContainText('replies/sensorwerk.md')
   await page.keyboard.press('j')
+  await expect(reading(page)).toContainText('Nordlab')
   await page.keyboard.press('j')
   await expect(reading(page)).toContainText('Formwerk')
   await page.keyboard.press('Enter')
