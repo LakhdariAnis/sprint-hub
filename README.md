@@ -14,13 +14,13 @@ Needs `uv` and Node 24. No Claude, Omarchy or your own projects needed: the demo
     cd web && npm ci && npm run build && cd ..   # once: builds the UI that hubd serves
     uv run hubd --demo
 
-Open http://127.0.0.1:8765/. Keys: `1` Projects, `2` Today, `3` Review, `4` Questions, `5` Settings; `j`/`k` (or arrows)
+Open http://127.0.0.1:8765/. Keys: `1` Chat, `2` Now, `3` Tomorrow, `4` Projects, `5` Questions, `6` Settings; `j`/`k` (or arrows)
 walk a list, `h`/`l` move between columns, `Enter` opens, `Esc` goes back, `b` hides the sidebar, `Ctrl+K` or `/` opens
 the command palette, `e` shows the errors; on a Project page `Ctrl+K` → "Close sprint" closes the sprint under the cursor. On the Step screen `s` starts a step and `f` finishes a run whose end never
-arrived; on Review `a` approves and `c` requests changes; `B` queues a bulk run, `P` opens Push, `E` edits a client report. `?` shows all keys. A project opens on the step that needs
+arrived; on a done step `y` marks it checked, and `a` approves a `review: step` step; `B` queues a bulk run, `P` opens Push, `E` edits a client report. `?` shows all keys. A project opens on the step that needs
 work, a step on its current task.
 
-The app opens on New chat. In the demo it talks to a fake Claude; with `uv run hubd` and `claude` installed it runs the
+The app opens on Now (`n` opens New chat). In the demo it talks to a fake Claude; with `uv run hubd` and `claude` installed it runs the
 real one in the page (`claude -p`, stream-json). Chat keys: `n` opens New chat from anywhere, `c` or `i` puts the cursor
 in the message box, `Enter` sends, and `/` in the box opens the menu (`/model`, `/effort`, `/project`, `/sprint`, `/step`, `/clear`). When
 Claude wants to edit a file or run a command, `a` allows it, `d` denies it, `A` allows it for the rest of the chat. `Esc Esc`
@@ -104,6 +104,44 @@ For a project you choose, hubd can draw how its code is connected and write a on
   or `backup` (`~/.claude-backup`). `A` on the Project page picks it (1, 2, 3). Each login's `settings.json` needs the hub hook.
 - Phone pushes (ntfy) are parked, not in 0.5.0.
 
+### Your day
+
+The day is planned the evening before and run from one screen.
+
+- **Tomorrow** (`3`): a card per project with its steps. Pick a **goal** (the last step wanted), turn the project on, and
+  set its mode. `m` switches it between **with me** and **alone**, `t` moves between tomorrow and the day after, `d` and
+  `n` turn the day and night shift on or off, `Enter` saves. Any number of projects may be on; more than 2
+  *with me* projects warns and never blocks. The strip "Your time today" below the cards (`Tab`, then `0 . 1 2 3`) records
+  your own time per project, and closing a sprint fills its hours box from it.
+- **Start the day** (`Enter` on Now): nothing starts by itself at boot. One key starts every lane, A, B, C… in the
+  day's order. Nothing new starts outside the day's shifts: a step due before a shift waits and starts when it opens.
+- **With me / alone**: a *with me* lane runs one step, waits for you, and starts the next after you mark the step
+  checked. An *alone* lane runs its steps one after the other up to its goal and is checked in the sprint review.
+- **Checked** (`y` on a done step's page): "I looked at this step, it is OK, start the next". It is not approve:
+  approve stays in the sprint review (a `review: step` project approves with `a` on the step).
+- **Needs you** (the panel on the right of Now, `\` hides it, `j` `k` and `Enter` walk it, oldest first): steps to check,
+  open questions, permission prompts, and lanes that stopped. A step with `Bulk: no` never starts alone: it waits here.
+
+![Tomorrow: a card per project, goal, with me / alone, shifts, your time](docs/screens/tomorrow.png)
+![Now: lanes A, B, C, the Needs you panel, steps today](docs/screens/now.png)
+
+### Internship
+
+A project with `type: internship` is the internship folder (`outreach/to-check/`, `to-send/`, `sent/`, `replies/`,
+`tracker.csv`, `search-log.md`) shown in four tabs, `1`–`4`:
+
+- **Mails**: the folders side by side. `y` marks a draft checked (it moves to `to-send/`), `c` copies the
+  `send_mail.py --send` command for it, `s` marks it sent once you ran it.
+- **Applications**: forms and portals with their deadlines.
+- **Leads**: fit × chance, best first. `s` sets the status, `←` `→` the chance, `f` the follow-up date.
+- **Search runs**: `search-log.md`, newest first; `r` opens a chat that runs a new search.
+
+The hub never sends mail: approve only copies the command, and you run it. A daily "check replies" step reads Gmail
+through Claude's Gmail connector and only *suggests* status changes; in **Replies** `y` confirms one and `n` skips it.
+No mail password is stored in hubd. What waits to be checked or sent shows on Now and Tomorrow as the `@` lane.
+
+![Internship, Mails tab: folders, the mail to check, the send command](docs/screens/internship.png)
+
 ### Sprint review
 
 Opt-in per project. In `project.md` set `review: sprint`: every step run then starts on its own branch made from
@@ -150,7 +188,6 @@ Taken from `uv run hubd --demo` (built-in data, fake runner).
 
 ![A chat in the demo: Claude's answer in Literata, a tool line, the cost line](docs/screens/chat.png)
 ![Chat and code graph side by side (g)](docs/screens/chat-split.png)
-![Today](docs/screens/today.png)
 ![Projects](docs/screens/projects.png)
 ![Step with its checklist and Claude chat](docs/screens/step.png)
 
@@ -188,5 +225,5 @@ CI (`.github/workflows/ci.yml`) runs all of the above on every push and pull req
 ## Roadmap
 
 Versions and scope: [docs/ROADMAP.md](docs/ROADMAP.md). Long-term design: [docs/HUB-DESIGN.md](docs/HUB-DESIGN.md).
-Current version: 0.5.0 (away from the laptop: close a sprint, approve from Obsidian, Remote Control; also the code graph and
-the Explainer tab). Next: 0.6.0, focus. The v1 Textual app is on `main` (tag `v0.1.0`).
+Current version: 0.6.0 (focus: the sprint review, the day flow and the internship project; before it 0.5.0, away from the
+laptop, and the code graph). Next: 1.0.0, insight. The v1 Textual app is on `main` (tag `v0.1.0`).
