@@ -26,7 +26,8 @@ test.beforeEach(async ({ page, request }) => {
     if (r.request().method() === 'POST' && new URL(r.url()).pathname === '/chats' && r.ok()) opened.push(r.json().then((b) => b.id))
   })
 })
-test.afterEach(async ({ request }) => {
+test.afterEach(async ({ page, request }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' }) // a /now refetch still in flight is no failure
   for (const id of await Promise.all(opened)) await request.post(`/chats/${id}/stop`)
 })
 
