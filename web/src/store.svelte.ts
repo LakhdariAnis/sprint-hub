@@ -51,4 +51,4 @@ export const bulks = $state<Record<string, Bulk>>({})
 export const pushes = $state({ rows: [] as PushRow[], loaded: false })
 
 // Counts the `internship` events (a mail moved, a tracker row changed): the Internship tabs read their files again.
-export const internship = $state({ version: 0, tab: 'mails' as 'mails' | 'apps' | 'leads' | 'runs', row: null as number | null, folder: 'to-check' }) // `tab`: the one on show, for the status line
+export const internship = $state({ version: 0, tab: 'mails' as 'mails' | 'apps' | 'leads' | 'runs', row: null as number | null, folder: 'to-check', go: '' }) // `tab`: the one on show, for the status line

@@ -1,4 +1,5 @@
 import asyncio
+import shutil
 from datetime import datetime
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from test_day_start import state as state
 
 from hubd.api import create_app
 from hubd.daemon import Hub
+from hubd.internship import FIXTURE
 from hubd.model import DayPlan
 
 
@@ -346,3 +348,35 @@ def test_a_by_me_step_ticked_and_checked_counts_done_today(
     assert ("B", "401", "done", True) in [
         (s["lane"], s["step"], s["state"], s["checked"]) for s in steps["items"]
     ]
+
+
+def test_mails_waiting_are_the_at_item_of_needs(vault: Path, repo: Path, state: Path) -> None:
+    assert now(new_hub(vault, state))["mail"] is None  # no internship project
+    (vault / "projects" / "internship").mkdir()
+    (vault / "projects" / "internship" / "project.md").write_text(
+        "---\nname: Internship\npath: internship\nmodel: sonnet\nmerge: manual\n"
+        "type: internship\n---\n"
+    )
+    shutil.copytree(FIXTURE, vault / "internship")
+    hub = new_hub(vault, state)
+    plan(hub)
+    body = now(hub)
+    mail = body["mail"]
+    assert mail["project"] == "internship" and mail["folder"] == "to-check"
+    assert mail["why"] == f"{mail['check']} to check, {mail['send']} to send" + (
+        f", {mail['reply']} reply" if mail["reply"] == 1 else f", {mail['reply']} replies"
+    ) * bool(mail["reply"])
+    assert mail["send"] and mail["command"].startswith("python3 ") and "--send" in mail["command"]
+    item = next(n for n in body["needs"] if n["kind"] == "mail")
+    assert (item["lane"], item["action"], item["step"], item["why"]) == (
+        "@",
+        "open",
+        None,
+        mail["why"],
+    )
+    assert [x["lane"] for x in body["lanes"]] == ["A", "B"]  # no lane of its own, no shift time
+    assert body["strip"] == []
+    # to-check empty: Enter goes on to the next folder that waits
+    for f in (vault / "internship" / "outreach" / "to-check").rglob("*.md"):
+        f.unlink()
+    assert now(hub)["mail"]["folder"] == "to-send"

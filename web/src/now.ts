@@ -12,7 +12,9 @@ export type Lane = {
   current: { step: string; title: string; state: string; tasks: [number, number]; minutes: number; median: number } | null
   next: { step: string; title: string; how: string }[]
 }
-export type Need = { kind: 'check' | 'question' | 'permission' | 'needs you' | 'stopped'; lane: string | null; project: string; step: string; title: string; why: string; action: 'check' | 'answer' | 'open' | 'start'; since: string }
+// The @ lane (1010): what waits in the Internship project. `folder` is where Enter opens Mails; `command` is the first mail in To send (the hub never sends: `c` copies it).
+export type MailLane = { project: string; check: number; send: number; reply: number; why: string; folder: 'to-check' | 'to-send' | 'replies'; command: string | null; file: string | null }
+export type Need = { kind: 'check' | 'question' | 'permission' | 'needs you' | 'stopped' | 'mail'; lane: string | null; project: string; step: string | null; title: string | null; why: string; action: 'check' | 'answer' | 'open' | 'start'; since: string; mail?: MailLane }
 export type SquareItem = { lane: string; project: string; step: string; state: string; checked: boolean }
 export type NowView = {
   version: number
@@ -22,6 +24,7 @@ export type NowView = {
   strip: { lane: string; project: string; from: string; to: string }[]
   lanes: Lane[]
   needs: Need[]
+  mail: MailLane | null
 }
 
 // Colours by lane position, from the theme tokens.
@@ -73,7 +76,7 @@ export function startWhy(l: Lane): string | null {
 }
 
 // The Needs-you action's label and the key that does it.
-export const actLabel = (n: Need) => (n.action === 'check' ? 'Check' : n.action === 'answer' ? 'Answer' : 'Open') + ` ${n.step}`
+export const actLabel = (n: Need) => n.mail ? { 'to-check': 'Check mails', 'to-send': 'Send mails', replies: 'Read replies' }[n.mail.folder] : (n.action === 'check' ? 'Check' : n.action === 'answer' ? 'Answer' : 'Open') + ` ${n.step}`
 export const stepHash = (p: string, id: string) => `#/steps/${encodeURIComponent(p)}/${encodeURIComponent(id)}`
 
 // The strip of the day: each span as wide as it lasted, in the order they happened.

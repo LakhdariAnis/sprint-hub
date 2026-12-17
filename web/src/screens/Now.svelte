@@ -7,7 +7,7 @@
   import NoProjects from '../NoProjects.svelte'
   import { hub, loadPush } from '../hub.svelte'
   import { jump, keys, openPush, say, toggleRail, useKeys } from '../keys.svelte'
-  import { pushes } from '../store.svelte'
+  import { internship, pushes } from '../store.svelte'
   import { todayLine } from '../push'
   import { actLabel, agoOf, fmtMin, ringOf, startWhy, stateOf, stepHash, stepOf, stripBars, tint, type Lane } from '../now'
   import { loadNow, now, panel, togglePanel } from '../now.svelte'
@@ -55,6 +55,7 @@
   function pick(i: number, quiet = false) {
     if (!lanes.length) return
     at = (i + lanes.length) % lanes.length
+    onNeed = false
     if (!quiet) say_(`lane ${lanes[at].lane}: ${lanes[at].name}`)
     document.querySelector('.lane.focus')?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' })
   }
@@ -119,20 +120,47 @@
   function move(by: number) {
     if (!needs.length) return say_('nothing waits')
     sel = Math.min(Math.max(sel + by, 0), needs.length - 1)
+    onNeed = true
     togglePanel(true)
     say_(`${sel + 1} of ${needs.length}: ${needs[sel].project} ${needs[sel].step}`)
   }
+  // The @ item opens the Internship project's Mails on the folder that waits; `c` copies its send command, the hub never sends.
+  let onNeed = $state(false)
   function doNeed(i = sel) {
     const n = needs[i]
     if (!n) return say_('nothing waits')
-    open(n.project, n.step)
+    if (!n.mail) return open(n.project, n.step!)
+    internship.tab = 'mails'
+    internship.go = n.mail.folder
+    location.hash = `#/projects/${encodeURIComponent(n.project)}`
   }
+  async function copyCommand() {
+    const cmd = needs[sel]?.mail?.command
+    if (!cmd) return say_('nothing in To send to copy', true)
+    try {
+      await navigator.clipboard.writeText(cmd)
+      say_('copied: the hub never sends, run it in a terminal, then press s in To send')
+    } catch {
+      say_('Cannot copy: open To send and copy the command by hand', true)
+    }
+  }
+  const mailAt = () => needs.findIndex((n) => n.mail)
+  function pickMail() {
+    const i = mailAt()
+    if (i < 0) return say_('no mails wait')
+    sel = i
+    onNeed = true
+    togglePanel(true)
+    say_(`@ ${needs[i].why}`)
+  }
+  // `c` is lane C, unless the @ item was picked on purpose: then it copies.
+  const cKey = () => (started && onNeed && needs[sel]?.mail ? copyCommand() : letterKeys.c())
   // Enter: the day not started starts it; a started one does the selected item.
   const enter = () => (started ? doNeed() : startDay())
   const click = (f: () => void) => (e: MouseEvent) => ((e.currentTarget as HTMLElement).blur(), f())
 
   useKeys({
-    ...letterKeys,
+    ...letterKeys, c: cKey, '@': () => started && pickMail(),
     ArrowLeft: () => started && pick(at - 1), ArrowRight: () => started && pick(at + 1),
     o: () => started && openStep(), s: () => started && startNext(), p: () => started && pause(), w: () => started && workspace(),
     j: () => started && move(1), k: () => started && move(-1),
@@ -273,6 +301,29 @@
             </div>
           </article>
         {/each}
+        {#if v.mail}
+          {@const m = v.mail}
+          {@const mi = mailAt()}
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+          <article class="lane mail" class:focus={mi >= 0 && onNeed && sel === mi} style="--x: var(--y); --s: var(--y)" aria-label="Lane @: {m.project}" onclick={() => pickMail()} in:fly={rise(160)}>
+            <div class="lt">
+              <span class="tag">@</span>
+              <div class="who"><div class="nm">Internship</div><div class="sub">mails · with me · no shift time</div></div>
+            </div>
+            <span class="state"><span class="pulse"></span>Waits for you · {m.why}</span>
+            <div class="nx">
+              <span class="lbl">Mails</span>
+              <div class="q"><span class="t">To check → To send</span><span class="chip" class:you={m.check}>{m.check ? `${m.check} left` : 'none'}</span></div>
+              <div class="q"><span class="t">Run the send command yourself</span><span class="chip" class:you={m.send}>{m.send ? `${m.send} to run` : 'none'}</span></div>
+              {#if m.reply}<div class="q"><span class="t">Replies with a suggested status</span><span class="chip you">{m.reply}</span></div>{/if}
+            </div>
+            <div class="sub">Nothing is sent from here: <span class="mono">send_mail.py --send</span> is yours to run.</div>
+            <div class="acts">
+              <button type="button" class="btn" onclick={click(() => (pickMail(), doNeed(mailAt())))}><span class="kb">Enter</span> {actLabel(needs[mi])}</button>
+              {#if m.command}<button type="button" class="btn" onclick={click(() => (pickMail(), copyCommand()))}><span class="kb">c</span> Copy send command</button>{/if}
+            </div>
+          </article>
+        {/if}
       </section>
     {/if}
 
@@ -285,6 +336,7 @@
         <span><span class="kb">w</span> its workspace</span>
         <span><span class="kb">j</span><span class="kb">k</span> Needs you</span>
         <span><span class="kb">Enter</span> do the selected one</span>
+        {#if v.mail}<span><span class="kb">@</span> its mails <span class="kb">c</span> copy send command</span>{/if}
         <span><span class="kb">\</span> hide / show panel</span>
       {:else}
         <span><span class="kb">Enter</span> start the day</span>
@@ -302,10 +354,10 @@
         <div class="list">
           {#each needs as n, i (n.kind + n.project + n.step + n.since + n.why)}
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-            <div class="ni" class:first={i === 0} class:focus={i === sel} style="--x: {colorOf(n.lane)}" role="group" aria-label="{n.project} {n.step}: {n.action}" in:fly={slide(24)} out:fly={slide(24)} animate:flip={{ duration: dur(160), easing: cubicOut }} onclick={() => (sel = i)}>
+            <div class="ni" class:first={i === 0} class:focus={i === sel} style="--x: {colorOf(n.lane)}" role="group" aria-label="{n.project} {n.step ?? 'mails'}: {n.action}" in:fly={slide(24)} out:fly={slide(24)} animate:flip={{ duration: dur(160), easing: cubicOut }} onclick={() => ((sel = i), (onNeed = true))}>
               <div class="nt">
                 <span class="tag sm">{n.lane ?? '·'}</span>
-                <div class="who"><div class="nm" title="{n.project} · {n.step}">{n.project} · {n.step} {n.kind === 'question' ? 'asks' : n.kind === 'check' ? 'finished' : n.kind === 'stopped' ? 'stopped' : 'needs you'}</div><div class="mono sub" data-tick={tickAt}>{agoOf(n.since, tickAt)}</div></div>
+                <div class="who"><div class="nm" title={n.mail ? `${n.project} · mails` : `${n.project} · ${n.step}`}>{#if n.mail}Internship · mails{:else}{n.project} · {n.step} {n.kind === 'question' ? 'asks' : n.kind === 'check' ? 'finished' : n.kind === 'stopped' ? 'stopped' : 'needs you'}{/if}</div><div class="mono sub" data-tick={tickAt}>{agoOf(n.since, tickAt)}</div></div>
               </div>
               <div class="why">{n.why}</div>
               <div><button type="button" class="btn" class:pri={i === sel} onclick={click(() => ((sel = i), doNeed(i)))}>{#if i === sel}<span class="kb">Enter</span>{/if} {actLabel(n)}</button></div>

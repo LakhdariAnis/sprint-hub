@@ -11,6 +11,8 @@ export function dateOf(plus: number, from = new Date()) {
 }
 
 export async function loadDay(date = dateOf(1)) {
+  // The Internship card lists its check-replies step of that day (1010); no such project (404) is fine.
+  await fetch(`/internship/replies/step?day=${date}`, { method: 'POST' }).catch(() => {})
   const [c, s, t] = await Promise.all([fetch(`/days/${date}/candidates`), fetch(`/days/${date}`), fetch(`/days/${dateOf(0)}/strip`)])
   if (!c.ok || !s.ok || !t.ok) throw new Error(`days ${date}: ${!c.ok ? c.status : !s.ok ? s.status : t.status}`)
   Object.assign(dayData, { date, cands: await c.json(), saved: await s.json(), strip: await t.json() })
