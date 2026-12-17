@@ -13,7 +13,8 @@
   let replies = $state.raw<Replies | null>(null)
   let tracker = $state.raw<Tracker | null>(null)
   let failed = $state<string | null>(null)
-  let fi = $state(0)
+  // Enter on the @ item of Now says which folder to open on (1010); read once, then forgotten.
+  let fi = $state(Math.max(FOLDERS.findIndex((f) => f.id === internship.go), 0))
   let mi = $state(0)
 
   // Read when the tab opens and after every `internship` event (a mail moved, a row changed).
@@ -99,7 +100,7 @@
     }
   }
 
-  $effect(() => void (internship.folder = folder.id))
+  $effect(() => void ((internship.folder = folder.id), (internship.go = '')))
 
   // The selected rows stay in view.
   $effect(() => {
