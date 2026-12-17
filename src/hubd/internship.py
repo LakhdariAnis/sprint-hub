@@ -1,8 +1,10 @@
 """The one interface hubd uses for the internship folder (docs/ROADMAP.md rule 4, step 1002).
 
 The folder's layout is Anis's: `outreach/<folder>/*.md` (his `send_mail.py` reads them too),
-`tracker.csv` and `search-log.md`. `FolderInternship` reads the real folder; `FakeInternship` is
-a copy of the test fixture, for tests and `hubd --demo`.
+`tracker.csv` and `search-log.md`. The check-replies step (1008) writes
+`outreach/replies/<date>.md`: suggested status changes, none applied until Anis confirms it.
+`FolderInternship` reads the real folder; `FakeInternship` is a copy of the test fixture, for
+tests and `hubd --demo`.
 Missing files read as empty, never an exception: the folder is edited by hand.
 Writes (1003) change only what they must: a tracker cell keeps every other byte of the file.
 """
@@ -13,6 +15,7 @@ import re
 import shutil
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Protocol
 
@@ -30,6 +33,11 @@ _BODY = re.compile(r"^## Body\s*\n(.*?)(?=^## |\Z)", re.M | re.S)
 _SEPARATOR = re.compile(r"^\|[\s|:-]+\|$")
 _CELL = re.compile(r'"(?:[^"]|"")*"|[^,\r\n]*')  # a CSV cell as written, its quotes kept
 _EOL = re.compile(r"\r\n|\n|\r|\Z")
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+_ITEM = re.compile(r"- (\w+):\s*(.*)")
+_SUGGEST = re.compile(r"status (\S+) (?:→|->) (\S+)")
+REPLY_KEYS = ("row", "from", "date", "says", "suggest")  # each section has them all
+ANSWERS = ("confirmed", "skipped")  # a `- done:` line hubd adds when Anis answers
 
 
 class Conflict(InvalidTransition):
@@ -76,6 +84,37 @@ class Search:
     new: str
 
 
+@dataclass(frozen=True)
+class Reply:
+    """One `## <company>` section of a replies file: a suggested status change."""
+
+    id: str  # `<date>-<n>`: the file's date, then the n-th section of it
+    file: str  # `2026-12-15.md` under `outreach/replies/`
+    line: int  # of its `## ` heading
+    company: str
+    row: int  # the tracker row, 0 = first data line
+    sender: str  # `- from:`
+    date: str
+    says: str
+    old: str
+    new: str
+    follow_up_date: str  # "" when the reply gives none
+    state: str  # open, or one of ANSWERS
+
+
+@dataclass(frozen=True)
+class RepliesError:
+    file: str
+    line: int
+    error: str
+
+
+@dataclass(frozen=True)
+class Replies:
+    replies: list[Reply]  # newest file first
+    errors: list[RepliesError]  # one per broken file: none of its suggestions is shown
+
+
 class InternshipSource(Protocol):
     def mails(self) -> list[Mail]:
         """Every mail of every folder, follow-ups too, in FOLDERS order then by file."""
@@ -89,6 +128,14 @@ class InternshipSource(Protocol):
 
     def searches(self) -> list[Search]:
         """Newest first, as the log is written."""
+        ...
+
+    def replies(self) -> Replies:
+        """The suggestions of every `outreach/replies/<date>.md`; other files there are mails."""
+        ...
+
+    def answer(self, reply_id: str, confirm: bool) -> Reply | None:
+        """Confirm (the tracker row changes) or skip an open suggestion; None: no such id."""
         ...
 
     def edit(self, row: int, company: str, role: str, changes: dict[str, str]) -> Row:
@@ -119,10 +166,11 @@ class FolderInternship:
             for path in sorted(
                 [*(out / folder).glob("*.md"), *(out / folder).glob("followups/*.md")]
             )
+            if not _is_replies(folder, path.name)
         ]
 
     def mail(self, folder: str, file: str) -> Mail | None:
-        if folder not in FOLDERS or not _FILE.fullmatch(file):
+        if folder not in FOLDERS or not _FILE.fullmatch(file) or _is_replies(folder, file):
             return None
         path = self.root / "outreach" / folder / file
         return (
@@ -145,6 +193,47 @@ class FolderInternship:
         if not path.is_file():
             return []
         return parse_searches(path.read_text(encoding="utf-8"))
+
+    def replies(self) -> Replies:
+        replies, errors = [], []
+        for path in sorted((self.root / "outreach" / "replies").glob("*.md"), reverse=True):
+            if _is_replies("replies", path.name):
+                found, error = parse_replies(path.name, path.read_text(encoding="utf-8"))
+                replies += found
+                errors += [error] if error else []
+        return Replies(replies, errors)
+
+    def answer(self, reply_id: str, confirm: bool) -> Reply | None:
+        if not (reply := next((r for r in self.replies().replies if r.id == reply_id), None)):
+            return None
+        if reply.state != "open":
+            raise Conflict(f"{reply.company}: {reply.state} already")
+        if confirm:
+            rows = self.tracker().rows
+            cells = rows[reply.row].cells if reply.row < len(rows) else {}
+            if cells.get("company", "").strip().casefold() != reply.company.casefold():
+                raise Conflict(f"tracker row {reply.row} is not {reply.company}")
+            if (status := cells.get("status", "").strip()) != reply.old:
+                raise Conflict(f"{reply.company}: status is {status} now, not {reply.old}")
+            changes = {"status": reply.new}
+            if reply.follow_up_date:
+                changes["follow_up_date"] = reply.follow_up_date
+            self.edit(reply.row, cells["company"], cells["role"], changes)
+        path = self.root / "outreach" / "replies" / reply.file
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        end = reply.line  # after the section's last non-blank line
+        for i in range(reply.line, len(lines)):
+            if lines[i].startswith("## "):
+                break
+            if lines[i].strip():
+                end = i + 1
+        state = ANSWERS[0] if confirm else ANSWERS[1]
+        eol = "\r\n" if lines[0].endswith("\r\n") else "\n"
+        if not lines[end - 1].endswith(("\n", "\r")):
+            lines[end - 1] += eol
+        lines.insert(end, f"- done: {state} {date.today().isoformat()}{eol}")
+        _write_atomic(path, "".join(lines).encode("utf-8"))
+        return next(r for r in self.replies().replies if r.id == reply_id)
 
     def edit(self, row: int, company: str, role: str, changes: dict[str, str]) -> Row:
         rows = self.tracker().rows
@@ -339,3 +428,69 @@ def parse_searches(text: str) -> list[Search]:
         if len(cells) == 3:
             out.append(Search(*cells))
     return out
+
+
+def _is_replies(folder: str, name: str) -> bool:
+    """`replies/<date>.md` is a check-replies file, not a mail."""
+    return folder == "replies" and _DAY.fullmatch(name.removesuffix(".md")) is not None
+
+
+def _day(value: str) -> bool:
+    try:
+        return bool(_DAY.fullmatch(value)) and date.fromisoformat(value) is not None
+    except ValueError:
+        return False
+
+
+def parse_replies(file: str, text: str) -> tuple[list[Reply], RepliesError | None]:
+    """A check-replies file: `## <company>` sections of `- key: value` lines (the format is in
+    CHECK_REPLIES). Lines above the first `## ` are free. The first error breaks the whole file:
+    a half-read file could confirm the wrong row."""
+    sections: list[tuple[int, str, dict[str, tuple[str, int]]]] = []
+    for n, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if line.startswith("## "):
+            sections.append((n, line[3:].strip(), {}))
+        elif not sections or not line:
+            continue
+        elif not (m := _ITEM.fullmatch(line)):
+            return [], RepliesError(file, n, "not a `- key: value` line")
+        elif m[1] not in (*REPLY_KEYS, "follow_up_date", "done"):
+            return [], RepliesError(file, n, f"unknown key `{m[1]}`")
+        elif m[1] in sections[-1][2]:
+            return [], RepliesError(file, n, f"`{m[1]}` twice")
+        else:
+            sections[-1][2][m[1]] = (m[2].strip(), n)
+    out = []
+    for i, (n, company, fields) in enumerate(sections, 1):
+        if missing := [k for k in REPLY_KEYS if not fields.get(k, ("",))[0]]:
+            return [], RepliesError(file, n, f"{company}: no `- {missing[0]}:`")
+        value = {k: v for k, (v, _) in fields.items()}
+        at = {k: line for k, (_, line) in fields.items()}
+        if not value["row"].isdigit():
+            return [], RepliesError(file, at["row"], "row: a tracker row number")
+        for key in ("date", "follow_up_date"):
+            if value.get(key) and not _day(value[key]):
+                return [], RepliesError(file, at[key], f"{key}: a date, YYYY-MM-DD")
+        if not (suggest := _SUGGEST.fullmatch(value["suggest"])):
+            return [], RepliesError(file, at["suggest"], "suggest: `status <old> → <new>`")
+        state = value.get("done", "open").split(" ")[0]
+        if state not in ("open", *ANSWERS):
+            return [], RepliesError(file, at["done"], f"done: {' or '.join(ANSWERS)}")
+        out.append(
+            Reply(
+                f"{file.removesuffix('.md')}-{i}",
+                file,
+                n,
+                company,
+                int(value["row"]),
+                value["from"],
+                value["date"],
+                value["says"],
+                suggest[1],
+                suggest[2],
+                value.get("follow_up_date", ""),
+                state,
+            )
+        )
+    return out, None
