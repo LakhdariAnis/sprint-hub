@@ -4,8 +4,9 @@ import { windowId } from './presence'
 import { demo } from './demo'
 import { loadProjects, type FileError } from './projects'
 import { loadPushes } from './push'
+import { loadNow, now } from './now.svelte'
 import { loadStep, loadSteps, type OpenQuestion, type Step } from './steps'
-import { bulks, etas, explainingOf, key, lists, mark, pushes, put, setExplaining, steps } from './store.svelte'
+import { bulks, etas, explainingOf, internship, key, lists, mark, pushes, put, setExplaining, steps } from './store.svelte'
 import { applyTheme, loadTheme } from './theme'
 import { loadEta, loadWeek, type Week } from './week'
 
@@ -127,6 +128,8 @@ function connect() {
     // Gone from the lists first, then from the store: a screen still holding the key would read nothing.
     Promise.all([load(), relist()]).then(() => delete steps[key(project, step)])
   })
+  // hubd says what Now shows may have changed: read it again (only once the screen has been on).
+  events.addEventListener('now', () => now.view && loadNow().catch(() => {}))
   events.addEventListener('chat', (e) => onChat(JSON.parse(e.data)))
   // A click on a chat popup: the window Anis used last shows that chat (the app script only focuses a window).
   events.addEventListener('goto', (e) => {
@@ -134,6 +137,7 @@ function connect() {
     if (g.window === windowId) location.hash = g.hash
   })
   events.addEventListener('chats', () => loadSaved().catch(() => {}))
+  events.addEventListener('internship', () => internship.version++)
   // A graph build started, ended or failed: the project's row carries the status its page shows.
   for (const type of ['graph_building', 'graph_built', 'graph_failed'])
     events.addEventListener(type, (e) => {
@@ -179,6 +183,7 @@ function connect() {
     loadTheme()
     loadBulks()
     loadPush()
+    if (now.view) loadNow().catch(() => {})
     loadSaved().catch(() => {})
     for (const id of Object.keys(chats)) loadChat(id).catch(() => {})
     const since = mark()

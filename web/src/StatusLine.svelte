@@ -3,32 +3,33 @@
   import { hub } from './hub.svelte'
   import { nav } from './nav.svelte'
   import { router } from './route.svelte'
-  import { key, steps, workspaceOf } from './store.svelte'
+  import { now } from './now.svelte'
+  import { internship, key, steps, typeOf, workspaceOf } from './store.svelte'
 
   // The screen on show, not the URL: the frame swaps with the screen.
   const r = $derived(nav.route ?? router.route)
   // Only keys that do something now: start and approve depend on the step's state.
   const cur = $derived(
     r.name === 'step' ? steps[key(r.project, r.id)]
-    : r.name === 'review' && r.project && r.id ? steps[key(r.project, r.id)]
     : undefined,
   )
   const canStart = $derived(!!cur && (cur.state === 'todo' || cur.state === 'changes') && cur.by !== 'me')
-  // Review without a step in the URL shows the newest waiting one.
-  const canReview = $derived(cur ? cur.state === 'done' : r.name === 'review' && hub.review > 0)
+  // The Step page's bar (908): checked when a with-me lane waits for this step, approve in a `review: step` project.
+  const checkable = $derived(r.name === 'step' && cur?.state === 'done' && !cur.checked && !!now.view?.lanes.some((l) => l.project === r.project && l.mode === 'with-me' && l.state === 'waits' && l.current?.step === r.id))
+  const approvable = $derived(r.name === 'step' && cur?.state === 'done' && !cur.sprint_branch)
   const when = (on: boolean, h: [string, string][]) => (on ? h : [])
   const hints = $derived<Record<string, [string, string][]>>({
     chat: [['c i', 'compose'], ['n', 'new chat']],
-    today: [['p o m w q d', 'pane'], ['j k', 'move'], ['↵', 'open']],
+    now: [['a b c', 'lane'], ['o', 'open'], ['s', 'start next'], ['p', 'pause'], ['j k', 'Needs you'], ['↵', 'do it'], ['\\', 'panel'], ['t', 'Tomorrow']],
+    tomorrow: [['← →', 'project'], ['↑ ↓', 'goal'], ['e', 'to end'], ['␣', 'on / off'], ['m', 'with me / alone'], ['t d n', 'day, shifts'], ['↵', 'save']],
     projects: [['↑ ↓', 'move'], ['→ ↵', 'open project']],
-    project: [['j k', 'move'], ['h l', 'column'], ['↵', 'open step'], ['c', 'chat about this'], ...when(!!workspaceOf(r.name === 'project' ? r.project : ''), [['w', 'workspace']]), ['A', 'account'], ['Esc', 'back']],
-    step: [...when(canStart, [['s', cur?.state === 'changes' ? 'continue chat' : 'start']]), ...when(cur?.state === 'changes' && cur.by !== 'me', [['n', 'new chat']]), ...when(!!cur?.runs.length && cur.by !== 'me' && (cur.state === 'done' || (cur.state === 'doing' && !!cur.run_gone)), [['o', 'reopen chat']]), ...when(cur?.state === 'doing' && cur.by !== 'me', [['f', 'finish']]), ...when(cur?.by === 'me', [['x', 'tick']]), ['c', 'chat about this'], ...when(!!workspaceOf(r.name === 'step' ? r.project : ''), [['w', 'workspace']]), ['Esc', 'back']],
+    project: typeOf(r.name === 'project' ? r.project : '') === 'internship' ? (internship.tab === 'mails' ? internship.folder === 'replies' ? [['j k', 'card'], ['h l', 'folder'], ['y', 'confirm'], ['n', 'skip'], ['↵', 'tracker row'], ['1 2 3 4', 'tab'], ['0', 'Now'], ['Esc', 'back']] : [['j k', 'mail'], ['h l', 'folder'], ['y', 'checked'], ['c', 'copy send command'], ['s', 'mark sent'], ['1 2 3 4', 'tab'], ['0', 'Now'], ['Esc', 'back']] : internship.tab === 'apps' ? [['j k', 'move'], ['o', 'open form'], ['↵', 'notes'], ['s', 'status'], ['f', 'follow-up'], ['h', 'all'], ['1 2 3 4', 'tab'], ['Esc', 'back']] : internship.tab === 'runs' ? [['j k', 'move'], ['↵', 'full text'], ['r', 'start a run'], ['1 2 3 4', 'tab'], ['Esc', 'back']] : [['j k', 'move'], ['← →', 'chance'], ['s', 'status'], ['f', 'follow-up'], ['o', 'open link'], ['↵', 'filter cell'], ['h', 'all'], ['Esc', 'back']]) : [['j k', 'move'], ['h l', 'column'], ['↵', 'open step'], ['c', 'chat about this'], ...when(!!workspaceOf(r.name === 'project' ? r.project : ''), [['w', 'workspace']]), ['A', 'account'], ['Esc', 'back']],
+    step: [...when(canStart, [['s', cur?.state === 'changes' ? 'continue chat' : 'start']]), ...when(cur?.state === 'changes' && cur.by !== 'me', [['n', 'new chat']]), ...when(!!cur?.runs.length && cur.by !== 'me' && (cur.state === 'done' || (cur.state === 'doing' && !!cur.run_gone)), [['o', 'reopen chat']]), ...when(cur?.state === 'doing' && cur.by !== 'me', [['f', 'finish']]), ...when(cur?.by === 'me', [['x', 'tick']]), ...when(checkable, [['y', 'checked']]), ...when(approvable, [['a', 'approve']]), ...when(checkable || approvable, [['c', 'request changes']]), ...when(!(checkable || approvable), [['c', 'chat about this']]), ...when(!!workspaceOf(r.name === 'step' ? r.project : ''), [['w', 'workspace']]), ['Esc', 'back']],
     questions: [['j k', 'move'], ['↵', 'open step']],
     settings: [['j k', 'move'], ['↵', 'edit / copy']],
-    review: [['j k', 'move'], ...when(canReview, [['a', 'approve'], ['A', 'approve all'], ['c', 'request changes'], ['Esc', 'cancel']])],
   })
   // Last = first to drop when the line is full: tab keys go before b and ?.
-  const common: [string, string][] = [['b', 'sidebar'], ['?', 'help'], ['1 … 5', 'tab']]
+  const common: [string, string][] = [['b', 'sidebar'], ['?', 'help'], ['1 … 6', 'tab']]
   // Sidebar open and the content narrower than ~800 px: say what gives room.
   let width = $state(1920)
   const tight = $derived(width < 1036 && !keys.rail)
@@ -39,7 +40,6 @@
   // shortcut: focus names the route, not the selected row; screens set their own focus from step 213c on.
   const focus = $derived(
     r.name === 'step' ? `${r.project} › ${r.id}`
-    : r.name === 'review' && r.id ? `Review › ${r.id}`
     : r.name === 'project' ? r.project
     : r.name[0].toUpperCase() + r.name.slice(1),
   )

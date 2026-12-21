@@ -60,4 +60,5 @@ def transition(step: Step, event: Event, actor: Actor) -> Step:
         raise InvalidTransition(
             f"step {step.step}: '{actor}' cannot '{event}' from '{step.state}' (only {allowed})"
         )
-    return step.model_copy(update={"state": new_state})
+    checked = step.checked if new_state == State.approved else None  # done again: check again
+    return step.model_copy(update={"state": new_state, "checked": checked})

@@ -13,14 +13,26 @@ from uuid import uuid4
 
 from watchfiles import awatch
 
-from hubd import bulk, close, focus, importer, init, night, review, session, weeks
+from hubd import bulk, close, days, focus, importer, init, night, review, session, weeks
 from hubd.close import Closed
 from hubd.context import Context, build, graph_block
 from hubd.explainer import FILE as EXPLAINER_FILE
 from hubd.explainer import refresh_weakspots, weakspots
 from hubd.graph import Built, FakeGraph, GraphSource
 from hubd.importer import git
-from hubd.model import Deadline, Project, Review, Run, State, Step, TaskState, one_line
+from hubd.internship import CHECK_REPLIES, FolderInternship, InternshipSource
+from hubd.model import (
+    DayPlan,
+    DayProject,
+    Deadline,
+    Project,
+    Review,
+    Run,
+    State,
+    Step,
+    TaskState,
+    one_line,
+)
 from hubd.notify import Click, Notifier
 from hubd.runners.base import AgentRunner, RunEnded
 from hubd.states import Actor, Event, InvalidTransition, transition
@@ -34,6 +46,7 @@ from hubd.vault import (
     _write_atomic,
     clear_verdict,
     live_file,
+    load_day,
     load_deadlines,
     load_vault,
     parse_questions,
@@ -41,6 +54,7 @@ from hubd.vault import (
     planned_hours,
     save_account,
     save_archived,
+    save_day,
     save_graph,
     save_sprint,
     save_step,
@@ -58,6 +72,16 @@ from hubd.weeks import Sprint, parse_sprints
 log = logging.getLogger(__name__)
 
 COMMANDS = Path(".claude/commands")
+END = ("at goal", "stopped", "needs you")  # a day lane in one of these starts nothing more
+LOOK_MINUTES = 30  # a look at a lane's step counts as work on it this long, or until the next
+NOW_EVENTS = (
+    "step",
+    "tasks",
+    "day",
+    "bulk",
+    "removed",
+    "internship",
+)  # events that may change `/now`
 WAIT_GAP = 30.0  # seconds between two "waits for you" popups of one session and kind
 
 
@@ -110,6 +134,7 @@ class Hub:
         projects: Path | None = None,
         graph: GraphSource | None = None,
         state: Path | None = None,
+        internship: InternshipSource | None = None,
     ):
         """`state`: the file the bulk queues are kept in (None: memory only)."""
         self.vault = vault = vault.resolve()  # watchfiles reports absolute paths
@@ -120,15 +145,24 @@ class Hub:
         self.notifier = notifier
         self.clock = time.monotonic  # tests move it
         self.waited: dict[tuple[str, str], float] = {}  # (session, kind) -> last popup
+        self.asking: set[str] = set()  # sessions whose permission prompt is open (903)
         self.rc_warned = False  # the "no --remote-control" popup is sent once
+        # Now's needs (906): when each was first seen, so the list is oldest first.
+        # shortcut: memory only, a restart dates them all anew; keep them in day.json if it matters
+        self.since: dict[tuple[str, ...], str] = {}
+        self.now_version = 0  # the `now` event's number, one more per change
         self.lock = asyncio.Lock()
         self.verdicts: list[StepEntry] = []  # new verdicts a full reload found, acted on by reload
         self.graph = graph or FakeGraph()  # `hubd serve` passes GraphifyGraph
+        self.internship = internship  # None: the `type: internship` project's `path:` (1002)
         self.graphs: dict[str, dict] = {}  # project -> its graph's status, for its page
         self.builds: dict[str, asyncio.Task[None]] = {}  # the one build running per project
         self.again: set[str] = set()  # projects asked for while their build ran
         self.bulk_path = state
         self.bulks = bulk.load(state)  # project -> its bulk queue (803), kept across restarts
+        self.now = datetime.now  # tests move it: the day's shifts (902)
+        self.day_path = state.with_name("day.json") if state else None
+        self.day_run = bulk.load(self.day_path)  # the day started: its date and lanes (902)
         for project, settings in self.index.projects.items():
             if settings.graph and (g := self.graph.load(project)):
                 self.graphs[project] = {"state": "built", "nodes": len(g.nodes), "at": g.built_at}
@@ -249,6 +283,15 @@ class Hub:
         if event.get("type") in ("step", "tasks") and event.get("sprint_branch"):
             # A step of a `review: sprint` sprint merged or changed: its review (807) refreshes.
             self.emit({"type": "sprint", "project": event["project"], "sprint": event["sprint"]})
+        if event.get("type") in NOW_EVENTS:
+            self._now_changed()
+
+    def _now_changed(self) -> None:
+        """Now may have changed: a new version; the page refetches `/now` (906)."""
+        self.now_version += 1
+        with suppress(NotFound):  # a lane's step file just removed: dated on the next change
+            self.now_view()  # dates the needs that just appeared
+        self.emit({"type": "now", "version": self.now_version})
 
     @contextmanager
     def subscribe(self) -> Iterator[asyncio.Queue[dict]]:
@@ -262,6 +305,13 @@ class Hub:
     def repo(self, project: str) -> Path | None:
         settings = self.index.projects.get(project)
         return self.vault / settings.repo if settings and settings.repo else None
+
+    def chat_dir(self, project: str) -> Path | None:
+        """Where a chat about the project runs: its repo, or the Internship project's folder."""
+        settings = self.index.projects.get(project)
+        if settings and settings.type == "internship" and settings.path:
+            return self.vault / settings.path.expanduser()
+        return self.repo(project)
 
     def repo_missing(self, project: str) -> bool:
         repo = self.repo(project)
@@ -369,6 +419,8 @@ class Hub:
                     self.verdicts.append(new)
             elif len(parts) == 3 and parts[0] == "projects" and parts[2] == "project.md":
                 self._reload_all()
+            elif len(parts) == 2 and parts[0] == "days":
+                self._reload_day(path)
             elif parts == ("deadlines.md",):
                 deadlines, errors = load_deadlines(path)
                 kept = [e for e in self.index.errors if e.path != path]
@@ -455,6 +507,20 @@ class Hub:
         if created:
             self._reload_all()
 
+    def _reload_day(self, path: Path) -> None:
+        """A day file written outside hubd (Obsidian, Syncthing): `day` when its plan changed."""
+        try:
+            old = self.index.days.pop(date.fromisoformat(path.stem), None)
+        except ValueError:  # not a date: load_day lists it as a broken file
+            old = None
+        was = [e for e in self.index.errors if e.path == path]
+        self.index.errors = [e for e in self.index.errors if e.path != path]
+        plan = _guard(self.index, path, load_day) if path.is_file() else None
+        if plan:
+            self.index.days[plan.date] = plan
+        if plan != old or was != [e for e in self.index.errors if e.path == path]:
+            self.emit({"type": "day", "date": path.stem})
+
     def _readme_project(self, path: Path) -> str | None:
         """The project whose repo has `path` as its `sprint/README.md`."""
         return next(
@@ -491,6 +557,531 @@ class Hub:
         names = {k: p.name for k, p in self.index.projects.items()}
         return weeks.week_view(tables, self.index.steps, names, today or date.today())
 
+    def day(self, day: date) -> dict:
+        """The plan of `day` (none saved: the default day, no lane) with its lanes' steps.
+
+        A broken day file: the default day, and `error` says what is wrong with the file.
+        """
+        out = days.view(self.index, self.index.days.get(day) or DayPlan(date=day))
+        if day == self.now().date():  # today: each lane, A, B, C…, with its state (903)
+            started = self.day_run.get("date") == day.isoformat()
+            for i, lane in enumerate(out["projects"]):
+                state = self.lane_state(lane["project"]) if started else {"state": "idle"}
+                lane |= {"lane": chr(ord("A") + i)} | state
+        path = self.vault / "days" / f"{day}.md"
+        if error := next((e for e in self.index.errors if e.path == path), None):
+            out["error"] = error.message
+        return out
+
+    async def save_day(self, plan: DayPlan) -> dict:
+        """Check each lane's goal (409 with the reason), write `days/<date>.md`, emit `day`."""
+        async with self.lock:
+            days.check(self.index, plan, date.today())
+            path = await asyncio.to_thread(save_day, self.vault, plan)
+            self.index.days[plan.date] = plan
+            self.index.errors = [e for e in self.index.errors if e.path != path]
+            self.emit({"type": "day", "date": plan.date.isoformat()})
+        return self.day(plan.date)
+
+    def day_strip(self, day: date) -> list[dict]:
+        return days.strip(self.index, self.index.days.get(day) or DayPlan(date=day))
+
+    async def set_own_time(self, day: date, project: str, hours: float) -> list[dict]:
+        """One project's own time of `day`, written at once (905); the rest of the file stays."""
+        async with self.lock:
+            if project not in self.index.projects:
+                raise NotFound(f"no project {project}")
+            old = self.index.days.get(day) or DayPlan(date=day)
+            plan = DayPlan.model_validate(  # the model refuses a time that is not a pill
+                old.model_dump() | {"own_time": {**old.own_time, project: hours}}
+            )
+            path = await asyncio.to_thread(save_day, self.vault, plan)
+            self.index.days[day] = plan
+            self.index.errors = [e for e in self.index.errors if e.path != path]
+            self.emit({"type": "day", "date": day.isoformat()})
+        return self.day_strip(day)
+
+    def day_candidates(self, day: date) -> list[dict]:
+        return days.candidates(self.index, day)
+
+    async def start_day(self, day: date) -> dict:
+        """Start today's lanes: an alone lane's bulk queue holds its steps up to the goal, a
+        with-me lane's first step starts as a normal run. A lane already going is left alone."""
+        async with self.lock:
+            if day != self.now().date():
+                raise InvalidTransition(f"{day} is not today: only today's plan starts")
+            plan = self.index.days.get(day)
+            if plan is None or not plan.projects:
+                raise InvalidTransition(f"{day} has no lane: plan it on Tomorrow first")
+            if not plan.shifts:
+                raise InvalidTransition(f"{day} is a day off")
+            if self.day_run.get("date") != day.isoformat():
+                self.day_run = {"date": day.isoformat(), "lanes": {}}
+            lanes, started = self.day_run["lanes"], []
+            for lane in plan.projects:
+                p = lane.project
+                if p in lanes and self.lane_state(p)["state"] != "stopped":
+                    continue  # going, waiting, at its goal or waiting for Anis
+                paused = p in lanes and lanes[p]["stopped"] == "paused"
+                if (q := self.bulks.get(p)) and (q.get("running") or q.get("queue")) and not paused:
+                    continue  # a bulk run of the project goes on
+                lanes[p] = {"mode": lane.mode, "goal": lane.goal, "next": None, "stopped": None}
+                if lane.mode == "with-me":
+                    lanes[p] |= self._lane_at(lane)
+                    started.append(p)
+                    continue
+                steps = [
+                    e for e in days.lane_steps(self.index, lane) if e.step.state != State.doing
+                ]
+                if self.index.projects[p].review != "sprint":
+                    lanes[p]["stopped"] = "alone needs review: sprint"
+                    continue
+                else:
+                    # A rerun resumes its chat without the bulk rules: it waits for Anis.
+                    if fix := next((e for e in steps if e.step.state == State.changes), None):
+                        steps = steps[: steps.index(fix)]
+                    queued, ended = _bulk_list(steps)
+                    if fix and ended is None:
+                        ended = {"step": fix.step.step, "reason": "changes: rerun it with Anis"}
+                    if queued:
+                        await asyncio.to_thread(bulk.prepare, self._run_repo(p))
+                    old = self.bulks.get(p) or {}
+                    running = old.get("running") if paused else None
+                    self.bulks[p] = {
+                        "sprint": days.current_sprint(self.index, p),
+                        "queue": queued,
+                        "done": 0,
+                        "day": day.isoformat(),
+                        "needs": ended,
+                    } | ({"running": running, "started": old["started"]} if running else {})
+                started.append(p)
+            out: dict = {"started": started}
+            now = self.now()
+            if not days.in_shift(plan, now):
+                at = days.next_shift(plan, now)
+                out["next_shift"] = at.isoformat(timespec="minutes") if at else None
+                out["wait"] = f"the next shift opens at {at:%H:%M}" if at else "no shift left today"
+            if started:
+                n = len(started)
+                wait = f"; {out['wait']}" if "wait" in out else ""
+                self.notifier.notify("Day started", f"Day started: {n} lane{'s' * (n > 1)}{wait}")
+                self.day_run.pop("done", None)
+            for p in started:  # after "Day started": a lane done at once may end the day
+                if p in self.bulks and self.bulks[p].get("day") == day.isoformat():
+                    self._bulk_changed(p)
+            self._day_changed()
+        for p in started:
+            await self._lane_go(p)
+        return self.day_status() | out
+
+    async def stop_day(self, day: date) -> dict:
+        """Empty every lane's queue; the steps running go on. Lanes at their goal or waiting for
+        Anis stay so; the others are stopped."""
+        async with self.lock:
+            if self.day_run.get("date") != day.isoformat():
+                raise InvalidTransition(f"{day} was not started")
+            stop = {p for p in self.day_run["lanes"] if self.lane_state(p)["state"] not in END}
+            for p, lane in self.day_run["lanes"].items():
+                lane["next"] = None
+                if p in stop:
+                    lane["stopped"] = "the day was stopped"
+                if (q := self.bulks.get(p)) and q.get("day") == day.isoformat():
+                    q["queue"] = []
+                    q.pop("retry_at", None)
+                    self._bulk_changed(p)
+            self._day_changed()
+        return self.day_status()
+
+    async def pause_lane(self, day: date, project: str) -> dict:
+        """Pause one lane (Now's `p`): its queue empties, the step running goes on, the lane is
+        `stopped`. Start the day starts it again."""
+        async with self.lock:
+            lane = self.day_run.get("lanes", {}).get(project)
+            if self.day_run.get("date") != day.isoformat() or lane is None:
+                raise InvalidTransition(f"{project} is not a lane of {day}")
+            if self.lane_state(project)["state"] in END:
+                raise InvalidTransition(f"{project} has nothing left to pause")
+            lane["next"] = None
+            lane["stopped"] = "paused"
+            if (q := self.bulks.get(project)) and q.get("day") == day.isoformat():
+                q["queue"] = []
+                q.pop("retry_at", None)
+                self._bulk_changed(project)
+            self._day_changed()
+        return self.day_status()
+
+    def _shift_open(self, day: str | None) -> bool:
+        """Now in a shift of `day`; always for a bulk run that is not a day's lane."""
+        plan = self.index.days.get(date.fromisoformat(day)) if day else None
+        return plan is None or days.in_shift(plan, self.now())
+
+    async def _lane_go(self, project: str) -> None:
+        """Start the lane's next step: from the bulk queue, or the with-me one due."""
+        lane = self.day_run["lanes"][project]
+        if lane["stopped"] or not self._shift_open(self.day_run["date"]):
+            return  # it waits for the next shift
+        if lane["mode"] == "alone":
+            q = self.bulks[project]
+            if q["queue"] and not q.get("running") and not q.get("retry_at"):
+                await self._bulk_next(project)
+            return
+        if not (step_id := lane["next"]):
+            return
+        lane["next"] = None
+        if self.entry(project, step_id).step.state not in (State.todo, State.changes):
+            self._day_changed()  # done outside hubd (`D`) while it waited: it waits for checked
+            return
+        try:
+            await self.start(project, step_id)
+        except (InvalidTransition, NotFound) as exc:
+            lane["stopped"] = getattr(exc, "reason", str(exc))
+        self._day_changed()
+
+    def _lane_at(self, lane: DayProject) -> dict:
+        """A with-me lane's step now (`at`) and the one to start (`next`): the first open step up
+        to the goal. A running one goes on; a `by: me` one is Anis's to do, nothing starts."""
+        steps = days.lane_steps(self.index, lane)
+        if not steps:
+            return {"at": None, "next": None}
+        step = steps[0].step
+        go = step.state in (State.todo, State.changes) and step.by != "me"
+        return {"at": step.step, "next": step.step if go else None}
+
+    async def checked(self, project: str, step_id: str) -> Step:
+        """Anis looked at a done step, it is OK: the flag, not approve. In a with-me lane of
+        today it was the lane's step: the next one starts (inside a shift, else it waits)."""
+        async with self.lock:
+            entry = self.entry(project, step_id)
+            if entry.step.state != State.done:
+                raise InvalidTransition(
+                    f"step {step_id} is {entry.step.state}: only a done step is checked"
+                )
+            new = entry.step.model_copy(update={"checked": self.now().replace(microsecond=0)})
+            await asyncio.to_thread(save_step, entry.path, new)
+            entry.step = new
+            self.emit({"type": "step", **self.step_json(entry)})
+            self.look(project)
+            lane = self.day_run.get("lanes", {}).get(project)
+            today = self.day_run.get("date") == self.now().date().isoformat()
+            go = (
+                today
+                and lane is not None
+                and lane["mode"] == "with-me"
+                and not lane["stopped"]
+                and lane.get("at") == step_id
+            )
+            if go:
+                goal = DayProject(project=project, mode="with-me", goal=lane["goal"])
+                lane |= self._lane_at(goal)
+                self._day_changed()
+        if go:
+            await self._lane_go(project)
+        return new
+
+    def look(self, project: str) -> None:
+        """Anis looked at or acted on a step of a lane of the started day: a mark on Now's strip."""
+        if project in self.day_run.get("lanes", {}):
+            at = self.now().isoformat(timespec="seconds")
+            self.day_run.setdefault("looks", []).append([at, project])
+            self._day_changed()
+
+    def _strip(self, letters: dict[str, str], now: datetime) -> list[dict]:
+        """Who Anis worked on: each look lasts until the next one, `LOOK_MINUTES` at most, or
+        now; side by side looks at one lane are one span."""
+        looks = [(datetime.fromisoformat(t), p) for t, p in self.day_run.get("looks", [])]
+        looks = [(t, p) for t, p in sorted(looks) if p in letters]
+        spans: list[dict] = []
+        for i, (t, p) in enumerate(looks):
+            end = min(t + timedelta(minutes=LOOK_MINUTES), now)
+            if i + 1 < len(looks):
+                end = min(end, looks[i + 1][0])
+            last = spans[-1] if spans else None
+            if last and last["project"] == p and last["to"] == t:
+                last["to"] = end
+            else:
+                spans.append({"lane": letters[p], "project": p, "from": t, "to": end})
+        return [s | {"from": f"{s['from']:%H:%M}", "to": f"{s['to']:%H:%M}"} for s in spans]
+
+    def lane_state(self, project: str) -> dict:
+        """`idle`, `outside shift` (its next step waits for a shift), `running`, `asks` (its step
+        has a question or a permission open), `waits` (done, not checked), `needs you`, `stopped`
+        (with the reason) or `at goal`."""
+        out = self._lane_state(project)
+        if out["state"] == "waiting":
+            shut = not self._shift_open(self.day_run.get("date"))
+            out["state"] = "outside shift" if shut else "idle"
+        elif out["state"] == "running" and self._asks(project, out["step"]):
+            out["state"] = "asks"
+        return out
+
+    def _asks(self, project: str, step_id: str) -> bool:
+        entry = self.entry(project, step_id)
+        runs = entry.step.runs
+        return any(not q.answered for q in entry.questions) or (
+            bool(runs) and runs[-1].session in self.asking
+        )
+
+    def _lane_state(self, project: str) -> dict:
+        lane = self.day_run.get("lanes", {}).get(project)
+        if lane is None:
+            return {"state": "idle"}  # not started
+        if lane["stopped"]:
+            return {"state": "stopped", "reason": lane["stopped"]}
+        if lane["mode"] == "alone":
+            q = self.bulks.get(project, {})
+            if stopped := q.get("stopped"):
+                return {"state": "stopped", **stopped}
+            if q.get("running"):
+                return {"state": "running", "step": q["running"], "queue": q["queue"]}
+            if q.get("queue"):
+                return {"state": "waiting", "step": q["queue"][0], "queue": q["queue"]}
+            if needs := q.get("needs"):
+                return {"state": "needs you", **needs}
+            return {"state": "at goal"}
+        if lane["next"]:
+            return {"state": "waiting", "step": lane["next"]}
+        at = lane.get("at")  # None: at its goal, or a lane started before 903
+        step = next(
+            (e.step for e in self.index.steps if (e.project, e.step.step) == (project, at)), None
+        )
+        if step is None or step.state == State.approved or step.checked:
+            goal = DayProject(project=project, mode="with-me", goal=lane["goal"])
+            if not (steps := days.lane_steps(self.index, goal)):
+                return {"state": "at goal"}
+            step = steps[0].step
+        if step.state == State.doing:
+            return {"state": "running", "step": step.step}
+        if step.state == State.done:
+            return {"state": "waits", "step": step.step}  # for Anis's "checked"
+        if step.by == "me":
+            return {"state": "needs you", "step": step.step, "reason": "by: me, Anis ticks it"}
+        if step.state == State.changes:
+            return {"state": "idle", "step": step.step, "reason": "changes requested: s reruns it"}
+        return {"state": "idle", "step": step.step}
+
+    def day_status(self) -> dict:
+        """The started day: each lane of its plan, A, B, C…, with its state."""
+        day = self.day_run.get("date")
+        plan = self.index.days.get(date.fromisoformat(day)) if day else None
+        lanes = [
+            {"lane": chr(ord("A") + i), "project": p.project, "mode": p.mode, "goal": p.goal}
+            | self.lane_state(p.project)
+            for i, p in enumerate(plan.projects if plan else [])
+        ]
+        return {"date": day, "lanes": lanes}
+
+    def now_view(self) -> dict:
+        """All the Now screen shows (906): the day and its shift, its steps, and each lane."""
+        now = self.now()
+        day = now.date()
+        if (run := self.day_run.get("date")) and run != day.isoformat():
+            # a night shift past midnight is still the day it started on
+            plan = self.index.days.get(date.fromisoformat(run))
+            day = plan.date if plan and days.in_shift(plan, now) else day
+        plan = self.index.days.get(day) or DayPlan(date=day)
+        plan_lanes = [p for p in plan.projects if p.project in self.index.projects]
+        # started: a lane of this plan was; a plan made new after the start starts again
+        started = self.day_run.get("date") == day.isoformat() and any(
+            p.project in self.day_run["lanes"] for p in plan_lanes
+        )
+        lanes = [
+            self._now_lane(chr(ord("A") + i), p, started, now) for i, p in enumerate(plan_lanes)
+        ]
+        shift, at = days.shift_at(plan, now), days.next_shift(plan, now)
+        squares = []
+        for lane, p in zip(lanes, plan_lanes, strict=True):
+            current = (lane["current"] or {}).get("step")  # done, not checked: maybe no run
+            today = [
+                e
+                for e in days.project_steps(self.index, p.project)
+                if days.done_on(e.step, day, (State.done, State.approved))
+                or (e.step.checked and e.step.checked.date() == day)  # a `by: me` one has no run
+                or (e.step.step == current and e.step.state == State.done)
+            ]
+            squares += [
+                {"lane": lane["lane"], "project": p.project, "step": e.step.step}
+                | {"state": e.step.state, "checked": e.step.checked is not None}
+                for e in today + days.lane_steps(self.index, p)
+            ]
+        return {
+            "version": self.now_version,
+            "day": {
+                "date": day.isoformat(),
+                "started": started,
+                "shift": shift[0] if shift else None,
+                "ends": f"{shift[1]:%H:%M}" if shift else None,
+                "left": int((shift[1] - now).total_seconds() // 60) if shift else None,
+                "next_shift": f"{at:%H:%M}" if at else None,
+                "shifts": [[f"{a:%H:%M}", f"{b:%H:%M}"] for a, b, _ in days.shifts(plan)],
+            },
+            # Start the day does something: lanes not started yet (one added to the plan after
+            # the start too), or stopped ones
+            "start": bool(lanes)
+            and bool(plan.shifts)
+            and (
+                not started
+                or any(x["state"] == "stopped" for x in lanes)
+                or any(p.project not in self.day_run["lanes"] for p in plan_lanes)
+            ),
+            "steps": {
+                "done": sum(s["state"] in (State.done, State.approved) for s in squares),
+                "planned": len(squares),
+                "items": squares,
+            },
+            "strip": self._strip({x["project"]: x["lane"] for x in lanes}, now) if started else [],
+            "lanes": lanes,
+            "needs": self._needs(lanes, mail := self._mail()),
+            "mail": mail,
+        }
+
+    def _mail(self) -> dict | None:
+        """The @ lane (1010): what waits in the Internship project, None when nothing does.
+        It has no shift time and starts nothing; `folder` is where Enter opens Mails."""
+        found = [p for p, s in self.index.projects.items() if s.type == "internship"]
+        folder = self.chat_dir(found[0]) if found else None
+        source = self.internship or (FolderInternship(folder) if folder else None)
+        if not source:
+            return None
+        try:
+            mails, replies = source.mails(), source.replies().replies
+        except OSError:
+            return None
+        check = [m for m in mails if m.folder == "to-check"]
+        send = [m for m in mails if m.folder == "to-send"]
+        reply = [r for r in replies if r.state == "open"]
+        if not (check or send or reply):
+            return None
+        parts = [(len(check), "to check"), (len(send), "to send"), (len(reply), "reply")]
+        if len(reply) > 1:
+            parts[2] = (len(reply), "replies")
+        return {
+            "project": found[0],
+            "check": len(check),
+            "send": len(send),
+            "reply": len(reply),
+            "why": ", ".join(f"{n} {w}" for n, w in parts if n),
+            "folder": "to-check" if check else "to-send" if send else "replies",
+            "command": send[0].command if send else None,
+            "file": send[0].file if send else None,
+        }
+
+    def _needs(self, lanes: list[dict], mail: dict | None = None) -> list[dict]:
+        """What waits for Anis, oldest first: a with-me step done (check it), an open question
+        or permission prompt of a running step, a lane that needs him or stopped, the @ mails."""
+        letters = {x["project"]: x["lane"] for x in lanes}
+        found: list[tuple[tuple[str, ...], dict]] = []
+
+        def need(kind: str, project: str, step: str | None, why: str, action: str) -> None:
+            title = self.entry(project, step).step.title if step else None
+            item = {"kind": kind, "lane": letters.get(project), "project": project}
+            item |= {"step": step, "title": title, "why": why, "action": action}
+            found.append(((kind, project, step or "", why), item))
+
+        for x in lanes:
+            p, step = x["project"], x.get("step")
+            if x["state"] == "waits":
+                need("check", p, step, "done: look at it, then check it", "check")
+            elif x["state"] == "needs you":
+                need("needs you", p, step, x.get("reason") or "waits for you", "open")
+            elif x["state"] == "stopped":
+                need("stopped", p, step, x.get("reason") or "stopped", "start")
+        for e in self.index.steps:
+            if e.step.state != State.doing:
+                continue
+            for q in e.questions:
+                if not q.answered:
+                    need("question", e.project, e.step.step, q.text, "answer")
+            if e.step.runs and e.step.runs[-1].session in self.asking:
+                need("permission", e.project, e.step.step, "Claude asks for a permission", "open")
+        if mail:  # one item while mails wait: its text changes, its age does not
+            item = {"kind": "mail", "lane": "@", "project": mail["project"], "step": None}
+            item |= {"title": "Mails", "why": mail["why"], "action": "open", "mail": mail}
+            found.append((("mail", mail["project"], "", ""), item))
+        at = self.now().isoformat(timespec="seconds")
+        self.since = {key: self.since.get(key, at) for key, _ in found}  # a need gone is forgotten
+        out = [item | {"since": self.since[key]} for key, item in found]
+        return sorted(out, key=lambda item: item["since"])
+
+    def _now_lane(self, letter: str, lane: DayProject, started: bool, now: datetime) -> dict:
+        """A lane on Now: its state, its step now with the ring's minutes, and how the next ones
+        start: `after <id>`, `after you check`, `auto` or `needs you`."""
+        p = lane.project
+        state = self.lane_state(p) if started else {"state": "idle"}
+        steps = days.lane_steps(self.index, lane)
+        doing = [e for e in steps if e.step.state == State.doing]  # one may run by hand
+        at = state.get("step") or next((e.step.step for e in doing + steps), None)
+        if state["state"] == "at goal":
+            at = None
+        current = None
+        if at:
+            entry = self.entry(p, at)
+            step, runs = entry.step, entry.step.runs
+            running = step.state == State.doing and runs
+            current = {
+                "step": at,
+                "title": step.title,
+                "state": step.state,
+                "tasks": [sum(t.state == TaskState.done for t in entry.tasks), len(entry.tasks)],
+                # running: minutes since the run started (runs keep the wall clock, not `now`);
+                # else the last run's minutes
+                "minutes": int((datetime.now() - runs[-1].started).total_seconds() // 60)
+                if running
+                else (runs[-1].minutes if runs else None),
+                "median": round(days.step_minutes(self.index, p)),
+            }
+        nxt, prev, stop = [], at, None
+        for e in steps:
+            if e.step.step == at:
+                continue
+            waits = e.step.by == "me" or (
+                lane.mode == "alone"
+                and (e.step.state == State.changes or bulk.bulk_no(spec_text(e)))
+            )
+            if e.step.state == State.doing:
+                how = "running"  # started by hand, outside the lane
+            elif waits:
+                how = "needs you"
+            elif stop:
+                how = f"after {stop}"
+            elif lane.mode == "alone":
+                how = "auto"
+            elif prev == at and current and current["state"] == State.done:
+                how = "after you check"
+            else:
+                how = f"after {prev}"
+            nxt.append({"step": e.step.step, "title": e.step.title, "how": how})
+            stop = stop or (e.step.step if waits else None)
+            prev = e.step.step
+        settings = self.index.projects[p]
+        return {
+            "lane": letter,
+            "project": p,
+            "name": settings.name,
+            "mode": lane.mode,
+            "goal": lane.goal,
+            "workspace": settings.workspace,
+            **state,
+            "current": current,
+            "next": nxt,
+        }
+
+    def _day_changed(self) -> None:
+        self._day_check()
+        bulk.save(self.day_path, self.day_run)
+        if day := self.day_run.get("date"):
+            self.emit({"type": "day", "date": day})
+
+    def _day_check(self) -> None:
+        """Every lane at its goal, stopped or waiting for Anis: tell Anis, once a day."""
+        lanes = self.day_status()["lanes"]
+        if self.day_run.get("done") or not lanes or any(x["state"] not in END for x in lanes):
+            return
+        self.day_run["done"] = True
+        bulk.save(self.day_path, self.day_run)
+        n = {s: sum(x["state"] == s for x in lanes) for s in END}
+        said = ", ".join(f"{v} {s}" for s, v in n.items() if v)
+        self.notifier.notify("Day done", f"Day done: {said}")
+
     def eta(self, project: str, today: date | None = None) -> dict:
         if project not in self.index.projects:
             raise NotFound(f"no project {project}")
@@ -520,7 +1111,15 @@ class Hub:
         tables, _ = self.sprint_tables()
         steps = self.index.steps
         closed = await asyncio.to_thread(
-            close.plan, repo, project, number, own_hours, steps, tables, approving
+            close.plan,
+            repo,
+            project,
+            number,
+            own_hours,
+            steps,
+            tables,
+            approving,
+            self.index.days,
         )
         if not write:
             return closed
@@ -872,17 +1471,8 @@ class Hub:
                 sprint = min(e.step.sprint for e in todo if e.step.sprint)
             elif not any(e.step.sprint == sprint for e in todo):
                 raise InvalidTransition(f"{project}: sprint {sprint} has no todo step")
-            queued: list[str] = []
-            ended = None
             todo.sort(key=lambda e: bulk.id_order(e.step.step))
-            for e in (e for e in todo if e.step.sprint == sprint):
-                if len(queued) == count:
-                    break
-                why = "by: me, Anis ticks it" if e.step.by == "me" else bulk.bulk_no(spec_text(e))
-                if why:
-                    ended = {"step": e.step.step, "reason": why}
-                    break
-                queued.append(e.step.step)
+            queued, ended = _bulk_list([e for e in todo if e.step.sprint == sprint][:count])
             if queued:
                 await asyncio.to_thread(bulk.prepare, repo)
                 self.bulks[project] = {"sprint": sprint, "queue": list(queued), "done": 0}
@@ -908,6 +1498,8 @@ class Hub:
         if not q["queue"]:
             q["running"] = None
             self._bulk_changed(project)
+            if q.get("day"):
+                return  # a lane at its goal: the day tells Anis once every lane is done
             skipped = q.get("skipped")
             left = f", skipped {', '.join(skipped)} (cut off twice)" if skipped else ""
             self.notifier.notify(
@@ -915,8 +1507,12 @@ class Hub:
                 f"Bulk done: {q['done']} steps of {project}, review sprint {q['sprint']}{left}",
             )
             return
+        if not self._shift_open(q.get("day")):
+            q["running"] = None  # the lane waits: `check_bulk` starts it when a shift opens
+            self._bulk_changed(project)
+            return
         step_id = q["queue"].pop(0)
-        q["running"], q["started"] = step_id, datetime.now().isoformat(timespec="seconds")
+        q["running"], q["started"] = step_id, self.now().isoformat(timespec="seconds")
         self._bulk_changed(project)
         try:
             await self.start(project, step_id, in_bulk=True)
@@ -925,9 +1521,11 @@ class Hub:
 
     async def check_bulk(self, now: datetime | None = None) -> None:
         """A bulk run going for over `CAP_HOURS` ends and stops its queue; its window stays."""
-        now = now or datetime.now()
+        now = now or self.now()
         cap = timedelta(hours=bulk.CAP_HOURS)
         for project, q in list(self.bulks.items()):
+            if project not in self.index.projects:
+                continue  # removed while its queue ran: nothing of it can start or end
             if (at := q.get("retry_at")) and now >= datetime.fromisoformat(at):
                 del q["retry_at"]
                 await self._bulk_next(project)
@@ -939,6 +1537,9 @@ class Hub:
                     if (entry := self.entry(project, step_id)).step.state == State.doing:
                         await self._end_run(entry)
             self._bulk_stop(project, step_id, f"over {bulk.CAP_HOURS} h")
+        for project in list(self.day_run.get("lanes", {})):
+            if project in self.index.projects:
+                await self._lane_go(project)  # a lane that waited for its shift
 
     async def bulk_loop(self, stop: asyncio.Event) -> None:
         """Check the bulk cap every minute, until `stop`."""
@@ -976,6 +1577,8 @@ class Hub:
     def _bulk_changed(self, project: str) -> None:
         bulk.save(self.bulk_path, self.bulks)
         self.emit({"type": "bulk", "project": project, **self.bulk_status(project)})
+        if self.bulks[project].get("day"):
+            self._day_check()
 
     def _unmerged(self, entry: StepEntry, repo: Path, sprint: str) -> StepEntry | None:
         """A `done` step of the same sprint with commits `sprint` lacks (a conflict, say)."""
@@ -1008,7 +1611,7 @@ class Hub:
         return None
 
     def _run_repo(self, project: str) -> Path:
-        repo = self.repo(project)
+        repo = self.chat_dir(project)
         if repo is None:
             raise InvalidTransition(f"project {project}: no repo to run in")
         if not repo.is_dir():
@@ -1077,7 +1680,35 @@ class Hub:
                 entry.step, entry.run_gone = old, gone
                 raise
             self.emit({"type": "step", **self.step_json(entry)})
+            self.look(project)
             return new
+
+    async def replies_step(self, day: date) -> Step:
+        """`day`'s check-replies step of the Internship project (1008), made once from the
+        template: a step in its current sprint, so a day plan takes it like any other."""
+        async with self.lock:
+            found = [p for p, s in self.index.projects.items() if s.type == "internship"]
+            if not found or not (folder := self.chat_dir(found[0])):
+                raise NotFound("no internship project with a `path:`")
+            project, title = found[0], f"Check replies {day.isoformat()}"
+            mine = days.project_steps(self.index, project)
+            if same := next((e.step for e in mine if e.step.title == title), None):
+                return same
+            numbered = [bulk.id_order(e.step.step)[0] for e in mine if e.step.step[:1].isdigit()]
+            step_id = str(max(numbered, default=0) + 1)
+            sprint = days.current_sprint(self.index, project) or 1
+            command = folder / COMMANDS / f"sprint-{step_id}.md"
+            command.parent.mkdir(parents=True, exist_ok=True)
+            command.write_text(CHECK_REPLIES)
+            path = self.vault / "projects" / project / "steps" / f"{step_id}.md"
+            path.parent.mkdir(exist_ok=True)
+            _write_atomic(
+                path,
+                f"---\nstep: '{step_id}'\ntitle: {title}\nstate: todo\nsprint: {sprint}\n---\n\n"
+                "## Runs\n\n## Review\nverdict:\ncomment:\n".encode(),
+            )
+            self._reload_step(project, path)
+            return self.entry(project, step_id).step
 
     async def reset(self, project: str, step_id: str) -> Step:
         """`R`: a stuck step back to `todo`. Run lines, branch and commits stay; `s` starts anew."""
@@ -1145,6 +1776,7 @@ class Hub:
             entry.step, entry.tasks = new, step_tasks(entry.path)
             entry.seen[tasks[n].text] = datetime.now()
             self.emit({"type": "step", **self.step_json(entry)})
+            self.look(project)
             return entry
 
     def _run_entry(self, session_id: str, step_id: str) -> StepEntry:
@@ -1162,6 +1794,11 @@ class Hub:
         At most one per session and kind every `WAIT_GAP` s. True = a popup was sent.
         """
         entry = self._run_entry(session_id, step_id)
+        if entry.step.state == State.doing and self._ask(session_id, kind == "permission"):
+            if entry.project in self.day_run.get("lanes", {}):
+                self.emit({"type": "day", "date": self.day_run["date"]})
+            else:
+                self._now_changed()  # a step run by hand: its prompt is in Now's needs
         if not notify or entry.step.state != State.doing:
             return False  # off in Settings, or a late hook after the run ended
         where = f"{entry.project} {step_id}"
@@ -1178,6 +1815,16 @@ class Hub:
             body,
             lambda: focus.open_run(session_id, project, step_id, workspace),
         )
+
+    def _ask(self, session_id: str, on: bool) -> bool:
+        """A permission prompt opened (on) or Claude went on (any other hook): True if changed.
+
+        shortcut: no hook says a prompt was answered; the next turn end clears it. A PostToolUse
+        hook would clear it sooner, add one if `asks` lingers.
+        """
+        was = session_id in self.asking
+        (self.asking.add if on else self.asking.discard)(session_id)
+        return was != on
 
     def popup(self, key: tuple[str, str], title: str, body: str, on_click: Click) -> bool:
         """A "waits for you" popup, at most one per `key` (session or chat, kind) per `WAIT_GAP`."""
@@ -1288,6 +1935,8 @@ class Hub:
 
     async def _end_run(self, entry: StepEntry, ended_now: bool = True) -> Step:
         new = transition(entry.step, Event.run_ended, Actor.daemon)
+        if entry.step.runs:
+            self.asking.discard(entry.step.runs[-1].session)
         if ended_now and new.runs and new.runs[-1].minutes is None:
             last = new.runs[-1]
             minutes = max((datetime.now() - last.started) // timedelta(minutes=1), 0)
@@ -1298,6 +1947,8 @@ class Hub:
         entry.step = new
         self.emit({"type": "step", **self.step_json(entry)})
         self.rebuild(entry.project)
+        if entry.project in self.day_run.get("lanes", {}):
+            self._day_check()  # a with-me lane's goal is done
         return new
 
     async def _into_sprint(self, entry: StepEntry, sprint: str) -> tuple[list[str], str | None]:
@@ -1438,6 +2089,7 @@ class Hub:
             save_step(entry.path, new)
             entry.step = new
             self.emit({"type": "step", **self.step_json(entry)})
+            self.look(project)
             return new
 
     async def _sprint_into_step(self, entry: StepEntry, sprint: str) -> None:
@@ -1485,7 +2137,7 @@ class Hub:
 
     async def context(self, project: str, sprint: int | None, step_id: str | None) -> Context:
         """What a chat about the project (and its sprint or step) is told; the repo must exist."""
-        repo = self.repo(project)
+        repo = self.chat_dir(project)
         if project not in self.index.projects or repo is None:
             raise NotFound(f"no project {project} with a repo")
         spec = diff = None
@@ -1507,6 +2159,18 @@ class Hub:
             return None
         project_md = self.vault / "projects" / project / "project.md"
         return graph_block(path, graph, settings.graph_docs, project_md)
+
+
+def _bulk_list(entries: list[StepEntry]) -> tuple[list[str], dict | None]:
+    """The steps a bulk queue takes, in order, and the `Bulk: no` (or `by: me`) step that ended
+    the list before it, with its reason: later steps may need it."""
+    queued: list[str] = []
+    for e in entries:
+        why = "by: me, Anis ticks it" if e.step.by == "me" else bulk.bulk_no(spec_text(e))
+        if why:
+            return queued, {"step": e.step.step, "reason": why}
+        queued.append(e.step.step)
+    return queued, None
 
 
 def _hours(step: Step) -> float:

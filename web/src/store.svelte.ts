@@ -49,3 +49,6 @@ export const bulks = $state<Record<string, Bulk>>({})
 
 // Projects with commits not pushed yet (GET /push, 812); the Push panel and the Today line read it, the `push` event refreshes it.
 export const pushes = $state({ rows: [] as PushRow[], loaded: false })
+
+// Counts the `internship` events (a mail moved, a tracker row changed): the Internship tabs read their files again.
+export const internship = $state({ version: 0, tab: 'mails' as 'mails' | 'apps' | 'leads' | 'runs', row: null as number | null, folder: 'to-check', go: '' }) // `tab`: the one on show, for the status line

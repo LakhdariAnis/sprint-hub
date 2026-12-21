@@ -4,7 +4,7 @@ import os
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import asdict
-from datetime import date
+from datetime import date, datetime
 from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Literal
@@ -23,7 +23,8 @@ from hubd.explainer import Explainers
 from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
 from hubd.importer import git
 from hubd.init import PROJECTS
-from hubd.model import Project, one_line
+from hubd.internship import FakeInternship, FolderInternship, InternshipSource, Mail
+from hubd.model import DayPlan, Project, one_line
 from hubd.notify import Click, NotifySend
 from hubd.runners.base import Unavailable
 from hubd.runners.chat import ChatEvent, ChatRunner, ClaudeChat
@@ -67,6 +68,15 @@ class Approve(BaseModel):
 
 class Close(Approve):
     """Anis's own hours of the sprint, not tied to a step."""
+
+
+class OwnTime(BaseModel):
+    project: str
+    hours: float
+
+
+class Clock(BaseModel):
+    at: datetime | None = None  # None: the wall clock again
 
 
 class RunEnded(BaseModel):
@@ -119,6 +129,19 @@ class Bulk(BaseModel):
 
 class PermissionAnswer(BaseModel):
     answer: Literal["allow", "deny", "chat"]  # chat: Allow for this chat
+
+
+class TrackerEdit(BaseModel):
+    """Only the fields sent change. `company` + `role` key the row: the file may have changed."""
+
+    company: str
+    role: str
+    status: str | None = None  # one already in the file
+    chance: str | None = None
+    follow_up_date: Annotated[str, StringConstraints(pattern=r"^(\d{4}-\d{2}-\d{2})?$")] | None = (
+        None  # "" clears it
+    )
+    notes: Annotated[str, BeforeValidator(one_line)] | None = None
 
 
 class Message(BaseModel):
@@ -339,6 +362,97 @@ def create_app(
     def graph_find(project: str, q: str = "") -> dict:
         return {"nodes": [node_json(n) for n in find(project_graph(project), q)]}
 
+    def internship() -> InternshipSource:
+        """The `type: internship` project's folder; 404 when there is none (1002)."""
+        found = [(k, p) for k, p in hub.index.projects.items() if p.type == "internship"]
+        if not found:
+            raise NotFound("no internship project: set `type: internship` in its project.md")
+        if hub.internship:  # the demo's FakeInternship
+            return hub.internship
+        name, p = found[0]
+        if p.path is None:
+            raise NotFound(f"{name} has no `path:` in its project.md")
+        return FolderInternship(hub.vault / p.path.expanduser())
+
+    @app.get("/internship/mails")
+    async def internship_mails() -> list[dict]:
+        """Every mail without its body (the one-mail route has it)."""
+        mails = await asyncio.to_thread(internship().mails)
+        return [{k: v for k, v in asdict(m).items() if k != "body"} for m in mails]
+
+    @app.get("/internship/mails/{folder}/{file:path}")
+    async def internship_mail(folder: str, file: str) -> dict:
+        """`file` is `name.md` or `followups/name.md`."""
+        if (mail := await asyncio.to_thread(internship().mail, folder, file)) is None:
+            raise NotFound(f"no mail {folder}/{file}")
+        return asdict(mail)
+
+    @app.get("/internship/tracker")
+    async def internship_tracker() -> dict:
+        return asdict(await asyncio.to_thread(internship().tracker))
+
+    writes = asyncio.Lock()  # one internship write at a time: each reads, then rewrites a file
+
+    @app.patch("/internship/tracker/{row}")
+    async def internship_edit(row: int, body: TrackerEdit) -> dict:
+        changes = body.model_dump(exclude_none=True, exclude={"company", "role"})
+        async with writes:
+            edited = await asyncio.to_thread(
+                internship().edit, row, body.company, body.role, changes
+            )
+        hub.emit({"type": "internship"})  # the screens refetch
+        return asdict(edited)
+
+    async def move(how: Callable[[str], Mail | None], file: str) -> dict:
+        async with writes:
+            mail = await asyncio.to_thread(how, file)
+        if mail is None:
+            raise NotFound(f"no mail {file}")
+        hub.emit({"type": "internship"})
+        return asdict(mail)
+
+    @app.post("/internship/mails/{file:path}/checked")
+    async def internship_checked(file: str) -> dict:
+        """`file` is `name.md` or `followups/name.md`, in `to-check/`."""
+        return await move(internship().check, file)
+
+    @app.post("/internship/mails/{file:path}/sent")
+    async def internship_sent(file: str) -> dict:
+        """Anis ran the send command; hubd never sends mail and never runs it."""
+        return await move(internship().sent, file)
+
+    @app.get("/internship/searches")
+    async def internship_searches() -> list[dict]:
+        return [asdict(s) for s in await asyncio.to_thread(internship().searches)]
+
+    @app.get("/internship/replies")
+    async def internship_replies() -> dict:
+        """The check-replies suggestions (1008), and a line and error per broken file."""
+        return asdict(await asyncio.to_thread(internship().replies))
+
+    @app.post("/internship/replies/step")
+    async def internship_replies_step(day: date | None = None) -> dict:
+        """`day`'s (default today's) check-replies step, made from the template once a day (1008).
+        Tomorrow asks for the day it plans (1010), so its card lists the step."""
+        return (await hub.replies_step(day or date.today())).model_dump(mode="json")
+
+    async def answer(reply_id: str, confirm: bool) -> dict:
+        async with writes:
+            reply = await asyncio.to_thread(internship().answer, reply_id, confirm)
+        if reply is None:
+            raise NotFound(f"no reply {reply_id}")
+        hub.emit({"type": "internship"})
+        return asdict(reply)
+
+    @app.post("/internship/replies/{reply_id}/confirm")
+    async def internship_confirm(reply_id: str) -> dict:
+        """The suggested status (and follow-up date) goes into the tracker row."""
+        return await answer(reply_id, True)
+
+    @app.post("/internship/replies/{reply_id}/skip")
+    async def internship_skip(reply_id: str) -> dict:
+        return await answer(reply_id, False)
+
     @app.get("/projects/{project}/steps")
     def project_steps(project: str) -> list[dict]:
         if project not in hub.index.projects:
@@ -364,9 +478,52 @@ def create_app(
     def today() -> dict[str, list[dict]]:
         return {k: [hub.step_json(e) for e in v] for k, v in hub.today().items()}
 
+    @app.get("/now")
+    def now() -> dict:
+        return hub.now_view()
+
     @app.get("/week")
     def week() -> dict:
         return hub.week()
+
+    @app.get("/days/{day}")
+    def get_day(day: date) -> dict:
+        return hub.day(day)
+
+    @app.put("/days/{day}", response_model=None)
+    async def put_day(day: date, body: dict) -> JSONResponse | dict:
+        try:
+            plan = DayPlan.model_validate(body | {"date": day})
+        except ValidationError as exc:  # nothing written
+            return JSONResponse({"detail": reason(exc)}, status_code=422)
+        return await hub.save_day(plan)
+
+    @app.post("/days/{day}/start")
+    async def start_day(day: date) -> dict:
+        return await hub.start_day(day)
+
+    @app.post("/days/{day}/stop")
+    async def stop_day(day: date) -> dict:
+        return await hub.stop_day(day)
+
+    @app.post("/days/{day}/lanes/{project}/pause")
+    async def pause_lane(day: date, project: str) -> dict:
+        return await hub.pause_lane(day, project)
+
+    @app.get("/days/{day}/strip")
+    def day_strip(day: date) -> list[dict]:
+        return hub.day_strip(day)
+
+    @app.put("/days/{day}/own-time", response_model=None)
+    async def put_own_time(day: date, body: OwnTime) -> JSONResponse | list[dict]:
+        try:
+            return await hub.set_own_time(day, body.project, body.hours)
+        except ValidationError as exc:
+            return JSONResponse({"detail": reason(exc)}, status_code=422)
+
+    @app.get("/days/{day}/candidates")
+    def day_candidates(day: date) -> list[dict]:
+        return hub.day_candidates(day)
 
     @app.get("/projects/{project}/eta")
     def project_eta(project: str) -> dict:
@@ -509,6 +666,16 @@ def create_app(
     async def start(project: str, step_id: str, fresh: bool = False) -> dict:
         return (await hub.start(project, step_id, fresh)).model_dump(mode="json")
 
+    @app.post("/steps/{project}/{step_id}/looked")
+    async def looked(project: str, step_id: str) -> dict:  # the Step page opened (Now's strip)
+        hub.entry(project, step_id)
+        hub.look(project)
+        return {"ok": True}
+
+    @app.post("/steps/{project}/{step_id}/checked")
+    async def checked(project: str, step_id: str) -> dict:
+        return (await hub.checked(project, step_id)).model_dump(mode="json")
+
     @app.post("/steps/{project}/{step_id}/finish")
     async def finish(project: str, step_id: str) -> dict:
         return (await hub.finish(project, step_id)).model_dump(mode="json")
@@ -546,6 +713,37 @@ def create_app(
         def demo_notifications() -> list[dict[str, str]]:
             return hub.notifier.sent  # type: ignore[attr-defined]  # RecordingNotifier
 
+        @app.post("/demo/clock")
+        async def demo_clock(body: Clock) -> dict:
+            """Move hubd's clock (e2e of the day flow, 911a): it goes on from `at`. A lane that
+            waited for its shift starts at once, not on the next minute's check."""
+            off = body.at - datetime.now() if body.at else None
+            hub.now = (lambda: datetime.now() + off) if off else datetime.now
+            await hub.check_bulk()
+            hub._now_changed()
+            return {"now": hub.now().isoformat(timespec="seconds")}
+
+        def demo_internship() -> FakeInternship:
+            assert isinstance(hub.internship, FakeInternship)
+            return hub.internship
+
+        @app.post("/demo/internship/reset")
+        async def demo_internship_reset() -> dict:
+            """The demo's internship folder back to the fixture (e2e of the flow, 1011a)."""
+            async with writes:
+                await asyncio.to_thread(demo_internship().reset)
+            hub.emit({"type": "internship"})
+            return {"ok": True}
+
+        @app.post("/demo/internship/sent-log/{file:path}")
+        async def demo_sent_log(file: str) -> dict:
+            """Plays Anis running `send_mail.py --send`: its sent-log row, no move (1011a)."""
+            async with writes:
+                mail = await asyncio.to_thread(demo_internship().log_sent, file)
+            if mail is None:
+                raise NotFound(f"no {file} in to-send/")
+            return {"ok": True}
+
     @app.post("/presence")
     async def presence(body: Presence) -> dict:  # on the loop: no race on `windows`
         chats.present(body.window, body.focused, body.chat)
@@ -558,7 +756,7 @@ def create_app(
             cwd.mkdir(parents=True, exist_ok=True)
         elif body.project not in hub.index.projects:
             return JSONResponse({"detail": f"no project {body.project}"}, status_code=422)
-        elif (cwd := hub.repo(body.project)) is None or not cwd.is_dir():
+        elif (cwd := hub.chat_dir(body.project)) is None or not cwd.is_dir():
             return JSONResponse({"detail": f"project {body.project} has no repo"}, status_code=422)
         context = await hub.context(body.project, body.sprint, body.step) if body.project else None
         chat = await chats.open(

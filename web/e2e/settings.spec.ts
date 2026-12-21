@@ -18,9 +18,9 @@ async function moveTo(page: import('@playwright/test').Page, name: string) {
   throw new Error(`no row ${name}`)
 }
 
-test('5 opens Settings, the tab is lit, ? lists the key', async ({ page }) => {
+test('6 opens Settings, the tab is lit, ? lists the key', async ({ page }) => {
   await page.goto('/#/projects')
-  await page.keyboard.press('5')
+  await page.keyboard.press('6')
   await expect(page).toHaveURL(/#\/settings$/)
   await expect(page.locator('nav.sb a.tb.on')).toContainText('Settings')
   await expect(page.locator('.gr', { hasText: 'HEALTH' })).toBeVisible()
@@ -30,8 +30,8 @@ test('5 opens Settings, the tab is lit, ? lists the key', async ({ page }) => {
   await page.keyboard.press('?')
   await expect(page.getByRole('dialog', { name: 'Key help' })).toContainText('Settings')
   await page.keyboard.press('Escape')
-  await page.keyboard.press('1')
-  await page.keyboard.press('Control+5')
+  await page.keyboard.press('4')
+  await page.keyboard.press('Control+6')
   await expect(page).toHaveURL(/#\/settings$/)
 })
 

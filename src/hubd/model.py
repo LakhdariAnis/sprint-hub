@@ -6,7 +6,14 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
 
 class State(StrEnum):
@@ -34,6 +41,10 @@ class Project(BaseModel):
 
     name: str
     repo: Path | None = None
+    # A folder that is not a git repo (`type: internship`): hubd reads it, and its steps run in it
+    # (check replies, 1008) with no branch or merge.
+    # Not `repo`: a repo gets a watcher, worktrees, graphs and the night push.
+    path: Path | None = None
     base: str = "main"  # the branch approve merges into
     workspace: int | None = Field(None, ge=2, le=9)  # Hyprland workspace of its runs
     account: Literal["claude", "personal", "backup"] = (
@@ -48,7 +59,8 @@ class Project(BaseModel):
     # Docs and URLs Anis had added to the graph in a chat (they cost tokens): a rebuild keeps them.
     graph_docs: list[str] = []
     # What kind of project its explainer teaches (660); None: Claude guesses and says so.
-    type: Literal["ml", "app", "robotics", "report"] | None = None
+    # `internship`: the Internship tabs read `path` through an InternshipSource (1002).
+    type: Literal["ml", "app", "robotics", "report", "internship"] | None = None
     # `sprint`: every step of a sprint runs on a branch made from `sprint/<n>` (801).
     review: Literal["step", "sprint"] = "step"
     # The client's name: set = a work project, its sprint review gets a client report (811a).
@@ -125,6 +137,8 @@ class Step(BaseModel):
     ] = []
     # Why that merge did not happen: `merge conflict in <files>`, `nothing to merge`, ...
     sprint_note: str | None = None
+    # A `done` step Anis looked at (903): its with-me lane goes on. Not approve; any move clears it.
+    checked: datetime | None = None
 
 
 class Deadline(BaseModel):
@@ -135,3 +149,43 @@ class Deadline(BaseModel):
     done: bool = False
     tags: list[str] = []
     link: str | None = None  # `project/step`, from `[[project/step]]`
+
+
+# `10-19`, `22-01`: whole hours, a shift past midnight ends the next day.
+Shift = Annotated[str, StringConstraints(pattern=r"^([01]?\d|2[0-3])-([01]?\d|2[0-4])$")]
+OWN_TIME = (0, 0.5, 1, 2, 3)  # hours; 3 = "3+"
+
+
+class DayProject(BaseModel):
+    """One lane of a day: a project, how Anis works on it, and the last step wanted."""
+
+    model_config = ConfigDict(coerce_numbers_to_str=True)  # `goal: 903` is a step id
+
+    project: str
+    mode: Literal["with-me", "alone"]
+    goal: str
+
+
+class DayPlan(BaseModel):
+    """`days/<YYYY-MM-DD>.md` frontmatter; the body is Anis's."""
+
+    date: date
+    # A shift left out is off; `{}` = a day off. No `shifts:` at all: the default day.
+    shifts: dict[Literal["day", "night"], Shift] = {"day": "10-19", "night": "22-01"}
+    projects: list[DayProject] = []  # in lane order: A, B, C...
+    own_time: dict[str, float] = {}  # Anis's own hours per project, set the next evening
+
+    @field_validator("projects")
+    @classmethod
+    def _once(cls, projects: list[DayProject]) -> list[DayProject]:
+        names = [p.project for p in projects]
+        if dup := next((n for n in names if names.count(n) > 1), None):
+            raise ValueError(f"{dup} is in the day twice")
+        return projects
+
+    @field_validator("own_time")
+    @classmethod
+    def _steps(cls, own: dict[str, float]) -> dict[str, float]:
+        if bad := next((k for k, v in own.items() if v not in OWN_TIME), None):
+            raise ValueError(f"{bad}: own time is one of 0, 0.5, 1, 2, 3 (3+)")
+        return own

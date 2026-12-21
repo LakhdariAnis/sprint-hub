@@ -3,6 +3,9 @@ import { defineConfig } from '@playwright/test'
 // HUBD_PORT: run on another port while a hubd (or another run of this suite) holds 8765.
 const port = process.env.HUBD_PORT ?? '8765'
 const SPRINT_FLOW = /sprint-(branch|review-flow|changes|approve-flow|client-report|push|bulk)\.spec\.ts$/
+// step-check and motion swap today's plan, as now.spec does: apart from it and from each other, so they never race.
+// internship.spec (1011a) resets the demo's internship folder: after the other mail specs, one at a time.
+const DAY_PLAN = /(step-check|motion|internship)\.spec\.ts$/
 
 export default defineConfig({
   testDir: 'e2e',
@@ -14,9 +17,14 @@ export default defineConfig({
   // The sprint flow specs (814a) run many fake runs and git merges at once: last, so its timing checks
   // (no flash, no page scroll) never share hubd with them.
   projects: [
-    { name: 'main', testIgnore: ['graph.spec.ts', SPRINT_FLOW] },
-    { name: 'graph-toggle', testMatch: 'graph.spec.ts', dependencies: ['main'] },
+    // 4 workers, not one per core: with 8 the older specs that share the demo's state (questions, projects, sprints) race (1011a).
+    { name: 'main', workers: 4, testIgnore: ['graph.spec.ts', 'replies.spec.ts', SPRINT_FLOW, DAY_PLAN, 'day-flow.spec.ts'] },
+    // replies.spec (1009) confirms a suggestion: it changes tracker rows other specs read, so it also waits for them.
+    { name: 'graph-toggle', testMatch: /(graph|replies)\.spec\.ts$/, dependencies: ['main'] },
     { name: 'sprint-flow', testMatch: SPRINT_FLOW, dependencies: ['graph-toggle'] }, // graph.spec runs alone
+    { name: 'day-plan', testMatch: DAY_PLAN, dependencies: ['sprint-flow'], workers: 1 },
+    // day-flow.spec (911a) moves hubd's clock: alone, after every other spec; its repeats one at a time.
+    { name: 'day-flow', testMatch: 'day-flow.spec.ts', dependencies: ['day-plan'], workers: 1 },
   ],
   use: {
     baseURL: `http://127.0.0.1:${port}`,

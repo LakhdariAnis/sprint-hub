@@ -31,7 +31,7 @@ const first = (page: Page) => box(page).getByRole('option').first()
 for (const [w, h] of [[1920, 1080], [743, 730]]) {
   test(`${w}px: Ctrl+K opens, search, jump, / and the header box, Esc`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h })
-    await page.goto('/#/today')
+    await page.goto('/#/now')
     await expect(page.locator('main h1, main .hd').first()).toBeVisible()
     await page.keyboard.press('Control+k')
     await expect(box(page)).toBeVisible()
@@ -122,11 +122,11 @@ test('actions: Approve only for a done step, and it still asks to confirm', asyn
   await expect(first(page)).toContainText('Approve')
   await expect(first(page)).toContainText('pal/951')
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(/#\/review\/pal\/951$/)
+  await expect(page).toHaveURL(/#\/steps\/pal\/951$/)
   await expect(page.getByText(/ into main\?/)).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByText(/ into main\?/)).toHaveCount(0)
-  await expect(page.locator('.head .chip')).toHaveText(/done/)
+  await expect(page.locator('.hd .chip')).toHaveText(/done/)
 
   // Request changes lands in the comment box, on the screen already open.
   await page.keyboard.press('Control+k')
@@ -150,7 +150,7 @@ test('actions: Approve only for a done step, and it still asks to confirm', asyn
 
 test('743 px: rows fit, a long title ends with an ellipsis only in the list', async ({ page }) => {
   await page.setViewportSize({ width: 743, height: 730 })
-  await page.goto('/#/today')
+  await page.goto('/#/now')
   await page.keyboard.press('Control+k')
   await page.keyboard.type('very long')
   const row = first(page)
@@ -167,7 +167,7 @@ test('743 px: rows fit, a long title ends with an ellipsis only in the list', as
 test('500 steps: a key press is instant', async ({ page }) => {
   const rows = Array.from({ length: 500 }, (_, i) => ({ project: 'pal', step: String(2000 + i), title: `Generated step number ${i}`, state: ['todo', 'approved', 'doing'][i % 3], by: 'claude', model: null, branch: null, sprint: null, runs: [], tasks: [], questions: [] }))
   await page.route('**/projects/pal/steps', (route) => route.fulfill({ json: rows }))
-  await page.goto('/#/today')
+  await page.goto('/#/now')
   await page.keyboard.press('Control+k')
   await expect(box(page).getByRole('option').first()).toBeVisible()
   await expect.poll(() => page.evaluate(() => document.querySelectorAll('[role=option]').length)).toBeGreaterThan(0)

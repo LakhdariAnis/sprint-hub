@@ -69,23 +69,26 @@ export function useKeys(map: Handlers) {
 }
 
 const go: Handlers = {
-  t: () => (location.hash = '#/today'),
+  c: () => (location.hash = '#/chat'),
+  m: () => (location.hash = '#/tomorrow'),
+  n: () => (location.hash = '#/now'),
   s: () => (location.hash = '#/settings'),
   p: () => (location.hash = '#/projects'),
-  r: () => (location.hash = '#/review'),
   q: () => (location.hash = '#/questions'),
 }
-// Plain digits, `b` and `e`: 1–5 tabs, 6–9 the OPEN steps and chats, b the icon rail, e the broken-files list (a screen with its own `e`, the Project page's Explainer tab, takes it). Ctrl+1–5 (app window only, see below) = the tabs too.
+// Plain digits, `b` and `e`: 1–6 tabs, 7–9 the OPEN steps and chats, b the icon rail, e the broken-files list (a screen with its own `e`, the Project page's Explainer tab, takes it). Ctrl+1–6 (app window only, see below) = the tabs too.
 const openRow = (n: number) => {
   const row = rows()[n]
   if (row) location.hash = hashOf(row)
 }
-const plain: Handlers = { '/': openPalette, P: openPush, '1': go.p, '2': go.t, '3': go.r, '4': go.q, '5': go.s, b: toggleRail, e: () => (current.e ? current.e() : (keys.errors = true)) }
-for (const n of [6, 7, 8, 9]) plain[n] = () => openRow(n - 6)
+const plain: Handlers = { '/': openPalette, P: openPush, '1': go.c, '2': go.n, '3': go.m, '4': go.p, '5': go.q, '6': go.s, b: () => (current.b ? current.b() : toggleRail()), e: () => (current.e ? current.e() : (keys.errors = true)) }
+for (const n of [7, 8, 9]) plain[n] = () => openRow(n - 7)
 // A normal Chrome tab keeps Ctrl+1…9 for its own tabs; the `--app` window (bin/sprint-hub-app) has none, so the page gets them.
-const ctrl: Handlers = { '1': go.p, '2': go.t, '3': go.r, '4': go.q, '5': go.s }
+const ctrl: Handlers = { '1': go.c, '2': go.n, '3': go.m, '4': go.p, '5': go.q, '6': go.s }
 const alias: Record<string, string> = { ArrowDown: 'j', ArrowUp: 'k', ArrowRight: 'Enter', ArrowLeft: 'Escape' }
 let timer: ReturnType<typeof setTimeout>
+// A screen that sets a number (Tomorrow's strip, 905) takes 0–9 and `.` before the tabs; the screen calls this when the number is not its own.
+export const plainKey = (key: string) => plain[key]?.()
 
 // A clicked sidebar tab keeps focus, so the next Enter would click it again instead of opening the selected row.
 addEventListener('hashchange', () => {
@@ -134,7 +137,7 @@ addEventListener('keydown', (e) => {
   } else if (k === '?') {
     keys.help = true
   } else {
-    run = plain[k] ?? (location.hash !== keys.shown ? () => held.push(e.key) : current[e.key] ?? screenKey(k))
+    run = (/^[0-9.]$/.test(k) && current[k]) || plain[k] || (location.hash !== keys.shown ? () => held.push(e.key) : current[e.key] ?? screenKey(k))
   }
   if (keys.pending && k !== 'g') keys.pending = false
   if (run) run()

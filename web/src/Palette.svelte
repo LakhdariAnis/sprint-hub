@@ -4,7 +4,7 @@
   import { loadProject, nav } from './nav.svelte'
   import { items, search, type Item } from './palette'
   import { loadProjects } from './projects'
-  import { key, lists, steps } from './store.svelte'
+  import { key, lists, steps, typeOf } from './store.svelte'
 
   // Rows drawn: the match is done on everything, so a short query on 500 steps stays one cheap paint.
   const MAX = 50
@@ -16,11 +16,11 @@
   // The step on show, for the actions.
   const current = $derived.by(() => {
     const r = nav.route
-    return r && (r.name === 'step' || (r.name === 'review' && r.id)) ? steps[key(r.project!, r.id!)] : undefined
+    return r && r.name === 'step' ? steps[key(r.project!, r.id!)] : undefined
   })
   // Not in `items()`: it is pure, and this one opens a panel.
   const push: Item = { kind: 'action', label: 'Push', sub: 'P', go: '', run: openPush, hay: [['Push', 0]], at: 'Push' }
-  const all = $derived([push, ...items(Object.values(steps), lists.projects ?? [], current, nav.route?.name === 'project' ? nav.route.project : undefined)])
+  const all = $derived([push, ...items(Object.values(steps), lists.projects ?? [], current, nav.route?.name === 'project' ? nav.route.project : undefined, nav.route?.name === 'project' ? typeOf(nav.route.project) : undefined)])
   const found = $derived(search(all, q))
   const rows = $derived(found.slice(0, MAX))
 

@@ -1,5 +1,7 @@
 import { tick } from 'svelte'
 import { release } from './keys.svelte'
+import { loadDay } from './day.svelte'
+import { loadNow } from './now.svelte'
 import { loadProjects } from './projects'
 import { loadSettings, sx } from './settings.svelte'
 import { router, type Route } from './route.svelte'
@@ -26,7 +28,9 @@ const cached = (have: unknown, load: () => Promise<unknown>) => (have ? (load().
 const projects = () => cached(lists.projects, () => loadProjects().then((d) => (lists.projects = d)))
 
 function data(r: Route): Promise<unknown> {
-  if (r.name === 'projects' || r.name === 'archived' || r.name === 'today' || r.name === 'graph') return projects()
+  if (r.name === 'projects' || r.name === 'archived' || r.name === 'graph') return projects()
+  if (r.name === 'tomorrow') return loadDay(r.date)
+  if (r.name === 'now') return loadNow()
   // The workspace chip of a project and of its steps comes from the project rows.
   if (r.name === 'project' || r.name === 'sprintreview') return Promise.all([cached(lists.steps[r.project], () => loadProject(r.project)), projects()])
   if (r.name === 'step') {
@@ -34,12 +38,6 @@ function data(r: Route): Promise<unknown> {
     return Promise.all([cached(s && 'spec' in s, () => loadStep(r.project, r.id).then((d) => put(r.project, d))), projects()])
   }
   if (r.name === 'settings') return cached(sx.settings && sx.doctor, () => Promise.all([loadSettings(), projects()]))
-  // The review queue spans every project. j/k there only change the URL's selection.
-  if (r.name === 'review') {
-    if (nav.route?.name === 'review') return Promise.resolve()
-    const all = () => fetch('/projects').then((x) => x.json()).then((ps: { id: string }[]) => Promise.all(ps.map((p) => loadProject(p.id))))
-    return cached(lists.projects && lists.projects.every((p) => lists.steps[p.id]), all)
-  }
   return Promise.resolve()
 }
 

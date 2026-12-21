@@ -19,14 +19,13 @@ export type Item = {
 
 const enc = encodeURIComponent
 export const stepHash = (p: string, i: string) => `#/steps/${enc(p)}/${enc(i)}`
-const reviewHash = (p: string, i: string) => `#/review/${enc(p)}/${enc(i)}`
 
 const SCREENS: [string, string, string][] = [
   ['New chat', '#/chat', 'n'],
-  ['Today', '#/today', 'g t'],
+  ['Now', '#/now', 'g n'],
+  ['Tomorrow', '#/tomorrow', 'g m'],
   ['Projects', '#/projects', 'g p'],
   ['Archived projects', '#/archived', 'a on Projects'],
-  ['Review', '#/review', 'g r'],
   ['Questions', '#/questions', 'g q'],
   ['Settings', '#/settings', 'g s'],
 ]
@@ -40,8 +39,9 @@ export function actions(s: Step | undefined): Item[] {
   const claude = s.by !== 'me'
   if (claude && (s.state === 'todo' || s.state === 'changes')) out.push(act('Start', stepHash(s.project, s.step), 's'))
   if (s.state === 'done') {
-    out.push(act('Approve', reviewHash(s.project, s.step), 'a'))
-    out.push(act('Request changes', reviewHash(s.project, s.step), 'c'))
+    out.push(act('Checked: start the next', stepHash(s.project, s.step), 'y'))
+    out.push(act('Approve', stepHash(s.project, s.step), 'a'))
+    out.push(act('Request changes', stepHash(s.project, s.step), 'c'))
   }
   if (!claude && s.tasks.length) out.push(act('Tick task', stepHash(s.project, s.step), 'x'))
   if (claude && s.state === 'doing') out.push(act('Finish run', stepHash(s.project, s.step), 'f'))
@@ -49,15 +49,22 @@ export function actions(s: Step | undefined): Item[] {
 }
 
 // On a Project screen: the sprint under its cursor (`CloseSprint` is a screen key no keyboard can type).
-export const projectActions = (project: string): Item[] => [
+export const projectActions = (project: string, type?: string | null): Item[] => type === 'internship' ? mailActions(project) : [
   { kind: 'action', label: 'Close sprint', sub: project, go: `#/projects/${enc(project)}`, key: 'CloseSprint', hay: [['Close sprint', 0]], at: project },
   { kind: 'action', label: 'Review sprint', sub: project, go: `#/projects/${enc(project)}`, key: 'ReviewSprint', hay: [['Review sprint', 0]], at: project },
   { kind: 'action', label: 'Bulk run', sub: project, go: `#/projects/${enc(project)}`, key: 'B', hay: [['Bulk run', 0]], at: project },
 ]
 
-export function items(steps: Step[], projects: { id: string; name: string }[], current?: Step, project?: string): Item[] {
-  const out: Item[] = [...actions(current), ...(project ? projectActions(project) : [])]
+// On the Internship project: the tabs (1006) and the keys that do the same on every tab, then the Mails tab's keys (1005), typed there by the same code as the keys.
+const mailActions = (project: string): Item[] =>
+  [['Internship: Mails tab', '1'], ['Internship: Applications tab', '2'], ['Internship: Leads tab', '3'], ['Internship: Search runs tab', '4'], ['Search runs: start a run', 'r'], ['Application or lead: open its link', 'o'], ['Application or lead: follow-up date', 'f'], ['Mail: checked, move to To send', 'y'], ['Mail: copy the send command', 'c'], ['Mail: mark sent', 's'], ['Reply: confirm the suggested status', 'y'], ['Reply: skip the suggestion', 'n']].map(([label, key]) => ({ kind: 'action', label, sub: project, go: `#/projects/${enc(project)}`, key, hay: [[label, 0], ['internship', 0]], at: project }))
+
+export function items(steps: Step[], projects: { id: string; name: string }[], current?: Step, project?: string, type?: string | null): Item[] {
+  const out: Item[] = [...actions(current), ...(project ? projectActions(project, type) : [])]
   for (const [label, go, sub] of SCREENS) out.push({ kind: 'screen', label, sub, go, hay: [[label, 0]], at: label })
+  out.push({ kind: 'action', label: 'Your time today', sub: 'Tab on Tomorrow', go: '#/tomorrow', key: 'Tab', hay: [['Your time today', 0], ['own time', 0]], at: 'Your time today' })
+  for (const [label, key] of [['Start the day', 'StartDay'], ['Hide / show Needs you', '\\'], ['Open the lane\'s step', 'o'], ['Start next in the lane', 's'], ['Pause / go on with the lane', 'p'], ['Jump to the lane\'s workspace', 'w']])
+    out.push({ kind: 'action', label, sub: 'Now', go: '#/now', key, hay: [[label, 0]], at: label })
   for (const p of projects) out.push({ kind: 'project', label: p.name, sub: p.id, go: `#/projects/${enc(p.id)}`, hay: [[p.name, 0], [p.id, 0]], at: p.id })
   for (const s of steps) {
     const at = `${s.project}/${s.step}`

@@ -10,6 +10,9 @@
   import Inline from '../Inline.svelte'
   import GraphPane from '../graph/GraphPane.svelte'
   import Explainer from './Explainer.svelte'
+  import Mails from './Mails.svelte'
+  import Tracker from './Tracker.svelte'
+  import Runs from './Runs.svelte'
   import CloseSprint from '../CloseSprint.svelte'
   import BulkRun from '../BulkRun.svelte'
   import BulkLine from '../BulkLine.svelte'
@@ -19,17 +22,25 @@
   import { ask, jump, say, useKeys } from '../keys.svelte'
   import { tick, untrack } from 'svelte'
   import { ACCOUNTS, ACTUAL_MAX, PLANNED_MAX, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, sprintReviewHash, waitingSprints, needsWork, noEnd, setAccount, setArchived, setGraph, setWorkspace, type Step } from '../steps'
-  import { accountOf, archivedOf, etas, graphOf, graphStatusOf, key, lists, put, bulks, steps as store, workspaceOf } from '../store.svelte'
+  import { accountOf, archivedOf, etas, graphOf, graphStatusOf, internship as seen, key, lists, put, bulks, steps as store, typeOf, workspaceOf } from '../store.svelte'
   import { watchEta } from '../hub.svelte'
   import { etaLine, factorNote } from '../week'
 
   let { project }: { project: string } = $props()
   // The page has three tabs; Graph exists while the project's graph is on. `lit`: what a chip of the explainer lights there.
-  let tab = $state<'steps' | 'explainer' | 'graph'>('steps')
+  // An `internship` project has the Mails tab (1005) instead: its keys, `s` among them, are the mails'.
+  const internship = $derived(typeOf(project) === 'internship')
+  let tab = $state<'steps' | 'explainer' | 'graph' | 'mails' | 'apps' | 'leads' | 'runs'>('steps')
   let refresher = $state<Explainer>()
+  let mails = $state<Mails>()
+  let rows = $state<Tracker>()
+  let runs = $state<Runs>()
   let lit = $state.raw<{ ids: Set<string>; note: string } | null>(null)
   type Tab = typeof tab
-  const tabs = $derived<{ id: Tab; name: string; key: string }[]>([{ id: 'steps', name: 'Steps', key: 's' }, { id: 'explainer', name: 'Explainer', key: 'e' }, ...(graphOf(project) ? [{ id: 'graph' as const, name: 'Graph', key: 'g' }] : [])])
+  $effect(() => {
+    if (internship && (tab === 'mails' || tab === 'apps' || tab === 'leads' || tab === 'runs')) seen.tab = tab
+  })
+  const tabs = $derived<{ id: Tab; name: string; key: string }[]>(internship ? [{ id: 'mails', name: 'Mails', key: '1' }, { id: 'apps', name: 'Applications', key: '2' }, { id: 'leads', name: 'Leads', key: '3' }, { id: 'runs', name: 'Search runs', key: '4' }] : [{ id: 'steps', name: 'Steps', key: 's' }, { id: 'explainer', name: 'Explainer', key: 'e' }, ...(graphOf(project) ? [{ id: 'graph' as const, name: 'Graph', key: 'g' }] : [])])
   const show = (t: Tab) => (tab = t === 'graph' && !graphOf(project) ? (say(`The graph of ${project} is off: G turns it on`, true), tab) : t)
   // Loaded before the screen shows (nav.svelte.ts), then live from the store: no keys means that load failed.
   const ids = $derived(lists.steps[project])
@@ -162,7 +173,24 @@
   })
   // The list keys act on the Steps tab only: on the others Enter must not open a step nobody sees.
   const onSteps = (f: () => void) => () => tab === 'steps' && f()
+  // The mails' keys exist on an internship project only: elsewhere the key is the page's own, or the app's (1 is Chat, 0 nothing).
+  const onMails = (f: () => void) => (internship ? f : undefined)
+  const inMails = (f: () => void) => () => tab === 'mails' && f()
+  // Applications and Leads (1006) share one component; its keys do nothing on the other tabs.
+  const inRows = (f: (r: Tracker) => void) => () => (tab === 'apps' || tab === 'leads') && rows && f(rows)
+  const onRows = $derived(tab === 'apps' || tab === 'leads')
   useKeys({
+    get 0() { return onMails(() => (location.hash = '#/now')) },
+    get 1() { return onMails(() => show('mails')) },
+    get 2() { return onMails(() => show('apps')) },
+    get 3() { return onMails(() => show('leads')) },
+    get 4() { return onMails(() => show('runs')) },
+    r: () => tab === 'runs' && runs?.start(),
+    f: inRows((r) => r.follow()),
+    o: inRows((r) => r.open()),
+    y: inMails(() => mails?.checked()),
+    // n is New chat everywhere except the Replies folder, where it skips a suggestion.
+    get n() { return internship && tab === 'mails' && mails?.inReplies() ? () => mails?.skip() : undefined },
     W: editWorkspace,
     CloseSprint: closeKey,
     ReviewSprint: reviewKey,
@@ -171,19 +199,19 @@
     G: graphKey,
     A: toggleAccount,
     X: archiveKey,
-    s: () => show('steps'),
-    e: () => show('explainer'),
-    g: () => show('graph'),
+    s: () => (internship ? (onRows ? inRows((r) => r.status()) : inMails(() => mails?.sent()))() : show('steps')),
+    get e() { return internship ? undefined : () => show('explainer') },
+    get g() { return internship ? undefined : () => show('graph') },
     R: () => tab === 'explainer' && refresher?.refresh(),
-    j: onSteps(() => move(1)),
-    k: onSteps(() => move(-1)),
-    h: onSteps(left),
-    ArrowLeft: onSteps(left),
-    l: onSteps(right),
-    ArrowRight: onSteps(right),
-    Enter: onSteps(() => (col === 's' ? (group && reviewable(group.sprint) ? reviewKey() : right()) : cur && open(cur))),
-    Escape: () => (location.hash = archivedOf(project) ? '#/archived' : '#/projects'),
-    c: () => chatAbout(project),
+    j: () => (tab === 'mails' ? mails?.move(1) : tab === 'runs' ? runs?.move(1) : onRows ? rows?.move(1) : onSteps(() => move(1))()),
+    k: () => (tab === 'mails' ? mails?.move(-1) : tab === 'runs' ? runs?.move(-1) : onRows ? rows?.move(-1) : onSteps(() => move(-1))()),
+    h: () => (tab === 'mails' ? mails?.step(-1) : onRows ? rows?.toggleAll() : onSteps(left)()),
+    ArrowLeft: () => (tab === 'mails' ? mails?.step(-1) : onRows ? rows?.chance(-1) : onSteps(left)()),
+    l: () => (tab === 'mails' ? mails?.step(1) : onRows ? undefined : onSteps(right)()),
+    ArrowRight: () => (tab === 'mails' ? mails?.step(1) : onRows ? rows?.chance(1) : onSteps(right)()),
+    Enter: () => (tab === 'mails' ? mails?.enter() : tab === 'runs' ? runs?.enter() : onRows ? rows?.enter() : onSteps(() => (col === 's' ? (group && reviewable(group.sprint) ? reviewKey() : right()) : cur && open(cur)))()),
+    Escape: () => !(onRows ? rows?.escape() : tab === 'runs' && runs?.escape()) && (location.hash = archivedOf(project) ? '#/archived' : '#/projects'),
+    c: () => (internship ? inMails(() => mails?.copy())() : chatAbout(project)),
     w: () => jump(project),
   })
   // The list has no spec text, so the preview loads the selected step once; the store keeps it.
@@ -203,7 +231,7 @@
     void project
     untrack(() => {
       col = 't'
-      tab = 'steps'
+      tab = internship ? 'mails' : 'steps'
       lit = null
       const gs = groups
       const was = back.get(project)
@@ -262,7 +290,7 @@
 {#if gone}
   <p class="gone">The repo {gone.path} does not exist. Steps cannot start until it is back or <span class="mono">repo:</span> is fixed in the project file.</p>
 {/if}
-{#if eta || gs}
+{#if (eta || gs) && !internship}
   <div class="eta">
     {#if gs}<span class="graph" class:failed={gs.state === 'failed'} title="G turns the graph off">{gs.state === 'building' ? 'graph: building…' : gs.state === 'failed' ? `graph failed: ${gs.reason}` : `graph: ${gs.nodes} nodes · ${ago(gs.at, now)} ago`}</span>{/if}
     {#if eta}
@@ -276,7 +304,15 @@
 {#if !ids}
   <p class="dim pad">Cannot load {project}. Is hubd running?</p>
 {:else}
-  {#if tab === 'explainer'}
+  {#if tab === 'mails'}
+    <Mails bind:this={mails} onrow={(row) => ((seen.row = row), show('leads'))} />
+  {:else if tab === 'apps'}
+    <Tracker kind="apps" bind:this={rows} />
+  {:else if tab === 'leads'}
+    <Tracker kind="leads" bind:this={rows} />
+  {:else if tab === 'runs'}
+    <Runs {project} bind:this={runs} />
+  {:else if tab === 'explainer'}
     <div class="etab"><Explainer bind:this={refresher} {project} onshow={(ids, note) => ((lit = { ids: new Set(ids), note }), (tab = 'graph'))} /></div>
   {:else if tab === 'graph'}
     <div class="gtab"><GraphPane {project} {lit} onclear={() => (lit = null)} onask={() => chatAbout(project)} /></div>

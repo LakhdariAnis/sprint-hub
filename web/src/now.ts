@@ -1,0 +1,86 @@
+// hubd's `GET /now` (906): the one call behind the Now screen.
+export type Lane = {
+  lane: string
+  project: string
+  name: string
+  mode: 'with-me' | 'alone'
+  goal: string
+  workspace: number | null
+  state: 'idle' | 'outside shift' | 'running' | 'asks' | 'waits' | 'needs you' | 'stopped' | 'at goal'
+  step?: string
+  reason?: string
+  current: { step: string; title: string; state: string; tasks: [number, number]; minutes: number; median: number } | null
+  next: { step: string; title: string; how: string }[]
+}
+// The @ lane (1010): what waits in the Internship project. `folder` is where Enter opens Mails; `command` is the first mail in To send (the hub never sends: `c` copies it).
+export type MailLane = { project: string; check: number; send: number; reply: number; why: string; folder: 'to-check' | 'to-send' | 'replies'; command: string | null; file: string | null }
+export type Need = { kind: 'check' | 'question' | 'permission' | 'needs you' | 'stopped' | 'mail'; lane: string | null; project: string; step: string | null; title: string | null; why: string; action: 'check' | 'answer' | 'open' | 'start'; since: string; mail?: MailLane }
+export type SquareItem = { lane: string; project: string; step: string; state: string; checked: boolean }
+export type NowView = {
+  version: number
+  day: { date: string; started: boolean; shift: 'day' | 'night' | null; ends: string | null; left: number | null; next_shift: string | null; shifts: [string, string][] }
+  start: boolean
+  steps: { done: number; planned: number; items: SquareItem[] }
+  strip: { lane: string; project: string; from: string; to: string }[]
+  lanes: Lane[]
+  needs: Need[]
+  mail: MailLane | null
+}
+
+// Colours by lane position, from the theme tokens.
+const tints = ['--b', '--g', '--m', '--y', '--o', '--c']
+export const tint = (i: number) => `var(${tints[i % tints.length]})`
+
+// Colour and words of a lane's state; `min` is the minutes its step has run.
+export function stateOf(l: Lane): { text: string; color: string; live: boolean } {
+  const min = l.current?.minutes ?? 0
+  switch (l.state) {
+    case 'running': return { text: `Agent running · ${fmtMin(min)}`, color: 'var(--b)', live: true }
+    case 'asks': return { text: 'Asks you', color: 'var(--ac)', live: true }
+    case 'waits': return { text: 'Waits for you to check', color: 'var(--y)', live: false }
+    case 'needs you': return { text: 'Needs you', color: 'var(--o)', live: false }
+    case 'stopped': return { text: l.reason === 'paused' ? 'Paused' : `Stopped${l.reason ? `: ${l.reason}` : ''}`, color: 'var(--r)', live: false }
+    case 'at goal': return { text: 'At its goal', color: 'var(--g)', live: false }
+    case 'outside shift': return { text: 'Waits for the next shift', color: 'var(--fg2)', live: false }
+    default: return { text: 'Idle', color: 'var(--fg2)', live: false }
+  }
+}
+
+// 45 → "45 min", 130 → "2 h 10": a step doing for days (demo data) stays readable.
+export function fmtMin(m: number): string {
+  if (m < 100) return `${Math.round(m)} min`
+  const h = Math.floor(m / 60)
+  return h >= 100 ? `${Math.round(h / 24)} d` : `${h} h ${String(Math.round(m % 60)).padStart(2, '0')}`
+}
+
+// The ring of a lane: how far its step is into the usual time, 0..1 (full when it passed it).
+export const ringOf = (l: Lane) => (l.current && l.current.median > 0 ? Math.min(l.current.minutes / l.current.median, 1) : 0)
+
+// "3 min ago" from an ISO time hubd wrote without a zone.
+export function agoOf(since: string, now = Date.now()): string {
+  const m = Math.max(0, Math.round((now - new Date(since).getTime()) / 60000))
+  return m < 1 ? 'just now' : m < 90 ? `${m} min ago` : `${Math.round(m / 60)} h ago`
+}
+
+// The step a lane's `o` opens: the one it is on, else the next in the lane.
+export const stepOf = (l: Lane) => l.current?.step ?? l.next[0]?.step ?? null
+
+// `s`: what starting the lane's next step does, or why it cannot (the status line says it).
+export function startWhy(l: Lane): string | null {
+  const nx = l.next[0]
+  if (!nx) return `${l.lane} has nothing left to start`
+  if (l.state === 'running' || l.state === 'asks') return `${l.lane} is running: ${nx.step} starts ${nx.how === 'auto' ? 'by itself when it ends' : nx.how}`
+  if (l.state === 'waits') return `${l.lane} waits for you: check ${l.current?.step} and ${nx.step} starts`
+  if (l.state === 'at goal') return `${l.lane} is at its goal`
+  return null
+}
+
+// The Needs-you action's label and the key that does it.
+export const actLabel = (n: Need) => n.mail ? { 'to-check': 'Check mails', 'to-send': 'Send mails', replies: 'Read replies' }[n.mail.folder] : (n.action === 'check' ? 'Check' : n.action === 'answer' ? 'Answer' : 'Open') + ` ${n.step}`
+export const stepHash = (p: string, id: string) => `#/steps/${encodeURIComponent(p)}/${encodeURIComponent(id)}`
+
+// The strip of the day: each span as wide as it lasted, in the order they happened.
+export function stripBars(v: NowView): { lane: string; w: number }[] {
+  const mins = (t: string) => new Date(t).getTime() / 60000
+  return v.strip.map((s) => ({ lane: s.lane, w: Math.max(mins(s.to) - mins(s.from), 1) }))
+}

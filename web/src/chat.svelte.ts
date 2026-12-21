@@ -125,6 +125,13 @@ export function chatAbout(project: string, step: string | null = null) {
   location.hash = '#/chat'
 }
 
+// `r` on Search runs (1007): New chat on the project with the box already holding the prompt. Nothing is sent: Anis reads it and presses Enter.
+export const prefill = $state({ text: '' })
+export function chatWith(project: string, text: string) {
+  prefill.text = text
+  chatAbout(project)
+}
+
 // What a new chat with these pills would be told, before it opens.
 export async function contextOf(project: string, sprint: string | null, step: string | null): Promise<Context> {
   const q = new URLSearchParams({ ...(sprint && { sprint }), ...(step && { step }) })

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 // Step 813, smoke only (the full e2e is 814a): the demo's two projects are ahead of a bare remote, `notes` is `push: false`.
 test('P opens Push: push one project after a confirm, the local-only one has no button', async ({ page }) => {
-  await page.goto('/#/today')
+  await page.goto('/#/now')
   await expect(page.getByRole('button', { name: /2 projects not pushed · P/ })).toBeVisible()
   await page.keyboard.press('Shift+P')
   const panel = page.getByRole('dialog', { name: 'Push' })

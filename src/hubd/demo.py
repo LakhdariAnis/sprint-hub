@@ -14,9 +14,11 @@ from hubd.api import create_app
 from hubd.daemon import Hub, MergeConflict, _into_sprint
 from hubd.explainer import page, refresh_weakspots, weakspots, write
 from hubd.graph import FAKE_REPORT, FakeGraph
+from hubd.internship import FakeInternship
+from hubd.model import DayPlan
 from hubd.notify import Click, NullNotifier
 from hubd.runners.fake import EXPLAINER, FakeRunner
-from hubd.vault import save_graph, save_type
+from hubd.vault import save_day, save_graph, save_type
 from hubd.weeks import week_of
 
 # shortcut: the demo data is the test fixture, so it only runs from a source checkout.
@@ -47,6 +49,9 @@ EXTRA = {
     "projects/notes/project.md": "---\nname: notes\nrepo: notes-repo\nmodel: sonnet\n"
     "workspace: 2\nmerge: manual\nreview: sprint\nclient: Demo client\npush: false\n---\n"
     "Second demo project.\n",
+    # The Internship project (1002): a folder, not a repo; FakeInternship fills it.
+    "projects/internship/project.md": "---\nname: Internship\npath: internship\nmodel: sonnet\n"
+    "merge: manual\ntype: internship\nremote_control: false\n---\n",
     "projects/notes/steps/301.md": "---\nstep: 301\ntitle: Parse the notes\nstate: todo\n"
     "by: claude\nmodel: sonnet\nbranch: step/301-parse\ndue: 2026-10-25\n---\n\n## Runs\n\n"
     "## Review\nverdict:\ncomment:\n\n## Questions\n",
@@ -126,7 +131,28 @@ def demo_vault() -> Path:
         demo_batch(vault)
     demo_review(vault)
     demo_explainer(vault)
+    for plan in demo_days(date.today()):
+        save_day(vault, plan)
     return vault
+
+
+def demo_days(today: date) -> list[DayPlan]:
+    """Today and tomorrow, one lane with me and one alone; today has Anis's time on demo."""
+    lanes = (
+        [("demo", "with-me", "102"), ("notes", "alone", "302")],
+        [
+            ("demo", "with-me", "104"),
+            ("notes", "alone", "303"),
+        ],
+    )
+    return [
+        DayPlan(
+            date=today + timedelta(days=n),
+            projects=[{"project": p, "mode": m, "goal": g} for p, m, g in lanes[n]],
+            own_time={"demo": 1} if n == 0 else {},
+        )
+        for n in (0, 1)
+    ]
 
 
 # notes' sprint 2, waiting for its review (805): (step, title, file its branch adds).
@@ -273,5 +299,7 @@ class RecordingNotifier(NullNotifier):
 
 
 def demo_app() -> FastAPI:
-    hub = Hub(demo_vault(), lambda ended: FakeRunner(ended), RecordingNotifier())
+    vault = demo_vault()
+    internship = FakeInternship(vault / "internship")
+    hub = Hub(vault, lambda ended: FakeRunner(ended), RecordingNotifier(), internship=internship)
     return create_app(hub, demo=True)
