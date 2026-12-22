@@ -117,11 +117,7 @@ def test_the_examples_of_the_format() -> None:
     for path in INBOX:
         tap_id, payload = phone_inbox.signed(path, KEY["key"])
         assert tap_id == path.stem
-        if json.loads(payload)["action"] in phone_inbox.ACTIONS:
-            assert phone_inbox.parse(path.stem, payload).id == path.stem
-        else:  # 1212 and 1214
-            with pytest.raises(Refused, match="does not know the action"):
-                phone_inbox.parse(path.stem, payload)
+        assert phone_inbox.parse(path.stem, payload).id == path.stem
     with pytest.raises(Dropped, match="wrong signature"):
         phone_inbox.signed(BAD[0], KEY["key"])
 
@@ -867,3 +863,63 @@ def test_plan_leaves_a_broken_day_file_alone(notes: Phone) -> None:
 def test_a_plan_that_is_saved_is_done(notes: Phone, monkeypatch) -> None:
     fails_after(notes, monkeypatch, "plan_lane")
     assert plans(notes) == ("done", None)
+
+
+# Messages to a step chat (1214); how Claude gets them: `test_step_messages.py`
+
+
+def later(notes: Phone, tap_id: str) -> tuple[str, str | None]:
+    notes.writer.at = -100
+    notes.hub.changes += 1
+    notes.tick()
+    notes.writer.at = -100
+    notes.tick()
+    return notes.ack(tap_id)
+
+
+def test_a_message_waits_until_claude_got_it(notes: Phone) -> None:
+    hub = notes.hub
+    text = "Skip the export.\nEt les accents : é 👍"
+    assert send(notes, "message", project="notes", step="302", text=text) == ("waiting", None)
+    [(tap_id, message)] = hub.messages.items()
+    assert message["text"] == text
+    hub.asking.add("d")
+    asyncio.run(hub.deliver())
+    assert later(notes, tap_id) == ("waiting", "Claude waits for a permission on the laptop")
+    hub.asking.clear()
+    assert hub.hook_took("d", "302", [tap_id])
+    assert later(notes, tap_id) == ("done", None)
+
+
+def test_a_message_refused_at_once_and_later(notes: Phone) -> None:
+    hub = notes.hub
+    result, why = send(notes, "message", project="notes", step="303", text="hi")
+    assert (result, why) == ("refused", "step 303: no chat yet, start the step first")
+    result, why = send(notes, "message", project="notes", step="300", text="hi")
+    assert result == "refused" and "manual step" in why
+    result, why = send(notes, "message", project="notes", step="302", text=" ")
+    assert result == "refused" and "write something" in why
+    assert send(notes, "message", project="notes", step="302", text="hi") == ("waiting", None)
+    tap_id = next(iter(hub.messages))
+    hub.entry("notes", "302").step.state = State.approved
+    asyncio.run(hub.deliver())
+    assert later(notes, tap_id) == ("refused", "step 302: approved before Claude got it")
+
+
+def test_a_message_begun_when_hubd_stopped_is_there_once(
+    notes: Phone, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = phone_inbox.Inbox._act
+
+    async def act(inbox: phone_inbox.Inbox, what: phone_inbox.Tap) -> None:
+        await real(inbox, what)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(phone_inbox.Inbox, "_act", act)
+    with pytest.raises(KeyboardInterrupt):
+        send(notes, "message", project="notes", step="302", text="hi")
+    monkeypatch.setattr(phone_inbox.Inbox, "_act", real)
+    [tap_id] = notes.hub.messages
+    notes.hub.tapped = True
+    assert later(notes, tap_id) == ("waiting", None)
+    assert len(notes.hub.messages) == 1

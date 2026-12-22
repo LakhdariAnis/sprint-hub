@@ -94,9 +94,10 @@ def test_stop_says_if_work_goes_on(
     assert json.loads(posts[0].data)["background"] is background
 
 
-def test_stop_from_a_stop_hook_is_skipped(posts: list[urllib.request.Request]) -> None:
+def test_a_turn_end_after_a_message_counts_too(posts: list[urllib.request.Request]) -> None:
+    """Claude went on because of a hook: a bulk run would never end without this one."""
     assert hook.main(event(hook_event_name="Stop", stop_hook_active=True), ENV) == 0
-    assert posts == []
+    assert json.loads(posts[0].data)["kind"] == "turn"
 
 
 @pytest.mark.parametrize(
@@ -137,4 +138,102 @@ def test_new_events_with_hubd_down() -> None:
 def test_odd_json_exits_quietly(posts: list[urllib.request.Request]) -> None:
     assert hook.main(io.StringIO("[]"), ENV) == 0
     assert hook.main(io.StringIO('"x"'), ENV) == 0
+    assert posts == []
+
+
+class Hubd:
+    """Answers per path, in order; the last one again after that."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, **answers: list) -> None:
+        self.answers, self.asked = answers, []
+        monkeypatch.setattr(urllib.request, "urlopen", self.open)
+        monkeypatch.setattr(hook.time, "sleep", lambda _: None)
+
+    def open(self, request: urllib.request.Request, timeout: float) -> io.BytesIO:
+        name = request.full_url.rpartition("/")[2]
+        self.asked.append((name, json.loads(request.data)))
+        waiting = self.answers[name]
+        answer = waiting.pop(0) if len(waiting) > 1 else waiting[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return io.BytesIO(json.dumps(answer).encode())
+
+
+NONE = {"ids": [], "text": "", "listen": True}
+ONE = {"ids": ["m1"], "text": "Hi", "listen": True}
+
+
+@pytest.mark.parametrize(
+    ("name", "path", "out"),
+    [
+        ("Stop", "waiting", {"decision": "block", "reason": "Hi"}),
+        (
+            "PostToolBatch",
+            "messages",
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "PostToolBatch",
+                    "additionalContext": "Hi",
+                }
+            },
+        ),
+    ],
+)
+def test_a_message_goes_to_claude_once_hubd_agrees(
+    monkeypatch: pytest.MonkeyPatch, capsys, name: str, path: str, out: dict
+) -> None:
+    hubd = Hubd(monkeypatch, **{path: [ONE], "took": [{"took": True}, {"took": False}]})
+    assert hook.main(event(hook_event_name=name), ENV) == 0
+    assert json.loads(capsys.readouterr().out) == out
+    assert hubd.asked[1] == ("took", {"session_id": SESSION, "step": "106", "ids": ["m1"]})
+    assert hook.main(event(hook_event_name=name), ENV) == 0
+    assert capsys.readouterr().out == ""  # another hook had it first
+
+
+def test_an_older_hubd_has_no_message(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    Hubd(monkeypatch, waiting=[{"sent": True}])
+    assert hook.main(event(hook_event_name="Stop"), ENV) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_a_subagent_gets_no_message(posts: list[urllib.request.Request]) -> None:
+    assert hook.main(event(hook_event_name="PostToolBatch", agent_id="a1"), ENV) == 0
+    assert posts == []
+
+
+def http(code: int) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("http://x", code, "", None, None)
+
+
+def test_listen_waits_through_a_restart_and_wakes_claude(
+    monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    down = OSError("hubd is down")
+    hubd = Hubd(
+        monkeypatch,
+        messages=[NONE, down, http(500), ONE, ONE],
+        took=[{"took": False}, {"took": True}],
+    )
+    assert hook.main(event(hook_event_name="Stop"), ENV, ("listen",)) == hook.WAKE
+    assert capsys.readouterr().err == "Hi\n"
+    assert len(hubd.asked) == 7
+
+
+@pytest.mark.parametrize("answer", [http(404), {**ONE, "listen": False}])
+def test_listen_ends(monkeypatch: pytest.MonkeyPatch, capsys, answer: object) -> None:
+    hubd = Hubd(monkeypatch, messages=[answer])
+    assert hook.main(event(hook_event_name="SessionStart"), ENV, ("listen",)) == 0
+    assert capsys.readouterr().err == "" and len(hubd.asked) == 1
+
+
+def test_listen_ends_with_claude(monkeypatch: pytest.MonkeyPatch) -> None:
+    hubd = Hubd(monkeypatch, messages=[NONE])
+    parents = iter([10, 10, 10, 1])
+    monkeypatch.setattr(hook.os, "getppid", lambda: next(parents))
+    assert hook.main(event(hook_event_name="Stop"), ENV, ("listen",)) == 0
+    assert len(hubd.asked) == 2
+
+
+def test_listen_outside_a_hub_run(posts: list[urllib.request.Request]) -> None:
+    assert hook.main(event(hook_event_name="Stop"), {}, ("listen",)) == 0
     assert posts == []

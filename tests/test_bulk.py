@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from test_sprint_branch import STEPS, git, make_hub, step_file
 from test_sprint_branch import repo as repo  # its fixture: steps 201, 202 (sprint 2) and x1
 
-from hubd import bulk, step_report
+from hubd import bulk, messages, step_report
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.runners.fake import FakeRunner
@@ -43,11 +43,11 @@ def test_only_bulk_runs_get_the_bulk_rules(vault: Path, repo: Path) -> None:
     first, second = (s for s, _ in hub.runner.started)
     assert hub.runner.bulk == {first}
     reports = vault / "projects" / "demo" / "reports"
-    report = step_report.rules(reports / "201", "201")
+    report = f"{step_report.rules(reports / '201', '201')}\n{messages.RULES}"
     assert hub.runner.rules[first] == f"{bulk.rules('201', repo)}\n{report}"  # one argument
     assert f"{repo}/sprint/progress/201.md" in hub.runner.rules[first]
     assert f"{repo}/sprint/bulk/201-decisions.md" in hub.runner.rules[first]
-    assert hub.runner.rules[second] == step_report.rules(reports / "202", "202")
+    assert hub.runner.rules[second] == report.replace("201", "202")
 
 
 def test_bulk_needs_review_sprint(vault: Path, repo: Path) -> None:

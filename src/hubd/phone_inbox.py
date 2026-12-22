@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 KEY = Path("~/.config/sprint-hub/phone.key").expanduser()
 LETTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"  # no I, L, O, U
 VERSION = 1
+ID = r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}"
 MAX_BYTES = 32 * 1024
 MAX_AGE = timedelta(days=7)
 KEEP = timedelta(days=30)  # ids: longer than `MAX_AGE`, Syncthing can bring a file back
@@ -100,6 +101,13 @@ class PlanLane(Tap):
         return DayProject(project=self.project, mode=self.mode, goal=self.goal)
 
 
+class Message(Tap):
+    action: Literal["message"]
+    project: str
+    step: str
+    text: str
+
+
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
     "changes": Changes,
@@ -108,6 +116,7 @@ ACTIONS: dict[str, type[Tap]] = {
     "answer": Answer,
     "deadline": TickDeadline,
     "plan": PlanLane,
+    "message": Message,
 }
 
 
@@ -156,7 +165,7 @@ def signed(path: Path, key: str | None) -> tuple[str, str]:
         raise Dropped("a wrong signature")
     try:
         tap_id = json.loads(payload)["id"]
-        known = re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}", tap_id)
+        known = re.fullmatch(ID, tap_id)
     except (ValueError, TypeError, KeyError, RecursionError):
         known = None
     if not known:  # signed, but there is no id to answer to
@@ -203,6 +212,7 @@ class Inbox:
         self.done: dict[str, dict] | None = None
 
     def acks(self) -> dict[str, dict]:
+        self._follow()
         since = self._now() - MAX_AGE
         return {k: a for k, a in (self.done or {}).items() if a["result"] and _at(a) >= since}
 
@@ -244,13 +254,14 @@ class Inbox:
                 self._as_shown(tap)
                 self._keep(tap_id, None)
                 await self._act(tap)
-            result, why = "done", None
+            result, why = "waiting" if isinstance(tap, Message) else "done", None
         except (Refused, InvalidTransition, NotFound) as exc:
             result, why = "refused", str(exc)
         except Exception as exc:  # one tap never stops the others
             log.exception("phone: %s failed", tap_id)
             happened = tap is not None and self._happened(tap)
-            result, why = ("done", None) if happened else ("refused", f"hubd failed: {exc!r}")
+            there = "waiting" if isinstance(tap, Message) else "done"
+            result, why = (there, None) if happened else ("refused", f"hubd failed: {exc!r}")
         self._keep(tap_id, result, why)
         level = logging.WARNING if why else logging.INFO
         log.log(level, "phone: %s %s %s", tap_id, result, why or tap.action)
@@ -272,6 +283,21 @@ class Inbox:
                 await self.hub.tick_deadline(tap.date, tap.text)
             case PlanLane():
                 await self.hub.plan_lane(tap.date, tap.lane())
+            case Message():  # only kept: Claude gets it later, `_follow` says when
+                await self.hub.message(tap.project, tap.step, tap.text, tap.id)
+
+    def _follow(self) -> None:
+        """The acks of messages say `waiting` until Claude got them, or cannot any more."""
+        for tap_id, ack in list((self.done or {}).items()):
+            if ack["result"] != "waiting":
+                continue
+            message = self.hub.messages.get(tap_id)
+            if message is None:
+                self._keep(tap_id, "refused", "hubd lost this message: send it again")
+            elif result := {"got": "done", "refused": "refused"}.get(message["state"]):
+                self._keep(tap_id, result, message["reason"])
+            elif message["reason"] != ack["reason"]:
+                self._keep(tap_id, "waiting", message["reason"])
 
     def _as_shown(self, tap: Tap) -> None:
         """Refuse a tap on something Anis has not seen: the step ran again since."""
@@ -295,6 +321,8 @@ class Inbox:
 
     def _happened(self, tap: Tap) -> bool:
         """hubd stopped after the tap was begun: is what it asks for there?"""
+        if isinstance(tap, Message):
+            return tap.id in self.hub.messages
         if isinstance(tap, TickDeadline):
             wanted = (tap.date, tap.text, True)
             return any((d.date, d.text, d.done) == wanted for d in self.hub.index.deadlines)

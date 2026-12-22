@@ -102,6 +102,15 @@ class RunWaiting(RunEnded):
     transcript: str | None = None  # a turn: the session's file, it grows while Claude works
 
 
+class HookAsks(RunEnded):
+    since: float | None = None  # the hook that listens while a chat is open: when it started
+    working: bool = False  # Claude ran tools: no permission prompt is open
+
+
+class HookTook(RunEnded):
+    ids: list[str]
+
+
 class Presence(BaseModel):
     window: str
     focused: bool
@@ -223,6 +232,7 @@ def create_app(
         stop = asyncio.Event()
         tasks = [asyncio.create_task(hub.watch(stop)), asyncio.create_task(chats.loop(stop))]
         tasks.append(asyncio.create_task(hub.bulk_loop(stop)))
+        tasks.append(asyncio.create_task(hub.message_loop(stop)))
         done = hub.bulk_path.with_name("phone.json") if hub.bulk_path else None
         writer = phone.Writer(hub, lambda: current.settings.phone, phone_key, done, sessions)
         tasks.append(asyncio.create_task(writer.loop(stop)))
@@ -752,6 +762,10 @@ def create_app(
     async def reopen(project: str, step_id: str) -> dict:
         return (await hub.reopen(project, step_id)).model_dump(mode="json")
 
+    @app.post("/steps/{project}/{step_id}/message")
+    async def step_message(project: str, step_id: str, body: Message) -> dict:
+        return await hub.message(project, step_id, body.text)
+
     @app.post("/steps/{project}/{step_id}/reset")
     async def reset(project: str, step_id: str) -> dict:
         return (await hub.reset(project, step_id)).model_dump(mode="json")
@@ -965,12 +979,25 @@ def create_app(
 
     @app.post("/runs/waiting")
     async def run_waiting(body: RunWaiting) -> dict:  # on the loop: no race on `waited`
-        if body.kind == "turn" and await hub.run_stopped(
-            body.session_id, body.step, body.background, body.transcript
-        ):
-            return {"sent": False}  # a bulk run's step ended (803) or goes on: no "Claude answered"
+        if body.kind == "turn":
+            over = await hub.run_stopped(
+                body.session_id, body.step, body.background, body.transcript
+            )
+            given = hub.hook_messages(body.session_id, body.step)
+            if given["ids"]:  # a message goes first: Claude goes on with it (1214)
+                return {"sent": False, **given}
+            if over:  # a bulk run's step ended (803) or goes on: no "Claude answered"
+                return {"sent": False}
         notify = current.settings.notify_waiting  # Settings toggle, applies at once
         return {"sent": hub.run_waiting(body.session_id, body.step, body.kind, notify)}
+
+    @app.post("/runs/messages")
+    async def hook_messages(body: HookAsks) -> dict:
+        return hub.hook_messages(body.session_id, body.step, body.since, body.working)
+
+    @app.post("/runs/messages/took")
+    async def hook_took(body: HookTook) -> dict:
+        return {"took": hub.hook_took(body.session_id, body.step, body.ids)}
 
     return _with_web(app)
 
