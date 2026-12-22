@@ -277,3 +277,31 @@ def test_a_project_without_parallel_runs_in_its_repo(hub: Hub, repo: Path) -> No
     asyncio.run(hub.start("demo", "301"))
     assert hub.runner.cwds == [repo]
     assert worktrees(repo) == [] and not (hub.folders / "demo").exists()
+
+
+def test_a_tick_in_the_folder_shows_once(hub: Hub, repo: Path) -> None:
+    tree = hub.folders / "demo" / "sprint-3"
+    git(repo, "branch", "step/301-x")
+    worktree.make(repo, tree, "step/301-x")
+    assert tree / "sprint" not in hub._repo_dirs() and repo / "sprint" in hub._repo_dirs()
+
+    async def main() -> list[dict]:
+        stop = asyncio.Event()
+        watch = asyncio.create_task(hub.watch(stop))
+        await asyncio.sleep(0.5)
+        path = tree / "sprint" / "progress" / "301.md"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("- [ ] one\n")
+        await asyncio.sleep(1.5)
+        got = []
+        with hub.subscribe() as queue:
+            path.write_text("- [x] one\n")
+            await asyncio.sleep(1.5)
+            while not queue.empty():
+                got.append(queue.get_nowait())
+        stop.set()
+        await asyncio.wait_for(watch, 5)
+        return got
+
+    ticks = [e for e in asyncio.run(main()) if e["type"] == "tasks"]
+    assert [(e["step"], e["tasks"][0]["state"]) for e in ticks] == [("301", "done")]
