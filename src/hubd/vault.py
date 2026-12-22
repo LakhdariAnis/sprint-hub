@@ -419,7 +419,9 @@ def _format(value: object) -> str | None:
     if isinstance(value, date):
         return value.isoformat()
     if isinstance(value, list):
-        return "[" + ", ".join(map(str, value)) + "]"
+        # Quoted, or YAML reads the step id `02` as 2.
+        items = [f"'{v}'" if re.fullmatch(r"0\d+", str(v)) else str(v) for v in value]
+        return "[" + ", ".join(items) + "]"
     return str(value)
 
 
@@ -454,6 +456,10 @@ def _set_fields(
             continue
         rest = m["rest"]
         comment = c[0] if key not in raw and (c := _COMMENT.search(rest)) else ""
+        if not _COMMENT.sub("", rest).strip():  # a block list: drop its `- x` lines
+            while i + 1 < end and re.match(r"\s*- ", lines[i + 1]):
+                del lines[i + 1]
+                end -= 1
         lead = rest[: len(rest) - len(rest.lstrip())] or " "
         lines[i] = f"{key}:{lead if value else ''}{value}{comment}{m['eol']}"
 
@@ -507,8 +513,8 @@ def live_file(repo: Path, folder: str, step_id: str) -> Path | None:
     return max((p for p in paths if p.is_file()), key=lambda p: p.stat().st_mtime, default=None)
 
 
-def command_field(repo: Path, step_id: str, name: str) -> str | None:
-    """A `name:` value in the frontmatter of the step's `sprint-<id>.md` command."""
+def command_line(repo: Path, step_id: str, name: str) -> str | None:
+    """The text after `name:` in the frontmatter of the step's `sprint-<id>.md` command."""
     commands = [repo / ".claude/commands" / f"sprint-{step_id}.md"]
     commands += sorted((repo / "sprint").glob(f"archive/**/commands/sprint-{step_id}.md"))
     path = next((p for p in commands if p.is_file()), None)
@@ -520,8 +526,20 @@ def command_field(repo: Path, step_id: str, name: str) -> str | None:
     except (OSError, ValueError) as exc:
         print(f"warning: {path}: {exc}", file=sys.stderr)
         return None
-    m = re.search(rf"^{name}:\s*([\w.-]+)\s*$", head[1], re.M) if head else None
-    return m[1] if m else None
+    m = re.search(rf"^{name}:(.*)$", head[1], re.M) if head else None
+    return m[1].strip() if m else None
+
+
+def command_field(repo: Path, step_id: str, name: str) -> str | None:
+    """A one-word `name:` value of the step's command; anything else = None."""
+    value = command_line(repo, step_id, name)
+    return value if value and re.fullmatch(r"[\w.-]+", value) else None
+
+
+def command_needs(repo: Path, step_id: str) -> list[str] | None:
+    """`needs: [1105, 1106]` of the step's command; None = it says nothing, `[]` = no needs."""
+    value = _COMMENT.sub("", f" {command_line(repo, step_id, 'needs') or ''}").strip()
+    return re.findall(r"\w+", value) if value else None
 
 
 def planned_hours(repo: Path, step_id: str) -> float | None:

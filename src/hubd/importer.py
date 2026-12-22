@@ -8,11 +8,13 @@ from pathlib import Path
 import frontmatter
 import yaml
 
-from hubd.model import Project, State, TaskState
+from hubd.model import Project, State, Step, TaskState
 from hubd.vault import (
     _archive_sprint,
+    _format,
     _load_step,
     command_field,
+    command_needs,
     parse_tasks,
     save_step,
     split_sections,
@@ -145,7 +147,10 @@ def model_of(repo: Path, step_id: str) -> str | None:
 
 
 def write_step(path: Path, meta: dict[str, object]) -> None:
+    needs = meta.pop("needs", None)
     text = yaml.safe_dump(meta, sort_keys=False, allow_unicode=True)
+    if needs:  # on one line, as save_step writes a list
+        text += f"needs: {_format(needs)}\n"
     path.parent.mkdir(parents=True, exist_ok=True)
     # "x": a step file is never overwritten, whatever happened since the exists() check.
     with path.open("x") as f:
@@ -156,7 +161,7 @@ def import_project(folder: Path, project: Project, repo: Path, only: Path | None
     """Write the missing step files of a project; `only` limits it to one spec file.
 
     A step file already there is kept, except a `todo` or `done` one that is now known reviewed: it
-    becomes `approved`.
+    becomes `approved`, and a `todo` one whose command has other `needs:` gets those.
     """
     new = kept = upgraded = 0
     logged = progress_merged(repo)
@@ -172,7 +177,10 @@ def import_project(folder: Path, project: Project, repo: Path, only: Path | None
         approved = archived(repo, spec) or step_id in logged or any(b in merged for b in mine)
         if target.exists():
             kept += 1
-            upgraded += approve_kept(target) if approved else 0
+            if approved:
+                upgraded += approve_kept(target)
+            else:
+                update_needs(target, command_needs(repo, step_id))
             continue
         try:
             m = _TITLE.search(spec.read_text())
@@ -194,6 +202,7 @@ def import_project(folder: Path, project: Project, repo: Path, only: Path | None
             meta["sprint"] = sprint
         else:
             no_sprint.append(step_id)
+        meta["needs"] = command_needs(repo, step_id)
         write_step(target, meta)
         new += 1
     listed = f" ({', '.join(no_sprint)})" if no_sprint else ""
@@ -214,6 +223,23 @@ def approve_kept(path: Path) -> int:
         print(f"warning: {path}: {exc}", file=sys.stderr)
         return 0
     return 1
+
+
+def update_needs(path: Path, needs: list[str] | None) -> Step | None:
+    """Copy the command's `needs` to a `todo` step; the step when it changed.
+
+    A command without `needs:` (None) leaves the ones written in the vault alone.
+    """
+    try:
+        step = _load_step(path)
+        if needs is None or step.state != State.todo or step.needs == needs:
+            return None
+        new = step.model_copy(update={"needs": needs})
+        save_step(path, new)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        print(f"warning: {path}: {exc}", file=sys.stderr)
+        return None
+    return new
 
 
 def main(only: str | None = None) -> int:
