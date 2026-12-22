@@ -170,6 +170,13 @@ sprint review. A step with a line `Bulk: no — <why>` in its step file (and a `
 The queue stops, with a notification and the reason, at the first step whose checklist is not all ticked, whose log ends
 in `STOPPED:`, whose merge conflicts, or that runs over 4 h. `B` again stops a running queue; `x` forgets a stop.
 
+### Step reports
+
+Every run is told to end with a short report in the vault: `~/Hub/projects/<project>/reports/<step id>/report.md`, its
+pictures and videos next to it. A video over 5 MB is made smaller in the background when the run ends (needs `ffmpeg`,
+optional: without it the file stays as it is). When a sprint closes, the videos of its steps move to
+`sprint/archive/sprint-<n>/media/<step id>/` in the repo; text and pictures stay in the vault.
+
 ### Run hubd as a service
 
 `uv run hubd install-service` writes `~/.config/systemd/user/hubd.service`, shows the diff, asks y/N, then enables and
