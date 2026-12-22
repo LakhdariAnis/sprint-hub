@@ -294,6 +294,11 @@ def save_type(path: Path, kind: str) -> None:
     _save_field(path, "type", kind)
 
 
+def save_parallel(path: Path, sprints: list[int]) -> None:
+    """Set `parallel: [16]` in a `project.md` frontmatter (none removes it)."""
+    _save_field(path, "parallel", str(sorted(sprints)) if sprints else None)
+
+
 def save_sprint(path: Path, sprint: int) -> None:
     """Set `sprint:` in a step file (`save_step` never writes it); every other byte stays."""
     _save_field(path, "sprint", str(sprint))
