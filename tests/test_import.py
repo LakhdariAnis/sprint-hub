@@ -546,3 +546,62 @@ def test_only_imports_the_named_spec(vault: Path, repo: Path) -> None:
 
     assert not step_file(vault, "101").exists()
     assert step_file(vault, "102").is_file()
+
+
+def command(repo: Path, step_id: str, head: str) -> None:
+    path = repo / ".claude/commands" / f"sprint-{step_id}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"---\ndescription: Sprint - x: y\n{head}\n---\nprompt\n")
+
+
+def needs(vault: Path, step_id: str) -> list[str]:
+    return _load_step(step_file(vault, step_id)).needs
+
+
+@pytest.mark.parametrize(
+    ("line", "want"),
+    [
+        ("needs: [101, 02]", ["101", "02"]),
+        ("needs: 101", ["101"]),
+        ("needs: ['101', \"7b\"]  # both", ["101", "7b"]),
+        ("needs: []", []),
+        ("needs:", []),
+        ("model: opus", []),
+    ],
+)
+def test_needs_of_a_new_step(vault: Path, repo: Path, line: str, want: list[str]) -> None:
+    spec(repo, "103-x")
+    command(repo, "103", line)
+    importer.main()
+    assert needs(vault, "103") == want
+
+
+def test_changed_needs_reach_a_todo_step_only(vault: Path, repo: Path) -> None:
+    spec(repo, "103-x")
+    command(repo, "103", "needs: [101]")
+    importer.main()
+    command(repo, "103", "needs: [02, 102]")
+    importer.main()
+    assert needs(vault, "103") == ["02", "102"]
+
+    command(repo, "103", "model: opus")  # says nothing: what the vault has stays
+    importer.main()
+    assert needs(vault, "103") == ["02", "102"]
+
+    path = step_file(vault, "103")
+    path.write_text(path.read_text().replace("state: todo", "state: done"))
+    command(repo, "103", "needs: []")
+    importer.main()
+    assert needs(vault, "103") == ["02", "102"]
+
+
+def test_changed_needs_replace_a_block_list(vault: Path, repo: Path) -> None:
+    spec(repo, "103-x")
+    importer.main()
+    path = step_file(vault, "103")
+    path.write_text(path.read_text().replace("by: claude", "needs:\n  - 101\n  - 102\nby: claude"))
+    assert needs(vault, "103") == ["101", "102"]
+    command(repo, "103", "needs: [104]")
+    importer.main()
+    assert needs(vault, "103") == ["104"]
+    assert "by: claude" in path.read_text() and "- 101" not in path.read_text()
