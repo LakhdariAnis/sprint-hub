@@ -4,6 +4,7 @@ Shows `phone/state.json` from the vault that Syncthing copies to the phone (`doc
 
 - Needs Java 21 and an Android SDK: `ANDROID_HOME`, or `sdk.dir=<path>` in `local.properties` (not in git).
 - Build and check: `./gradlew testDebugUnitTest lintDebug assembleRelease`. APK: `app/build/outputs/apk/release/`.
+- The APK for a real phone: `../scripts/release-apk.sh` (own key in `~/.config/sprint-hub/`, see `docs/phone.md`).
 - Try it without a phone: `./emulator.sh start`, `app`, `files`, `stop`. No window opens.
 - Only Compose and `activity-compose`: the app has to start fast. No internet permission.
 - The app opens on Now: what needs Anis, then what runs.
