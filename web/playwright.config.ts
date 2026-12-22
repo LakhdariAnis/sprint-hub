@@ -5,11 +5,12 @@ const port = process.env.HUBD_PORT ?? '8765'
 const SPRINT_FLOW = /sprint-(branch|review-flow|changes|approve-flow|client-report|push|bulk|parallel)\.spec\.ts$/
 // now, step-check and motion swap today's plan, own-time.spec writes into it: apart from each other, so they never race.
 // needs.spec (1113) adds a project and swaps today's plan.
+// now-parallel.spec (1205) adds two projects, swaps today's plan and starts the day.
 // new-step.spec (1114) adds a project.
 // internship.spec (1011a) resets the demo's internship folder: after the other mail specs, one at a time.
 // review.spec (1107), review-act.spec (1108) and no-code.spec (1109) add projects, which shifts the project colours sidebar.spec compares.
 // report-flow.spec (1117) adds a project, swaps today's plan and starts the day.
-const DAY_PLAN = /(\/now|own-time|step-check|report-flow|motion|internship|\/review|review-act|no-code|needs|new-step)\.spec\.ts$/
+const DAY_PLAN = /(\/now|now-parallel|own-time|step-check|report-flow|motion|internship|\/review|review-act|no-code|needs|new-step)\.spec\.ts$/
 // hubd keeps 3 Claude processes at most and refuses the next (chats.py MAX_LIVE): the specs that talk to one go one at a time (1117).
 const CHATS = /\/(chat|chat-keys|chat-links|chat-split|explainer|client-report)\.spec\.ts$/
 
