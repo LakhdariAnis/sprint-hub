@@ -133,8 +133,10 @@ addEventListener('keydown', (e) => {
     return
   }
   if (e.key === 'Enter' && el.closest('a, button')) return
+  // A screen that scrolls with Space / Shift+Space (Review) leaves a focused button its own Space.
+  if (e.key === ' ' && current.ShiftSpace && el.closest('button, summary')) return
   // Non-Latin layout (Arabic…): `e.key` is not "b", but the physical key is still KeyB.
-  const k = alias[e.key] ?? (/^[^\x00-\x7f]$/.test(e.key) && /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : e.key)
+  const k = e.key === ' ' && e.shiftKey && current.ShiftSpace ? 'ShiftSpace' : alias[e.key] ?? (/^[^\x00-\x7f]$/.test(e.key) && /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : e.key)
 
   let run: (() => void) | undefined
   if (keys.help || keys.errors) {
@@ -148,7 +150,7 @@ addEventListener('keydown', (e) => {
   } else if (k === '?') {
     keys.help = true
   } else {
-    run = (/^[0-9.]$/.test(k) && current[k]) || plain[k] || (location.hash !== keys.shown ? () => held.push(e.key) : current[e.key] ?? screenKey(k))
+    run = (/^[0-9.]$/.test(k) && current[k]) || plain[k] || (location.hash !== keys.shown ? () => held.push(e.key) : (k === 'ShiftSpace' ? current[k] : current[e.key]) ?? screenKey(k))
   }
   if (keys.pending && k !== 'g') keys.pending = false
   if (run) run()
