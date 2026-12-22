@@ -5,7 +5,7 @@ import logging
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import aclosing, contextmanager, suppress
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
@@ -167,6 +167,7 @@ class Hub:
         self.since: dict[tuple[str, ...], str] = {}
         self.now_version = 0  # the `now` event's number, one more per change
         self.lock = asyncio.Lock()
+        self.blocks: dict[Path, str | None] = {}  # why each step was blocked when last sent
         self.verdicts: list[StepEntry] = []  # new verdicts a full reload found, acted on by reload
         self.graph = graph or FakeGraph()  # `hubd serve` passes GraphifyGraph
         self.internship = internship  # None: the `type: internship` project's `path:` (1002)
@@ -300,6 +301,13 @@ class Hub:
         if event.get("type") in ("step", "tasks") and event.get("sprint_branch"):
             # A step of a `review: sprint` sprint merged or changed: its review (807) refreshes.
             self.emit({"type": "sprint", "project": event["project"], "sprint": event["sprint"]})
+        if event.get("type") in ("step", "removed") and self.queues:
+            for e in self.index.steps:  # a step that needs it: sent too when that changed
+                if e.project == event["project"] and event["step"] in e.step.needs:
+                    if self.blocks.get(e.path) != (why := self.blocked_why(e)):
+                        self.blocks[e.path] = why
+                        for queue in self.queues:
+                            queue.put_nowait({"type": "step", **self.step_json(e)})
         if event.get("type") in NOW_EVENTS:
             self._now_changed()
 
@@ -313,6 +321,7 @@ class Hub:
     @contextmanager
     def subscribe(self) -> Iterator[asyncio.Queue[dict]]:
         queue: asyncio.Queue[dict] = asyncio.Queue()
+        self.blocks = {e.path: self.blocked_why(e) for e in self.index.steps if e.step.needs}
         self.queues.add(queue)
         try:
             yield queue
@@ -1387,21 +1396,64 @@ class Hub:
             **step_json(entry),
             "sprint_branch": self.sprint_branch(entry),
             "bulk_no": bulk.bulk_no(spec_text(entry)),
+            "blocked_by": self.blocked_by(entry),
+            "blocked_why": self.blocked_why(entry),
         }
 
-    def blocked(self, entry: StepEntry) -> bool:
-        """A step is blocked while a step it `needs` (same project) is not approved."""
-        approved = {
-            e.step.step
-            for e in self.index.steps
-            if e.project == entry.project and e.step.state == State.approved
-        }
-        return any(need not in approved for need in entry.step.needs)
+    def blocked_by(self, entry: StepEntry, ahead: Collection[str] = ()) -> list[str]:
+        """The `needs` still open (1112), computed, never stored; none once the step has started.
+
+        `ahead`: steps a queue runs, and merges, before this one: they count as in.
+        """
+        if not entry.step.needs or entry.step.state not in (State.todo, State.changes):
+            return []
+        steps = {e.step.step: e for e in self.index.steps if e.project == entry.project}
+        sprint = self.sprint_branch(entry)
+        return [
+            n
+            for n in entry.step.needs
+            if n not in ahead and not (n in steps and self._is_in(steps[n], sprint))
+        ]
+
+    def _is_in(self, need: StepEntry, sprint: str | None) -> bool:
+        """The step is approved, or done and merged into `sprint`, the branch of both steps."""
+        s = need.step
+        if s.state == State.approved:
+            return True
+        if s.state != State.done or sprint is None or self.sprint_branch(need) != sprint:
+            return False
+        if review.merged(need) or (s.by == "me" and not s.branch):  # Anis's own: nothing to merge
+            return True
+        # Not merged when its run ended (a conflict): by hand since?
+        repo = self.repo(need.project)
+        ahead = git(repo, "rev-list", "--count", f"{sprint}..{s.branch}") if repo else ""
+        return ahead == "0"
+
+    def blocked_why(self, entry: StepEntry, ahead: Collection[str] = ()) -> str | None:
+        """`needs 1105 (todo)`: why the step cannot start; None when it can."""
+        steps = {e.step.step: e for e in self.index.steps if e.project == entry.project}
+        why = []
+        for n in self.blocked_by(entry, ahead):
+            if n not in steps:
+                why.append(f"needs {n}, which does not exist")
+            elif circle := _circle(steps, entry.step.step, n):
+                why.append(
+                    f"{', '.join(circle)} need each other" if len(circle) > 1 else "needs itself"
+                )
+            else:
+                state = steps[n].step.state
+                left = ", not approved"
+                if (sprint := self.sprint_branch(entry)) == self.sprint_branch(steps[n]) and sprint:
+                    left = f", not merged into {sprint}"
+                why.append(f"needs {n} ({state}{left if state == State.done else ''})")
+        return "; ".join(why) or None
 
     def today(self) -> dict[str, list[StepEntry]]:
         steps = self.index.steps
         ready = [
-            e for e in steps if e.step.state in (State.todo, State.changes) and not self.blocked(e)
+            e
+            for e in steps
+            if e.step.state in (State.todo, State.changes) and not self.blocked_by(e)
         ]
         ready.sort(key=lambda e: (e.step.due is None, e.step.due or "", e.project, e.step.step))
         return {
@@ -2314,6 +2366,24 @@ def _bulk_list(entries: list[StepEntry]) -> tuple[list[str], dict | None]:
             return queued, {"step": e.step.step, "reason": why}
         queued.append(e.step.step)
     return queued, None
+
+
+def _circle(steps: dict[str, StepEntry], step_id: str, need: str) -> list[str] | None:
+    """The steps from `step_id` through `need` back to it, none of them started; None = no circle:
+    nothing in a circle can ever start."""
+    paths, seen = [[step_id, need]], {need}
+    while paths:
+        path = paths.pop()
+        if path[-1] == step_id:
+            return path[:-1]
+        last = steps.get(path[-1])
+        if last is None or last.step.state not in (State.todo, State.changes):
+            continue
+        for n in last.step.needs:
+            if n not in seen:
+                seen.add(n)
+                paths.append([*path, n])
+    return None
 
 
 def _hours(step: Step) -> float:
