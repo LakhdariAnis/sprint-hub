@@ -1,0 +1,315 @@
+"""`phone/inbox/`: what Anis tapped on the phone (docs/phone-format.md)."""
+
+import hashlib
+import hmac
+import json
+import logging
+import re
+import secrets
+import shutil
+import stat
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Literal
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
+
+from hubd import bulk
+from hubd.daemon import Hub, NotFound
+from hubd.model import State, one_line
+from hubd.states import InvalidTransition
+from hubd.vault import StepEntry, _write_atomic, synced
+
+log = logging.getLogger(__name__)
+
+KEY = Path("~/.config/sprint-hub/phone.key").expanduser()
+LETTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"  # no I, L, O, U
+VERSION = 1
+MAX_BYTES = 32 * 1024
+MAX_AGE = timedelta(days=7)
+KEEP = timedelta(days=30)  # ids: longer than `MAX_AGE`, Syncthing can bring a file back
+AHEAD = timedelta(hours=1)  # the phone's clock can be a bit off
+
+
+class Dropped(Exception):
+    """hubd cannot know that the file came from Anis: it goes, with no ack."""
+
+
+class Refused(Exception):
+    """It came from Anis, but it cannot be done; the text says why."""
+
+
+class Tap(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    version: int
+    id: str
+    made_at: AwareDatetime
+    action: str
+
+
+class StepTap(Tap):
+    project: str
+    step: str
+    done_at: AwareDatetime | None  # of the result Anis was looking at
+
+
+class Checked(StepTap):
+    action: Literal["checked"]
+
+
+class Changes(StepTap):
+    action: Literal["changes"]
+    comment: str
+
+
+class ApproveStep(StepTap):
+    action: Literal["approve_step"]
+
+
+class ApproveSprint(Tap):
+    action: Literal["approve_sprint"]
+    project: str
+    sprint: int
+    steps: dict[str, AwareDatetime | None]
+
+
+ACTIONS: dict[str, type[Tap]] = {
+    "checked": Checked,
+    "changes": Changes,
+    "approve_step": ApproveStep,
+    "approve_sprint": ApproveSprint,
+}
+
+
+def pair(path: Path = KEY) -> str:
+    """Make a new key, only Anis can read the file; returns the code to type on the phone."""
+    key = "".join(secrets.choice(LETTERS) for _ in range(20))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)  # else the new file takes over the old one's mode
+    _write_atomic(path, f"{key}\n".encode())
+    return "-".join(re.findall("....", key))
+
+
+def load_key(path: Path | None) -> str | None:
+    """Read each time: `hubd phone pair` works while hubd runs. None: not paired."""
+    try:
+        key = path.read_text().strip() if path else ""
+    except (OSError, ValueError):
+        return None
+    return key if re.fullmatch(f"[{LETTERS}]{{20}}", key) else None
+
+
+def sign(key: str, text: str) -> str:
+    return hmac.new(key.encode(), text.encode(), hashlib.sha256).hexdigest()
+
+
+def key_check(key: str | None) -> str | None:
+    return sign(key, "key")[:8] if key else None
+
+
+def signed(path: Path, key: str | None) -> tuple[str, str]:
+    """The id and the payload of an inbox file that Anis's phone signed; `Dropped` if it did not."""
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode):
+        raise Dropped("not a normal file")
+    if info.st_size > MAX_BYTES:
+        raise Dropped("over 32 KB")
+    if key is None:
+        raise Dropped("no phone is paired")
+    try:
+        file = json.loads(path.read_bytes())
+        payload, sig = file["payload"], file["sig"]
+        good = len(file) == 2 and hmac.compare_digest(sign(key, payload), sig)
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        raise Dropped("not a signed tap") from None
+    if not good:
+        raise Dropped("a wrong signature")
+    try:
+        tap_id = json.loads(payload)["id"]
+        known = re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}", tap_id)
+    except (ValueError, TypeError, KeyError, RecursionError):
+        known = None
+    if not known:  # signed, but there is no id to answer to
+        raise Dropped("no usable id")
+    return tap_id, payload
+
+
+def parse(name: str, payload: str) -> Tap:
+    """The tap in a signed payload of the file `<name>.json`; `Refused` if hubd cannot read it."""
+    raw = json.loads(payload)
+    version, action = raw.get("version"), raw.get("action")
+    if type(version) is int and version > VERSION:
+        raise Refused("the app is newer than hubd: update hubd")
+    if type(version) is not int or version != VERSION:
+        raise Refused("hubd does not know this version of the format")
+    if raw["id"] != name:
+        raise Refused("the file's name is not its id")
+    if not isinstance(action, str) or action not in ACTIONS:
+        raise Refused(f"hubd does not know the action {action!r}")
+    try:
+        return ACTIONS[action].model_validate_json(payload)
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        field = ".".join(map(str, error["loc"]))
+        what = {"missing": "is missing", "extra_forbidden": "is not known"}
+        raise Refused(f"`{field}` {what.get(error['type'], 'has a wrong value')}") from None
+
+
+def in_time(tap: Tap, now: datetime) -> None:
+    if now - tap.made_at > MAX_AGE:
+        raise Refused("older than 7 days")
+    if tap.made_at - now > AHEAD:
+        raise Refused("made in the future: look at the clock of the phone")
+
+
+class Inbox:
+    """Does each tap once. `path`: where the ids done are kept (None, demo and tests: memory)."""
+
+    def __init__(self, hub: Hub, path: Path | None, shown: Callable[[StepEntry], str | None]):
+        """`shown`: a step's `done_at` as `state.json` has it."""
+        self.hub, self.path, self.shown = hub, path, shown
+        self.folder = hub.vault / "phone" / "inbox"
+        # id -> its ack; `result` None: begun, and hubd stopped before it knew how it ended
+        self.done: dict[str, dict] | None = None
+
+    def acks(self) -> dict[str, dict]:
+        since = self._now() - MAX_AGE
+        return {k: a for k, a in (self.done or {}).items() if a["result"] and _at(a) >= since}
+
+    async def read(self, key: str | None) -> list[Path]:
+        """Act on every file, in the order of the taps. Returns those to remove once their ack is
+        in `state.json`."""
+        if self.done is None:  # a broken file raises: better no tap than one done twice
+            known = self.path is not None and self.path.is_file()
+            self.done = json.loads(self.path.read_text()) if known else {}
+        # A link in place of the folder would have hubd empty another one.
+        if not self.folder.is_dir() or self.folder.resolve() != self.folder:
+            return []
+        acked = []
+        for path in sorted(self.folder.glob("*.json")):
+            if path.name.startswith(".") or not synced(path):
+                continue
+            try:
+                tap_id, payload = signed(path, key)
+            except Dropped as exc:
+                log.warning("phone: %r dropped: %s", path.name, exc)
+                remove(path)
+                continue
+            except OSError as exc:  # gone again, or not readable: the others go on
+                log.warning("phone: %r not read: %s", path.name, exc)
+                continue
+            await self._once(tap_id, path.stem, payload)
+            acked.append(path)
+        return acked
+
+    async def _once(self, tap_id: str, name: str, payload: str) -> None:
+        begun = self.done.get(tap_id)
+        if begun and begun["result"]:
+            return
+        tap = None
+        try:
+            tap = parse(name, payload)
+            if not (begun and self._happened(tap)):
+                in_time(tap, self._now())
+                self._as_shown(tap)
+                self._keep(tap_id, None)
+                await self._act(tap)
+            result, why = "done", None
+        except (Refused, InvalidTransition, NotFound) as exc:
+            result, why = "refused", str(exc)
+        except Exception as exc:  # one tap never stops the others
+            log.exception("phone: %s failed", tap_id)
+            happened = tap is not None and self._happened(tap)
+            result, why = ("done", None) if happened else ("refused", f"hubd failed: {exc!r}")
+        self._keep(tap_id, result, why)
+        level = logging.WARNING if why else logging.INFO
+        log.log(level, "phone: %s %s %s", tap_id, result, why or tap.action)
+
+    async def _act(self, tap: Tap) -> None:
+        """The hub's own methods, as the web app calls them: same rules, same refusals."""
+        match tap:
+            case Checked():
+                await self.hub.checked(tap.project, tap.step)
+            case Changes():
+                await self.hub.request_changes(tap.project, tap.step, tap.comment)
+            case ApproveStep():
+                await self.hub.approve(tap.project, tap.step)
+            case ApproveSprint():
+                await self.hub.approve_sprint(tap.project, tap.sprint, write=True)
+
+    def _as_shown(self, tap: Tap) -> None:
+        """Refuse a tap on something Anis has not seen: the step ran again since."""
+        if isinstance(tap, StepTap):
+            entry = self.hub.entry(tap.project, tap.step)
+            # Not `done`: the hub refuses it, and says what it is now.
+            if entry.step.state == State.done and self._done_at(entry) != tap.done_at:
+                raise Refused(f"step {tap.step} ran again since: look at its new result first")
+        if isinstance(tap, ApproveSprint):
+            now = {
+                e.step.step: self._done_at(e)
+                for e in self.hub.index.steps
+                if (e.project, e.step.sprint) == (tap.project, tap.sprint)
+                and e.step.state != State.approved
+            }
+            missing = object()
+            if new := sorted(
+                s for s in now | tap.steps if now.get(s, missing) != tap.steps.get(s, missing)
+            ):
+                raise Refused(f"sprint {tap.sprint} changed since: look at {', '.join(new)} first")
+
+    def _happened(self, tap: Tap) -> bool:
+        """hubd stopped after the tap was begun: is what it asks for there?"""
+        try:
+            if isinstance(tap, ApproveSprint):
+                steps = [self.hub.entry(tap.project, s).step for s in tap.steps]
+                return bool(steps) and all(s.state == State.approved for s in steps)
+            entry = self.hub.entry(tap.project, tap.step)
+        except NotFound:
+            return False
+        step = entry.step
+        match tap:
+            case Checked():
+                return step.checked is not None and self._done_at(entry) == tap.done_at
+            case Changes():
+                asked = step.review is not None and step.review.comment == one_line(tap.comment)
+                return asked and step.state in (State.changes, State.doing)
+            case _:
+                return step.state == State.approved
+
+    def _done_at(self, entry: StepEntry) -> datetime | None:
+        at = self.shown(entry)
+        return datetime.fromisoformat(at) if at else None
+
+    def _now(self) -> datetime:
+        return self.hub.now().astimezone()
+
+    def _keep(self, tap_id: str, result: str | None, reason: str | None = None) -> None:
+        now = self._now()
+        ack = {"result": result, "reason": reason, "at": now.isoformat(timespec="seconds")}
+        self.done[tap_id] = ack
+        for old in [k for k, a in self.done.items() if now - _at(a) > KEEP]:
+            del self.done[old]
+        bulk.save(self.path, self.done)
+
+
+def _at(ack: dict) -> datetime:
+    return datetime.fromisoformat(ack["at"])
+
+
+def remove(path: Path) -> None:
+    try:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
+    except OSError as exc:
+        log.warning("phone: %r not removed: %s", path.name, exc)
+
+
+def main() -> int:
+    code = pair()
+    print(f"Type this code in the app on the phone:\n\n    {code}\n")
+    print("A phone paired before has to be paired again. The app needs `phone = true` in hub.toml.")
+    return 0
