@@ -279,11 +279,18 @@ def test_a_project_without_parallel_runs_in_its_repo(hub: Hub, repo: Path) -> No
     assert worktrees(repo) == [] and not (hub.folders / "demo").exists()
 
 
-def test_a_tick_in_the_folder_shows_once(hub: Hub, repo: Path) -> None:
+@pytest.mark.parametrize("kind", ["linked", "linked in the vault", "committed"])
+def test_a_tick_in_the_folder_shows_once(hub: Hub, repo: Path, kind: str) -> None:
+    if kind == "linked in the vault":  # the demo's: watched with the vault
+        hub.folders = hub.vault / "worktrees"
+    if kind == "committed":
+        git(repo, "add", "-f", "sprint")
+        git(repo, "commit", "-q", "-m", "specs")
     tree = hub.folders / "demo" / "sprint-3"
     git(repo, "branch", "step/301-x")
     worktree.make(repo, tree, "step/301-x")
-    assert tree / "sprint" not in hub._repo_dirs() and repo / "sprint" in hub._repo_dirs()
+    assert (tree / "sprint" in hub._repo_dirs()) == (kind == "committed")
+    assert repo / "sprint" in hub._repo_dirs()
 
     async def main() -> list[dict]:
         stop = asyncio.Event()
