@@ -147,8 +147,11 @@ def candidates(index: Index, day: date) -> list[dict]:
     """Every project not archived: its sprint, its open steps, its mode and goal of the last day.
 
     The last day = the newest day file before `day` that has the project.
+    A goal of `day`'s own plan already done that day stays listed: saving again keeps its lane.
     """
     before = sorted((d for d in index.days if d < day), reverse=True)
+    plan = index.days.get(day)
+    saved = {p.project: p.goal for p in plan.projects} if plan else {}
     out = []
     for name, project in index.projects.items():
         if project.archived:
@@ -158,7 +161,8 @@ def candidates(index: Index, day: date) -> list[dict]:
         steps = [
             {"step": e.step.step, "title": e.step.title, "state": e.step.state}
             for e in project_steps(index, name)
-            if e.step.sprint == sprint and e.step.state in OPEN
+            if (e.step.sprint == sprint and e.step.state in OPEN)
+            or (e.step.step == saved.get(name) and done_on(e.step, day))
         ]
         out.append(
             {

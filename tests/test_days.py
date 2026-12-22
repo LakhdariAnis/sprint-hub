@@ -142,6 +142,20 @@ def test_candidates_carry_the_last_mode_and_goal(vault: Path) -> None:
     assert {c["mode"] for c in days.candidates(index, DAY)} == {None}
 
 
+def test_a_goal_done_that_day_stays_on_the_card(vault: Path) -> None:
+    index = load_vault(vault)
+    goal = next(e.step for e in index.steps if (e.project, e.step.step) == ("demo", "103"))
+    index.days = {DAY: plan(projects=[lane("103")])}
+
+    def offered() -> list[str]:
+        [demo] = [c for c in days.candidates(index, DAY) if c["project"] == "demo"]
+        return [s["step"] for s in demo["steps"]]
+
+    assert "103" not in offered()  # done another day
+    goal.runs[-1].started = datetime(2026, 12, 15, 11)
+    assert offered() == ["101", "102", "103", "104"]
+
+
 def test_a_sprint_all_done_is_not_the_current_one(vault: Path) -> None:
     index = load_vault(vault)
     for e in index.steps:
