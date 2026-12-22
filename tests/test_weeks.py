@@ -8,26 +8,24 @@ README = (Path(__file__).parent / "fixtures" / "sprints" / "README.md").read_tex
 
 def test_parse_fixture() -> None:
     sprints, warnings = parse_sprints("p", README)
-    assert [s.number for s in sprints] == [1, 2, 3, 4, 5, 6]  # the `–` row is no sprint
-    s1, s2, s3, _, _, s6 = sprints
-    assert (s1.track, s1.week, s1.planned, s1.actual, s1.status) == (
+    assert [s.number for s in sprints] == [1, 2, 3, 4, 5, 6, 8]  # the `–` row is no sprint
+    s1, s2, s3, _, _, s6, _ = sprints
+    assert (s1.track, s1.planned, s1.actual, s1.status) == (
         "personal",
-        "2026-W43",
         13.5,
         5.75,
         "closed",
     )
     assert (s2.planned, s2.actual) == (20, None)  # "Anis not recorded" is not an actual
     assert (s3.planned, s3.actual) == (None, None)
-    assert (s6.track, s6.week) == (None, None)
+    assert s6.track is None
     lines = [n for n, _ in warnings]
-    assert lines == [21, 22, 23, 24, 25, 26]
+    assert lines == [21, 22, 24, 25, 26]
     assert "1 cells" in warnings[0][1]
     assert "track 'weekend'" in warnings[1][1]
-    assert "week '2026-W54'" in warnings[2][1]
-    assert "status 'someday'" in warnings[3][1]
-    assert "planned 'lots'" in warnings[4][1]
-    assert "'ten'" in warnings[5][1]
+    assert "status 'someday'" in warnings[2][1]
+    assert "planned 'lots'" in warnings[3][1]
+    assert "'ten'" in warnings[4][1]
 
 
 def test_no_table_is_a_warning_not_a_crash() -> None:
@@ -41,7 +39,7 @@ def test_missing_column() -> None:
         "p", "## Sprints\n\n| Sprint | Goal |\n|---|---|\n| 1 | x |\n"
     )
     assert sprints == []
-    assert "lacks column track, week, planned, status" in warnings[0][1]
+    assert "lacks column track, planned, status" in warnings[0][1]
 
 
 def test_week_edges() -> None:
@@ -53,12 +51,20 @@ def test_week_edges() -> None:
     assert week_of(date(2025, 12, 29)) == "2026-W01"
 
 
-def sprint(n: int, track: str, week: str, status: str = "current", **kw) -> Sprint:
+def test_week_column_is_optional_and_ignored() -> None:
+    bare = "## Sprints\n\n| Sprint | Track | Planned | Status |\n|---|---|---|---|\n"
+    old = "## Sprints\n\n| Sprint | Track | Week | Planned | Status |\n|---|---|---|---|---|\n"
+    want = parse_sprints("p", bare + "| 1 | work | 5 h | current |\n")
+    assert [s.number for s in want[0]] == [1] and want[1] == []
+    for week in ("2026-W45", "", "TBD", "2026-W49 to W50 (before Sprint 4)", "soon"):
+        assert parse_sprints("p", old + f"| 1 | work | {week} | 5 h | current |\n") == want
+
+
+def sprint(n: int, track: str, status: str = "current", **kw) -> Sprint:
     base = dict(
         project="a",
         number=n,
         track=track,
-        week=week,
         goal=f"goal {n}",
         planned=10.0,
         actual=None,
@@ -70,13 +76,13 @@ def sprint(n: int, track: str, week: str, status: str = "current", **kw) -> Spri
 def test_calibration_without_data() -> None:
     assert calibration("a", {}) == (1.0, 0, "none")
     # Closed with "not recorded" hours does not count.
-    assert calibration("a", {"a": [sprint(1, "work", "2026-W43", "closed")]}) == (1.0, 0, "none")
+    assert calibration("a", {"a": [sprint(1, "work", "closed")]}) == (1.0, 0, "none")
 
 
 def test_calibration_last_three_closed() -> None:
     closed = [
-        sprint(n, "work", f"2026-W4{n}", "closed", planned=10.0, actual=a)
-        for n, a in ((1, 100.0), (2, 5.0), (3, 10.0), (4, 15.0))
+        sprint(n, "work", "closed", planned=10.0, actual=a)
+        for n, a in ((4, 15.0), (1, 100.0), (3, 10.0), (2, 5.0))  # by number, not table order
     ]
     factor, used, source = calibration("a", {"a": closed})
     assert (factor, used, source) == (
@@ -88,8 +94,8 @@ def test_calibration_last_three_closed() -> None:
 
 def test_calibration_falls_back_on_the_track() -> None:
     tables = {
-        "a": [sprint(1, "work", "2026-W45", "planned")],
-        "b": [sprint(1, "work", "2026-W43", "closed", project="b", planned=10.0, actual=5.0)],
+        "a": [sprint(1, "work", "planned")],
+        "b": [sprint(1, "work", "closed", project="b", planned=10.0, actual=5.0)],
     }
     assert calibration("a", tables) == (0.5, 1, "track")
 
@@ -97,11 +103,11 @@ def test_calibration_falls_back_on_the_track() -> None:
 def test_eta() -> None:
     tables = {
         "a": [
-            sprint(1, "work", "2026-W43", "closed", planned=10.0, actual=5.0),
-            sprint(2, "work", "2026-W44", "current"),
-            sprint(3, "work", "2026-W46", "planned", planned=14.0),
-            sprint(4, "work", "2026-W48", "planned", planned=6.0),
-            sprint(5, "work", None, "planned", planned=None),
+            sprint(1, "work", "closed", planned=10.0, actual=5.0),
+            sprint(2, "work", "current"),
+            sprint(3, "work", "planned", planned=14.0),
+            sprint(4, "work", "planned", planned=6.0),
+            sprint(5, "work", "planned", planned=None),
         ]
     }
     e = eta("a", tables, [])
@@ -111,6 +117,6 @@ def test_eta() -> None:
 
 
 def test_eta_no_data() -> None:
-    e = eta("a", {"a": [sprint(1, "work", "2026-W47")]}, [])
+    e = eta("a", {"a": [sprint(1, "work")]}, [])
     assert (e["factor"], e["factor_from"]) == (1.0, "none")
     assert eta("a", {}, [])["data"] is False

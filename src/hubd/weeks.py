@@ -12,9 +12,8 @@ from hubd.vault import StepEntry
 TRACKS = ("work", "personal")
 OPEN = ("planned", "current")
 STATUSES = (*OPEN, "closed", "moved")
-_WEEK = re.compile(r"(\d{4})-W(\d{2})")
 _HOURS = re.compile(r"~?(\d+(?:\.\d+)?) h")
-_REQUIRED = ("sprint", "track", "week", "planned", "status")
+_REQUIRED = ("sprint", "track", "planned", "status")  # an old `Week` column is ignored
 
 
 @dataclass
@@ -22,7 +21,6 @@ class Sprint:
     project: str
     number: int
     track: str | None  # None: not scheduled yet
-    week: str | None  # `2026-W45`; None: not scheduled yet
     goal: str
     planned: float | None
     actual: float | None  # None: empty or "not recorded"
@@ -70,12 +68,10 @@ def _row(project: str, head: list[str], cells: list[str]) -> Sprint:
     row = dict(zip(head, cells, strict=True))
     if not row["sprint"].isdecimal():
         raise ValueError(f"sprint {row['sprint']!r} is not a number")
-    known = {k: None if row[k] in ("", "TBD") else row[k] for k in ("track", "week", "planned")}
-    track, week, planned_cell = known["track"], known["week"], known["planned"]
+    known = {k: None if row[k] in ("", "TBD") else row[k] for k in ("track", "planned")}
+    track, planned_cell = known["track"], known["planned"]
     if track is not None and track not in TRACKS:
         raise ValueError(f"track {track!r} is not work or personal")
-    if week is not None and not _valid_week(week):
-        raise ValueError(f"week {week!r} is not like 2026-W45")
     if row["status"] not in STATUSES:
         raise ValueError(f"status {row['status']!r} is not one of {', '.join(STATUSES)}")
     planned = None
@@ -88,20 +84,11 @@ def _row(project: str, head: list[str], cells: list[str]) -> Sprint:
         project=project,
         number=int(row["sprint"]),
         track=track,
-        week=week,
         goal=row.get("goal", ""),
         planned=planned,
         actual=float(m[1]) if m else None,
         status=row["status"],
     )
-
-
-def _valid_week(week: str) -> bool:
-    m = _WEEK.fullmatch(week)
-    try:
-        return bool(m) and bool(date.fromisocalendar(int(m[1]), int(m[2]), 1))
-    except ValueError:
-        return False
 
 
 def week_of(day: date) -> str:
@@ -116,14 +103,14 @@ def _progress(sprint: Sprint, steps: list[StepEntry]) -> tuple[int, int]:
 
 
 def calibration(project: str, tables: dict[str, list[Sprint]]) -> tuple[float, int, str]:
-    """(factor, sprints used, where from): actual ÷ planned of the last 3 closed sprints.
+    """(factor, sprints used, where from): actual ÷ planned of the last 3 closed sprints by number.
 
     The project's own; none of them recorded = the same track in all projects; else 1.0.
     """
 
     def last3(sprints: list[Sprint]) -> list[Sprint]:
         done = [s for s in sprints if s.status == "closed" and s.actual is not None and s.planned]
-        return sorted(done, key=lambda s: (s.week or "", s.number))[-3:]
+        return sorted(done, key=lambda s: s.number)[-3:]
 
     mine = tables.get(project, [])
     used, source = last3(mine), "project"
