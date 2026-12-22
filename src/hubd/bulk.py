@@ -3,6 +3,8 @@
 import json
 import re
 import subprocess
+from contextlib import suppress
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from hubd import session
@@ -11,6 +13,7 @@ from hubd.vault import _write_atomic, live_file, parse_tasks
 
 CAP_HOURS = 4  # a bulk run still going after this stops the queue
 RETRY_MINUTES = 5  # a run cut off by an API error (connection…): wait, go on, retry it last
+WAIT_MINUTES = 15  # a turn ended too early and Claude was silent this long: the run is over
 STOP_ERRORS = {"authentication_failed", "rate_limit"}  # every later step would fail too
 
 # Appended to a bulk run's system prompt (`--append-system-prompt`); `{step}` is its id,
@@ -76,6 +79,16 @@ def ticked(repo: Path, step_id: str) -> bool:
     file = live_file(repo, "progress", step_id)
     tasks = parse_tasks(file.read_text()) if file else []
     return bool(tasks) and all(t.state == TaskState.done for t in tasks)
+
+
+def quiet(wait: dict, now: datetime) -> bool:
+    """Nothing came from Claude for `WAIT_MINUTES`: no turn end, no line in its session file."""
+    last = datetime.fromisoformat(wait["since"])
+    if wait.get("transcript"):
+        with suppress(OSError):  # no such file: the turn end alone counts
+            wrote = Path(wait["transcript"]).expanduser().stat().st_mtime
+            last = max(last, datetime.fromtimestamp(wrote))
+    return now - last >= timedelta(minutes=WAIT_MINUTES)
 
 
 def prepare(repo: Path) -> None:

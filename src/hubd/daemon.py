@@ -753,7 +753,11 @@ class Hub:
                         "done": 0,
                         "day": day.isoformat(),
                         "needs": ended,
-                    } | ({"running": running, "started": old["started"]} if running else {})
+                    } | (
+                        {k: old[k] for k in ("running", "started", "wait") if k in old}
+                        if running
+                        else {}
+                    )
                 started.append(p)
             out: dict = {"started": started}
             now = self.now()
@@ -1915,6 +1919,7 @@ class Hub:
             if (at := q.get("retry_at")) and now >= datetime.fromisoformat(at):
                 del q["retry_at"]
                 await self._bulk_next(key)
+            await self._wait_over(key, now)
             step_id = q.get("running")
             if not step_id or now - datetime.fromisoformat(q["started"]) < cap:
                 continue
@@ -2306,17 +2311,59 @@ class Hub:
         await self._bulk_after(key, step_id, why)
         return new
 
-    async def run_stopped(self, session_id: str, step_id: str) -> bool:
-        """The `Stop` hook: a bulk run's turn is its whole step, so it ends. False: not one."""
+    async def run_stopped(
+        self,
+        session_id: str,
+        step_id: str,
+        background: bool = False,
+        transcript: str | None = None,
+    ) -> bool:
+        """The `Stop` hook: a bulk run's turn is its whole step, so it ends. False: not one.
+
+        Not the end (1206): work in the background wakes Claude up again, or the checklist has open
+        tasks. The run goes on and `_wait_over` looks after it. A `STOPPED:` line always ends it.
+        """
         async with self.lock:
             entry = self._run_entry(session_id, step_id)
             last = entry.step.runs[-1].session
             key = self._queue_of(entry)
             if last != session_id or entry.step.state != State.doing or not key:
                 return False
+            repo = self.repo(entry.project)
+            if repo and not await asyncio.to_thread(bulk.stopped, repo, step_id):
+                if background or not await asyncio.to_thread(bulk.ticked, repo, step_id):
+                    self.bulks[key]["wait"] = {
+                        "session": session_id,
+                        "since": self.now().isoformat(timespec="seconds"),
+                        "background": background,
+                        "transcript": transcript,
+                    }
+                    bulk.save(self.bulk_path, self.bulks)
+                    self.run_waiting(session_id, step_id, "turn", notify=False)
+                    return True
             _, why = await self._bulk_end(key, entry)
         await self._bulk_after(key, step_id, why)
         return True
+
+    async def _wait_over(self, key: str, now: datetime) -> None:
+        """End the queue's run if it waits (`run_stopped`) for something that will not come:
+        its process is gone, or Claude is quiet. Open tasks and work in the background: a long
+        test says nothing until it is done, so only `CAP_HOURS` ends that wait."""
+        q, project = self.bulks[key], key.partition("/")[0]
+        if not (wait := q.get("wait")) or not (step_id := q.get("running")):
+            return
+        with suppress(NotFound, InvalidTransition):  # removed, or another run by now
+            entry, session_id = self.entry(project, step_id), wait["session"]
+            if entry.step.state != State.doing or entry.step.runs[-1].session != session_id:
+                return
+            if self.runner.running(session_id):
+                if not bulk.quiet(wait, now):
+                    return
+                repo = self.repo(project)
+                ticked = repo and await asyncio.to_thread(bulk.ticked, repo, step_id)
+                if wait["background"] and not ticked:
+                    return
+            await self.run_ended(session_id, step_id)
 
     async def _bulk_end(
         self, key: str, entry: StepEntry, ended_now: bool = True

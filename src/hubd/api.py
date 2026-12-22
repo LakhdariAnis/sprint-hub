@@ -87,6 +87,8 @@ class RunEnded(BaseModel):
 
 class RunWaiting(RunEnded):
     kind: Literal["turn", "permission", "idle"]
+    background: bool = False  # a turn: work goes on that wakes Claude up again (1206)
+    transcript: str | None = None  # a turn: the session's file, it grows while Claude works
 
 
 class Presence(BaseModel):
@@ -929,8 +931,10 @@ def create_app(
 
     @app.post("/runs/waiting")
     async def run_waiting(body: RunWaiting) -> dict:  # on the loop: no race on `waited`
-        if body.kind == "turn" and await hub.run_stopped(body.session_id, body.step):
-            return {"sent": False}  # a bulk run's step ended (803): no "Claude answered"
+        if body.kind == "turn" and await hub.run_stopped(
+            body.session_id, body.step, body.background, body.transcript
+        ):
+            return {"sent": False}  # a bulk run's step ended (803) or goes on: no "Claude answered"
         notify = current.settings.notify_waiting  # Settings toggle, applies at once
         return {"sent": hub.run_waiting(body.session_id, body.step, body.kind, notify)}
 
