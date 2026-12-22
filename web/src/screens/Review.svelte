@@ -244,6 +244,8 @@
               <p class="dim">Loading the code changes…</p>
             {:else if typeof shown.diff === 'string'}
               <p class="dim">{shown.diff}</p>
+            {:else if shown.diff.no_code}
+              <p class="dim">No code changes.</p>
             {:else}
               <DiffView bind:this={view} own={false} text={shown.diff.diff} truncated={shown.diff.truncated} cmd={shown.diff.cmd} />
             {/if}

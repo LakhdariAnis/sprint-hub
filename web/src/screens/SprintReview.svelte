@@ -257,7 +257,8 @@
 
       <section class="pn">
         <div class="ph">Diff <span class="n">only {sel.step}</span></div>
-        {#if sel.diff === null}<p class="dim pad">No diff: {sel.step} is not merged into {data.branch}.</p>
+        {#if noCode(sel)}<p class="dim pad">No code changes.</p>
+        {:else if sel.diff === null}<p class="dim pad">No diff: {sel.step} is not merged into {data.branch}.</p>
         {:else}<div class="pad"><DiffView bind:this={view} own={false} text={sel.diff} truncated={sel.truncated} cmd={sel.sprint_commit.map((c) => `git diff ${c}^1 ${c}`).join(' && ')} /></div>{/if}
       </section>
     {:else}
