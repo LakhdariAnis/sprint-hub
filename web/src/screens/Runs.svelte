@@ -45,7 +45,7 @@
     try {
       await navigator.clipboard.writeText(prompt)
       byHand = null
-      say('Search prompt copied: paste it on claude.ai with Research on, then c checks the results')
+      say('Prompt copied: paste it on claude.ai, Research on; then c')
     } catch {
       byHand = prompt
       say('Cannot copy: select the prompt and copy it by hand', true)
@@ -63,7 +63,7 @@
 
 <div class="runs">
   <section class="pn f lst" aria-label="Search runs">
-    <div class="ph">Search runs<span class="r">search-log.md · <span class="kb">r</span> search on claude.ai <span class="kb">c</span> check results</span></div>
+    <div class="ph">Search runs<span class="r"><span class="file">search-log.md ·</span> <span class="kb">r</span> search on claude.ai <span class="kb">c</span> check results</span></div>
     <div class="th row"><span>Date</span><span>What was searched</span><span>What was new</span></div>
     <div class="scroll">
       {#each list as s, i (s.date)}
@@ -106,6 +106,7 @@
   .pad { padding: 12px 16px; margin: 0; }
   .scroll { overflow-y: auto; min-height: 0; flex: 1; }
   .lst { min-height: 0; }
+  .lst .ph, .lst .ph .r { white-space: nowrap; }
   .row { padding: 8px 14px; display: grid; align-items: center; gap: 14px; cursor: pointer; min-width: 0; grid-template-columns: 190px minmax(0, 1fr) minmax(0, 1.3fr); }
   .row:hover { background: var(--lt); }
   .row.f:hover { background: var(--sel); }
@@ -124,6 +125,7 @@
   /* Half screen: the full text goes under the list, the searched column goes. */
   @container (max-width: 1060px) {
     .runs { padding: 8px 16px 14px; gap: 12px; }
+    .file { display: none; }
     .runs:has(.rd) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 52%); }
     .row { grid-template-columns: 112px minmax(0, 1fr); }
     .row > .what { display: none; }

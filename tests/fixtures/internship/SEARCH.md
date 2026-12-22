@@ -13,7 +13,7 @@ Internships in embedded systems, robotics and edge AI (see CLAUDE.md):
 - Networking-focused work.
 
 ## 4. Score fit (fit_1to5)
-Rate 1–5 (countries in scope: see `SEARCH-STATE.md`). Give each lead a chance rating: low, medium or good.
+Rate 1–5 against the interests in CLAUDE.md (countries in scope: see `SEARCH-STATE.md`). Give each lead a chance rating: low, medium or good.
 
 ## 5. Record results
 Append new rows to `tracker.csv`.

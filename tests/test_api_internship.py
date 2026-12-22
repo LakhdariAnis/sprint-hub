@@ -313,7 +313,7 @@ def test_search_prompt_has_the_rows_to_skip_and_nothing_private(vault: Path) -> 
     private = ("contact", "notes", "status")
     for value in (r["cells"][k] for r in rows for k in private if k != "status"):
         assert not value or value not in prompt, value
-    for gone in ("@", "see CLAUDE.md", "SEARCH-STATE", "No follow-ups", "Demo Student", "drafted"):
+    for gone in ("@", "CLAUDE.md", "SEARCH-STATE", "No follow-ups", "Demo Student", "drafted"):
         assert gone not in prompt, gone
 
 
