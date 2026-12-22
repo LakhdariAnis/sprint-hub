@@ -1,6 +1,8 @@
 package dev.anis.sprinthub
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,14 +19,18 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -57,21 +63,35 @@ fun App(
         Welcome(folder, pickProblem, onAllow, onPick)
         return@Column
     }
-    var tab by rememberSaveable { mutableStateOf(Tab.NOW) }
+    // Where Anis has been, the place he is on last: a tab's name, or "project:<id>".
+    var places by rememberSaveable { mutableStateOf(listOf(Tab.NOW.name)) }
+    fun go(place: String) {
+        places = places - place + place // once each, so the list stays short
+    }
+    BackHandler(places.size > 1) { places = places.dropLast(1) }
+    val place = places.last()
+    val id = place.substringAfter("project:", "").ifEmpty { null }
+    val tab = if (id != null) Tab.PROJECTS else Tab.valueOf(place)
     val state = seen.state
+    val project = remember(state, id) { state?.projects?.find { it.id == id } }
+    // Each place keeps its own scroll position.
+    val saved = rememberSaveableStateHolder()
     Top(
-        tab.title,
+        project?.name ?: tab.title,
         if (state == null) "Nothing from the laptop yet" else seenText(state.writtenAt, now),
         warn = state != null && isOld(state.writtenAt, now),
     )
     Box(Modifier.weight(1f).windowInsetsPadding(sides)) {
-        when (tab) {
-            Tab.NOW -> Now(seen, now, folder, pickProblem, onPick)
-            Tab.PROJECTS -> Projects(seen, folder, pickProblem, onPick)
-            else -> Words(tab.comes, Modifier.padding(16.dp), Ink.soft)
+        saved.SaveableStateProvider(place) {
+            when {
+                id != null -> ProjectPage(seen, project, now, folder)
+                tab == Tab.NOW -> Now(seen, now, folder, pickProblem, onPick)
+                tab == Tab.PROJECTS -> Projects(seen, folder, pickProblem, onPick) { go("project:$it") }
+                else -> Words(tab.comes, Modifier.padding(16.dp), Ink.soft)
+            }
         }
     }
-    Tabs(tab) { tab = it }
+    Tabs(tab) { go(it.name) }
 }
 
 private val sides @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
@@ -139,8 +159,14 @@ fun Folder(folder: String, problem: Boolean, onPick: () -> Unit) = Card {
 }
 
 @Composable
-private fun Projects(seen: Seen, folder: String, pickProblem: Boolean, onPick: () -> Unit) = Screen(seen, folder) {
-    items(seen.state?.projects.orEmpty(), key = { it.id }) { ProjectCard(it) }
+private fun Projects(
+    seen: Seen,
+    folder: String,
+    pickProblem: Boolean,
+    onPick: () -> Unit,
+    onOpen: (String) -> Unit,
+) = Screen(seen, folder) {
+    items(seen.state?.projects.orEmpty(), key = { it.id }) { ProjectCard(it) { onOpen(it.id) } }
     if (seen.trouble == null && seen.state?.projects?.isEmpty() == true) {
         item { Words("The laptop has no projects yet.", color = Ink.soft) }
     }
@@ -148,17 +174,15 @@ private fun Projects(seen: Seen, folder: String, pickProblem: Boolean, onPick: (
 }
 
 @Composable
-private fun ProjectCard(project: Project) = Card(Modifier.semantics(mergeDescendants = true) {}) {
-    Head(
-        project,
-        project.name,
-        leftText(project),
-        project.state,
-        when (project.state) {
-            "needs you" -> Ink.orange
-            "running" -> Ink.accent
-            else -> Ink.soft
-        },
-    )
+private fun ProjectCard(project: Project, onClick: () -> Unit) = Card(
+    Modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick),
+) {
+    Head(project, project.name, leftText(project), project.state, stateColor(project.state))
     project.done?.let { Bar(it, projectColor(project.color)) }
+}
+
+fun stateColor(state: String) = when (state) {
+    "needs you" -> Ink.orange
+    "running" -> Ink.accent
+    else -> Ink.soft
 }
