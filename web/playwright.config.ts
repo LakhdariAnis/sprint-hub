@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test'
 
 // HUBD_PORT: run on another port while a hubd (or another run of this suite) holds 8765.
 const port = process.env.HUBD_PORT ?? '8765'
-const SPRINT_FLOW = /sprint-(branch|review-flow|changes|approve-flow|client-report|push|bulk)\.spec\.ts$/
+const SPRINT_FLOW = /sprint-(branch|review-flow|changes|approve-flow|client-report|push|bulk|parallel)\.spec\.ts$/
 // now, step-check and motion swap today's plan, own-time.spec writes into it: apart from each other, so they never race.
 // needs.spec (1113) adds a project and swaps today's plan.
 // new-step.spec (1114) adds a project.

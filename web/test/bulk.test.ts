@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { going, plan } from '../src/bulk.ts'
+import { besideHint, lines, going, plan, startable } from '../src/bulk.ts'
 import type { Step } from '../src/steps.ts'
 
 const st = (step: string, over: Partial<Step> = {}): Step =>
@@ -33,4 +33,26 @@ test('a later sprint can be picked; the sprints with a todo step are listed lowe
   assert.deepEqual(sprintsWithTodo(steps), [2, 3])
   assert.deepEqual(ids(plan(steps, 3).run), ['2'])
   assert.deepEqual(ids(plan(steps).run), ['1', '3'])
+})
+
+test('lines: every queue that goes or stopped, the normal one first', () => {
+  const q = (over: object) => ({ queue: [], running: null, sprint: null, stopped: null, ...over })
+  assert.deepEqual(lines(undefined), [])
+  assert.deepEqual(lines(q({})), []) // an older hubd: no `parallel`
+  const b = q({ parallel: { '3': q({ sprint: 3, running: '301' }), '4': q({ sprint: 4 }) } })
+  assert.deepEqual(lines(b).map((l) => l.parallel), [3])
+  assert.deepEqual(lines({ ...b, stopped: { step: '1', reason: 'x' } }).map((l) => l.parallel), [null, 3])
+})
+
+test('beside a queue only a parallel sprint can start; else say how to mark one', () => {
+  const b = { queue: ['102'], running: '101', sprint: 1, stopped: null }
+  const steps = [st('101', { state: 'doing' }), st('102'), st('201', { sprint: 2 })]
+  assert.deepEqual(startable(b, steps, []), [])
+  assert.match(besideHint(b, steps, []), /Sprint 2 is not parallel.*press m/)
+  assert.deepEqual(startable(b, steps, [2]), [2])
+  assert.equal(besideHint(b, steps, [2]), '')
+  assert.match(besideHint(b, [...steps, st('202', { sprint: 2, state: 'done' })], []), /has started/)
+  const both = { ...b, parallel: { '2': { queue: [], running: '201', sprint: 2, stopped: null } } }
+  assert.deepEqual(startable(both, steps, [2]), [])
+  assert.deepEqual(startable(undefined, steps, [2]), [1, 2])
 })
