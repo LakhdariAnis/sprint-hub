@@ -13,7 +13,19 @@ from uuid import uuid4
 
 from watchfiles import awatch
 
-from hubd import bulk, close, days, focus, importer, init, night, review, session, weeks
+from hubd import (
+    bulk,
+    close,
+    days,
+    focus,
+    importer,
+    init,
+    night,
+    review,
+    session,
+    step_report,
+    weeks,
+)
 from hubd.close import Closed
 from hubd.context import Context, build, graph_block
 from hubd.explainer import FILE as EXPLAINER_FILE
@@ -1284,6 +1296,9 @@ class Hub:
                 return entry
         raise NotFound(f"no step {project}/{step_id}")
 
+    def _report_dir(self, entry: StepEntry) -> Path:
+        return step_report.folder(self.vault, entry.project, entry.step.step)
+
     def sprint_branch(self, entry: StepEntry) -> str | None:
         """`sprint/<n>` of a step of a `review: sprint` project; else None, or with no sprint."""
         project = self.index.projects.get(entry.project)
@@ -1408,10 +1423,13 @@ class Hub:
                 workspace = q["workspace"]
             account = self.index.projects[project].account
             remote = await self._remote(project, new)
+            rules = step_report.rules(self._report_dir(entry), step_id)
+            if in_bulk:  # one argument: a second flag would replace the first
+                rules = f"{bulk.rules(step_id, repo)}\n{rules}"
             try:
                 if resume:
                     await self.runner.resume(
-                        new, session, repo, comment, workspace, account, remote
+                        new, session, repo, comment, workspace, account, remote, rules
                     )
                 else:
                     # The command file gets note and comment as its arguments (`ARGUMENTS: ...`).
@@ -1426,7 +1444,8 @@ class Hub:
                         workspace,
                         account,
                         remote,
-                        bulk.rules(step_id, repo) if in_bulk else None,
+                        rules,
+                        in_bulk,
                     )
             except BaseException:
                 _write_atomic(entry.path, before)  # no run started: the file says so too
@@ -1674,6 +1693,7 @@ class Hub:
                     self.index.projects[project].workspace,
                     self.index.projects[project].account,
                     await self._remote(project, new),
+                    step_report.rules(self._report_dir(entry), step_id),
                 )
             except BaseException:
                 _write_atomic(entry.path, before)  # no terminal: the file says so too

@@ -20,7 +20,7 @@ RESUME = "--resume"  # session ID or name
 # `--remote-control [name]` is in the same page (checked 2026-11-29), and in
 # https://code.claude.com/docs/en/remote-control. The name is one argument.
 REMOTE_CONTROL = "--remote-control"
-# Same page (checked 2026-11-30): a bulk run decides alone and gets its rules after the defaults.
+# Same page (checked 2026-11-30): a bulk run decides alone; every run gets rules after the defaults.
 PERMISSION_MODE = "--permission-mode"
 APPEND_SYSTEM_PROMPT = "--append-system-prompt"
 HYPRCTL_WAIT = 5  # seconds hyprctl gets to answer
@@ -29,6 +29,10 @@ GRACE = 0.3  # seconds a terminal gets to fail on bad arguments, before the star
 
 def _remote(name: str | None) -> list[str]:
     return [REMOTE_CONTROL, name] if name else []
+
+
+def _append(rules: str | None) -> list[str]:
+    return [APPEND_SYSTEM_PROMPT, rules] if rules else []
 
 
 class ClaudeCodeRunner:
@@ -94,9 +98,14 @@ class ClaudeCodeRunner:
         env = [f"HUB_RUN={step.step}", f"HUB_URL={self.hub_url}", f"HUB_WORKSPACE={workspace}"]
         env += [f"{k}={v}" for k, v in session.account_env(account).items()]
         line = shlex.join(["env", *env, *argv])  # run by `sh -c`: a path with spaces needs quotes
-        # Hyprland's Lua dispatch; a JSON string is also a valid Lua string here.
+        # Hyprland's Lua dispatch; a JSON string is also a valid Lua string here, but Lua does not
+        # know JSON's `\u2014`: text stays as it is.
         rules = f'{{ workspace = "{workspace} silent" }}'
-        return ["hyprctl", "dispatch", f"hl.dsp.exec_cmd({json.dumps(line)}, {rules})"]
+        return [
+            "hyprctl",
+            "dispatch",
+            f"hl.dsp.exec_cmd({json.dumps(line, ensure_ascii=False)}, {rules})",
+        ]
 
     def env(self, step: Step, account: str = "claude") -> dict[str, str]:
         return {
@@ -116,11 +125,13 @@ class ClaudeCodeRunner:
         workspace: int | None = None,
         account: str = "claude",
         remote: str | None = None,
-        bulk: str | None = None,
+        rules: str | None = None,
+        bulk: bool = False,
     ) -> None:
         # `remote`: the name the phone lists; before the prompt, so it is not read as one.
-        auto = [PERMISSION_MODE, "auto", APPEND_SYSTEM_PROMPT, bulk] if bulk else []
-        args = [MODEL, model, SESSION_ID, session_id, *_remote(remote), *auto, prompt]
+        auto = [PERMISSION_MODE, "auto"] if bulk else []
+        args = [MODEL, model, SESSION_ID, session_id, *_remote(remote), *auto, *_append(rules)]
+        args.append(prompt)
         await self._launch(step, cwd, args, workspace, account)
 
     async def resume(
@@ -132,9 +143,11 @@ class ClaudeCodeRunner:
         workspace: int | None = None,
         account: str = "claude",
         remote: str | None = None,
+        rules: str | None = None,
     ) -> None:
         # No prompt (a reopen): the chat opens as it was left, waiting for Anis.
-        args = [RESUME, session_id, *_remote(remote), *([prompt] if prompt else [])]
+        args = [RESUME, session_id, *_remote(remote), *_append(rules)]
+        args += [prompt] if prompt else []
         await self._launch(step, cwd, args, workspace, account)
 
     async def _launch(
