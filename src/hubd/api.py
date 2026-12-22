@@ -501,10 +501,6 @@ def create_app(
     def now() -> dict:
         return hub.now_view()
 
-    @app.get("/week")
-    def week() -> dict:
-        return hub.week()
-
     @app.get("/days/{day}")
     def get_day(day: date) -> dict:
         return hub.day(day)
