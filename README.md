@@ -183,9 +183,12 @@ sprint review. A step with a line `Bulk: no — <why>` in its step file, a `by: 
 needs a step outside the list ends the list before it.
 
 The queue stops, with a notification and the reason, at the first step whose checklist is not all ticked, whose log ends
-in `STOPPED:`, whose merge conflicts, or that runs over 4 h. `B` again stops a running queue; `x` forgets a stop.
+in `STOPPED:`, whose merge conflicts, or that runs over 4 h. `B` again stops a running queue; `x` stops a queue or forgets a stop.
 
 ### A sprint in its own folder
+
+On the Project page `m` marks the sprint under the cursor parallel, until one of its steps starts. `B` then starts it
+beside a running queue, each queue has its own line, and `x` stops one of them.
 
 `parallel: [16]` in `project.md` (with `review: sprint`) is for a sprint that has nothing to do with the current one. Its
 branch starts from the base branch, never from an older sprint, and its steps run in their own git worktree,
