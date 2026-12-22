@@ -663,3 +663,91 @@ def test_off_leaves_the_inbox_alone(app: Phone) -> None:
         time.sleep(1.5)
     assert len(app.waiting()) == 1
     assert app.hub.entry("demo", "103").step.checked is None
+
+
+# Answers, deadlines and the plan (1212), in the vault of `test_phone.py`
+
+
+@pytest.fixture
+def notes(phone_hub: Hub, tmp_path: Path) -> Phone:
+    return Phone(phone_hub, tmp_path)
+
+
+def send(notes: Phone, action: str, **fields: object) -> tuple[str, str | None]:
+    """A tap made on the fixture's day, and its ack. Not `Phone.tap`: these carry no `done_at`."""
+    notes.n += 1
+    now = test_phone.NOW.astimezone()
+    tap_id = f"{now.astimezone(UTC):%Y%m%dT%H%M%SZ}-{notes.n:08x}"
+    tap = {"version": 1, "id": tap_id, "made_at": now.isoformat(), "action": action}
+    write(notes.folder, tap | fields, tap_id)
+    notes.hub.tapped = True
+    notes.writer.at = -100  # written at once
+    notes.tick()
+    assert notes.waiting() == []
+    return notes.ack(tap_id)
+
+
+ASKED = "Should the search ignore case?"
+
+
+def answer(notes: Phone, text: str, question: str = ASKED) -> tuple[str, str | None]:
+    return send(notes, "answer", project="notes", step="302", question=question, answer=text)
+
+
+def test_answer(notes: Phone) -> None:
+    path = notes.hub.vault / test_phone.REPO / "questions" / "302.md"
+    before = path.read_text()
+    assert answer(notes, "`yes` → but\n\nnot for é,\r\nsee `a|b`") == ("done", None)
+    line = f"- [x] {ASKED} → `yes` → but not for é, see `a|b`"
+    assert path.read_text() == before.replace(f"- [ ] {ASKED}", line)
+    questions = notes.hub.entry("notes", "302").questions
+    assert [q.answered for q in questions] == [True, True]
+    assert written(notes.hub)["questions"] == []
+
+
+def test_an_answered_question_is_never_changed(notes: Phone) -> None:
+    path = notes.hub.vault / test_phone.REPO / "questions" / "302.md"
+    before = path.read_text()
+    result, why = answer(notes, "yes", question="Regex?")
+    assert (result, why) == ("refused", "this question is answered already")
+    assert answer(notes, "yes", question="Gone?")[1].startswith("this question is not there")
+    assert answer(notes, " \n ") == ("refused", "the answer is empty")
+    assert send(notes, "answer", project="notes", step="999", question="x", answer="y")[0] == (
+        "refused"
+    )
+    assert send(notes, "answer", project="notes", step="303", question="x", answer="y") == (
+        "refused",
+        "step 303 has no questions file",
+    )
+    assert path.read_text() == before
+
+
+def test_a_question_with_an_arrow(notes: Phone) -> None:
+    path = notes.hub.vault / test_phone.REPO / "questions" / "302.md"
+    question = "Rename `a` → `b`?"
+    path.write_bytes(f"# Step 302\r\n- [ ] {question}\r\n- [ ] Two?\r\n".encode())
+    asyncio.run(notes.hub.reload(path))
+    assert written_questions(notes) == [question, "Two?"]
+    assert answer(notes, "yes", question=question) == ("done", None)
+    assert path.read_bytes() == (f"# Step 302\r\n- [x] {question} → yes\r\n- [ ] Two?\r\n".encode())
+    assert answer(notes, "no", question=question)[1] == "this question is answered already"
+
+
+def written_questions(notes: Phone) -> list[str]:
+    return [q.text for q in notes.hub.entry("notes", "302").questions]
+
+
+def fails_after(notes: Phone, monkeypatch: pytest.MonkeyPatch, method: str) -> None:
+    """The method does its work and then fails: hubd looks if the thing happened."""
+    real = getattr(notes.hub, method)
+
+    async def broken(*args: object, **kwargs: object) -> None:
+        await real(*args, **kwargs)
+        raise RuntimeError("after the write")
+
+    monkeypatch.setattr(notes.hub, method, broken)
+
+
+def test_an_answer_that_is_written_is_done(notes: Phone, monkeypatch) -> None:
+    fails_after(notes, monkeypatch, "answer_question")
+    assert answer(notes, "no,\nnever") == ("done", None)
