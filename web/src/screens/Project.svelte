@@ -212,7 +212,7 @@
     ArrowRight: () => (tab === 'mails' ? mails?.step(1) : onRows ? rows?.chance(1) : onSteps(right)()),
     Enter: () => (tab === 'mails' ? mails?.enter() : tab === 'runs' ? runs?.enter() : onRows ? rows?.enter() : onSteps(() => (col === 's' ? (group && reviewable(group.sprint) ? reviewKey() : right()) : cur && open(cur)))()),
     Escape: () => !(onRows ? rows?.escape() : tab === 'runs' && runs?.escape()) && (location.hash = archivedOf(project) ? '#/archived' : '#/projects'),
-    c: () => (internship ? inMails(() => mails?.copy())() : chatAbout(project)),
+    c: () => (internship ? (tab === 'runs' ? runs?.check() : inMails(() => mails?.copy())()) : chatAbout(project)),
     w: () => jump(project),
   })
   // The list has no spec text, so the preview loads the selected step once; the store keeps it.

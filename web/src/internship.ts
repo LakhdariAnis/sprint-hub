@@ -98,6 +98,9 @@ export const newLine = (s: Search) => s.new.split(/\.\s/)[0].replace(/\.$/, '')
 export const CLAUDE_AI = 'https://claude.ai/new'
 export const loadSearchPrompt = (): Promise<string> => get('/internship/searches/prompt').then((r) => r.prompt)
 
+// What `c` puts in the box of a New chat there; Anis pastes the results below it.
+export const CHECK_PROMPT = 'Check these search results against tracker.csv: open each link, drop duplicates, add the good ones as SEARCH.md says, and log the run in search-log.md.\n\nResults:\n\n'
+
 // Replies (1009): the check-replies suggestions, `old → new`; `answered` is the day of its `- done:` line.
 export type Reply = { id: string; file: string; line: number; company: string; row: number; sender: string; date: string; says: string; old: string; new: string; follow_up_date: string; state: string; answered: string }
 export type Replies = { replies: Reply[]; errors: { file: string; line: number; error: string }[] }

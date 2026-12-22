@@ -1,8 +1,9 @@
 <script lang="ts">
-  // The Search runs tab of the Internship project (1007): the rows of search-log.md, newest first. `r` starts a search on claude.ai.
+  // The Search runs tab of the Internship project (1007): the rows of search-log.md, newest first. `r` starts a search on claude.ai, `c` checks its results in a chat.
   import { inView } from '../scroll'
   import { say } from '../keys.svelte'
-  import { CLAUDE_AI, loadSearchPrompt, loadSearches, newLine, runDate, type Search } from '../internship'
+  import { CHECK_PROMPT, CLAUDE_AI, loadSearchPrompt, loadSearches, newLine, runDate, type Search } from '../internship'
+  import { chatWith } from '../chat.svelte'
   import { internship } from '../store.svelte'
 
   let { project }: { project: string } = $props()
@@ -44,13 +45,14 @@
     try {
       await navigator.clipboard.writeText(prompt)
       byHand = null
-      say('Search prompt copied: paste it on claude.ai with Research on')
+      say('Search prompt copied: paste it on claude.ai with Research on, then c checks the results')
     } catch {
       byHand = prompt
       say('Cannot copy: select the prompt and copy it by hand', true)
     }
     window.open(CLAUDE_AI, '_blank', 'noopener')
   }
+  export const check = () => chatWith(project, CHECK_PROMPT)
 
   $effect(() => {
     void [idx, list.length]
@@ -61,7 +63,7 @@
 
 <div class="runs">
   <section class="pn f lst" aria-label="Search runs">
-    <div class="ph">Search runs<span class="r">search-log.md · <span class="kb">r</span> search on claude.ai</span></div>
+    <div class="ph">Search runs<span class="r">search-log.md · <span class="kb">r</span> search on claude.ai <span class="kb">c</span> check results</span></div>
     <div class="th row"><span>Date</span><span>What was searched</span><span>What was new</span></div>
     <div class="scroll">
       {#each list as s, i (s.date)}
