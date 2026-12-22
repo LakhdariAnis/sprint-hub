@@ -33,14 +33,14 @@
     const a = waiting
     if (!a?.request || !cid || (choice === 'chat' && !a.wide)) return
     failed = ''
-    await answer(cid, a.request, choice).then(focusBox, (e: Error) => (failed = e.message))
+    await answer(cid, a.request, choice).catch((e: Error) => (failed = e.message))
   }
   // A turn is running: Stop, or Esc Esc.
   const busy = $derived(turns.some((t) => !t.done))
-  async function halt(refocus = false) {
+  async function halt() {
     if (!cid || !busy) return
     failed = ''
-    await stop(cid).then(() => refocus && focusBox(), (e: Error) => (failed = e.message))
+    await stop(cid).catch((e: Error) => (failed = e.message))
   }
   // NORMAL mode (the box has no focus): j k pick a turn, ↵ opens or closes its tool lines.
   let sel = $state<number | null>(null)
@@ -89,6 +89,8 @@
       halt()
     } else lastEsc = now
   }
+  // Send, Stop and the card's buttons: a click leaves the focus where it was, in the box or not.
+  const stay = (e: MouseEvent) => e.preventDefault()
   const choices: Record<string, 'allow' | 'deny' | 'chat'> = { a: 'allow', d: 'deny', A: 'chat' }
   useKeys({ get g() { return graphOn ? () => (open = !open) : undefined }, x: close, R: rename, c: focusBox, i: focusBox, Escape: esc, j: () => pick(1), k: () => pick(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
   const verb = (a: Ask) => (a.tool === 'Bash' || a.tool === 'PowerShell' ? 'run' : a.diff !== null || /Edit|Write/.test(a.tool) ? 'change' : 'use')
@@ -379,9 +381,9 @@
                   {#if a.diff}<pre class="diff">{#each a.diff.split('\n') as line}<span class:add={line.startsWith('+')} class:del={line.startsWith('-')}>{line}</span>{'\n'}{/each}</pre>{/if}
                   {#if a === waiting}
                     <div class="btns">
-                      <button type="button" class="b ok" onclick={() => decide('allow')}><span class="k" aria-hidden="true">a</span> Allow</button>
-                      <button type="button" class="b" onclick={() => decide('deny')}><span class="k" aria-hidden="true">d</span> Deny</button>
-                      {#if a.wide}<button type="button" class="b" onclick={() => decide('chat')}><span class="k" aria-hidden="true">A</span> Allow for this chat</button>{/if}
+                      <button type="button" class="b ok" onmousedown={stay} onclick={() => decide('allow')}><span class="k" aria-hidden="true">a</span> Allow</button>
+                      <button type="button" class="b" onmousedown={stay} onclick={() => decide('deny')}><span class="k" aria-hidden="true">d</span> Deny</button>
+                      {#if a.wide}<button type="button" class="b" onmousedown={stay} onclick={() => decide('chat')}><span class="k" aria-hidden="true">A</span> Allow for this chat</button>{/if}
                       <span class="note dim xs">Claude waits. No answer in 10 min denies it. a d A work in the box while it is empty.</span>
                     </div>
                   {:else}
@@ -431,9 +433,9 @@
           <textarea id="msg" rows="1" placeholder="Message Claude…" bind:this={box} bind:value={text} {onkeydown} oninput={typed}></textarea>
           {#if cid}<span class="meta" title="This chat's model and project">{view.model} · {projectName(view.project)}</span>{/if}
           {#if busy}
-            <button type="button" class="go" aria-label="Stop (Esc Esc)" title="Stop (Esc Esc)" onclick={() => halt(true)}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
+            <button type="button" class="go" aria-label="Stop (Esc Esc)" title="Stop (Esc Esc)" onmousedown={stay} onclick={halt}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
           {:else}
-            <button type="submit" class="go" aria-label="Send" title="Send (↵)" disabled={!text.trim() || sending}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+            <button type="submit" onmousedown={stay} class="go" aria-label="Send" title="Send (↵)" disabled={!text.trim() || sending}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
           {/if}
           </div>
         </div>
