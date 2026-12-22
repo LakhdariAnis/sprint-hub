@@ -528,6 +528,9 @@ class Hub:
                 if _new_verdict(was.step.review, entry.step.review):
                     self.verdicts.append(entry)  # its own event would find nothing new
         self.emit({"type": "reload"})
+        for entry in self.index.steps:  # a spec that came or went with no event: the lists lack it
+            if (was := old.get(entry.path)) and was.spec != entry.spec:
+                self.emit({"type": "step", **self.step_json(entry), "spec": spec_text(entry)})
 
     async def _sync_projects(self) -> None:
         """`projects.toml` changed: a project the vault lacks gets its folder and its steps."""
@@ -1326,11 +1329,12 @@ class Hub:
 
     def _reload_step(self, project: str, path: Path) -> None:
         old = next((e for e in self.index.steps if e.path == path), None)
-        if old:
-            self.index.steps.remove(old)
+        # API reads run in other threads: they see the whole old list or the whole new one.
+        others = [e for e in self.index.steps if e is not old]
         broken = any(e.path == path for e in self.index.errors)
         self.index.errors = [e for e in self.index.errors if e.path != path]
         if not path.exists():
+            self.index.steps = others
             if old:
                 self.emit({"type": "removed", "project": project, "step": old.step.step})
             elif broken:  # a broken file deleted: its error leaves the list
@@ -1338,6 +1342,7 @@ class Hub:
             return
         step = _guard(self.index, path, _load_step)
         if step is None:
+            self.index.steps = others
             error = self.index.errors[-1]
             line, message = error.line, error.message
             self.emit({"type": "error", "path": str(path), "line": line, "message": message})
@@ -1345,8 +1350,7 @@ class Hub:
         entry = _join(project, path, step, self.repo(project))
         if old:
             entry.seen, entry.run_gone = old.seen, old.run_gone
-        self.index.steps.append(entry)
-        self.index.steps.sort(key=lambda e: (e.project, e.path))
+        self.index.steps = sorted([*others, entry], key=lambda e: (e.project, e.path))
         if old is None or old.step != step or old.tasks != entry.tasks:
             self.emit({"type": "step", **self.step_json(entry)})
 

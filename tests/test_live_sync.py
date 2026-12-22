@@ -9,7 +9,7 @@ from conftest import Recorder
 from fastapi.testclient import TestClient
 from test_live import drain
 
-from hubd import init
+from hubd import daemon, init
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.runners.fake import FakeRunner
@@ -53,6 +53,22 @@ def test_existing_vault_step_is_left_alone(vault: Path, hub: Hub) -> None:
 
     assert asyncio.run(main()) == []
     assert step.read_bytes() == before
+
+
+def test_step_stays_in_the_list_while_it_is_read_again(
+    vault: Path, hub: Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1117: `GET /projects/<p>/steps` runs in a thread; it once found the step gone."""
+    seen = []
+    join = daemon._join
+
+    def spy(*args: object) -> object:
+        seen.append([e.step.step for e in hub.index.steps])
+        return join(*args)
+
+    monkeypatch.setattr(daemon, "_join", spy)
+    asyncio.run(hub.reload(hub.vault / STEP / "102.md"))
+    assert seen and all("102" in ids for ids in seen)
 
 
 def test_files_that_are_not_specs_import_nothing(vault: Path, hub: Hub) -> None:
@@ -111,6 +127,15 @@ def test_spec_that_comes_back_for_a_kept_step(vault: Path, hub: Hub) -> None:
 
     [event] = asyncio.run(main())
     assert event["spec"] == text
+
+
+def test_spec_deleted_without_an_event_is_gone_on_the_next_full_read(vault: Path, hub: Hub) -> None:
+    """1117: deleted while the watch restarts; the open Step page has to hear it."""
+    (hub.vault / SPECS / "102-api.md").unlink()
+    with hub.subscribe() as queue:
+        hub._reload_all()
+        events = drain(queue)
+    assert [(e["step"], e["spec"]) for e in events if e["type"] == "step"] == [("102", None)]
 
 
 async def until(check: Callable[[], bool], seconds: float = 8) -> None:

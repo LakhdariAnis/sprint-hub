@@ -32,7 +32,21 @@ export const hub = $state({ live: null as boolean | null, ready: false, vault: '
   today: { running: [], review: [], next: [] } as Record<'running' | 'review' | 'next', string[]>,
 })
 
-async function load() {
+// One read at a time, and one more after it for whatever came meanwhile: a burst of events never piles reads up on hubd (1117).
+let reading: Promise<void> | null = null
+let again = false
+function load(): Promise<void> {
+  if (reading) return (again = true), reading
+  const all = async () => {
+    do {
+      again = false
+      await read()
+    } while (again)
+  }
+  return (reading = all().finally(() => (reading = null)))
+}
+
+async function read() {
   const since = mark()
   try {
     const [h, t, p, e, q, dl, sy] = await Promise.all([fetch('/health'), fetch('/today'), fetch('/projects'), fetch('/errors'), fetch('/questions'), fetch('/deadlines'), fetch('/sync')])
