@@ -68,7 +68,7 @@ def test_failing_setup_stops_the_bulk_run_with_its_reason(hub: Hub, repo: Path) 
     script(repo, "echo no network\nexit 1\n")
     with pytest.raises(InvalidTransition, match="no network"):
         asyncio.run(hub.bulk("demo", 2, 3))
-    status = hub.bulk_status("demo")
+    status = hub.bulk_status("demo")["parallel"]["3"]
     assert status["running"] is None and "no network" in status["stopped"]["reason"]
 
 
@@ -123,11 +123,11 @@ def test_a_stop_of_hubd_during_the_setup_keeps_the_queue(hub: Hub, repo: Path) -
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-        assert hub.bulk_status("demo")["queue"] == ["301", "302"]
-        assert hub.bulk_status("demo")["running"] is None
+        assert hub.bulk_status("demo")["parallel"]["3"]["queue"] == ["301", "302"]
+        assert hub.bulk_status("demo")["parallel"]["3"]["running"] is None
         (repo / "sprint" / "go").touch()
         await hub.check_bulk()
-        assert hub.bulk_status("demo")["running"] == "301"
+        assert hub.bulk_status("demo")["parallel"]["3"]["running"] == "301"
 
     asyncio.run(main())
 

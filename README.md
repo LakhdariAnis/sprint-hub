@@ -201,6 +201,12 @@ the next start tries again. Keep it in the repo, not in the vault: the vault is 
 Approving the sprint removes the folder, with everything git ignores in it, but never what a link points at. With uncommitted
 changes it stays, and a popup says where. The branches stay too. `o` on a step makes a missing folder again, at the same path.
 
+A parallel sprint has its own bulk queue, next to the project's normal one: `POST /projects/<project>/bulk` with
+`{"count": 5, "sprint": 16}` starts it. Without a sprint it takes the lowest one that is not parallel. When one queue stops, the
+other goes on; `DELETE /projects/<project>/bulk?sprint=16` empties only that one. Two steps in the same folder still never run
+together. A day lane takes no step of a parallel sprint. While both run, each new bulk run is told that a fixed port may be
+taken.
+
 Claude asks "Trust this repository?" once per repository, not per folder: a repo you already use with Claude does not ask.
 
 ### Dependencies

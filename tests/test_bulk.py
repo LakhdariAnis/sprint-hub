@@ -64,6 +64,7 @@ def test_bulk_queues_in_id_order_and_starts_the_first(vault: Path, repo: Path, s
         "running": "201",
         "sprint": 2,
         "stopped": None,
+        "parallel": {},
     }
     [(session, prompt)] = hub.runner.started
     assert prompt.startswith("/sprint-201 ") and session in hub.runner.bulk
@@ -179,7 +180,13 @@ def test_bulk_runs_one_after_the_other(vault: Path, repo: Path, state: Path) -> 
     for c in commits:
         git(repo, "merge-base", "--is-ancestor", c, "sprint/2")
     assert len(hub.runner.started) == 3
-    assert hub.bulk_status("demo") == {"queue": [], "running": None, "sprint": 2, "stopped": None}
+    assert hub.bulk_status("demo") == {
+        "queue": [],
+        "running": None,
+        "sprint": 2,
+        "stopped": None,
+        "parallel": {},
+    }
     assert hub.notifier.sent[-1] == ("Bulk done", "Bulk done: 3 steps of demo, review sprint 2")
     assert not any(title == "Run ended" for title, _ in hub.notifier.sent)
 
@@ -225,6 +232,7 @@ def stopped_at(hub: Hub, step_id: str, reason: str) -> None:
         "running": None,
         "sprint": 2,
         "stopped": {"step": step_id, "reason": reason},
+        "parallel": {},
     }
     assert hub.notifier.sent[-1] == ("Bulk stopped: demo", f"Bulk stopped at {step_id}: {reason}")
     assert hub.entry("demo", "203").step.state == "todo"
