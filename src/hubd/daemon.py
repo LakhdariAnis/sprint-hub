@@ -1585,7 +1585,7 @@ class Hub:
             else:
                 model = new.model or self.command_model(entry) or settings.model
                 session = str(uuid4())
-            running = self._running_in(repo, step_id)
+            running = self._running_in(entry)
             if reason := self.runner.refusal(
                 step_id, repo, resume is None, running, self.index.projects[project].account
             ):
@@ -1905,16 +1905,21 @@ class Hub:
         where = self.run_dir(entry)
         return where if where and where.is_dir() else self.repo(entry.project)
 
-    def _running_in(self, repo: Path, step_id: str) -> str | None:
-        """Another `by: claude` step `doing` in this repo, if any."""
+    def _running_in(self, entry: StepEntry) -> str | None:
+        """Another `by: claude` step `doing` in the folder this one runs in, if any.
+
+        A project with no repo has no branches to switch: its steps may run side by side.
+        """
+        where = self.run_dir(entry) if self.repo(entry.project) else None
         return next(
             (
                 e.step.step
                 for e in self.index.steps
                 if e.step.state == State.doing
                 and e.step.by == "claude"
-                and e.step.step != step_id
-                and self.repo(e.project) == repo
+                and e is not entry
+                and where is not None
+                and self.run_dir(e) == where
             ),
             None,
         )
@@ -1944,7 +1949,7 @@ class Hub:
                 else transition(entry.step, Event.reopen, Actor.daemon)
             )
             repo = self._run_repo(project)
-            running = self._running_in(repo, step_id)
+            running = self._running_in(entry)
             if reason := self.runner.refusal(
                 step_id, repo, False, running, self.index.projects[project].account
             ):
