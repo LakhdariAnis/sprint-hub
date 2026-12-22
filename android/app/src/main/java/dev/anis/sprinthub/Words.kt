@@ -122,3 +122,6 @@ fun groupTitle(group: Group): String = when {
 
 fun groupText(group: Group): String? =
     group.total?.let { "${group.done} of ${count(it, "step")} done, ${group.checked} checked" }
+
+/** Under the title of a chat: "Running, checklist 2 of 3". */
+fun chatTopLine(step: Step): String = stepText(step).replaceFirstChar { it.uppercase() }

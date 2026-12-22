@@ -110,7 +110,7 @@ private fun load(folder: File): List<Block>? = try {
 
 /** Watches the folder, or the nearest one above it that is there; [change] makes it look again. */
 @Composable
-private fun Watch(folder: File, change: Int, onChange: () -> Unit) = DisposableEffect(folder, change) {
+fun Watch(folder: File, change: Int, onChange: () -> Unit) = DisposableEffect(folder, change) {
     val main = Handler(Looper.getMainLooper())
     val again = Runnable(onChange)
     val there = generateSequence(folder) { it.parentFile }.firstOrNull { it.isDirectory }
@@ -132,7 +132,7 @@ private fun Watch(folder: File, change: Int, onChange: () -> Unit) = DisposableE
 }
 
 @Composable
-private fun Part(block: Block, folder: File, change: Int, onZoom: (String) -> Unit) {
+fun Part(block: Block, folder: File, change: Int, onZoom: (String) -> Unit) {
     when (block) {
         is Block.Heading -> Rich(
             block.text,

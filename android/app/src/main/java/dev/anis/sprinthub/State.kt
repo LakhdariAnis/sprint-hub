@@ -27,6 +27,8 @@ class Need(
     val since: OffsetDateTime,
     /** The report of its step, if it has one. */
     val report: Report?,
+    /** Its step has a chat to open. */
+    val chat: Boolean,
 ) {
     /** Unique in [State.needs]: a list with two equal keys crashes. */
     val key = "$kind/$project/$step/$sprint/$since/$text"
@@ -49,9 +51,14 @@ class Step(
     val doneAt: String?,
     /** All its finished runs together. */
     val minutes: Int?,
+    val checklist: List<Task>,
+    /** The chat file from the vault's root, null: there is none. */
+    val chat: String?,
 ) {
     val key = "$project/$step"
 }
+
+class Task(val text: String, val state: String)
 
 class Report(val pictures: Int, val videos: Int)
 
@@ -112,6 +119,7 @@ fun parseState(text: String): State = try {
             text = it.getString("text"),
             since = OffsetDateTime.parse(it.getString("since")),
             report = step?.let { id -> byKey["$project/$id"]?.report },
+            chat = step?.let { id -> byKey["$project/$id"]?.chat } != null,
         )
     }.sortedBy { it.since.toInstant() }.distinctBy { it.key }
     State(
@@ -122,7 +130,11 @@ fun parseState(text: String): State = try {
         acks = root.getJSONObject("acks").let { all ->
             all.keys().asSequence().associateWith { id ->
                 val ack = all.getJSONObject(id)
-                Ack(ack.getString("result"), ack.orNull("reason") { key -> getString(key) })
+                Ack(
+                    ack.getString("result"),
+                    ack.orNull("reason") { key -> getString(key) },
+                    OffsetDateTime.parse(ack.getString("at")),
+                )
             }
         },
         projects = root.objects("projects").map {
@@ -172,6 +184,8 @@ private fun step(it: JSONObject): Step {
             ?.let { r -> Report(r.getInt("pictures"), r.getInt("videos")) },
         doneAt = it.orNull("done_at") { key -> getString(key) },
         minutes = it.orNull("minutes") { key -> getInt(key) },
+        checklist = tasks.map { task -> Task(task.getString("text"), task.getString("state")) },
+        chat = it.orNull("chat") { key -> getString(key) },
     )
 }
 
@@ -206,11 +220,11 @@ private fun groups(
         }
 }
 
-private fun JSONObject.objects(key: String): List<JSONObject> =
+internal fun JSONObject.objects(key: String): List<JSONObject> =
     getJSONArray(key).let { list -> List(list.length()) { list.getJSONObject(it) } }
 
 /** A field is always there, so a missing one is a broken file and not a null. */
-private fun <T> JSONObject.orNull(key: String, read: JSONObject.(String) -> T): T? {
+internal fun <T> JSONObject.orNull(key: String, read: JSONObject.(String) -> T): T? {
     if (!has(key)) throw JSONException("no $key")
     return if (isNull(key)) null else read(key)
 }

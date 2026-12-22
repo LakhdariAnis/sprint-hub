@@ -55,4 +55,5 @@ private fun StepCard(step: Step, project: Project, onReport: (String) -> Unit) =
     }
     if (step.run != null && step.tasks > 0) Bar(step.tasksDone.toFloat() / step.tasks, projectColor(project.color))
     if (step.report != null) ReadIt()
+    if (step.chat != null) ChatButton(step.key)
 }
