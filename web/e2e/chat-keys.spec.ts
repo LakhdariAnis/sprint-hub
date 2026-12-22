@@ -58,14 +58,14 @@ test('new and saved chats open unfocused; i types, Esc leaves; a filled-in text 
   await page.keyboard.press('4')
   await expect(page).toHaveURL(/#\/projects$/)
 
-  // A search run fills the box.
+  // The search check fills the box.
   await page.goto('/#/projects/internship')
   const tab = page.getByRole('tab', { name: 'Search runs' })
   await expect(tab).toBeVisible()
   await page.keyboard.press('4')
   await expect(tab).toHaveAttribute('aria-selected', 'true')
-  await page.keyboard.press('r')
-  await expect(box).toHaveValue(/^run internship search/)
+  await page.keyboard.press('c')
+  await expect(box).toHaveValue(/^Check these search results/)
   await expect(box).toBeFocused()
   expect(await box.evaluate((e: HTMLTextAreaElement) => e.selectionStart === e.value.length)).toBe(true)
 })

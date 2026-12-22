@@ -94,8 +94,12 @@ export function runDate(s: Search): { day: string; label: string } {
 // "What was new" in one line: its first sentence ("3 added: A, B, C."), cut where a name ends.
 export const newLine = (s: Search) => s.new.split(/\.\s/)[0].replace(/\.$/, '')
 
-// What `r` puts in the box of a New chat on the Internship project: the folder is the chat's, so SEARCH.md is next to it.
-export const RUN_PROMPT = 'run internship search\n\nFollow SEARCH.md in this folder.'
+// `r` on Search runs (1115): the search runs on claude.ai, with a prompt hubd builds from the folder.
+export const CLAUDE_AI = 'https://claude.ai/new'
+export const loadSearchPrompt = (): Promise<string> => get('/internship/searches/prompt').then((r) => r.prompt)
+
+// What `c` puts in the box of a New chat there; Anis pastes the results below it.
+export const CHECK_PROMPT = 'Check these search results against tracker.csv: open each link, drop duplicates, add the good ones as SEARCH.md says, and log the run in search-log.md.\n\nResults:\n\n'
 
 // Replies (1009): the check-replies suggestions, `old → new`; `answered` is the day of its `- done:` line.
 export type Reply = { id: string; file: string; line: number; company: string; row: number; sender: string; date: string; says: string; old: string; new: string; follow_up_date: string; state: string; answered: string }
@@ -111,6 +115,28 @@ export async function answer(r: Pick<Reply, 'id'>, what: 'confirm' | 'skip'): Pr
     return typeof reply?.detail === 'string' ? reply.detail : `hubd answered ${res.status}`
   } catch {
     return 'Cannot reach hubd'
+  }
+}
+
+// `r` on Mails (1115): today's check-replies step, made if needed and started unless it has run or runs already.
+// Gives the step's hash to open, or hubd's reason.
+export async function checkReplies(project: string): Promise<{ hash: string } | { why: string }> {
+  const why = async (r: Response) => {
+    const reply = await r.json().catch(() => null)
+    return { why: typeof reply?.detail === 'string' ? reply.detail : `hubd answered ${r.status}` }
+  }
+  try {
+    const made = await fetch(`/internship/replies/step?day=${dayOf()}`, { method: 'POST' })
+    if (!made.ok) return why(made)
+    const step = await made.json()
+    const at = `${encodeURIComponent(project)}/${encodeURIComponent(step.step)}`
+    if (step.state === 'todo') {
+      const started = await fetch(`/steps/${at}/start`, { method: 'POST' })
+      if (!started.ok) return why(started)
+    }
+    return { hash: `#/steps/${at}` }
+  } catch {
+    return { why: 'Cannot reach hubd' }
   }
 }
 

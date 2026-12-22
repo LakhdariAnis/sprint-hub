@@ -427,6 +427,11 @@ def create_app(
     async def internship_searches() -> list[dict]:
         return [asdict(s) for s in await asyncio.to_thread(internship().searches)]
 
+    @app.get("/internship/searches/prompt")
+    async def internship_search_prompt() -> dict:
+        """The prompt `r` copies for claude.ai (1115)."""
+        return {"prompt": await asyncio.to_thread(internship().search_prompt)}
+
     @app.get("/internship/replies")
     async def internship_replies() -> dict:
         """The check-replies suggestions (1008), and a line and error per broken file."""
