@@ -38,7 +38,7 @@ _YES_NO = re.compile(
 
 
 def state(hub: Hub) -> dict:
-    """The whole file but `written_at`; `Writer` fills in `key_check`."""
+    """The whole file but `written_at`; `Writer` fills in `key_check` and `acks`."""
     now = hub.now_view()
     index = hub.index
     # The internship project shows counts only: its steps and questions can name companies.
@@ -175,6 +175,12 @@ def _ended(run: Run) -> str | None:
     return _moment(run.started + timedelta(minutes=run.minutes))
 
 
+def done_at(hub: Hub, entry: StepEntry) -> str | None:
+    """When its last run ended; the app sends it back with a tap."""
+    runs = entry.step.runs
+    return _ended(runs[-1]) if runs and not _run(hub, entry) else None
+
+
 def _step(hub: Hub, entry: StepEntry) -> dict:
     step, run = entry.step, _run(hub, entry)
     minutes = [r.minutes for r in step.runs if r.minutes is not None]
@@ -188,7 +194,7 @@ def _step(hub: Hub, entry: StepEntry) -> dict:
         "by": step.by,
         "run": run,
         "started_at": _moment(step.runs[-1].started) if run else None,
-        "done_at": _ended(step.runs[-1]) if step.runs and not run else None,
+        "done_at": done_at(hub, entry),
         "minutes": sum(minutes) if minutes else None,
         "checked": step.checked is not None,
         "tasks": _tasks(entry),
@@ -278,11 +284,20 @@ def _plan(hub: Hub, now: dict, full: set[str]) -> list[dict]:
 
 
 class Writer:
-    """Keeps `phone/state.json` up to date while `on()`."""
+    """Keeps `phone/state.json` up to date while `on()`, and acts on the taps in `phone/inbox/`:
+    in one loop, so an ack is in the file before its tap is removed."""
 
-    def __init__(self, hub: Hub, on: Callable[[], bool], key: Path | None = None):
-        """`key`: the file `hubd phone pair` writes (None, demo and tests: never paired)."""
+    def __init__(
+        self,
+        hub: Hub,
+        on: Callable[[], bool],
+        key: Path | None = None,
+        done: Path | None = None,
+    ):
+        """`key`: the file `hubd phone pair` writes (None, demo and tests: never paired).
+        `done`: where the ids of the taps are kept (None: memory only)."""
         self.hub, self.on, self.key = hub, on, key
+        self.inbox = phone_inbox.Inbox(hub, done, lambda entry: done_at(hub, entry))
         self.path = hub.vault / FOLDER / "state.json"
         self.last: dict | None = None  # what the file says; None: not written since the start
         self.at = -REFRESH  # `hub.clock` of the last build, and of the last write
@@ -290,34 +305,58 @@ class Writer:
         self.seen: int | None = None  # `hub.changes` of the last build
         self.pending = False
         self.error = ""
+        self.retry = -REFRESH  # `hub.clock`: the inbox is not read before this
 
     async def tick(self) -> None:
-        """Write if due. A change waits one tick, so what comes with it goes in the same write."""
+        """Write if due. A change waits one tick, so what comes with it goes in the same write.
+        An ack does not wait: Anis looks at his phone."""
         if not self.on() or not self.hub.vault.is_dir():
             return
-        now = self.hub.clock()
+        key = phone_inbox.load_key(self.key)
+        acked = await self._taps(key)
+        now, check = self.hub.clock(), phone_inbox.key_check(key)
         refresh = self.last is None or now - self.wrote >= REFRESH
-        check = phone_inbox.key_check(phone_inbox.load_key(self.key))
         paired = self.last is not None and self.last["key_check"] != check
         changed, was = paired or self.hub.changes != self.seen, self.pending
         self.pending = changed
-        if not refresh and not (changed and was):
-            return
-        if now - self.at < EVERY:
-            return
+        if not acked:
+            if not refresh and not (changed and was):
+                return
+            if now - self.at < EVERY:
+                return
         self.at, seen = now, self.hub.changes
         try:
             # reads files: hubd goes on meanwhile
-            new = await asyncio.to_thread(state, self.hub) | {"key_check": check}
-            if refresh or new != self.last:
+            new = await asyncio.to_thread(state, self.hub)
+            new |= {"key_check": check, "acks": self.inbox.acks()}
+            if refresh or acked or new != self.last:
                 await asyncio.to_thread(self._write, new)
                 self.last, self.wrote = new, now
         except Exception as exc:  # the phone's file never stops hubd; tried again in `EVERY`
-            if repr(exc) != self.error:
-                log.exception("phone: %s not written", self.path.name)
-            self.error = repr(exc)
+            self._failed(exc, f"{self.path.name} not written", again=bool(acked))
             return
         self.seen, self.pending, self.error = seen, False, ""
+        for path in acked:  # their acks are in the file now
+            phone_inbox.remove(path)
+
+    async def _taps(self, key: str | None) -> list[Path]:
+        """Act on the inbox if something came; the files to remove after the next write."""
+        now = self.hub.clock()
+        if not self.hub.tapped or now < self.retry:
+            return []
+        self.hub.tapped = False  # first: a file that comes from here on sets it again
+        try:
+            return await self.inbox.read(key)
+        except Exception as exc:
+            self._failed(exc, "the inbox was not read", again=True)
+            return []
+
+    def _failed(self, exc: Exception, what: str, again: bool) -> None:
+        if repr(exc) != self.error:
+            log.error("phone: %s", what, exc_info=exc)
+        self.error = repr(exc)
+        if again:
+            self.hub.tapped, self.retry = True, self.hub.clock() + EVERY
 
     def _write(self, new: dict) -> None:
         data = {"version": VERSION, "written_at": _moment(self.hub.now())} | new

@@ -175,6 +175,8 @@ class Hub:
         # shortcut: memory only, a restart dates them all anew; keep them in day.json if it matters
         self.since: dict[tuple[str, ...], str] = {}
         self.changes = 0  # one more per event: `phone.Writer` looks at it
+        # Files may wait in `phone/inbox/`: `phone.Writer` reads them. At start they always may.
+        self.tapped = True
         self.now_version = 0  # the `now` event's number, one more per change
         self.lock = asyncio.Lock()
         self.blocks: dict[Path, str | None] = {}  # why each step was blocked when last sent

@@ -3,22 +3,32 @@
 import hashlib
 import hmac
 import json
+import logging
 import re
 import secrets
+import shutil
 import stat
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
 
-from hubd.vault import _write_atomic
+from hubd import bulk
+from hubd.daemon import Hub, NotFound
+from hubd.model import State, one_line
+from hubd.states import InvalidTransition
+from hubd.vault import StepEntry, _write_atomic, synced
+
+log = logging.getLogger(__name__)
 
 KEY = Path("~/.config/sprint-hub/phone.key").expanduser()
 LETTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"  # no I, L, O, U
 VERSION = 1
 MAX_BYTES = 32 * 1024
 MAX_AGE = timedelta(days=7)
+KEEP = timedelta(days=30)  # ids: longer than `MAX_AGE`, Syncthing can bring a file back
 AHEAD = timedelta(hours=1)  # the phone's clock can be a bit off
 
 
@@ -152,6 +162,149 @@ def in_time(tap: Tap, now: datetime) -> None:
         raise Refused("older than 7 days")
     if tap.made_at - now > AHEAD:
         raise Refused("made in the future: look at the clock of the phone")
+
+
+class Inbox:
+    """Does each tap once. `path`: where the ids done are kept (None, demo and tests: memory)."""
+
+    def __init__(self, hub: Hub, path: Path | None, shown: Callable[[StepEntry], str | None]):
+        """`shown`: a step's `done_at` as `state.json` has it."""
+        self.hub, self.path, self.shown = hub, path, shown
+        self.folder = hub.vault / "phone" / "inbox"
+        # id -> its ack; `result` None: begun, and hubd stopped before it knew how it ended
+        self.done: dict[str, dict] | None = None
+
+    def acks(self) -> dict[str, dict]:
+        since = self._now() - MAX_AGE
+        return {k: a for k, a in (self.done or {}).items() if a["result"] and _at(a) >= since}
+
+    async def read(self, key: str | None) -> list[Path]:
+        """Act on every file, in the order of the taps. Returns those to remove once their ack is
+        in `state.json`."""
+        if self.done is None:  # a broken file raises: better no tap than one done twice
+            known = self.path is not None and self.path.is_file()
+            self.done = json.loads(self.path.read_text()) if known else {}
+        # A link in place of the folder would have hubd empty another one.
+        if not self.folder.is_dir() or self.folder.resolve() != self.folder:
+            return []
+        acked = []
+        for path in sorted(self.folder.glob("*.json")):
+            if path.name.startswith(".") or not synced(path):
+                continue
+            try:
+                tap_id, payload = signed(path, key)
+            except Dropped as exc:
+                log.warning("phone: %r dropped: %s", path.name, exc)
+                remove(path)
+                continue
+            except OSError as exc:  # gone again, or not readable: the others go on
+                log.warning("phone: %r not read: %s", path.name, exc)
+                continue
+            await self._once(tap_id, path.stem, payload)
+            acked.append(path)
+        return acked
+
+    async def _once(self, tap_id: str, name: str, payload: str) -> None:
+        begun = self.done.get(tap_id)
+        if begun and begun["result"]:
+            return
+        tap = None
+        try:
+            tap = parse(name, payload)
+            if not (begun and self._happened(tap)):
+                in_time(tap, self._now())
+                self._as_shown(tap)
+                self._keep(tap_id, None)
+                await self._act(tap)
+            result, why = "done", None
+        except (Refused, InvalidTransition, NotFound) as exc:
+            result, why = "refused", str(exc)
+        except Exception as exc:  # one tap never stops the others
+            log.exception("phone: %s failed", tap_id)
+            happened = tap is not None and self._happened(tap)
+            result, why = ("done", None) if happened else ("refused", f"hubd failed: {exc!r}")
+        self._keep(tap_id, result, why)
+        log.info("phone: %s %s %s", tap_id, tap.action if tap else "", why or result)
+
+    async def _act(self, tap: Tap) -> None:
+        """The hub's own methods, as the web app calls them: same rules, same refusals."""
+        match tap:
+            case Checked():
+                await self.hub.checked(tap.project, tap.step)
+            case Changes():
+                await self.hub.request_changes(tap.project, tap.step, tap.comment)
+            case ApproveStep():
+                await self.hub.approve(tap.project, tap.step)
+            case ApproveSprint():
+                await self.hub.approve_sprint(tap.project, tap.sprint, write=True)
+
+    def _as_shown(self, tap: Tap) -> None:
+        """Refuse a tap on something Anis has not seen: the step ran again since."""
+        if isinstance(tap, StepTap):
+            entry = self.hub.entry(tap.project, tap.step)
+            # Not `done`: the hub refuses it, and says what it is now.
+            if entry.step.state == State.done and self._done_at(entry) != tap.done_at:
+                raise Refused(f"step {tap.step} ran again since: look at its new result first")
+        if isinstance(tap, ApproveSprint):
+            now = {
+                e.step.step: self._done_at(e)
+                for e in self.hub.index.steps
+                if (e.project, e.step.sprint) == (tap.project, tap.sprint)
+                and e.step.state != State.approved
+            }
+            missing = object()
+            if new := sorted(
+                s for s in now | tap.steps if now.get(s, missing) != tap.steps.get(s, missing)
+            ):
+                raise Refused(f"sprint {tap.sprint} changed since: look at {', '.join(new)} first")
+
+    def _happened(self, tap: Tap) -> bool:
+        """hubd stopped after the tap was begun: is what it asks for there?"""
+        try:
+            if isinstance(tap, ApproveSprint):
+                steps = [self.hub.entry(tap.project, s).step for s in tap.steps]
+                return bool(steps) and all(s.state == State.approved for s in steps)
+            entry = self.hub.entry(tap.project, tap.step)
+        except NotFound:
+            return False
+        step = entry.step
+        match tap:
+            case Checked():
+                return step.checked is not None and self._done_at(entry) == tap.done_at
+            case Changes():
+                asked = step.review is not None and step.review.comment == one_line(tap.comment)
+                return asked and step.state in (State.changes, State.doing)
+            case _:
+                return step.state == State.approved
+
+    def _done_at(self, entry: StepEntry) -> datetime | None:
+        at = self.shown(entry)
+        return datetime.fromisoformat(at) if at else None
+
+    def _now(self) -> datetime:
+        return self.hub.now().astimezone()
+
+    def _keep(self, tap_id: str, result: str | None, reason: str | None = None) -> None:
+        now = self._now()
+        ack = {"result": result, "reason": reason, "at": now.isoformat(timespec="seconds")}
+        self.done[tap_id] = ack
+        for old in [k for k, a in self.done.items() if now - _at(a) > KEEP]:
+            del self.done[old]
+        bulk.save(self.path, self.done)
+
+
+def _at(ack: dict) -> datetime:
+    return datetime.fromisoformat(ack["at"])
+
+
+def remove(path: Path) -> None:
+    try:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
+    except OSError as exc:
+        log.warning("phone: %r not removed: %s", path.name, exc)
 
 
 def main() -> int:
