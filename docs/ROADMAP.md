@@ -206,6 +206,7 @@ approve (705). No server, no Tailscale, no Remote Control.
   permission prompts cannot be answered from the phone; the app never starts a run by itself.
 - To settle first: what happens when phone and laptop change the same file (Syncthing makes a `sync-conflict` copy), how
   far questions in the repo's `sprint/questions/` reach the vault, and which file edits hubd must learn to act on.
+  Settled in 1209: `docs/phone-format.md`. The app writes only new signed files, hubd writes one state file for it.
 - **Before its first step (rule 2)**: an ADR for the app, and ADR 0002 (Syncthing) still lacks its Decision. TODO(Anis): Decision and Why
   of both. Syncthing is not installed on the laptop yet.
 

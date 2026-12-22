@@ -1,0 +1,665 @@
+{
+  "version": 1,
+  "written_at": "2026-12-22T14:35:10+01:00",
+  "key_check": "9a5eeb7e",
+  "projects": [
+    {
+      "id": "demo",
+      "name": "demo",
+      "short": "de",
+      "color": "b",
+      "lane": "A",
+      "sprint": 1,
+      "hours_left": 3,
+      "state": "needs you",
+      "mails": null
+    },
+    {
+      "id": "internship",
+      "name": "Internship",
+      "short": "in",
+      "color": "y",
+      "lane": "@",
+      "sprint": null,
+      "hours_left": null,
+      "state": "needs you",
+      "mails": {
+        "check": 3,
+        "send": 2,
+        "reply": 2
+      }
+    },
+    {
+      "id": "notes",
+      "name": "notes",
+      "short": "no",
+      "color": "m",
+      "lane": "B",
+      "sprint": 3,
+      "hours_left": 5,
+      "state": "running",
+      "mails": null
+    },
+    {
+      "id": "robot-arm",
+      "name": "robot arm",
+      "short": "ra",
+      "color": "g",
+      "lane": null,
+      "sprint": 2,
+      "hours_left": 8.5,
+      "state": "quiet",
+      "mails": null
+    }
+  ],
+  "sprints": [
+    {
+      "project": "demo",
+      "sprint": 1,
+      "parallel": false,
+      "review": "step",
+      "total": 4,
+      "done": 3,
+      "checked": 2,
+      "branch": null,
+      "base": "main",
+      "why_not": "review: step, approve each step"
+    },
+    {
+      "project": "notes",
+      "sprint": 3,
+      "parallel": false,
+      "review": "sprint",
+      "total": 4,
+      "done": 1,
+      "checked": 0,
+      "branch": "sprint/3",
+      "base": "main",
+      "why_not": "step 301 is doing; step 302 is doing; step 303 is todo"
+    },
+    {
+      "project": "notes",
+      "sprint": 4,
+      "parallel": true,
+      "review": "sprint",
+      "total": 2,
+      "done": 0,
+      "checked": 0,
+      "branch": "sprint/4",
+      "base": "main",
+      "why_not": "step 401 is changes; step 402 is todo"
+    },
+    {
+      "project": "robot-arm",
+      "sprint": 1,
+      "parallel": false,
+      "review": "sprint",
+      "total": 2,
+      "done": 2,
+      "checked": 2,
+      "branch": "sprint/1",
+      "base": "develop",
+      "why_not": null
+    },
+    {
+      "project": "robot-arm",
+      "sprint": 2,
+      "parallel": false,
+      "review": "sprint",
+      "total": 2,
+      "done": 1,
+      "checked": 0,
+      "branch": "sprint/2",
+      "base": "develop",
+      "why_not": "step 22 is todo"
+    }
+  ],
+  "steps": [
+    {
+      "project": "demo",
+      "step": "101",
+      "title": "Set up the repo",
+      "sprint": 1,
+      "state": "done",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": "2026-12-22T10:24:00+01:00",
+      "minutes": 24,
+      "checked": true,
+      "tasks": [
+        {
+          "text": "Create the repo",
+          "state": "done"
+        },
+        {
+          "text": "Write the start script",
+          "state": "done"
+        }
+      ],
+      "blocked": null,
+      "report": {
+        "path": "projects/demo/reports/101/report.md",
+        "pictures": 2,
+        "videos": 0
+      },
+      "chat": "phone/chats/demo/101.json"
+    },
+    {
+      "project": "demo",
+      "step": "102",
+      "title": "Serve the API",
+      "sprint": 1,
+      "state": "done",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": "2026-12-22T11:20:00+01:00",
+      "minutes": 41,
+      "checked": true,
+      "tasks": [
+        {
+          "text": "Add the FastAPI app",
+          "state": "done"
+        },
+        {
+          "text": "Serve `/health`",
+          "state": "done"
+        },
+        {
+          "text": "Test it",
+          "state": "done"
+        }
+      ],
+      "blocked": null,
+      "report": {
+        "path": "projects/demo/reports/102/report.md",
+        "pictures": 1,
+        "videos": 0
+      },
+      "chat": "phone/chats/demo/102.json"
+    },
+    {
+      "project": "demo",
+      "step": "103",
+      "title": "Show the list",
+      "sprint": 1,
+      "state": "done",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": "2026-12-22T13:02:00+01:00",
+      "minutes": 33,
+      "checked": false,
+      "tasks": [
+        {
+          "text": "Draw the list",
+          "state": "done"
+        },
+        {
+          "text": "Test it",
+          "state": "done"
+        }
+      ],
+      "blocked": null,
+      "report": {
+        "path": "projects/demo/reports/103/report.md",
+        "pictures": 2,
+        "videos": 1
+      },
+      "chat": "phone/chats/demo/103.json"
+    },
+    {
+      "project": "demo",
+      "step": "104",
+      "title": "Release notes",
+      "sprint": 1,
+      "state": "doing",
+      "by": "claude",
+      "run": "asks",
+      "started_at": "2026-12-22T14:05:00+01:00",
+      "done_at": null,
+      "minutes": null,
+      "checked": false,
+      "tasks": [
+        {
+          "text": "Collect the changes",
+          "state": "done"
+        },
+        {
+          "text": "Write the notes",
+          "state": "doing"
+        }
+      ],
+      "blocked": null,
+      "report": null,
+      "chat": "phone/chats/demo/104.json"
+    },
+    {
+      "project": "notes",
+      "step": "300",
+      "title": "Choose the note format",
+      "sprint": 3,
+      "state": "done",
+      "by": "me",
+      "run": null,
+      "started_at": null,
+      "done_at": null,
+      "minutes": null,
+      "checked": false,
+      "tasks": [
+        {
+          "text": "Compare md and org",
+          "state": "done"
+        }
+      ],
+      "blocked": null,
+      "report": null,
+      "chat": null
+    },
+    {
+      "project": "notes",
+      "step": "301",
+      "title": "Parse the notes",
+      "sprint": 3,
+      "state": "doing",
+      "by": "claude",
+      "run": "running",
+      "started_at": "2026-12-22T14:23:00+01:00",
+      "done_at": null,
+      "minutes": 18,
+      "checked": false,
+      "tasks": [
+        {
+          "text": "Read the files",
+          "state": "done"
+        },
+        {
+          "text": "Parse the titles",
+          "state": "done"
+        },
+        {
+          "text": "Parse the dates",
+          "state": "doing"
+        }
+      ],
+      "blocked": null,
+      "report": null,
+      "chat": "phone/chats/notes/301.json"
+    },
+    {
+      "project": "notes",
+      "step": "302",
+      "title": "Search the notes",
+      "sprint": 3,
+      "state": "doing",
+      "by": "claude",
+      "run": "asks",
+      "started_at": "2026-12-22T14:10:00+01:00",
+      "done_at": null,
+      "minutes": null,
+      "checked": false,
+      "tasks": [
+        {
+          "text": "Index the text",
+          "state": "done"
+        },
+        {
+          "text": "Add the query",
+          "state": "doing"
+        }
+      ],
+      "blocked": null,
+      "report": null,
+      "chat": "phone/chats/notes/302.json"
+    },
+    {
+      "project": "notes",
+      "step": "303",
+      "title": "Export",
+      "sprint": 3,
+      "state": "todo",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": null,
+      "minutes": null,
+      "checked": false,
+      "tasks": [],
+      "blocked": "needs 302",
+      "report": null,
+      "chat": null
+    },
+    {
+      "project": "notes",
+      "step": "401",
+      "title": "Sync the notes between two laptops",
+      "sprint": 4,
+      "state": "changes",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": "2026-12-22T12:40:00+01:00",
+      "minutes": 27,
+      "checked": false,
+      "tasks": [
+        {
+          "text": "Copy the files",
+          "state": "done"
+        },
+        {
+          "text": "Merge two edits",
+          "state": "todo"
+        }
+      ],
+      "blocked": null,
+      "report": {
+        "path": "projects/notes/reports/401/report.md",
+        "pictures": 0,
+        "videos": 0
+      },
+      "chat": "phone/chats/notes/401.json"
+    },
+    {
+      "project": "notes",
+      "step": "402",
+      "title": "Résumé des notes – ein sehr langer Titel, der auf dem Handy über mehrere Zeilen geht und trotzdem lesbar bleibt",
+      "sprint": 4,
+      "state": "todo",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": null,
+      "minutes": null,
+      "checked": false,
+      "tasks": [],
+      "blocked": "needs 401",
+      "report": null,
+      "chat": null
+    },
+    {
+      "project": "robot-arm",
+      "step": "11",
+      "title": "Mount the motors",
+      "sprint": 1,
+      "state": "done",
+      "by": "me",
+      "run": null,
+      "started_at": null,
+      "done_at": null,
+      "minutes": null,
+      "checked": true,
+      "tasks": [
+        {
+          "text": "Mount them",
+          "state": "done"
+        }
+      ],
+      "blocked": null,
+      "report": null,
+      "chat": null
+    },
+    {
+      "project": "robot-arm",
+      "step": "12",
+      "title": "Move one joint",
+      "sprint": 1,
+      "state": "done",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": "2026-12-20T21:10:00+01:00",
+      "minutes": 52,
+      "checked": true,
+      "tasks": [
+        {
+          "text": "Drive the servo",
+          "state": "done"
+        }
+      ],
+      "blocked": null,
+      "report": {
+        "path": "projects/robot-arm/reports/12/report.md",
+        "pictures": 1,
+        "videos": 1
+      },
+      "chat": "phone/chats/robot-arm/12.json"
+    },
+    {
+      "project": "robot-arm",
+      "step": "21",
+      "title": "Read the encoder",
+      "sprint": 2,
+      "state": "done",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": "2026-12-21T20:10:00+01:00",
+      "minutes": 36,
+      "checked": false,
+      "tasks": [
+        {
+          "text": "Read the counts",
+          "state": "done"
+        }
+      ],
+      "blocked": null,
+      "report": {
+        "path": "projects/robot-arm/reports/21/report.md",
+        "pictures": 1,
+        "videos": 0
+      },
+      "chat": "phone/chats/robot-arm/21.json"
+    },
+    {
+      "project": "robot-arm",
+      "step": "22",
+      "title": "Hold a position",
+      "sprint": 2,
+      "state": "todo",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": null,
+      "minutes": null,
+      "checked": false,
+      "tasks": [],
+      "blocked": null,
+      "report": null,
+      "chat": null
+    }
+  ],
+  "needs": [
+    {
+      "kind": "mail",
+      "project": "internship",
+      "step": null,
+      "sprint": null,
+      "text": "3 to check, 2 to send, 2 replies",
+      "since": "2026-12-22T09:00:00+01:00"
+    },
+    {
+      "kind": "stopped",
+      "project": "notes",
+      "step": "401",
+      "sprint": 4,
+      "text": "merge conflict in sync.py",
+      "since": "2026-12-22T12:41:00+01:00"
+    },
+    {
+      "kind": "check",
+      "project": "demo",
+      "step": "103",
+      "sprint": 1,
+      "text": "done: look at it, then check it",
+      "since": "2026-12-22T13:02:00+01:00"
+    },
+    {
+      "kind": "permission",
+      "project": "demo",
+      "step": "104",
+      "sprint": 1,
+      "text": "Claude asks for a permission",
+      "since": "2026-12-22T14:20:00+01:00"
+    },
+    {
+      "kind": "question",
+      "project": "notes",
+      "step": "302",
+      "sprint": 3,
+      "text": "Should the search ignore case?",
+      "since": "2026-12-22T14:31:00+01:00"
+    },
+    {
+      "kind": "question",
+      "project": "notes",
+      "step": "302",
+      "sprint": 3,
+      "text": "Which folders are left out: `drafts/` or `old/`? (recommended: `drafts/`)",
+      "since": "2026-12-22T14:32:00+01:00"
+    }
+  ],
+  "questions": [
+    {
+      "project": "notes",
+      "step": "302",
+      "text": "Should the search ignore case?",
+      "options": [
+        "Yes",
+        "No"
+      ],
+      "recommended": null
+    },
+    {
+      "project": "notes",
+      "step": "302",
+      "text": "Which folders are left out: `drafts/` or `old/`? (recommended: `drafts/`)",
+      "options": [
+        "`drafts/`",
+        "`old/`"
+      ],
+      "recommended": "`drafts/`"
+    },
+    {
+      "project": "robot-arm",
+      "step": "22",
+      "text": "How stiff should it hold?",
+      "options": [],
+      "recommended": null
+    }
+  ],
+  "deadlines": [
+    {
+      "date": "2026-12-20",
+      "text": "Compilation TP report",
+      "tags": [
+        "school"
+      ],
+      "link": null,
+      "tick": true
+    },
+    {
+      "date": "2026-12-23",
+      "text": "Search the notes",
+      "tags": [],
+      "link": "notes/302",
+      "tick": false
+    },
+    {
+      "date": "2026-12-25",
+      "text": "Release notes",
+      "tags": [
+        "work"
+      ],
+      "link": "demo/104",
+      "tick": true
+    }
+  ],
+  "plan": [
+    {
+      "date": "2026-12-22",
+      "started": true,
+      "lanes": [
+        {
+          "project": "demo",
+          "mode": "with-me",
+          "goal": "104",
+          "title": "Release notes"
+        },
+        {
+          "project": "notes",
+          "mode": "alone",
+          "goal": "302",
+          "title": "Search the notes"
+        }
+      ],
+      "goals": {
+        "demo": [
+          "103",
+          "104"
+        ],
+        "notes": [
+          "301",
+          "302",
+          "303"
+        ],
+        "robot-arm": [
+          "22"
+        ]
+      }
+    },
+    {
+      "date": "2026-12-23",
+      "started": false,
+      "lanes": [
+        {
+          "project": "demo",
+          "mode": "with-me",
+          "goal": "104",
+          "title": "Release notes"
+        },
+        {
+          "project": "notes",
+          "mode": "alone",
+          "goal": "303",
+          "title": "Export"
+        }
+      ],
+      "goals": {
+        "demo": [
+          "104"
+        ],
+        "notes": [
+          "301",
+          "302",
+          "303"
+        ],
+        "robot-arm": [
+          "22"
+        ]
+      }
+    }
+  ],
+  "acks": {
+    "20261221T201500Z-7e6f5a4b": {
+      "result": "refused",
+      "reason": "step 401 ran again since: read the new report first",
+      "at": "2026-12-21T21:15:09+01:00"
+    },
+    "20261222T120100Z-0a1b2c3d": {
+      "result": "done",
+      "reason": null,
+      "at": "2026-12-22T13:01:04+01:00"
+    },
+    "20261222T133110Z-c4d5e6f7": {
+      "result": "done",
+      "reason": null,
+      "at": "2026-12-22T14:32:02+01:00"
+    },
+    "20261222T133200Z-d2c3b4a5": {
+      "result": "waiting",
+      "reason": "Claude waits for a permission on the laptop",
+      "at": "2026-12-22T14:32:06+01:00"
+    }
+  }
+}
