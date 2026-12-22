@@ -1,0 +1,175 @@
+package dev.anis.sprinthub
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.FileObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.DocumentsContract
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.edit
+import java.io.File
+import java.time.OffsetDateTime
+import java.util.concurrent.Executors
+
+class MainActivity : ComponentActivity() {
+    private val prefs by lazy { getSharedPreferences("app", MODE_PRIVATE) }
+    private val main = Handler(Looper.getMainLooper())
+    private var observer: FileObserver? = null // only the disk thread touches it
+
+    @Volatile private var started = false
+    @Volatile private lateinit var vault: Vault
+    private var folder by mutableStateOf("")
+    private var seen by mutableStateOf(Seen(null, null))
+    private var allowed by mutableStateOf(false)
+    private var now by mutableStateOf(OffsetDateTime.now())
+    private var pickProblem by mutableStateOf(false)
+
+    private val tick = object : Runnable {
+        override fun run() {
+            now = OffsetDateTime.now()
+            main.postDelayed(this, 30_000)
+        }
+    }
+
+    private val again = Runnable { watch() }
+
+    private val picker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) picked(uri)
+    }
+    private val oldPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        // Refused for good: Android does not ask again, only its settings can change it.
+        if (!ok && !shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, myself()))
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
+        super.onCreate(savedInstanceState)
+        open(File(prefs.getString("folder", null) ?: defaultFolder()))
+        seen = vault.last()
+        allowed = mayRead()
+        setContent {
+            App(
+                allowed = allowed,
+                seen = seen,
+                now = now,
+                folder = folder,
+                pickProblem = pickProblem,
+                onAllow = ::askAccess,
+                onPick = { picker.launch(null) },
+            )
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        started = true
+        tick.run()
+        allowed = mayRead()
+        watch()
+    }
+
+    override fun onStop() {
+        started = false
+        main.removeCallbacks(tick)
+        disk.execute {
+            observer?.stopWatching()
+            observer = null
+        }
+        super.onStop()
+    }
+
+    private fun open(folder: File) {
+        vault = Vault(folder, File(filesDir, "state.json"))
+        this.folder = folder.path
+    }
+
+    /** Reads the file now, and again each time Syncthing puts a new one there. */
+    private fun watch(): Unit = disk.execute {
+        observer?.stopWatching()
+        observer = null
+        if (!started || !mayRead()) return@execute
+        val phone = vault.phone
+        // Before the first sync there is no phone/ yet: wait for it in the nearest folder that is there.
+        val there = generateSequence(phone) { it.parentFile }.first { it.isDirectory }
+        observer = object : FileObserver(there, CREATE or CLOSE_WRITE or MOVED_TO or DELETE or DELETE_SELF or MOVE_SELF) {
+            override fun onEvent(event: Int, path: String?) {
+                if (there == phone && path != null && path != "state.json") return
+                // The event comes about 2 ms before the renamed file can be read: at once would give the old one.
+                main.removeCallbacks(again)
+                main.postDelayed(again, 200)
+            }
+        }.apply { startWatching() }
+        read()
+    }
+
+    private fun read() {
+        val from = vault
+        val new = from.read()
+        main.post {
+            if (from !== vault) return@post // another folder was picked meanwhile
+            seen = new
+            now = OffsetDateTime.now()
+        }
+    }
+
+    private fun picked(uri: Uri) {
+        val document = DocumentsContract.getTreeDocumentId(uri)
+        @Suppress("DEPRECATION") // the app works with paths, as Syncthing does
+        val path = if (uri.authority == PHONE_STORAGE) {
+            pickedFolder(document, Environment.getExternalStorageDirectory())
+        } else {
+            null
+        }
+        pickProblem = path == null
+        if (path == null || path == vault.folder) return
+        prefs.edit { putString("folder", path.path) }
+        val old = vault
+        open(path)
+        seen = Seen(null, null)
+        disk.execute { old.forget() }
+        watch()
+    }
+
+    private fun mayRead(): Boolean = if (Build.VERSION.SDK_INT >= 30) {
+        Environment.isExternalStorageManager()
+    } else {
+        checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun askAccess() {
+        if (Build.VERSION.SDK_INT < 30) return oldPermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, myself()))
+        } catch (_: ActivityNotFoundException) {
+            startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+        }
+    }
+
+    private fun myself() = Uri.fromParts("package", packageName, null)
+
+    @SuppressLint("SdCardPath")
+    private fun defaultFolder() = "/storage/emulated/0/Hub"
+}
+
+/** One thread for the whole app, so reads never overtake each other. */
+private val disk = Executors.newSingleThreadExecutor()
+private const val PHONE_STORAGE = "com.android.externalstorage.documents"
