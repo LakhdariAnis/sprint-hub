@@ -3,12 +3,15 @@ import { defineConfig } from '@playwright/test'
 // HUBD_PORT: run on another port while a hubd (or another run of this suite) holds 8765.
 const port = process.env.HUBD_PORT ?? '8765'
 const SPRINT_FLOW = /sprint-(branch|review-flow|changes|approve-flow|client-report|push|bulk)\.spec\.ts$/
-// step-check and motion swap today's plan, as now.spec does: apart from it and from each other, so they never race.
+// now, step-check and motion swap today's plan, own-time.spec writes into it: apart from each other, so they never race.
 // needs.spec (1113) adds a project and swaps today's plan.
 // new-step.spec (1114) adds a project.
 // internship.spec (1011a) resets the demo's internship folder: after the other mail specs, one at a time.
 // review.spec (1107), review-act.spec (1108) and no-code.spec (1109) add projects, which shifts the project colours sidebar.spec compares.
-const DAY_PLAN = /(step-check|motion|internship|\/review|review-act|no-code|needs|new-step)\.spec\.ts$/
+// report-flow.spec (1117) adds a project, swaps today's plan and starts the day.
+const DAY_PLAN = /(\/now|own-time|step-check|report-flow|motion|internship|\/review|review-act|no-code|needs|new-step)\.spec\.ts$/
+// hubd keeps 3 Claude processes at most and refuses the next (chats.py MAX_LIVE): the specs that talk to one go one at a time (1117).
+const CHATS = /\/(chat|chat-keys|chat-links|chat-split|explainer|client-report)\.spec\.ts$/
 
 export default defineConfig({
   testDir: 'e2e',
@@ -21,9 +24,10 @@ export default defineConfig({
   // (no flash, no page scroll) never share hubd with them.
   projects: [
     // 4 workers, not one per core: with 8 the older specs that share the demo's state (questions, projects, sprints) race (1011a).
-    { name: 'main', workers: 4, testIgnore: ['graph.spec.ts', 'replies.spec.ts', SPRINT_FLOW, DAY_PLAN, 'day-flow.spec.ts'] },
+    { name: 'main', workers: 4, testIgnore: ['graph.spec.ts', 'replies.spec.ts', CHATS, SPRINT_FLOW, DAY_PLAN, 'day-flow.spec.ts'] },
+    { name: 'chats', testMatch: CHATS, dependencies: ['main'], workers: 1 },
     // replies.spec (1009) confirms a suggestion: it changes tracker rows other specs read, so it also waits for them.
-    { name: 'graph-toggle', testMatch: /(graph|replies)\.spec\.ts$/, dependencies: ['main'] },
+    { name: 'graph-toggle', testMatch: /(graph|replies)\.spec\.ts$/, dependencies: ['chats'] },
     { name: 'sprint-flow', testMatch: SPRINT_FLOW, dependencies: ['graph-toggle'] }, // graph.spec runs alone
     { name: 'day-plan', testMatch: DAY_PLAN, dependencies: ['sprint-flow'], workers: 1 },
     // day-flow.spec (911a) moves hubd's clock: alone, after every other spec; its repeats one at a time.
