@@ -27,6 +27,7 @@ const SCREENS: [string, string, string][] = [
   ['Projects', '#/projects', 'g p'],
   ['Archived projects', '#/archived', 'a on Projects'],
   ['Questions', '#/questions', 'g q'],
+  ['Review', '#/review', '0'],
   ['Settings', '#/settings', 'g s'],
 ]
 
