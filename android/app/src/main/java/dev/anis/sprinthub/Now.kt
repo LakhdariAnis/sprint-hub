@@ -35,6 +35,7 @@ import java.time.OffsetDateTime
 @Composable
 fun Screen(seen: Seen, folder: String, content: LazyListScope.() -> Unit) {
     val linked = linkText(LocalPhone.current.link) != null
+    val problem = LocalPhone.current.problem
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(14.dp),
@@ -45,6 +46,7 @@ fun Screen(seen: Seen, folder: String, content: LazyListScope.() -> Unit) {
         }
         // No item at all when there is nothing to say: an empty one still takes its space.
         if (linked) item(key = "pair") { PairCard() }
+        problem?.let { item(key = "problem") { Card { Words(it, color = Ink.orange, size = 15.sp) } } }
         content()
     }
 }
@@ -59,6 +61,7 @@ fun Now(
     onReport: (String) -> Unit,
 ) {
     val state = seen.state
+    val lost = lostAnswers(LocalPhone.current.taps, state?.needs.orEmpty())
     val projects = remember(state) { state?.projects.orEmpty().associateBy { it.id } }
     Screen(seen, folder) {
         // Without a folder or a file, the way out is here too.
@@ -67,6 +70,7 @@ fun Now(
         }
         if (state == null) return@Screen
         heading("Needs you")
+        if (lost.isNotEmpty()) item(key = "answers not taken") { Refused(lost) }
         if (state.needs.isEmpty()) item(key = "no needs") { Words("Nothing needs you.", color = Ink.soft) }
         items(state.needs, key = { "need:${it.key}" }) { NeedCard(it, projects[it.project], now, onReport) }
         heading("Running")
@@ -121,6 +125,7 @@ fun NeedCard(need: Need, project: Project?, now: OffsetDateTime, onReport: (Stri
     Card(Modifier.opens(open)) {
         Head(project, needTitle(need, project?.name ?: need.project), agoText(need.since, now))
         Words(needText(need), size = 15.sp)
+        need.question?.let { AnswerBox(it) }
         val waits = LocalPhone.current.taps.waitingFor(need.project, need.step, need.sprint)
         if (waits != null) Words(tapText(waits)!!, color = Ink.yellow, size = 14.sp)
         if (open != null) ReadIt() else if (need.chat) ChatButton("${need.project}/${need.step}")
