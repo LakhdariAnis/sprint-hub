@@ -54,7 +54,7 @@
     ['Enter', 'Now, day not started: Start the day (nothing starts by itself); started: do the selected Needs you item (Check and Answer open the Step page)'],
     ['a b c …  ← →', 'Now: pick a lane (its letter, A B C… in the day\'s order); o opens its step, s starts its next step when the lane is idle, p pauses / goes on with a lane that runs alone, w jumps to its workspace'],
     ['j k  \\  t', 'Now: j k move in Needs you (oldest first), \\ hides / shows the panel (remembered), t goes to Tomorrow'],
-    ['← →  h l', 'Tomorrow: the project; ↑ ↓ j k move its goal (the last step wanted), e puts it at the end of the sprint, Space turns it on / off (it keeps its goal), m with me / alone, t tomorrow / the day after, d n the day and night shift, Enter saves; leaving with changes asks first'],
+    ['← →  h l', 'Tomorrow (opens on today until 05:00): the project; ↑ ↓ j k move its goal (the last step wanted), e puts it at the end of the sprint, Space turns it on / off (it keeps its goal), m with me / alone, t today / tomorrow / the day after, d n the day and night shift, Enter saves; leaving with changes asks first'],
     ['Tab  0 . 1 2 3', 'Tomorrow: Tab moves between the cards and the strip of today\'s time; in the strip ← → pick the project, 0 . 1 2 3 set your time (. is ½, 3 is 3+), saved at once'],
     ['e', 'list the broken files: file, line, message (also click the count in the status line); on Project it is the Explainer tab'],
     ['c  i', 'Chat (it opens with the box unfocused): put the cursor in the message box; Enter sends, Shift+Enter is a new line, Esc leaves the box'],
