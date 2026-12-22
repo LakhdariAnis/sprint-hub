@@ -243,4 +243,17 @@ class VaultTest {
         }
         assertEquals(listOf("2026-12-20", "2026-12-23", "2026-12-25"), parseState(reversed).deadlines.map { it.date.toString() })
     }
+
+    @Test
+    fun `a question card has its answers, a refused answer is never lost`() {
+        val needs = parseState(example).needs.filter { it.kind == "question" }
+        assertEquals(listOf(null, "`drafts/`"), needs.map { it.question?.recommended })
+        assertTrue(sideBySide(needs[0].question!!.options))
+        fun answer(question: String) = Tap(
+            "1", "answer", "notes", "302", null, OffsetDateTime.parse("2026-12-22T14:40:00+01:00"),
+            result = "refused", reason = "no", question = question,
+        )
+        assertTrue(lostAnswers(listOf(answer(needs[0].text)), needs).isEmpty()) // said on its card
+        assertEquals(1, lostAnswers(listOf(answer("gone?")), needs).size)
+    }
 }

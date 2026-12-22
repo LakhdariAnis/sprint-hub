@@ -48,6 +48,8 @@ class Need(
     val report: Report?,
     /** Its step has a chat to open. */
     val chat: Boolean,
+    /** What it asks, when it is a question. */
+    val question: Question?,
 ) {
     /** Unique in [State.needs]: a list with two equal keys crashes. */
     val key = "$kind/$project/$step/$sprint/$since/$text"
@@ -127,6 +129,15 @@ fun parseState(text: String): State = try {
     val sprints = root.objects("sprints").associateBy { it.getString("project") to it.getInt("sprint") }
     val steps = root.objects("steps").map(::step).distinctBy { it.key }
     val byKey = steps.associateBy { it.key }
+    val questions = root.objects("questions").map {
+        Question(
+            it.getString("project"),
+            it.getString("step"),
+            it.getString("text"),
+            it.strings("options"),
+            it.orNull("recommended") { key -> getString(key) },
+        )
+    }
     val needs = root.objects("needs").map {
         val project = it.getString("project")
         val step = it.orNull("step") { key -> getString(key) }
@@ -139,6 +150,11 @@ fun parseState(text: String): State = try {
             since = OffsetDateTime.parse(it.getString("since")),
             report = step?.let { id -> byKey["$project/$id"]?.report },
             chat = step?.let { id -> byKey["$project/$id"]?.chat } != null,
+            question = if (it.getString("kind") != "question") {
+                null
+            } else {
+                questions.find { q -> q.project == project && q.step == step && q.text == it.getString("text") }
+            },
         )
     }.sortedBy { it.since.toInstant() }.distinctBy { it.key }
     State(
@@ -156,15 +172,7 @@ fun parseState(text: String): State = try {
                 )
             }
         },
-        questions = root.objects("questions").map {
-            Question(
-                it.getString("project"),
-                it.getString("step"),
-                it.getString("text"),
-                it.strings("options"),
-                it.orNull("recommended") { key -> getString(key) },
-            )
-        },
+        questions = questions,
         deadlines = root.objects("deadlines")
             .map { Deadline(LocalDate.parse(it.getString("date")), it.getString("text"), it.getBoolean("tick")) }
             .sortedBy { it.date }
