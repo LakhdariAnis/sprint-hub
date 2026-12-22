@@ -29,6 +29,15 @@ def vault(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return vault
 
 
+@pytest.fixture(autouse=True)
+def no_syncthing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Whether this machine has Syncthing must not matter."""
+    which = doctor.shutil.which
+    monkeypatch.setattr(
+        doctor.shutil, "which", lambda c, *a, **k: None if c == "syncthing" else which(c, *a, **k)
+    )
+
+
 def fake_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, help_text: str) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
