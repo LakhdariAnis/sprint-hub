@@ -25,7 +25,7 @@
   import { ACCOUNTS, ACTUAL_MAX, PLANNED_MAX, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, sprintReviewHash, waitingSprints, needsWork, noEnd, setAccount, setArchived, setGraph, setWorkspace, type Step } from '../steps'
   import { accountOf, archivedOf, etas, graphOf, graphStatusOf, internship as seen, key, lists, put, bulks, steps as store, typeOf, workspaceOf } from '../store.svelte'
   import { watchEta } from '../hub.svelte'
-  import { etaLine, factorNote } from '../week'
+  import { etaLine, factorNote } from '../sprints'
 
   let { project }: { project: string } = $props()
   // The page has three tabs; Graph exists while the project's graph is on. `lit`: what a chip of the explainer lights there.
@@ -297,7 +297,6 @@
     {#if eta}
       <span class="line">{etaLine(eta)}</span>
       {#if factorNote(eta)}<span class="note">{factorNote(eta)}</span>{/if}
-      {#each eta.flags as f}<span class="flag">⚠ {f.text}</span>{/each}
     {/if}
   </div>
 {/if}
@@ -417,11 +416,10 @@
   .wsin { font: inherit; color: inherit; background: var(--dk); border: 1px solid var(--ac); border-radius: 5px; padding: 0 6px; height: 26px; width: 72px; outline: none; }
   .gone { flex: none; margin: 0; padding: 8px 28px; color: var(--y); overflow-wrap: anywhere; }
   .dim { color: var(--fgd); }
-  /* Under the header: one line of ETA, its factor, and the sprints that are late or in the wrong week. Wraps, never cuts. */
+  /* Under the header: the hours left and their factor. Wraps, never cuts. */
   .eta { flex: none; display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 0 28px 8px; font: 12.5px var(--mono); color: var(--fg2); overflow-wrap: anywhere; }
   .eta .line { color: var(--fg); }
   .eta .graph.failed { color: var(--y); }
-  .eta .flag { color: var(--y); }
   .pad { padding: 12px 16px; margin: 0; }
   .tabs { flex: none; display: flex; gap: 4px; padding: 0 28px; margin-top: -14px; border-bottom: 1px solid var(--sel); } /* in the gap under the header: it costs 15 px */
   .tabs button { font: inherit; color: var(--fg2); background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 6px 14px; display: flex; gap: 8px; align-items: center; cursor: pointer; }
