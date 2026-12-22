@@ -5,8 +5,6 @@ export type Week = { week: string; monday: string; sunday: string; days_left: nu
 export type Eta = {
   data: boolean; sprints: number; hours: number; raw_hours: number
   factor: number; factor_sprints: number; factor_from: 'project' | 'track' | 'none'
-  week: string | null; sunday: string | null
-  flags: { sprint: number; kind: 'overdue' | 'wrong_week'; text: string }[]
   // Each sprint's status in the project's sprint table, by number.
   status: Record<string, string>
 }
@@ -15,12 +13,11 @@ export const loadWeek = (): Promise<Week> => fetch('/week').then((r) => r.json()
 export const loadEta = (project: string): Promise<Eta> => fetch(`/projects/${encodeURIComponent(project)}/eta`).then((r) => r.json())
 
 const hours = (h: number) => String(+h.toFixed(1))
-// `5 sprints, ~31 h, done 2026-W49 (Sun 2026-12-06)`: what the Project screen shows.
+// `4 sprints, ~30 h left`: what the Project screen shows.
 export function etaLine(e: Eta): string {
   if (!e.data) return 'No sprint table, no estimate.'
   if (!e.sprints) return 'No open sprints.'
-  const n = `${e.sprints} ${e.sprints === 1 ? 'sprint' : 'sprints'}, ~${hours(e.hours)} h`
-  return e.week && e.sunday ? `${n}, done ${e.week} (Sun ${e.sunday})` : `${n}, no week planned yet`
+  return `${e.sprints} ${e.sprints === 1 ? 'sprint' : 'sprints'}, ~${hours(e.hours)} h left`
 }
 // The factor next to it: the raw hours, what they were multiplied by, and where the factor comes from.
 export function factorNote(e: Eta): string {

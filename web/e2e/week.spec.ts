@@ -2,19 +2,11 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 
-// Step 514d. Its own project in the demo's throwaway vault, with a sprint table dated from today.
+// Steps 514d, 1110. Its own project in the demo's throwaway vault, with a sprint table whose weeks are long past: none may show.
 test.describe.configure({ mode: 'serial' })
 let vault = ''
 const readme = () => join(vault, 'weekly-repo', 'sprint', 'README.md')
 
-// ISO week of a date, as the table writes it.
-function weekOf(d: Date): string {
-  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))
-  t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7))
-  const week = Math.ceil(((+t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 86_400_000 + 1) / 7)
-  return `${t.getUTCFullYear()}-W${String(week).padStart(2, '0')}`
-}
-const inWeeks = (n: number) => weekOf(new Date(Date.now() + n * 7 * 86_400_000))
 const HEAD = '## Sprints\n\n| Sprint | Track | Week | Version | Goal | Planned | Actual | Status |\n|---|---|---|---|---|---|---|---|\n'
 const table = (...rows: string[]) => HEAD + rows.join('\n') + '\n'
 const row = (n: number, track: string, week: string, planned: string, status: string, actual = '') => `| ${n} | ${track} | ${week} | 0.1.0 | Goal of weekly ${n} | ${planned} | ${actual} | ${status} |`
@@ -32,35 +24,35 @@ test.afterAll(async () => {
   await rm(join(vault, 'weekly-repo'), { recursive: true })
 })
 
-test('the ETA line, its factor, a live edit and the flags', async ({ page }) => {
+test('the hours left, their factor and a live edit; no week, date or flag', async ({ page }) => {
   const rows = (planned: string) => [
-    row(1, 'personal', inWeeks(-3), '10 h', 'closed', '5 h'),
-    row(2, 'personal', inWeeks(-1), '8 h', 'current'), // late
-    row(3, 'personal', inWeeks(1), planned, 'planned'),
-    row(4, 'personal', inWeeks(2), '~6 h', 'planned'),
+    row(1, 'personal', '2026-W01', '10 h', 'closed', '5 h'),
+    row(2, 'personal', '2026-W01', '8 h', 'current'), // late
+    row(3, 'personal', '2026-W01', planned, 'planned'),
+    row(4, 'personal', '2026-W01', '~6 h', 'planned'),
   ]
   await writeFile(readme(), table(...rows('~14 h')))
   await page.goto('/#/projects/weekly')
   const eta = page.locator('.eta')
   // 28 h open × 0.5 (5 h of 10 h) = 14 h.
-  await expect(eta.locator('.line')).toHaveText(new RegExp(`^3 sprints, ~14 h, done ${inWeeks(2)} \\(Sun \\d{4}-\\d\\d-\\d\\d\\)$`))
+  await expect(eta.locator('.line')).toHaveText('3 sprints, ~14 h left')
   await expect(eta.locator('.note')).toHaveText('28 h planned × 0.5 (1 closed sprint)')
-  await expect(eta.locator('.flag')).toHaveText(/Sprint 2 is overdue/)
+  await expect(eta).not.toContainText(/W\d\d|\d{4}-\d\d|overdue|⚠/)
 
   await writeFile(readme(), table(...rows('~24 h'))) // +10 h planned, no reload
-  await expect(eta.locator('.line')).toContainText('~19 h', { timeout: 5000 })
+  await expect(eta.locator('.line')).toContainText('~19 h left', { timeout: 5000 })
   await expect(eta.locator('.note')).toContainText('38 h planned')
 })
 
 test('a broken row is a warning in the status line, the app keeps working', async ({ page }) => {
-  await writeFile(readme(), table(row(1, 'personal', inWeeks(1), '4 h', 'planned'), '| x |'))
+  await writeFile(readme(), table(row(1, 'personal', '2026-W01', '4 h', 'planned'), '| x |'))
   await page.goto('/#/projects/weekly')
   await expect(page.getByRole('button', { name: /1 warning/ })).toBeVisible({ timeout: 5000 })
-  await expect(page.locator('.eta .line')).toContainText('1 sprint,')
+  await expect(page.locator('.eta .line')).toHaveText(/^1 sprint, ~[\d.]+ h left$/)
   await page.getByRole('button', { name: /1 warning/ }).click()
   await expect(page.getByRole('dialog')).toContainText('sprint row skipped')
   await page.keyboard.press('Escape')
-  await writeFile(readme(), table(row(1, 'personal', inWeeks(1), '4 h', 'planned')))
+  await writeFile(readme(), table(row(1, 'personal', '2026-W01', '4 h', 'planned')))
   await expect(page.getByRole('button', { name: /warning/ })).toHaveCount(0, { timeout: 5000 })
 })
 
@@ -68,7 +60,7 @@ test('no sprint table, no data, and no factor either', async ({ page }) => {
   await writeFile(readme(), '# weekly\n\nNo table here.\n')
   await page.goto('/#/projects/weekly')
   await expect(page.locator('.eta .line')).toHaveText('No sprint table, no estimate.')
-  await writeFile(readme(), table(row(1, 'work', inWeeks(1), '4 h', 'planned', 'not recorded'))) // work: no closed sprint anywhere in the demo
+  await writeFile(readme(), table(row(1, 'work', '2026-W01', '4 h', 'planned', 'not recorded'))) // work: no closed sprint anywhere in the demo
   await expect(page.locator('.eta .note')).toHaveText('no closed sprint with recorded hours: factor 1.0')
 })
 
@@ -84,13 +76,13 @@ async function fits(page: Page, selector: string, label: string) {
 }
 
 test('Project reads in full at 743 px, 960 px and 1920 px', async ({ page }) => {
-  await writeFile(readme(), table(row(1, 'work', inWeeks(0), '4 h', 'current'), row(2, 'personal', inWeeks(-1), '8 h', 'planned'), row(3, 'personal', inWeeks(1), '~14 h', 'planned')))
+  await writeFile(readme(), table(row(1, 'work', '2026-W01', '4 h', 'current'), row(2, 'personal', '2026-W01', '8 h', 'planned'), row(3, 'personal', '2026-W01', '~14 h', 'planned')))
   for (const [width, height] of [[743, 730], [743, 540], [960, 540], [1920, 1080]]) {
     const label = `${width}x${height}`
     await page.setViewportSize({ width, height })
     await page.goto('/#/projects/weekly')
     await expect(page.locator('.eta .line')).toBeVisible()
-    await fits(page, '.eta .line, .eta .note, .eta .flag', label)
+    await fits(page, '.eta .line, .eta .note', label)
     const eta = await page.locator('.eta').boundingBox()
     const body = await page.locator('.body').boundingBox()
     expect(eta!.y + eta!.height, label).toBeLessThanOrEqual(body!.y + 1)
