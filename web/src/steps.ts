@@ -36,6 +36,9 @@ export type Step = {
   checked?: string | null
   // `Bulk: no — <why>` in the step's spec: a bulk run stops before it. Null = it may run in bulk.
   bulk_no?: string | null
+  // The `needs` still open (1112) and why, e.g. `needs 1105 (todo)`; an older hubd sends neither.
+  blocked_by?: string[]
+  blocked_why?: string | null
 }
 
 // API order is by file name, which is step order.
