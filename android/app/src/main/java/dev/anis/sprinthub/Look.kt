@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,6 +32,8 @@ object Ink {
     val dark = Color(0xFF21272C)
     val darker = Color(0xFF181D20)
     val light = Color(0xFF343F44)
+    /** A message of Anis. */
+    val mine = Color(0xFF3F5551)
     val line = Color(0xFF3D484D)
     val edge = Color(0xFF475258)
     val text = Color(0xFFD3C6AA)
@@ -60,10 +63,13 @@ fun Words(
     size: TextUnit = 16.sp,
     bold: Boolean = false,
     align: TextAlign = TextAlign.Start,
+    lines: Int = Int.MAX_VALUE,
 ) = BasicText(
     text,
     modifier,
-    TextStyle(
+    overflow = TextOverflow.Ellipsis,
+    maxLines = lines,
+    style = TextStyle(
         color = color,
         fontSize = size,
         lineHeight = size * 1.4f,

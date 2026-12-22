@@ -77,27 +77,31 @@ fun App(
     val id = place.substringAfter("project:", "").ifEmpty { null }
     // "report:<project>/<step>": the tab it was opened from stays lit.
     val report = place.substringAfter("report:", "").ifEmpty { null }
-    val under = places.last { !it.startsWith("report:") && it != PAIR }
+    // "chat:<project>/<step>": it takes the whole screen, the tabs go.
+    val chat = place.substringAfter("chat:", "").ifEmpty { null }
+    val under = places.last { !it.startsWith("report:") && !it.startsWith("chat:") && it != PAIR }
     val pairing = place == PAIR
     val tab = if (under.startsWith("project:")) Tab.PROJECTS else Tab.valueOf(under)
     val state = seen.state
-    val of = id ?: report?.substringBefore('/')
+    val of = id ?: (report ?: chat)?.substringBefore('/')
     val project = remember(state, of) { state?.projects?.find { it.id == of } }
     // Null: no report is open, or its step is approved.
-    val step = remember(state, report) {
-        state?.projects?.flatMap { it.groups }?.flatMap { it.steps }?.find { it.key == report }
+    val step = remember(state, report, chat) {
+        state?.projects?.flatMap { it.groups }?.flatMap { it.steps }?.find { it.key == (report ?: chat) }
     }
     // Each place keeps its own scroll position.
     val saved = rememberSaveableStateHolder()
     Top(
         when {
             pairing -> "Pair this phone"
+            chat != null -> "${project?.name ?: chat.substringBefore('/')} ${chat.substringAfter('/')}"
             step != null -> "${step.step} ${step.title}"
             else -> report?.let { "Report ${it.substringAfter('/')}, ${it.substringBefore('/')}" } ?: project?.name?.takeIf { id != null } ?: tab.title
         },
         when {
             state == null -> "Nothing from the laptop yet"
-            step != null && state != null && !isOld(state.writtenAt, now) -> reportLine(step, project?.name)
+            chat != null && step != null && !isOld(state.writtenAt, now) -> chatTopLine(step)
+            step != null && !isOld(state.writtenAt, now) -> reportLine(step, project?.name)
             // An old list is said before what is in it.
             place == Tab.REVIEW.name && !isOld(state.writtenAt, now) -> reviewLine(toReview(state))
             else -> seenText(state.writtenAt, now)
@@ -112,6 +116,14 @@ fun App(
             when {
                 // Paired: back to where Anis was.
                 pairing -> PairPage { typed -> onPair(typed).also { if (it == null) places = places - PAIR } }
+                chat != null -> ChatPage(
+                    File(folder),
+                    chat,
+                    step,
+                    now,
+                    // With the keyboard open this is its height: the field stays above it.
+                    Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+                )
                 report != null -> Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f)) {
                         ReportPage(
@@ -132,7 +144,7 @@ fun App(
             }
         }
     }
-    Tabs(tab) { go(it.name) }
+    if (chat == null) Tabs(tab) { go(it.name) }
 }
 
 private const val PAIR = "pair"

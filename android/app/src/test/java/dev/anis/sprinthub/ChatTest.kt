@@ -104,3 +104,36 @@ class MessageTest {
         assertEquals(2, outbox.all().size)
     }
 }
+
+class ChatLinesTest {
+    private val chat = parseChat(File(fixtures, "chats/notes/301.json").readText())!!
+    private val now = OffsetDateTime.parse("2026-12-22T14:35:00+01:00")
+    private val zone = ZoneOffset.ofHours(1)
+
+    private fun tap(id: String, text: String) =
+        Tap(id, "message", "notes", "301", null, now, text = text)
+
+    @Test
+    fun `the file's messages come first, then what still waits`() {
+        val lines = chatLines(chat, listOf(tap("z", "Skip the export")), now, zone)
+        assertEquals("Skip the export", lines.last().said.text)
+        assertEquals("Waiting for the laptop", lines.last().state)
+        assertEquals("Claude got it, 14:32", lines[2].state)
+        assertNull(lines[1].state)
+    }
+
+    @Test
+    fun `keys stay when older messages drop out and when work counts on`() {
+        val keys = chatLines(chat, emptyList(), now, zone).map { it.key }
+        assertEquals(keys.size, keys.toSet().size)
+        val later = Chat(true, true, chat.messages.drop(1).map { if (it.from == "work") it.copy(text = "9 commands") else it })
+        assertEquals(keys.drop(1), chatLines(later, emptyList(), now, zone).map { it.key })
+        val twice = Chat(true, false, listOf(chat.messages[5], chat.messages[5]))
+        assertEquals(2, chatLines(twice, emptyList(), now, zone).map { it.key }.toSet().size)
+    }
+
+    @Test
+    fun `a picture in a message is only its words`() {
+        assertEquals(listOf(Block.Para(listOf(Span("The list")))), chatBlocks("![The list](1.png)"))
+    }
+}
