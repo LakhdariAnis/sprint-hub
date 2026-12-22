@@ -823,6 +823,20 @@ def test_plan_tomorrow_the_last_tap_wins(notes: Phone) -> None:
     assert written(notes.hub)["plan"][1]["lanes"][0]["goal"] == "303"
 
 
+def test_an_older_plan_that_comes_later_changes_nothing(notes: Phone) -> None:
+    now = test_phone.NOW.astimezone(UTC)
+    ids = [f"{now - timedelta(seconds=n):%Y%m%dT%H%M%SZ}-0000000a" for n in (9, 5)]
+    for tap_id, goal in ((ids[1], "303"), (ids[0], "302")):  # the newer one first
+        tap = {"version": 1, "id": tap_id, "made_at": now.isoformat(), "action": "plan"}
+        tap |= {"date": TOMORROW, "project": "notes", "mode": "alone", "goal": goal}
+        write(notes.folder, tap, tap_id)
+        notes.hub.tapped, notes.writer.at = True, -100
+        notes.tick()
+        assert notes.ack(tap_id) == ("done", None)
+    assert lanes(notes, TOMORROW) == [("notes", "alone", "303")]
+    assert all(set(a) == {"result", "reason", "at"} for a in written(notes.hub)["acks"].values())
+
+
 def test_plan_leaves_out_a_lane_that_cannot_be_saved(notes: Phone) -> None:
     """300 is approved: the whole day would be refused with it."""
     notes.hub.index.days[date.fromisoformat(TODAY)] = DayPlan(

@@ -4,9 +4,11 @@ import java.io.File
 import java.io.IOException
 import java.security.SecureRandom
 import java.time.Duration
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -76,6 +78,12 @@ private val ID_TIME = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
 
 fun tapId(at: OffsetDateTime, random: Int = SecureRandom().nextInt()): String =
     "${at.withOffsetSameInstant(ZoneOffset.UTC).format(ID_TIME)}-%08x".format(random)
+
+private fun timeOf(id: String): OffsetDateTime? = try {
+    LocalDateTime.parse(id.substringBefore('-'), ID_TIME).atOffset(ZoneOffset.UTC)
+} catch (_: DateTimeParseException) {
+    null
+}
 
 /** One tap and what became of it. [result] is null while it waits for the laptop. */
 data class Tap(
@@ -147,7 +155,10 @@ class Outbox(private val own: File) {
         fields: Map<String, Any?>,
         now: OffsetDateTime,
     ): Tap? {
-        val id = tapId(now)
+        // hubd goes by the ids: two taps in one second would be in a random order.
+        val last = (files(".json") + files(".new")).maxOfOrNull { it.name }?.let(::timeOf)
+        val taken = last != null && last.toEpochSecond() >= now.toEpochSecond()
+        val id = tapId(if (taken) last.plusSeconds(1) else now)
         val text = payload(id, now.truncatedTo(ChronoUnit.SECONDS).format(MOMENT), action, fields)
         val tap = tapOf(JSONObject(text))
         // A plan is not refused: the newest of several wins. Nor is a message.
@@ -281,7 +292,7 @@ class Outbox(private val own: File) {
         null
     } catch (_: JSONException) {
         null
-    } catch (_: java.time.format.DateTimeParseException) {
+    } catch (_: DateTimeParseException) {
         null
     }
 }
