@@ -2025,20 +2025,18 @@ class Hub:
 
     def _shrink_videos(self, entry: StepEntry) -> None:
         """Make the report's videos over `video.LIMIT` smaller, in the background: neither the
-        merge nor the next bulk step waits for it."""
-        big = [
-            p for p in step_report.videos(self._report_dir(entry)) if p.stat().st_size > video.LIMIT
-        ]
-        if big:
-            task = asyncio.create_task(self._shrink(f"{entry.project} {entry.step.step}", big))
-            self.shrinks.add(task)
-            task.add_done_callback(self.shrinks.discard)
+        merge nor the next bulk step waits for it, or fails with it."""
+        where = f"{entry.project} {entry.step.step}"
+        task = asyncio.create_task(self._shrink(where, self._report_dir(entry)))
+        self.shrinks.add(task)
+        task.add_done_callback(self.shrinks.discard)
 
-    async def _shrink(self, where: str, big: list[Path]) -> None:
+    async def _shrink(self, where: str, folder: Path) -> None:
         async with self.shrink_lock:
-            for path in big:
+            for path in step_report.videos(folder):
                 try:
-                    was = path.stat()
+                    if (was := path.stat()).st_size <= video.LIMIT:
+                        continue
                     with tempfile.TemporaryDirectory(prefix="hubd-video-") as tmp:
                         small = Path(tmp) / "small.mp4"
                         await video.shrink(path, small, video.LIMIT)
