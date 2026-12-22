@@ -80,6 +80,8 @@ test('Leads: the grid, ? column, cell filter; chance, status and follow-up by ke
   // North Robotics: no chance yet. → sets medium, then s picks a status, f the follow-up date.
   await rowOf(page, 'North Robotics').click()
   await expect(list.locator('.lr.f')).toContainText('North Robotics')
+  // A slow read (1117): the toast comes with the new row, so the next key never works from the old one.
+  await page.route('**/internship/tracker', async (r) => (await new Promise((ok) => setTimeout(ok, 400)), await r.continue()))
   await page.keyboard.press('ArrowRight')
   await expect(toast(page)).toContainText('North Robotics: chance → medium')
   await expect(cellOf(3, 'medium')).toHaveAttribute('aria-label', /, 2$/)
@@ -88,6 +90,7 @@ test('Leads: the grid, ? column, cell filter; chance, status and follow-up by ke
   await page.keyboard.press('ArrowLeft')
   await expect(toast(page)).toContainText('chance → medium')
   await expect(list.locator('.lr.f')).toContainText('North Robotics') // the row stays selected when it moves
+  await page.unroute('**/internship/tracker')
 
   await page.keyboard.press('s')
   const menu = page.getByRole('listbox')
