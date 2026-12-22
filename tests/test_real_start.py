@@ -101,9 +101,18 @@ def test_good_start_opens_the_terminal(hub: Hub, repo: Path, spawned: list[list[
     [argv] = spawned
     assert argv[:3] == ["term", str(repo), "claude"]
     assert argv[-1] == "/sprint-901"
-    assert argv[-5:-3] == ["--remote-control", "try 901"]  # the name the phone lists
+    assert "--remote-control" not in argv  # off unless the project or step asks
     assert argv[-3] == "--append-system-prompt" and "/reports/901/report.md" in argv[-2]
     assert "state: doing" in step_file(hub).read_text()
+
+
+def test_remote_control_true_names_the_run(hub: Hub, spawned: list[list[str]]) -> None:
+    path = step_file(hub)
+    path.write_text(path.read_text().replace("\n---\n", "\nremote_control: true\n---\n", 1))
+    asyncio.run(hub.reload(path))
+    asyncio.run(hub.start("try", "901"))
+    [argv] = spawned
+    assert argv[-5:-3] == ["--remote-control", "try 901"]  # the name the phone lists
 
 
 def test_no_command_file(hub: Hub, repo: Path, spawned: list[list[str]]) -> None:
