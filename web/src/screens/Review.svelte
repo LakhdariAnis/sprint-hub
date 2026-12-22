@@ -13,21 +13,24 @@
   import { say, useKeys } from '../keys.svelte'
   import { hub, tintOf } from '../hub.svelte'
   import { reportOf, reportsSeen } from '../report.svelte'
-  import { splitNeeds, toReview } from '../review'
+  import { splitNeeds, toReview, type Group } from '../review'
   import { inView } from '../scroll'
-  import { approveWith, checkStep, loadDiff, loadStep, requestChanges, uncheckStep, type Step, type StepDiff } from '../steps'
+  import { approveWith, checkStep, loadDiff, loadStep, requestChanges, uncheckStep, sprintReviewHash, type Step, type StepDiff } from '../steps'
   import { key, put, steps } from '../store.svelte'
   import { tick } from 'svelte'
 
   const groups = $derived(toReview(Object.values(steps), hub.archived))
   const list = $derived(groups.flatMap((g) => g.steps))
-  const keys = $derived(list.map((s) => key(s.project, s.step)))
+  // What j / k walk: each step, and a fully checked sprint's `Approve sprint` in its group's place.
+  const sprintKey = (g: Group) => `${g.project}#${g.sprint}`
+  const keys = $derived(groups.flatMap((g) => (g.approve ? [sprintKey(g)] : g.steps.map((s) => key(s.project, s.step)))))
   // By key, so a step that joins the list does not move the selection.
   const at = $derived(Math.max(0, keys.indexOf(kept.sel)))
-  const cur = $derived(hub.allSteps ? list[at] : undefined)
+  const cur = $derived(hub.allSteps ? list.find((s) => key(s.project, s.step) === keys[at]) : undefined)
+  const ready = $derived(hub.allSteps ? groups.find((g) => g.approve && sprintKey(g) === keys[at]) : undefined)
   // The selected step left the list (checked or rerun elsewhere): the one now in its place.
   $effect(() => {
-    if (!hub.allSteps || !list.length) return
+    if (!hub.allSteps || !keys.length) return
     const i = keys.indexOf(kept.sel)
     if (i >= 0) kept.at = i
     else kept.sel = keys[Math.min(kept.at, keys.length - 1)]
@@ -48,7 +51,7 @@
   })
 
   const show = (i: number) => {
-    if (!cur) return
+    if (!keys.length || !hub.allSteps) return
     kept.sel = keys[Math.max(0, Math.min(keys.length - 1, i))]
     code = null
     tick().then(() => inView('.list .row', '.f'))
@@ -121,7 +124,9 @@
   }
   // Only a `review: step` project approves one step; a sprint's steps wait for the sprint.
   const canApprove = $derived(!!cur && !cur.sprint_branch)
+  const openSprint = () => ready && (location.hash = sprintReviewHash(ready.project, ready.sprint!))
   const approve = () => {
+    if (ready) return void openSprint()
     const s = cur
     const k = here
     if (!s || !canApprove) return
@@ -172,7 +177,7 @@
     k: () => show(at - 1),
     ' ': () => scroll(1),
     ShiftSpace: () => scroll(-1),
-    Enter: () => cur && (location.hash = hashOf(cur.project, cur.step)),
+    Enter: () => (cur ? (location.hash = hashOf(cur.project, cur.step)) : openSprint()),
   })
 </script>
 
@@ -183,13 +188,13 @@
 
   {#if !hub.allSteps}
     <p class="calm">Loading…</p>
-  {:else if !cur}
+  {:else if !keys.length}
     <p class="calm">Nothing to check. <a href="#/now">Go to Now</a>{#if undo}{' · '}<span class="kb">u</span> undoes {undo.step}{/if}</p>
   {:else}
     <!-- Half screen: the list is this one line. -->
     <p class="one">
-      <span class="kb">k</span> <b>{at + 1} of {list.length}</b> <span class="kb">j</span>
-      <span class="t"><span style="color: {tintOf(cur.project)}">{nameOf(cur.project)}</span> · {sprintOf(cur.sprint)}</span>
+      <span class="kb">k</span> <b>{at + 1} of {keys.length}</b> <span class="kb">j</span>
+      <span class="t"><span style="color: {tintOf((cur ?? ready!).project)}">{nameOf((cur ?? ready!).project)}</span> · {sprintOf((cur ?? ready!).sprint)}</span>
       {#if asks[keys[at]]}{@render mark()}{/if}
     </p>
     <div class="body">
@@ -197,6 +202,11 @@
         {#each groups as g (`${g.project}/${g.sprint}`)}
           <section>
             <h2><span style="color: {tintOf(g.project)}">{nameOf(g.project)}</span> · {sprintOf(g.sprint)}</h2>
+            {#if g.approve}
+              <button type="button" class="row go" class:f={g === ready} aria-current={g === ready} onmousedown={keepFocus} onclick={() => show(keys.indexOf(sprintKey(g)))}>
+                <span class="id">✓</span><span class="t">Approve sprint</span>
+              </button>
+            {/if}
             {#each g.steps as s (s.step)}
               {@const k = key(s.project, s.step)}
               <!-- A click selects and keeps no focus: the next ↵ opens the step. -->
@@ -208,6 +218,18 @@
           </section>
         {/each}
       </nav>
+      {#if ready}
+        <article class="pn">
+          <h2><span class="t">{nameOf(ready.project)} · {sprintOf(ready.sprint)}</span></h2>
+          <div class="rep">
+            <p>Every step is checked ({ready.approve}). Checked is not approve: the sprint review merges it.</p>
+          </div>
+          <div class="bar">
+            <button class="btn pri" type="button" onmousedown={keepFocus} onclick={openSprint}>Approve sprint <span class="kb">↵</span></button>
+            {#if undo}<button class="btn" type="button" disabled={busy} onmousedown={keepFocus} onclick={uncheck}>Undo {undo.step} <span class="kb">u</span></button>{/if}
+          </div>
+        </article>
+      {:else if cur}
       <article class="pn">
         <h2><span class="id">{cur.step}</span> <span class="t">{cur.title}</span><a class="open" href={hashOf(cur.project, cur.step)}><span class="kb">↵</span> open step</a></h2>
         <!-- Another step: a new pane, so it starts at the top. -->
@@ -241,6 +263,7 @@
           {/if}
         </div>
       </article>
+      {/if}
     </div>
   {/if}
 </div>
