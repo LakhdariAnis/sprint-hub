@@ -28,7 +28,8 @@ tests of hubd and of the app read the same ones.
   Otherwise the file would be written and synced every minute.
 - A step id is a string (`"301"`, `"01a"`), a sprint number is a number. `project` is the id: the folder name in
   `projects/`.
-- No secrets, mails, contacts or applications in any of these files. The internship project shows counts only.
+- No secrets, mails, contacts or applications in any of these files. The internship project shows counts only: its steps,
+  sprints, questions and lane are left out, because they can name companies.
 
 ## `state.json`
 
@@ -57,7 +58,7 @@ The lists of the app are filters on `steps`. Running: `run` is not `null`. To re
 | `color` | a name: `ac`, `r`, `y`, `o`, `g`, `m`, `b` or `c`. The app has its own table from name to colour |
 | `lane` | the letter in today's plan (`"A"`), `"@"` for the internship project, else `null` |
 | `sprint` | the current sprint, or `null` |
-| `hours_left` | planned hours still to do, or `null` when the project has no sprint table |
+| `hours_left` | hours still to do, the same number as on the Project screen, or `null` when the project has no sprint table |
 | `state` | `needs you`, `running` or `quiet` |
 | `mails` | only the internship project: `{"check": 3, "send": 2, "reply": 2}`, else `null` |
 
@@ -84,7 +85,7 @@ The lists of the app are filters on `steps`. Running: `run` is not `null`. To re
 | `done_at` | when its last run ended, else `null`. The app sends it back with a tap (→ Taps on something old) |
 | `minutes` | all its finished runs together, `null`: not recorded |
 | `checked` | `true`: Anis looked at it |
-| `tasks` | the checklist: `{"text", "state"}` with state `todo`, `doing` or `done`. Always `[]` for a `todo` step |
+| `tasks` | the checklist: `{"text", "state"}` with state `todo`, `doing` or `done`. `[]` for a `todo` step, and for a `done` one with every task ticked |
 | `blocked` | why it cannot start yet, or `null` |
 | `report` | `{"path", "pictures", "videos"}`: the path from the vault's root and how many of each, or `null`: no report in the vault |
 | `chat` | the path of its chat file, or `null` |
@@ -101,7 +102,7 @@ a step's `due:` and goes when the step is approved, it cannot be ticked.
 
 **`plan[]`**: `date`, `started`, `lanes`, `goals`.
 - `lanes`: the projects of that day in order, each `{"project", "mode", "goal", "title"}`. `mode` is `with-me` or `alone`,
-  `goal` is a step id and `title` that step's title.
+  `goal` is a step id and `title` that step's title, `null` when the step is gone.
 - `goals`: per project id the steps that can be its goal, in order. Every one is in `steps`. It has the projects that are
   not in the plan of the day too.
 - The app finds a day by its `date`, never by its place: after midnight a laptop that sleeps still says yesterday.

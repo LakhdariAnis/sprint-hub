@@ -174,6 +174,7 @@ class Hub:
         # Now's needs (906): when each was first seen, so the list is oldest first.
         # shortcut: memory only, a restart dates them all anew; keep them in day.json if it matters
         self.since: dict[tuple[str, ...], str] = {}
+        self.changes = 0  # one more per event: `phone.Writer` looks at it
         self.now_version = 0  # the `now` event's number, one more per change
         self.lock = asyncio.Lock()
         self.blocks: dict[Path, str | None] = {}  # why each step was blocked when last sent
@@ -346,6 +347,7 @@ class Hub:
         self.emit({"type": f"graph_{status['state']}", "project": project, **status})
 
     def emit(self, event: dict) -> None:
+        self.changes += 1
         for queue in self.queues:
             queue.put_nowait(event)
         if event.get("type") in ("step", "tasks") and event.get("sprint_branch"):
@@ -404,6 +406,8 @@ class Hub:
         return sprints | {c for r in repos if (c := r / COMMANDS).is_dir()}
 
     def _watchable(self, _: object, path: str) -> bool:
+        if Path(path).is_relative_to(self.vault / "phone"):
+            return False  # hubd's own files for the app
         if not synced(Path(path)):
             return ".sync-conflict-" in path  # never loaded, but Today counts them
         if Path(path).is_dir():  # a new project or steps folder: reload reads the vault again
