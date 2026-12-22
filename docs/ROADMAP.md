@@ -190,25 +190,32 @@ them one by one. This version makes the checking fast and fixes what annoys him 
   stopped the bulk run); a colour per project fixed in `project.md`.
 - No new tool. ffmpeg is already on the machine and optional: without it, videos stay as they are.
 
-### 0.8.0 — Two sprints at once and the phone app (Sprint 12)
-**Two sprints at once** (steps 1201–1208, built 2026-12-22, added by Anis): a sprint marked parallel runs in its own folder with
-its own bulk queue, beside the current one, and each is approved on its own. In the same steps, moved here from 0.7.0: a bulk run
-waits for Claude's background command, and each project keeps one colour and short name.
+### 0.8.0 — Two sprints at once and the phone app (Sprint 12). Built 2026-12-22, steps 1201–1222
+Released once Anis approves the sprint.
 
-**The phone app** (steps 1209–1222).
-Moved up from Parked on 2026-12-22 (Anis): the rule "only after the internship applications are sent" is dropped for it.
-A native Android app, reusing the IDC app (`~/Projects/IDC`) where it fits. It only reads and writes the md files of the
-vault `~/Hub`; Syncthing copies them between phone and laptop, and hubd acts on a changed file, as it already does for
-approve (705). No server, no Tailscale, no Remote Control.
-- First version: projects and steps, plan today and tomorrow, read a report with its pictures and videos, approve or ask
-  for changes, answer questions, tick deadlines.
+**Two sprints at once** (1201–1208, added by Anis): a sprint marked parallel runs in its own folder with its own bulk queue,
+beside the current one, and each is approved on its own. In the same steps, moved here from 0.7.0: a bulk run waits for
+Claude's background command, and each project keeps one colour and short name.
+
+**The phone app** (1209–1222). Moved up from Parked (Anis): the rule "only after the internship applications are sent" is
+dropped for it. A native Android app in Kotlin. Syncthing copies files between phone and laptop: no server, no Tailscale, no
+Remote Control.
+- **The files** (`docs/phone-format.md`): hubd writes one state file and the step chats, the app writes a new signed file
+  per tap. Nobody edits a file of the other, so Syncthing makes no conflict copies.
+- **On the phone**: what needs Anis and what runs; reports with pictures and video; checked, ask changes, approve a step or a
+  sprint; answer questions; plan today and tomorrow; tick deadlines; read a step chat and write to it.
+- **Checked together** (1222): `scripts/phone-walk.py` taps through the app on the emulator against a demo hubd, from a running
+  step to the approved sprint, and through a laptop that is off, files in the wrong order, a file twice and a forged one.
+- Changed from the plan: Kotlin, not Flutter, so nothing of the IDC app is reused. The app does not read or write the vault's md
+  files, but for the reports it shows. Messages to step chats were not in the first list.
 - Limits, by design: a change arrives with the next sync, not at once; the laptop must be on for anything to run; live
-  permission prompts cannot be answered from the phone; the app never starts a run by itself.
-- To settle first: what happens when phone and laptop change the same file (Syncthing makes a `sync-conflict` copy), how
-  far questions in the repo's `sprint/questions/` reach the vault, and which file edits hubd must learn to act on.
-  Settled in 1209: `docs/phone-format.md`. The app writes only new signed files, hubd writes one state file for it.
-- **Before its first step (rule 2)**: an ADR for the app, and ADR 0002 (Syncthing) still lacks its Decision. TODO(Anis): Decision and Why
-  of both. Syncthing is not installed on the laptop yet.
+  permission prompts cannot be answered from the phone; the app never starts a run by itself, but **a message can make a
+  finished step run again**.
+- Moved, no step yet: take a project out of the day plan from the phone; turn off `verdict:` in synced step files, which are
+  not signed; own hours count twice when two sprints ran on the same days; after a parallel sprint is approved first, the
+  next one does not become current by itself.
+- New tools: Kotlin with Gradle, and Syncthing, which is not installed on the laptop yet. ADR 0005 (the app) has its options, and
+  ADR 0002 (Syncthing) still lacks its Decision. TODO(Anis): Decision and Why of both.
 
 ### 1.0.0 — Insight (Sprints 13–14)
 Tokens per step, chat history (Sprint 13); the Chats and Planning chat screens from the mockups (Sprint 14).
