@@ -133,7 +133,7 @@ todo ──start──▶ doing ──run ends──▶ done ──approve──
                  │ └───── reopen ────┘ │ terminal closed, same chat again
                  └── changes ◀─────────┘ request changes (comment)
 ```
-- `blocked` is not stored. It is computed when a `needs:` step is not approved.
+- `blocked` is not stored. It is computed: a `needs:` step is not approved yet, nor merged into the same `sprint/<n>` (`review: sprint`).
 - Task states: `[ ]` todo, `[~]` doing, `[x]` done (same as the current checklist format).
 - Only the daemon moves a step to `doing` and `done`. Only I move it to `approved` or `changes`.
 - `reopen` (daemon): the step's terminal was closed, so the run ended; the last run's chat opens again
