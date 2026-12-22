@@ -476,6 +476,10 @@ def create_app(
     async def diffstat(project: str, step_id: str) -> dict:
         return {"stat": await hub.diffstat(project, step_id)}
 
+    @app.get("/steps/{project}/{step_id}/diff")
+    async def step_diff(project: str, step_id: str) -> dict:
+        return await hub.step_diff(project, step_id)
+
     @app.get("/steps/{project}/{step_id}/report")
     async def step_report(project: str, step_id: str) -> dict:
         """Its text, `source` (which file it is), `at`, and the media by name (1105)."""
@@ -690,6 +694,10 @@ def create_app(
     @app.post("/steps/{project}/{step_id}/checked")
     async def checked(project: str, step_id: str) -> dict:
         return (await hub.checked(project, step_id)).model_dump(mode="json")
+
+    @app.delete("/steps/{project}/{step_id}/checked")
+    async def unchecked(project: str, step_id: str) -> dict:
+        return (await hub.unchecked(project, step_id)).model_dump(mode="json")
 
     @app.post("/steps/{project}/{step_id}/finish")
     async def finish(project: str, step_id: str) -> dict:

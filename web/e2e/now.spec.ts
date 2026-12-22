@@ -111,7 +111,7 @@ test('every key does what it says', async ({ page }) => {
   await page.goBack()
   await expect(lane(page, 'A')).toBeVisible()
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(/#\/steps\/(notes\/302|now-[ab]\/97(01|11))$/)
+  await expect(page).toHaveURL(/#\/(review|steps\/(notes\/302|now-[ab]\/97(01|11)))$/) // a finished one: the Review page
   await page.goBack()
   await expect(lane(page, 'A')).toBeVisible()
 
@@ -119,7 +119,7 @@ test('every key does what it says', async ({ page }) => {
   await expect(page).toHaveURL(/#\/tomorrow$/)
 })
 
-test('a with-me step finishing adds a Check item and Enter opens its Step page', async ({ page }) => {
+test('a with-me step finishing adds a Check item and Enter opens it on the Review page', async ({ page }) => {
   await page.goto('/#/now')
   await expect(lane(page, 'A')).toBeVisible()
   const check = panel(page).getByRole('group', { name: 'now-a 9701: check' })
@@ -129,7 +129,8 @@ test('a with-me step finishing adds a Check item and Enter opens its Step page',
   for (let i = 0; i < 6 && !(await check.getAttribute('class'))?.includes('focus'); i++) await page.keyboard.press('j')
   await expect(check).toHaveClass(/focus/)
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(/#\/steps\/now-a\/9701$/)
+  await expect(page).toHaveURL(/#\/review$/)
+  await expect(page.locator('.pn h2 .id')).toHaveText('9701')
 })
 
 test('\\ hides and shows the panel and survives a reload', async ({ page }) => {

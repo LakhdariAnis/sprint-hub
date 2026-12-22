@@ -392,3 +392,39 @@ def test_today_lists_each_lane_state(vault: Path, repo: Path, state: Path) -> No
     with TestClient(create_app(hub)) as client:
         side = client.get(f"/days/{DAY}").json()["projects"][1]
     assert (side["state"], side["reason"]) == ("stopped", "the day was stopped")
+
+
+def test_unchecked_refused_once_the_next_step_started(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state)
+    plan(hub)
+    asyncio.run(hub.start_day(DAY))
+    asyncio.run(hub.finish("side", "401"))
+    with TestClient(create_app(hub)) as client:
+        assert client.delete("/steps/side/401/checked").status_code == 409  # not checked yet
+        client.post("/steps/side/401/checked")
+        r = client.delete("/steps/side/401/checked")
+    assert (r.status_code, r.json()["detail"]) == (
+        409,
+        "step 401: 402 has started, too late to undo",
+    )
+    assert hub.entry("side", "401").step.checked
+
+
+def test_unchecked_before_the_next_step_starts(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state)
+    plan(hub, shifts={"day": "10-19"})
+    asyncio.run(hub.start_day(DAY))
+    asyncio.run(hub.finish("side", "401"))
+    at(hub, 15, 20)  # outside the shift: 402 waits, nothing has started
+    asyncio.run(hub.checked("side", "401"))
+    with TestClient(create_app(hub)) as client:
+        r = client.delete("/steps/side/401/checked")
+    assert r.status_code == 200 and r.json()["checked"] is None
+    assert "checked:" not in hub.entry("side", "401").path.read_text()
+    assert lanes(hub)["side"] | {"lane": None} == {
+        "lane": None,
+        "mode": "with-me",
+        "goal": "402",
+        "state": "waits",
+        "step": "401",
+    }

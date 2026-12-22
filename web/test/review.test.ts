@@ -21,3 +21,11 @@ test('the Needs from you part is cut out; "Nothing." asks nothing', () => {
   for (const none of ['Nothing.', '', '- None.']) assert.equal(splitNeeds(`## Needs from you\n${none}\n## Details`).has, false)
   assert.equal(splitNeeds('## Details\n```\n## Needs from you\nx\n```').has, false)
 })
+test('a sprint with every step checked is left as its approve; one unchecked, not done or without a sprint branch is not', () => {
+  const s = (step: string, over: Partial<Step> = {}) => st('a', step, { sprint_branch: 'sprint/1', checked: '2026-12-22T10:00:00', ...over })
+  assert.deepEqual(toReview([s('1'), s('2', { state: 'approved' })]), [{ project: 'a', sprint: 1, steps: [], approve: 2 }])
+  for (const over of [{ checked: null }, { state: 'todo' }, { state: 'changes' }]) assert.equal(toReview([s('1'), s('2', over)]).some((g) => g.approve), false)
+  assert.deepEqual(toReview([s('1', { sprint_branch: null })]), [])
+  assert.deepEqual(toReview([s('1', { state: 'approved' })]), [])
+  assert.deepEqual(toReview([s('1')], ['a']), [])
+})
