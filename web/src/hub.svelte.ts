@@ -4,6 +4,7 @@ import { windowId } from './presence'
 import { demo } from './demo'
 import { loadProjects, type FileError } from './projects'
 import { loadPushes } from './push'
+import { colorOf } from './project'
 import { loadNow, now } from './now.svelte'
 import { loadStep, loadSteps, type OpenQuestion, type Step } from './steps'
 import { bulks, etas, explainingOf, internship, key, lists, mark, pushes, put, setExplaining, steps } from './store.svelte'
@@ -21,6 +22,8 @@ export const reportSeen = $state({ n: 0, failed: '' })
 export const hub = $state({ live: null as boolean | null, ready: false, vault: '', vaultFound: true, version: '', demo: null as typeof demo | null, running: 0, review: 0, next: 0, projects: 0, errors: [] as FileError[], conflicts: [] as string[], deadlines: [] as Deadline[],
   // Open questions of every step (GET /questions), in hubd's order.
   questions: [] as OpenQuestion[],
+  // Every project's name by id (GET /projects): what project.ts gives colours and short names from.
+  names: {} as Record<string, string>,
   // This ISO week's sprints (GET /week); null until the first load.
   week: null as Week | null,
   // `project/id` of the steps in each Today pane, in hubd's order; the steps themselves are in the store.
@@ -45,7 +48,9 @@ async function load() {
     hub.running = today.running.length
     hub.review = today.review.length
     hub.next = today.next.length
-    hub.projects = (await p.json()).length
+    const projects: { id: string; name: string }[] = await p.json()
+    hub.projects = projects.length
+    hub.names = Object.fromEntries(projects.map((x) => [x.id, x.name]))
     hub.errors = await e.json()
     hub.conflicts = (await sy.json()).conflicts
     hub.questions = await q.json()
@@ -103,6 +108,8 @@ async function loadBulks() {
     }
   } catch {}
 }
+
+export const tintOf = (project: string) => colorOf(project, Object.keys(hub.names))
 
 // The one `/events` stream of the app. `step` and `tasks` carry the whole step; the store takes it as is.
 function connect() {
