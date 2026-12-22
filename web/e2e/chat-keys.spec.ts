@@ -57,17 +57,6 @@ test('new and saved chats open unfocused; i types, Esc leaves; a filled-in text 
   await expect(box).not.toBeFocused()
   await page.keyboard.press('4')
   await expect(page).toHaveURL(/#\/projects$/)
-
-  // A search run fills the box.
-  await page.goto('/#/projects/internship')
-  const tab = page.getByRole('tab', { name: 'Search runs' })
-  await expect(tab).toBeVisible()
-  await page.keyboard.press('4')
-  await expect(tab).toHaveAttribute('aria-selected', 'true')
-  await page.keyboard.press('r')
-  await expect(box).toHaveValue(/^run internship search/)
-  await expect(box).toBeFocused()
-  expect(await box.evaluate((e: HTMLTextAreaElement) => e.selectionStart === e.value.length)).toBe(true)
 })
 
 test('send, a card answer and Stop keep the focus only where it was', async ({ page }) => {

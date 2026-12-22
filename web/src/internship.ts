@@ -94,8 +94,9 @@ export function runDate(s: Search): { day: string; label: string } {
 // "What was new" in one line: its first sentence ("3 added: A, B, C."), cut where a name ends.
 export const newLine = (s: Search) => s.new.split(/\.\s/)[0].replace(/\.$/, '')
 
-// What `r` puts in the box of a New chat on the Internship project: the folder is the chat's, so SEARCH.md is next to it.
-export const RUN_PROMPT = 'run internship search\n\nFollow SEARCH.md in this folder.'
+// `r` on Search runs (1115): the search runs on claude.ai, with a prompt hubd builds from the folder.
+export const CLAUDE_AI = 'https://claude.ai/new'
+export const loadSearchPrompt = (): Promise<string> => get('/internship/searches/prompt').then((r) => r.prompt)
 
 // Replies (1009): the check-replies suggestions, `old → new`; `answered` is the day of its `- done:` line.
 export type Reply = { id: string; file: string; line: number; company: string; row: number; sender: string; date: string; says: string; old: string; new: string; follow_up_date: string; state: string; answered: string }

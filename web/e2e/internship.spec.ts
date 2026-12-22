@@ -17,7 +17,7 @@ const reading = (page: Page) => page.getByRole('region', { name: 'Mail' })
 // A changed item leaves (inert, fading) while its new text comes in: only the live one counts.
 const atItem = (page: Page) => page.getByRole('group', { name: /^internship mails/ }).and(page.locator(':not([inert])'))
 
-// hubd keeps 3 chat processes at most: the test stops the chat `r` opens.
+// hubd keeps 3 chat processes at most: the test stops the chat `c` opens.
 let opened: Promise<string>[] = []
 test.beforeEach(async ({ page, request }) => {
   expect((await request.post('/demo/internship/reset')).ok()).toBe(true)
@@ -97,13 +97,20 @@ test('a draft to sent, a reply into Leads, a chance, a search run, the @ item on
   const formwerk = rows.find((r: { cells: Record<string, string> }) => r.cells.company === 'Formwerk Institute').cells
   expect({ status: formwerk.status, chance: formwerk.chance, follow: formwerk.follow_up_date }).toEqual({ status: 'processing', chance: 'low-med', follow: '2027-01-15' })
 
-  // Search runs: r opens a New chat on the project with the search prompt, not sent.
+  // Search runs: r copies the search prompt and opens claude.ai (stubbed: never loaded).
+  await page.context().route('https://claude.ai/**', (r) => r.fulfill({ contentType: 'text/html', body: 'stub' }))
   await page.keyboard.press('4')
   await expect(tab(page, 'Search runs')).toHaveAttribute('aria-selected', 'true')
+  const popup = page.context().waitForEvent('page')
   await page.keyboard.press('r')
-  await expect(page).toHaveURL(/#\/chat$/)
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^run internship search/)
-  await shoot(page, '5-search-run-chat')
+  const claude = await popup
+  await expect.poll(() => claude.url()).toBe('https://claude.ai/new')
+  await claude.close()
+  await expect(toast(page)).toContainText('Search prompt copied')
+  const prompt = await page.evaluate(() => navigator.clipboard.readText())
+  expect(prompt).toContain('- Acme Robotics: Embedded robotics internship')
+  for (const gone of ['@', 'Best fit', 'drafted']) expect(prompt).not.toContain(gone)
+  await shoot(page, '5-search-run')
 
   // Now: the @ item counts what still waits; it clears once nothing does, without a reload.
   await page.route('**/now', async (route) => {
