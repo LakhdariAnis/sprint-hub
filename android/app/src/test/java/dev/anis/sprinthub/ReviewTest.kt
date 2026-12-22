@@ -1,0 +1,45 @@
+package dev.anis.sprinthub
+
+import java.io.File
+import java.time.OffsetDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+private val state = parseState(File(System.getProperty("fixtures")!!, "state.json").readText())
+
+private fun tap(step: Step, result: String? = null, reason: String? = null) = Tap(
+    "1", "checked", step.project, step.step, null, OffsetDateTime.parse("2026-12-22T14:32:05+01:00"), result, reason,
+)
+
+class ReviewTest {
+    private val sprints = toReview(state)
+
+    @Test
+    fun `the finished steps are listed per sprint`() {
+        assertEquals(
+            state.projects.sumOf { p -> p.groups.sumOf { g -> g.steps.count { it.state == "done" } } },
+            sprints.sumOf { it.done.size },
+        )
+        assertEquals(true, sprints.isNotEmpty() && sprints.all { s -> s.done.all { it.state == "done" } })
+    }
+
+    @Test
+    fun `a sent step waits and is not the next to read`() {
+        val sprint = sprints.first { s -> s.done.any { !it.checked } }
+        val step = sprint.done.first { !it.checked }
+        assertEquals(step.key, nextToRead(sprint.done, emptyList())?.key)
+        assertEquals("to read", reviewWord(step, emptyList()))
+        assertEquals("sent", reviewWord(step, listOf(tap(step))))
+        assertEquals(false, nextToRead(sprint.done, listOf(tap(step)))?.key == step.key)
+        assertEquals("Waiting for the laptop", tapText(tap(step)))
+        assertEquals("Refused: it ran again", tapText(tap(step, "refused", "it ran again")))
+        assertEquals("to read", reviewWord(step, listOf(tap(step, "refused", "no"))))
+    }
+
+    @Test
+    fun `the line counts what is not checked`() {
+        val waiting = sprints.sumOf { s -> s.done.count { !it.checked } }
+        assertEquals(if (waiting == 1) "1 step waits for you" else "$waiting steps wait for you", reviewLine(sprints))
+        assertEquals("No step waits for you", reviewLine(emptyList()))
+    }
+}

@@ -117,6 +117,8 @@ fun NeedCard(need: Need, project: Project?, now: OffsetDateTime, onReport: (Stri
     Card(Modifier.opens(open)) {
         Head(project, needTitle(need, project?.name ?: need.project), agoText(need.since, now))
         Words(needText(need), size = 15.sp)
+        val waits = LocalPhone.current.taps.waitingFor(need.project, need.step, need.sprint)
+        if (waits != null) Words(tapText(waits)!!, color = Ink.yellow, size = 14.sp)
         if (open != null) ReadIt()
     }
 }

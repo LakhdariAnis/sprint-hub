@@ -45,7 +45,7 @@ import java.time.OffsetDateTime
 
 enum class Tab(val title: String, val comes: String) {
     NOW("Now", ""),
-    REVIEW("Review", "The finished steps and their reports will be here."),
+    REVIEW("Review", ""),
     PLAN("Plan", "The plan of today and tomorrow and the deadlines will be here."),
     PROJECTS("Projects", ""),
 }
@@ -89,7 +89,12 @@ fun App(
             pairing -> "Pair this phone"
             else -> report?.let { "Report ${it.substringAfter('/')}, ${it.substringBefore('/')}" } ?: project?.name ?: tab.title
         },
-        if (state == null) "Nothing from the laptop yet" else seenText(state.writtenAt, now),
+        when {
+            state == null -> "Nothing from the laptop yet"
+            // An old list is said before what is in it.
+            place == Tab.REVIEW.name && !isOld(state.writtenAt, now) -> reviewLine(toReview(state))
+            else -> seenText(state.writtenAt, now)
+        },
         warn = state != null && isOld(state.writtenAt, now),
     )
     Box(Modifier.weight(1f).windowInsetsPadding(sides)) {
@@ -103,6 +108,7 @@ fun App(
                 report != null -> ReportPage(reportFolder(File(folder), report.substringBefore('/'), report.substringAfter('/')))
                 id != null -> ProjectPage(seen, project, now, folder, open)
                 tab == Tab.NOW -> Now(seen, now, folder, pickProblem, onPick, open)
+                tab == Tab.REVIEW -> Review(seen, folder, open)
                 tab == Tab.PROJECTS -> Projects(seen, folder, pickProblem, onPick) { go("project:$it") }
                 else -> Words(tab.comes, Modifier.padding(16.dp), Ink.soft)
             }
