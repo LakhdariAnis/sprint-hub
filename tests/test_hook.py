@@ -68,7 +68,30 @@ def test_stop_posts_a_turn(posts: list[urllib.request.Request]) -> None:
     assert hook.main(event(hook_event_name="Stop", stop_hook_active=False), ENV) == 0
     [request] = posts
     assert request.full_url == "http://127.0.0.1:9/runs/waiting"
-    assert json.loads(request.data) == {"session_id": SESSION, "step": "106", "kind": "turn"}
+    assert json.loads(request.data) == {
+        "session_id": SESSION,
+        "step": "106",
+        "kind": "turn",
+        "background": False,
+        "transcript": json.loads(SAMPLE)["transcript_path"],
+    }
+
+
+# As `claude` 2.1.354 sent them; both lists are empty when nothing is under way.
+TASK = {"id": "bj8gzxii6", "type": "shell", "status": "running", "command": "sleep 20"}
+CRON = {"id": "cron-001", "schedule": "0 9 * * 1-5", "recurring": False, "prompt": "go on"}
+
+
+@pytest.mark.parametrize(
+    ("tasks", "crons", "background"),
+    [([], [], False), ([TASK], [], True), ([], [CRON], True), (None, None, False)],
+)
+def test_stop_says_if_work_goes_on(
+    posts: list[urllib.request.Request], tasks: object, crons: object, background: bool
+) -> None:
+    fields = {"background_tasks": tasks, "session_crons": crons}
+    assert hook.main(event(hook_event_name="Stop", **fields), ENV) == 0
+    assert json.loads(posts[0].data)["background"] is background
 
 
 def test_stop_from_a_stop_hook_is_skipped(posts: list[urllib.request.Request]) -> None:
