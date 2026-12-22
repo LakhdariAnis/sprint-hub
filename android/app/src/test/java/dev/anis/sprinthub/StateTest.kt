@@ -128,6 +128,50 @@ class StateTest {
     }
 }
 
+class WordsTest {
+    private val state = parseState(example)
+    private val now = OffsetDateTime.parse("2026-12-22T14:35:00+01:00")
+
+    @Test
+    fun `each need says who and what`() {
+        val names = state.projects.associate { it.id to it.name }
+        assertEquals(
+            listOf(
+                "Internship mails",
+                "notes 401 stopped",
+                "demo 103 is done",
+                "demo 104 waits for a permission",
+                "notes 302 asks",
+                "notes 302 asks",
+            ),
+            state.needs.map { needTitle(it, names.getValue(it.project)) },
+        )
+        assertEquals("Report ready, 2 pictures, 1 video", needText(state.needs[2]))
+        assertTrue(needText(state.needs[3]).endsWith("It waits at the laptop: answer it there."))
+        assertFalse(needText(state.needs[5]).contains('`'))
+        assertEquals("5 h ago", agoText(state.needs[0].since, now))
+        assertEquals("just now", agoText(now.plusMinutes(3), now))
+    }
+
+    @Test
+    fun `a running step says minutes and checklist`() {
+        assertEquals("12 min, sprint 3, checklist 2 of 3", runningText(state.running[1], now))
+        assertEquals("0 min, sprint 3, checklist 2 of 3", runningText(state.running[1], now.minusHours(2)))
+    }
+
+    @Test
+    fun `a step in its project says where it stands`() {
+        val notes = state.projects.single { it.id == "notes" }
+        assertEquals(
+            listOf("changes asked", "to do, needs 401", "asks, checklist 1 of 2", "done, to read",
+                "running, checklist 2 of 3", "to do, needs 302"),
+            notes.groups.flatMap { it.steps }.map(::stepText),
+        )
+        assertEquals("Sprint 4, parallel", groupTitle(notes.groups[0]))
+        assertEquals("0 of 2 steps done, 0 checked", groupText(notes.groups[0]))
+    }
+}
+
 class VaultTest {
     @get:Rule
     val tmp = TemporaryFolder()
