@@ -92,6 +92,7 @@ def test_demo_sprint_tables_parse() -> None:
 
     hub = Hub(demo_vault(), lambda ended: FakeRunner(ended), NullNotifier())
     assert hub.sprint_tables()[1] == []
+    assert "Week" not in (hub.vault / "demo-repo/sprint/README.md").read_text()
     assert hub.eta("demo")["sprints"] == 2
 
 

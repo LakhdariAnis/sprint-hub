@@ -1,7 +1,6 @@
-from datetime import date
 from pathlib import Path
 
-from hubd.weeks import Sprint, calibration, eta, parse_sprints, week_of
+from hubd.weeks import Sprint, calibration, eta, parse_sprints
 
 README = (Path(__file__).parent / "fixtures" / "sprints" / "README.md").read_text()
 
@@ -40,15 +39,6 @@ def test_missing_column() -> None:
     )
     assert sprints == []
     assert "lacks column track, planned, status" in warnings[0][1]
-
-
-def test_week_edges() -> None:
-    assert week_of(date(2026, 11, 2)) == "2026-W45"  # Monday
-    assert week_of(date(2026, 11, 8)) == "2026-W45"  # Sunday
-    assert week_of(date(2026, 11, 9)) == "2026-W46"
-    assert week_of(date(2026, 12, 31)) == "2026-W53"  # the year changes inside a week
-    assert week_of(date(2027, 1, 3)) == "2026-W53"
-    assert week_of(date(2025, 12, 29)) == "2026-W01"
 
 
 def test_week_column_is_optional_and_ignored() -> None:
