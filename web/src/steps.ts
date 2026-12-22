@@ -41,6 +41,8 @@ export type Step = {
   // The `needs` still open (1112) and why, e.g. `needs 1105 (todo)`; an older hubd sends neither.
   blocked_by?: string[]
   blocked_why?: string | null
+  // What Anis wrote to the chat and Claude has not got yet (1214), oldest first; `reason`: what it waits for. An older hubd does not send it.
+  messages?: { id: string; text: string; at: string; reason: string | null }[]
 }
 
 // `blocked_why` cut at the ids it waits for, so the screen can link them; a need with no step stays text.
