@@ -44,7 +44,7 @@ def set_field(path: Path, line: str) -> None:
     path.write_text(text.replace("\n---\n", f"\n{line}\n---\n", 1))
 
 
-def project(rc: bool = True) -> Project:
+def project(rc: bool) -> Project:
     return Project(name="p", model="sonnet", merge="manual", remote_control=rc)
 
 
@@ -63,7 +63,18 @@ def test_state(proj: bool, step: bool | None, want: str) -> None:
     assert remote_control(project(proj), s) == want
 
 
+def test_off_without_a_setting(vault: Path, notifier: Recorder) -> None:
+    async def main() -> list[str | None]:
+        hub = hub_with(vault, notifier)
+        await hub.start("demo", "104")
+        return hub.runner.remotes
+
+    assert asyncio.run(main()) == [None]
+
+
 def test_start_and_resume_carry_the_name(vault: Path, notifier: Recorder) -> None:
+    set_field(vault / "projects" / "demo" / "project.md", "remote_control: true")
+
     async def main(fresh: bool) -> Remote:
         hub = hub_with(vault, notifier)
         await hub.start("demo", "104", fresh=fresh)
@@ -106,6 +117,8 @@ def test_off_by_step(vault: Path, notifier: Recorder) -> None:
 
 
 def test_missing_flag_starts_without_it_and_says_so_once(vault: Path, notifier: Recorder) -> None:
+    set_field(vault / "projects" / "demo" / "project.md", "remote_control: true")
+
     async def main() -> list[str | None]:
         hub = hub_with(vault, notifier, has_flag=False)
         await hub.start("demo", "104")
