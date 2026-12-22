@@ -583,7 +583,7 @@
   .go:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   .hint { text-align: center; font-size: 11px; color: var(--fgd); }
   .rel { position: relative; }
-  .chip { max-width: 100%; font-size: 12.5px; color: var(--fgm); overflow-wrap: anywhere; }
+  .chip { max-width: 100%; font-size: 12.5px; color: var(--fgm); white-space: normal; overflow-wrap: anywhere; }
   .pills { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; }
   .pg { display: flex; flex-wrap: wrap; gap: 8px; }
   .pill { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid var(--sel); border-radius: 999px; background: none; color: inherit; cursor: pointer; }
