@@ -39,6 +39,7 @@ class ChatFileTest {
         val step = state.running.first { it.key == "notes/301" }
         assertEquals(listOf("done", "done", "doing"), step.checklist.map { it.state })
         assertEquals("phone/chats/notes/301.json", step.chat)
+        assertTrue(state.needs.any { it.chat })
     }
 }
 

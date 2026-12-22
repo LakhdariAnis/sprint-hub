@@ -27,6 +27,8 @@ class Need(
     val since: OffsetDateTime,
     /** The report of its step, if it has one. */
     val report: Report?,
+    /** Its step has a chat to open. */
+    val chat: Boolean,
 ) {
     /** Unique in [State.needs]: a list with two equal keys crashes. */
     val key = "$kind/$project/$step/$sprint/$since/$text"
@@ -117,6 +119,7 @@ fun parseState(text: String): State = try {
             text = it.getString("text"),
             since = OffsetDateTime.parse(it.getString("since")),
             report = step?.let { id -> byKey["$project/$id"]?.report },
+            chat = step?.let { id -> byKey["$project/$id"]?.chat } != null,
         )
     }.sortedBy { it.since.toInstant() }.distinctBy { it.key }
     State(

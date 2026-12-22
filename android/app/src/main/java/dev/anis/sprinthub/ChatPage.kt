@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,15 @@ import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Opens the chat of a step, by its key. */
+val LocalOpenChat = staticCompositionLocalOf<(String) -> Unit> { {} }
+
+@Composable
+fun ChatButton(step: String, modifier: Modifier = Modifier, main: Boolean = false) {
+    val open = LocalOpenChat.current
+    Button("Open chat", modifier, main) { open(step) }
+}
 
 /** The chat of one step: the checklist, the messages with the newest at the bottom, and the field. */
 @Composable
