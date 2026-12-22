@@ -224,7 +224,8 @@ class Inbox:
             happened = tap is not None and self._happened(tap)
             result, why = ("done", None) if happened else ("refused", f"hubd failed: {exc!r}")
         self._keep(tap_id, result, why)
-        log.info("phone: %s %s %s", tap_id, tap.action if tap else "", why or result)
+        level = logging.WARNING if why else logging.INFO
+        log.log(level, "phone: %s %s %s", tap_id, result, why or tap.action)
 
     async def _act(self, tap: Tap) -> None:
         """The hub's own methods, as the web app calls them: same rules, same refusals."""

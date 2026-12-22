@@ -201,12 +201,15 @@ In this order. "Dropped" is: logged, removed, no ack, because hubd cannot know t
 
 1. Not a normal file (a link, a folder), or over 32 KB: dropped.
 2. No key on the laptop, not the two fields, or a wrong `sig`: dropped.
-3. The `id` was done before: removed, the ack stays as it is. hubd remembers ids for longer than 7 days, because
-   Syncthing can bring a file back.
+3. The `id` was done before: removed, the ack stays as it is. hubd remembers ids for 30 days, because Syncthing
+   can bring a file back.
 4. Refused with a reason: a newer `version`, a name that is not its `id`, an unknown `action`, a field missing, unknown or
    of the wrong type, `made_at` older than 7 days or more than 1 hour ahead.
 5. The same method as in the web app, with the same rules. What that refuses is refused here, with its reason.
 6. The ack is written first, then the file is removed.
+
+hubd notes the id before step 5. When it is stopped in the middle, it looks at the next start if the thing happened, and
+does it only if it did not.
 
 Files are read in the order of their names, so in the order of the taps.
 
