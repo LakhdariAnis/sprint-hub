@@ -175,10 +175,15 @@ def _entry(c: Closed, today: date) -> list[str]:
 
 
 def _next_status(repo: Path, number: int, status: str) -> str:
-    """`planned` goes `current` only when that row comes right after this one in the table."""
+    """`planned` goes `current` only when that row comes right after this one in the table, and
+    this one was the current one: a parallel sprint closes while another goes on."""
     if status != "planned":
         return status
-    _, at = _table((repo / "sprint" / "README.md").read_text().split("\n"))
+    lines = (repo / "sprint" / "README.md").read_text().split("\n")
+    head, at = _table(lines)
+    column = head.index("status")
+    if any(n != str(number) and _cells(lines[i])[column] == "current" for n, i in at.items()):
+        return status
     return "current" if at.get(str(number + 1)) == at[str(number)] + 1 else status
 
 

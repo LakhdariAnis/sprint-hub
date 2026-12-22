@@ -10,7 +10,8 @@ const SPRINT_FLOW = /sprint-(branch|review-flow|changes|approve-flow|client-repo
 // internship.spec (1011a) resets the demo's internship folder: after the other mail specs, one at a time.
 // review.spec (1107), review-act.spec (1108) and no-code.spec (1109) add projects, which shifts the project colours sidebar.spec compares.
 // report-flow.spec (1117) adds a project, swaps today's plan and starts the day.
-const DAY_PLAN = /(\/now|now-parallel|own-time|step-check|report-flow|motion|internship|\/review|review-act|no-code|needs|new-step)\.spec\.ts$/
+// two-sprints.spec (1208) adds a project and walks the Review page.
+const DAY_PLAN = /(\/now|now-parallel|own-time|step-check|report-flow|motion|internship|\/review|review-act|no-code|needs|new-step|two-sprints)\.spec\.ts$/
 // hubd keeps 3 Claude processes at most and refuses the next (chats.py MAX_LIVE): the specs that talk to one go one at a time (1117).
 const CHATS = /\/(chat|chat-keys|chat-links|chat-split|explainer|client-report)\.spec\.ts$/
 
