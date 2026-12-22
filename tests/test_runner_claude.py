@@ -77,14 +77,16 @@ def test_resume_without_a_prompt_passes_none(spawned: list[dict]) -> None:
     assert call["argv"] == ["foot", "-D", "/repo", "claude", "--resume", SESSION]
 
 
-def test_bulk_start_auto_mode_and_rules(spawned: list[dict]) -> None:
+def test_every_run_takes_rules_and_only_bulk_auto_mode(spawned: list[dict]) -> None:
     runner = ClaudeCodeRunner(["foot", "-D", "{cwd}"], URL)
-    asyncio.run(runner.start(STEP, SESSION, "opus", Path("/repo"), "go", bulk="RULES"))
-    asyncio.run(runner.start(STEP, SESSION, "opus", Path("/repo"), "go"))
-    bulk, normal = (call["argv"][4:] for call in spawned)
+    asyncio.run(runner.start(STEP, SESSION, "opus", Path("/repo"), "go", rules="RULES", bulk=True))
+    asyncio.run(runner.start(STEP, SESSION, "opus", Path("/repo"), "go", rules="RULES"))
+    asyncio.run(runner.resume(STEP, SESSION, Path("/repo"), "", rules="RULES"))
+    bulk, normal, resumed = (call["argv"][4:] for call in spawned)
     auto = ["--permission-mode", "auto", "--append-system-prompt", "RULES"]
     assert bulk == ["--model", "opus", "--session-id", SESSION, *auto, "go"]
-    assert "--permission-mode" not in normal and "--append-system-prompt" not in normal
+    assert normal == ["--model", "opus", "--session-id", SESSION, *auto[2:], "go"]
+    assert resumed == ["--resume", SESSION, *auto[2:]]
 
 
 def test_never_skips_permissions(spawned: list[dict]) -> None:
@@ -117,6 +119,12 @@ def hypr(monkeypatch: pytest.MonkeyPatch) -> Hypr:
 def test_command_without_workspace_is_unchanged(hypr: Hypr) -> None:
     runner = ClaudeCodeRunner(["foot", "-D", "{cwd}"], URL)
     assert runner.command(STEP, Path("/repo"), ["go"]) == ["foot", "-D", "/repo", "claude", "go"]
+
+
+def test_workspace_command_keeps_text_lua_can_read(hypr: Hypr) -> None:
+    runner = ClaudeCodeRunner(["foot"], URL)
+    line = runner.command(STEP, Path("/repo"), ["# 106 — <title>\nnext"], 3)[2]
+    assert "# 106 — <title>\\nnext" in line and "\\u" not in line
 
 
 def test_command_with_workspace_goes_through_hyprctl(hypr: Hypr) -> None:
