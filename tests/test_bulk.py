@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from test_sprint_branch import STEPS, git, make_hub, step_file
 from test_sprint_branch import repo as repo  # its fixture: steps 201, 202 (sprint 2) and x1
 
-from hubd import bulk
+from hubd import bulk, step_report
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.runners.fake import FakeRunner
@@ -35,15 +35,18 @@ def new_hub(vault: Path, state: Path | None = None) -> Hub:
     return Hub(vault, lambda ended: FakeRunner(ended, delay=60), Recorder(), state=state)
 
 
-def test_only_bulk_runs_get_the_rules(vault: Path, repo: Path) -> None:
+def test_only_bulk_runs_get_the_bulk_rules(vault: Path, repo: Path) -> None:
     hub = make_hub(vault, "sprint")
     asyncio.run(hub.start("demo", "201", in_bulk=True))
     asyncio.run(hub.start("demo", "202"))
     first, second = (s for s, _ in hub.runner.started)
-    assert hub.runner.bulk == {first: bulk.rules("201", repo)}
-    assert f"{repo}/sprint/progress/201.md" in hub.runner.bulk[first]
-    assert f"{repo}/sprint/bulk/201-decisions.md" in hub.runner.bulk[first]
-    assert second not in hub.runner.bulk
+    assert hub.runner.bulk == {first}
+    reports = vault / "projects" / "demo" / "reports"
+    report = step_report.rules(reports / "201", "201")
+    assert hub.runner.rules[first] == f"{bulk.rules('201', repo)}\n{report}"  # one argument
+    assert f"{repo}/sprint/progress/201.md" in hub.runner.rules[first]
+    assert f"{repo}/sprint/bulk/201-decisions.md" in hub.runner.rules[first]
+    assert hub.runner.rules[second] == step_report.rules(reports / "202", "202")
 
 
 def test_bulk_needs_review_sprint(vault: Path, repo: Path) -> None:

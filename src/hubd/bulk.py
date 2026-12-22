@@ -28,7 +28,8 @@ the last line of sprint/bulk/{step}-decisions.md (`STOPPED: <reason>`) and end t
 - Untracked files that block `git switch` or a merge: compare them with the branch copy \
 (`cmp`), remove only identical copies, else stop.
 - Stop the containers and simulations you started before you end.
-- Keep the checklist up to date; when it is all ticked, write the step report and end the turn.
+- Keep the checklist up to date; when it is all ticked, write the step report (below) and end \
+the turn.
 """
 
 _BULK_NO = re.compile(r"^Bulk:\s*no\b[\s—–:-]*(.*)$", re.M | re.I)
