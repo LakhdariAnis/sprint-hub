@@ -8,9 +8,11 @@ from pathlib import Path
 import pytest
 import test_parallel
 from conftest import Recorder
+from fastapi.testclient import TestClient
 from test_parallel import Where, git
 
 from hubd import days
+from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.model import DayPlan, DayProject, State
 from hubd.runners.claude import ClaudeCodeRunner
@@ -196,3 +198,23 @@ def test_an_old_bulk_json_loads(vault: Path, repo: Path, trees: Path, state: Pat
     work(hub, repo, "201")
     asyncio.run(turn_ends(hub, "201"))
     assert hub.bulk_status("demo")["running"] == "202"
+
+
+def test_the_api_reads_and_stops_each_queue(vault: Path, repo: Path, trees: Path) -> None:
+    hub = new_hub(vault, trees)
+    with TestClient(create_app(hub)) as client, hub.subscribe() as events:
+        url = "/projects/demo/bulk"
+        client.post(url, json={"count": 5})
+        client.post(url, json={"count": 5, "sprint": 3})
+        got = client.get(url).json()
+        assert (got["sprint"], got["running"], got["queue"]) == (2, "201", ["202"])
+        assert got["parallel"]["3"]["queue"] == ["302"]
+        while not events.empty():
+            events.get_nowait()
+        got = client.delete(url, params={"sprint": 3}).json()
+        assert (got["queue"], got["parallel"]["3"]["queue"]) == (["202"], [])
+        sent = [events.get_nowait() for _ in range(events.qsize())]
+        [event] = [e for e in sent if e["type"] == "bulk"]
+        assert event == {"type": "bulk", "project": "demo", "changed": 3} | got
+        got = client.delete(url).json()  # no sprint: the normal one
+        assert (got["queue"], got["running"]) == ([], "201")
