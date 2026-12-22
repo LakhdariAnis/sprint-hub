@@ -25,7 +25,7 @@
   import { ACCOUNTS, ACTUAL_MAX, PLANNED_MAX, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, sprintReviewHash, waitingSprints, needsWork, noEnd, setAccount, setArchived, setGraph, setWorkspace, type Step } from '../steps'
   import { accountOf, archivedOf, etas, graphOf, graphStatusOf, internship as seen, key, lists, put, bulks, steps as store, typeOf, workspaceOf } from '../store.svelte'
   import { watchEta } from '../hub.svelte'
-  import { etaLine, factorNote } from '../week'
+  import { etaLine, factorNote } from '../sprints'
 
   let { project }: { project: string } = $props()
   // The page has three tabs; Graph exists while the project's graph is on. `lit`: what a chip of the explainer lights there.

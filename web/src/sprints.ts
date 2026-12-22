@@ -1,5 +1,5 @@
 import { fmtHours } from './steps'
-// The project ETA, read from its `## Sprints` table (GET /projects/<id>/eta).
+// A project's sprints: its ETA (GET /projects/<id>/eta), and closing and approving a sprint.
 export type Eta = {
   data: boolean; sprints: number; hours: number; raw_hours: number
   factor: number; factor_sprints: number; factor_from: 'project' | 'track' | 'none'
