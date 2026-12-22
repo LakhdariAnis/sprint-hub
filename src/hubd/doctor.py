@@ -65,6 +65,13 @@ def _graphify() -> tuple[bool, str]:
         return False, f"graphify does not run: {exc}"
 
 
+def _ffmpeg() -> tuple[bool, str]:
+    """Not a failure when missing: only a report's big videos need it (1105)."""
+    if exe := shutil.which("ffmpeg"):
+        return True, f"ffmpeg at {exe}"
+    return True, f"{WARNING} ffmpeg not on PATH: videos in step reports are not made smaller"
+
+
 def _terminal(vault: Path) -> tuple[bool, str]:
     try:
         exe = load_settings(vault / "hub.toml").terminal[0]
@@ -164,6 +171,7 @@ def report(
         *checks(settings),
         _theme(theme_file),
         _graphify(),
+        _ffmpeg(),
         _terminal(vault),
         *_commands(vault),
         *_workspaces(vault),

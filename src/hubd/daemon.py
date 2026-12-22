@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable, Iterator
 from contextlib import aclosing, contextmanager, suppress
@@ -13,7 +14,20 @@ from uuid import uuid4
 
 from watchfiles import awatch
 
-from hubd import bulk, close, days, focus, importer, init, night, review, session, weeks
+from hubd import (
+    bulk,
+    close,
+    days,
+    focus,
+    importer,
+    init,
+    night,
+    review,
+    session,
+    step_report,
+    video,
+    weeks,
+)
 from hubd.close import Closed
 from hubd.context import Context, build, graph_block
 from hubd.explainer import FILE as EXPLAINER_FILE
@@ -157,6 +171,8 @@ class Hub:
         self.internship = internship  # None: the `type: internship` project's `path:` (1002)
         self.graphs: dict[str, dict] = {}  # project -> its graph's status, for its page
         self.builds: dict[str, asyncio.Task[None]] = {}  # the one build running per project
+        self.shrinks: set[asyncio.Task[None]] = set()  # report videos made smaller (1105)
+        self.shrink_lock = asyncio.Lock()  # one ffmpeg at a time
         self.again: set[str] = set()  # projects asked for while their build ran
         self.bulk_path = state
         self.bulks = bulk.load(state)  # project -> its bulk queue (803), kept across restarts
@@ -329,6 +345,8 @@ class Hub:
             return ".sync-conflict-" in path  # never loaded, but Today counts them
         if Path(path).is_dir():  # a new project or steps folder: reload reads the vault again
             return Path(path).is_relative_to(self.vault / "projects")
+        if Path(path).suffix.lower() in step_report.MEDIA and self._reported(Path(path)):
+            return True
         return path.endswith(".md") or Path(path) == self.projects_file  # `.md` skips `.tmp` too
 
     async def watch(self, stop: asyncio.Event) -> None:
@@ -404,6 +422,10 @@ class Hub:
         if ".sync-conflict-" in path.name:
             self.emit({"type": "reload"})  # a copy appeared or went: Today recounts them
             return
+        if steps := self._reported(path):
+            for project, step in steps:
+                self.emit({"type": "step_report", "project": project, "step": step})
+            return
         if path.is_dir():  # a file written into a new folder before its watch existed has no event
             async with self.lock:
                 self._reload_all()
@@ -437,6 +459,18 @@ class Hub:
             else:
                 self._reload_tasks(path)
         await self._act_on_verdicts()
+
+    def _reported(self, path: Path) -> list[tuple[str, str]]:
+        """(project, step) of the report `path` is in; a new `reports/` has all of its folders:
+        a file written into a folder before its watch existed has no event."""
+        parts = path.relative_to(self.vault).parts if path.is_relative_to(self.vault) else ()
+        if len(parts) < 3 or (parts[0], parts[2]) != ("projects", step_report.FOLDER):
+            return []
+        if len(parts) == 3:
+            return [(parts[1], d.name) for d in sorted(path.glob("*")) if d.is_dir()]
+        if len(parts) == 4 and not path.is_dir():
+            return []  # `reports/sprint-<n>.md`, the client report: its own events
+        return [(parts[1], parts[3])]
 
     async def _act_on_verdicts(self) -> None:
         """The new verdicts found under the lock, acted on once it is free (approve takes it)."""
@@ -1129,7 +1163,20 @@ class Hub:
                 save_sprint(entry.path, closed.next)
                 entry.step.sprint = closed.next
                 self.emit({"type": "step", **self.step_json(entry)})
+        await self._archive_videos(project, repo, number)
         return closed
+
+    async def _archive_videos(self, project: str, repo: Path, number: int) -> None:
+        """The closed sprint's report videos leave the vault; a failure never undoes the close."""
+        for entry in self.index.steps:
+            if entry.project != project or entry.step.sprint != number:
+                continue
+            args = (self._report_dir(entry), repo, number, entry.step.step)
+            for why in await asyncio.to_thread(step_report.to_laptop, *args):
+                log.warning("%s %s: video not moved: %s", project, entry.step.step, why)
+                self.notifier.notify(
+                    "Video not moved", f"{project} {entry.step.step}, still in the vault: {why}"
+                )
 
     async def approve_sprint(
         self, project: str, number: int, own_hours: float | None = None, write: bool = False
@@ -1284,6 +1331,25 @@ class Hub:
                 return entry
         raise NotFound(f"no step {project}/{step_id}")
 
+    def _report_dir(self, entry: StepEntry) -> Path:
+        return step_report.folder(self.vault, entry.project, entry.step.step)
+
+    async def report(self, project: str, step_id: str) -> dict:
+        """The step's report, or what stands in for it (1105)."""
+        entry = self.entry(project, step_id)
+        found = await asyncio.to_thread(
+            step_report.read, self._report_dir(entry), self.repo(project), step_id
+        )
+        if found is None:
+            raise NotFound(f"no report of {project} {step_id}")
+        return found
+
+    def report_media(self, project: str, step_id: str, name: str) -> Path:
+        path = step_report.media_file(self._report_dir(self.entry(project, step_id)), name)
+        if path is None:
+            raise NotFound(f"no media {name} in the report of {project} {step_id}")
+        return path
+
     def sprint_branch(self, entry: StepEntry) -> str | None:
         """`sprint/<n>` of a step of a `review: sprint` project; else None, or with no sprint."""
         project = self.index.projects.get(entry.project)
@@ -1408,10 +1474,13 @@ class Hub:
                 workspace = q["workspace"]
             account = self.index.projects[project].account
             remote = await self._remote(project, new)
+            rules = step_report.rules(self._report_dir(entry), step_id)
+            if in_bulk:  # one argument: a second flag would replace the first
+                rules = f"{bulk.rules(step_id, repo)}\n{rules}"
             try:
                 if resume:
                     await self.runner.resume(
-                        new, session, repo, comment, workspace, account, remote
+                        new, session, repo, comment, workspace, account, remote, rules
                     )
                 else:
                     # The command file gets note and comment as its arguments (`ARGUMENTS: ...`).
@@ -1426,7 +1495,8 @@ class Hub:
                         workspace,
                         account,
                         remote,
-                        bulk.rules(step_id, repo) if in_bulk else None,
+                        rules,
+                        in_bulk,
                     )
             except BaseException:
                 _write_atomic(entry.path, before)  # no run started: the file says so too
@@ -1674,6 +1744,7 @@ class Hub:
                     self.index.projects[project].workspace,
                     self.index.projects[project].account,
                     await self._remote(project, new),
+                    step_report.rules(self._report_dir(entry), step_id),
                 )
             except BaseException:
                 _write_atomic(entry.path, before)  # no terminal: the file says so too
@@ -1947,9 +2018,39 @@ class Hub:
         entry.step = new
         self.emit({"type": "step", **self.step_json(entry)})
         self.rebuild(entry.project)
+        self._shrink_videos(entry)
         if entry.project in self.day_run.get("lanes", {}):
             self._day_check()  # a with-me lane's goal is done
         return new
+
+    def _shrink_videos(self, entry: StepEntry) -> None:
+        """Make the report's videos over `video.LIMIT` smaller, in the background: neither the
+        merge nor the next bulk step waits for it, or fails with it."""
+        where = f"{entry.project} {entry.step.step}"
+        task = asyncio.create_task(self._shrink(where, self._report_dir(entry)))
+        self.shrinks.add(task)
+        task.add_done_callback(self.shrinks.discard)
+
+    async def _shrink(self, where: str, folder: Path) -> None:
+        async with self.shrink_lock:
+            for path in step_report.videos(folder):
+                try:
+                    if (was := path.stat()).st_size <= video.LIMIT:
+                        continue
+                    with tempfile.TemporaryDirectory(prefix="hubd-video-") as tmp:
+                        small = Path(tmp) / "small.mp4"
+                        await video.shrink(path, small, video.LIMIT)
+                        async with self.lock:  # a sprint close may be moving it
+                            await asyncio.to_thread(step_report.swap, path, small, was)
+                except (video.Failed, OSError) as exc:
+                    log.warning("%s: %s stays as it is: %s", where, path.name, exc)
+                    self.notifier.notify("Video not made smaller", f"{where} {path.name}: {exc}")
+
+    async def close(self) -> None:
+        """hubd stops: end the ffmpeg still running; its video stays as it was."""
+        for task in self.shrinks:
+            task.cancel()
+        await asyncio.gather(*self.shrinks, return_exceptions=True)
 
     async def _into_sprint(self, entry: StepEntry, sprint: str) -> tuple[list[str], str | None]:
         """Merge the step branch into `sprint`: (its merges + this one, None), or (kept, why not).

@@ -101,7 +101,8 @@ def test_good_start_opens_the_terminal(hub: Hub, repo: Path, spawned: list[list[
     [argv] = spawned
     assert argv[:3] == ["term", str(repo), "claude"]
     assert argv[-1] == "/sprint-901"
-    assert argv[-3:-1] == ["--remote-control", "try 901"]  # the name the phone lists
+    assert argv[-5:-3] == ["--remote-control", "try 901"]  # the name the phone lists
+    assert argv[-3] == "--append-system-prompt" and "/reports/901/report.md" in argv[-2]
     assert "state: doing" in step_file(hub).read_text()
 
 

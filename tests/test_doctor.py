@@ -56,6 +56,9 @@ def test_all_good(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> No
     graphify = tmp_path / "bin" / "graphify"
     graphify.write_text("#!/bin/sh\necho graphify 0.9.120\n")
     graphify.chmod(0o755)
+    ffmpeg = tmp_path / "bin" / "ffmpeg"
+    ffmpeg.write_text("#!/bin/sh\n")
+    ffmpeg.chmod(0o755)
     path = settings(tmp_path, install.with_hook({}))
     assert doctor.main(path, THEME) == 0
     out = capsys.readouterr().out.splitlines()
@@ -64,7 +67,8 @@ def test_all_good(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> No
     assert all(line.startswith("✔") for line in out)
     assert "✔ version 9.9.9 (Claude Code)" in out
     assert f"✔ graphify 0.9.120 at {graphify}" in out
-    assert len(out) == 12  # path, version, 4 flags, 3 hooks, theme, graphify, terminal
+    assert f"✔ ffmpeg at {ffmpeg}" in out
+    assert len(out) == 13  # path, version, 4 flags, 3 hooks, theme, graphify, ffmpeg, terminal
 
 
 def test_missing_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
@@ -85,6 +89,7 @@ def test_no_claude_and_no_hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
         "✘ Notification hook missing: run hubd install-hook",
         f"✘ theme {tmp_path / 'colors.toml'} not found: the app uses its default colours",
         "⚠ warning: graphify not on PATH: project graphs cannot be built",
+        "⚠ warning: ffmpeg not on PATH: videos in step reports are not made smaller",
         "✘ terminal claude not on PATH",
         "⚠ warning: syncthing not on PATH: the vault is not synced (docs/phone.md)",
         "ℹ hubd service: not installed",
