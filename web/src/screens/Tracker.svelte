@@ -17,7 +17,13 @@
   let date = $state('')
   let box = $state<HTMLInputElement>()
 
-  const load = () => loadTracker().then((t) => ((tracker = t), (failed = null)), (e: Error) => (failed = e.message))
+  // Reads can overtake each other: an older one never replaces a newer one.
+  let asked = 0
+  let got = 0
+  const load = () => {
+    const n = ++asked
+    return loadTracker().then((t) => n > got && ((got = n), (tracker = t), (failed = null)), (e: Error) => n > got && (failed = e.message))
+  }
   $effect(() => {
     void internship.version
     load()
@@ -57,8 +63,8 @@
   async function save(e: Entry, changes: Parameters<typeof edit>[1], said: string) {
     const why = await edit(e, changes)
     if (why) return say(`${name(e)}: ${why}`, true)
+    await load() // first the row, then the word: the next key works from the new value
     say(`${name(e)}: ${said} (tracker.csv)`)
-    load()
   }
   // ← better chance, → worse; the filter follows the row to its new cell.
   export async function chance(d: number) {
