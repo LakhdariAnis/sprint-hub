@@ -5,7 +5,7 @@ import json
 import re
 import sys
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -27,6 +27,7 @@ from hubd.phone import Writer
 from hubd.phone_inbox import Dropped, Refused
 from hubd.runners.fake import FakeRunner
 from hubd.settings import Current, Settings
+from hubd.vault import load_day
 
 phone_hub = test_phone.hub
 step_repo = test_approve.repo
@@ -794,3 +795,75 @@ def test_a_ticked_line_that_is_written_is_done(notes: Phone, monkeypatch) -> Non
 
 def test_a_date_that_is_none_is_refused(notes: Phone) -> None:
     assert ticks(notes, "soon", "TP report") == ("refused", "`date` has a wrong value")
+
+
+TODAY, TOMORROW = "2026-12-22", "2026-12-23"
+
+
+def plans(
+    notes: Phone, day: str = TODAY, goal: str = "303", mode: str = "alone", project: str = "notes"
+) -> tuple[str, str | None]:
+    return send(notes, "plan", date=day, project=project, mode=mode, goal=goal)
+
+
+def lanes(notes: Phone, day: str) -> list[tuple[str, str, str]]:
+    plan = load_day(notes.hub.vault / "days" / f"{day}.md")
+    return [(x.project, x.mode, x.goal) for x in plan.projects]
+
+
+def test_plan_changes_one_lane_in_its_place(notes: Phone) -> None:
+    path = notes.hub.vault / "days" / f"{TODAY}.md"
+    path.write_text(path.read_text() + "my `notes` → stay\n")
+    notes.hub.day_run = {"date": TODAY, "lanes": {}}  # started: saved as the web app does
+    assert plans(notes) == ("done", None)
+    assert lanes(notes, TODAY) == [("jobs", "with-me", "101"), ("notes", "alone", "303")]
+    assert "my `notes` → stay" in path.read_text()
+
+
+def test_plan_tomorrow_the_last_tap_wins(notes: Phone) -> None:
+    assert plans(notes, TOMORROW, "302", "with-me") == ("done", None)
+    assert plans(notes, TOMORROW) == ("done", None)
+    assert lanes(notes, TOMORROW) == [("notes", "alone", "303")]
+    assert written(notes.hub)["plan"][1]["lanes"][0]["goal"] == "303"
+
+
+def test_plan_leaves_out_a_lane_that_cannot_be_saved(notes: Phone) -> None:
+    """300 is approved: the whole day would be refused with it."""
+    notes.hub.index.days[date.fromisoformat(TODAY)] = DayPlan(
+        date=TODAY, projects=[DayProject(project="notes", mode="alone", goal="300")]
+    )
+    assert plans(notes, project="jobs", goal="101", mode="with-me") == ("done", None)
+    assert lanes(notes, TODAY) == [("jobs", "with-me", "101")]
+
+
+@pytest.mark.parametrize(
+    "change,why",
+    [
+        ({"day": "2026-12-21"}, "not today or tomorrow"),
+        ({"day": "2026-12-24"}, "not today or tomorrow"),
+        ({"goal": "300"}, "a goal is todo"),
+        ({"goal": "999"}, "no step 999"),
+        ({"goal": "401"}, "parallel sprint"),
+        ({"project": "nope"}, "no project nope"),
+        ({"mode": "later"}, "`mode` has a wrong value"),
+    ],
+)
+def test_plan_refused(notes: Phone, change: dict, why: str) -> None:
+    path = notes.hub.vault / "days" / f"{TODAY}.md"
+    before = path.read_text()
+    result, reason = plans(notes, **change)
+    assert result == "refused" and why in reason
+    assert path.read_text() == before
+
+
+def test_plan_leaves_a_broken_day_file_alone(notes: Phone) -> None:
+    path = notes.hub.vault / "days" / f"{TODAY}.md"
+    path.write_text("---\nprojects: [\n---\n")
+    asyncio.run(notes.hub.reload(path))
+    assert "is broken" in plans(notes)[1]
+    assert path.read_text() == "---\nprojects: [\n---\n"
+
+
+def test_a_plan_that_is_saved_is_done(notes: Phone, monkeypatch) -> None:
+    fails_after(notes, monkeypatch, "plan_lane")
+    assert plans(notes) == ("done", None)

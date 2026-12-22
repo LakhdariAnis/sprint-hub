@@ -17,7 +17,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
 
 from hubd import bulk
 from hubd.daemon import Hub, NotFound
-from hubd.model import State, one_line
+from hubd.model import DayProject, State, one_line
 from hubd.states import InvalidTransition
 from hubd.vault import StepEntry, _write_atomic, synced
 
@@ -89,6 +89,17 @@ class TickDeadline(Tap):
     text: str
 
 
+class PlanLane(Tap):
+    action: Literal["plan"]
+    date: date
+    project: str
+    mode: Literal["with-me", "alone"]
+    goal: str
+
+    def lane(self) -> DayProject:
+        return DayProject(project=self.project, mode=self.mode, goal=self.goal)
+
+
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
     "changes": Changes,
@@ -96,6 +107,7 @@ ACTIONS: dict[str, type[Tap]] = {
     "approve_sprint": ApproveSprint,
     "answer": Answer,
     "deadline": TickDeadline,
+    "plan": PlanLane,
 }
 
 
@@ -258,6 +270,8 @@ class Inbox:
                 await self.hub.answer_question(tap.project, tap.step, tap.question, tap.answer)
             case TickDeadline():
                 await self.hub.tick_deadline(tap.date, tap.text)
+            case PlanLane():
+                await self.hub.plan_lane(tap.date, tap.lane())
 
     def _as_shown(self, tap: Tap) -> None:
         """Refuse a tap on something Anis has not seen: the step ran again since."""
@@ -284,6 +298,9 @@ class Inbox:
         if isinstance(tap, TickDeadline):
             wanted = (tap.date, tap.text, True)
             return any((d.date, d.text, d.done) == wanted for d in self.hub.index.deadlines)
+        if isinstance(tap, PlanLane):
+            plan = self.hub.index.days.get(tap.date)
+            return plan is not None and tap.lane() in plan.projects
         try:
             if isinstance(tap, ApproveSprint):
                 steps = [self.hub.entry(tap.project, s).step for s in tap.steps]
