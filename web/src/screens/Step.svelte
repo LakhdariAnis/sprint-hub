@@ -299,6 +299,13 @@
   <p class="note" class:ask={stuck}>{s.sprint_branch}: {s.sprint_note}.{#if stuck}{' '}The next step of the sprint waits: merge it by hand, or request changes.{/if}{#if stuck && s.branch && s.sprint_note.startsWith('merge conflict')}<br />Fix by hand in {s.folder ? 'the folder of the sprint' : 'the repo'}: <code>{fix(s)}</code>, resolve the files, <code>git commit</code>. <Copy text={fix(s)} label="command" />{/if}</p>
 {/if}
 {#if s}
+  {#if s.messages?.length}
+    <!-- 1214: written from the phone, on its way to Claude. -->
+    <section class="wait" aria-label="Messages that wait">
+      <div class="q">{s.messages.length === 1 ? 'Your message waits' : `Your ${s.messages.length} messages wait`} for Claude{#if s.messages[0].reason}: {s.messages[0].reason}{/if}</div>
+      {#each s.messages as m (m.id)}<div class="ms"><span class="tm">{m.at.slice(11, 16)}</span><span class="tx" title={m.text}>{m.text}</span></div>{/each}
+    </section>
+  {/if}
   <div class="body" class:finished>
     <section class="pn head">
       <div class="crumb">STEP {s.step}</div>
@@ -413,6 +420,12 @@
   .err { margin: 14px 20px 0; padding: 8px 12px; border: 1px solid var(--r); border-radius: 6px; color: var(--r); }
   .note { flex: none; margin: 14px 20px 0; padding: 8px 12px; border: 1px solid var(--g); border-radius: 6px; color: var(--g); }
   .note.ask { border-color: var(--y); color: var(--y); }
+  /* Never taller than a few lines: the panes below keep their room. */
+  .wait { flex: none; max-height: 132px; overflow: auto; margin: 14px 20px 0; padding: 9px 12px; border: 1px solid var(--sel); border-left: 3px solid var(--ac); border-radius: 6px; font-size: 13.5px; }
+  .wait .q { color: var(--fg2); }
+  .wait .ms { display: flex; align-items: baseline; gap: 10px; margin-top: 6px; }
+  .wait .tx { min-width: 0; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  @container (max-width: 700px) { .wait { max-height: 104px; } .wait .tx { -webkit-line-clamp: 1; line-clamp: 1; } }
   .note a { color: inherit; font-weight: 600; text-decoration: underline; }
   .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 12px 20px 0; padding: 10px 14px; border: 1px solid var(--y); border-radius: 8px; background: color-mix(in srgb, var(--y) 8%, transparent); animation: rise 160ms ease-out; }
   .bar .q { color: var(--y); }

@@ -111,7 +111,7 @@ a step's `due:` and goes when the step is approved, it cannot be ticked.
 
 | `result` | Means |
 |---|---|
-| `waiting` | only for `message`: the laptop has it, Claude has not. `reason` can say what it waits for |
+| `waiting` | only for `message`: the laptop has it, Claude has not. `reason` can say what it waits for, and can change |
 | `done` | it happened. For `message`: Claude got it |
 | `refused` | nothing happened, `reason` says why in plain words. It is always there |
 
@@ -170,7 +170,13 @@ The file has two fields and no others:
 | `answer` | `project`, `step`, `question`, `answer` | answers an open question; `question` is its `text` |
 | `deadline` | `date`, `text` | ticks a deadline |
 | `plan` | `date`, `project`, `mode`, `goal` | sets one project's lane of today or tomorrow, or adds it at the end. As Save on the laptop, a lane whose goal can no longer be one is left out |
-| `message` | `project`, `step`, `text` | writes to the step's chat; `text` is not empty |
+| `message` | `project`, `step`, `text` | writes to the step's chat; `text` is not empty, 8000 characters at most |
+
+**`message`**: a step that Claude works on gets it between two tools or at the end of the turn, an idle chat wakes up, a
+closed one is opened again with it. A `done` step is `doing` until Claude answered, then `done` again with a new `done_at`;
+in `changes` the review comment goes along. Refused: an approved step, one with `by: me`, one with no run yet.
+Several messages arrive in the order they were written. To Claude Code a message that came through a hook is a note, not
+an answer of the person at the keyboard: it follows it, but it does not count as his approval of something risky.
 
 ### Taps on something old
 

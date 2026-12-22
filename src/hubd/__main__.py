@@ -34,7 +34,7 @@ def main() -> None:
     if command == "import":
         sys.exit(importer.main(args.project))
     if command == "install-hook":
-        sys.exit(install.change(install.with_hook))
+        sys.exit(install.change_all(install.with_hook))
     if command == "doctor":
         sys.exit(doctor.main(fix=args.fix))
     if command == "install-service":
@@ -42,7 +42,7 @@ def main() -> None:
     if command == "uninstall-service":
         sys.exit(service.uninstall_service())
     if command == "uninstall-hook":
-        sys.exit(install.change(install.uninstalled))
+        sys.exit(install.change_all(install.uninstalled))
     if args.demo:
         print(f"hubd demo (built-in data, FakeRunner): http://{HOST}:{PORT}/", flush=True)
         app = "hubd.demo:demo_app"

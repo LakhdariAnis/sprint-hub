@@ -4,9 +4,11 @@ import json
 import os
 import time
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+import test_transcript_said
 from fastapi.testclient import TestClient
 from test_phone import Clock, by, wait, written
 from test_phone import hub as hub  # the fixture
@@ -16,6 +18,7 @@ from test_transcript_said import claude, me, result, tool
 from hubd import phone_chats
 from hubd.api import create_app
 from hubd.daemon import Hub
+from hubd.messages import for_claude
 from hubd.model import State
 from hubd.settings import Current, Settings
 
@@ -281,3 +284,39 @@ def test_hubd_writes_them_only_with_the_setting(hub: Hub, sessions: Path) -> Non
     assert not file(hub, "302").exists()
     with TestClient(create_app(hub, current=Current(Settings(phone=True)), sessions=sessions)):
         wait(file(hub, "302").exists)
+
+
+def got(hub: Hub, message_id: str, text: str, at: str, session: str = "d") -> None:
+    hub.messages[message_id] = {
+        "id": message_id,
+        "project": "notes",
+        "step": "302",
+        "text": text,
+        "at": at,
+        "state": "got",
+        "reason": None,
+        "session": session,
+        "ended": at,
+        "reply": None,
+    }
+
+
+def test_a_message_through_hubd_is_there_once(clock: Clock, hub: Hub, sessions: Path) -> None:
+    """Claude's file has it in another shape for each way it went: hubd's own list is used."""
+    moment = datetime.fromisoformat(test_transcript_said.AT).astimezone().replace(tzinfo=None)
+    tap = "20261222T133110Z-c4d5e6f7"
+    got(hub, tap, "Use dates", (moment - timedelta(seconds=2)).isoformat())
+    got(hub, "feed", "From the laptop", moment.isoformat())
+    got(hub, "old", "To another chat", moment.isoformat(), session="c")
+    say(sessions, "d", me(for_claude(["Use dates"])) + claude("Done."))
+    clock.run(1)
+    messages = chat(hub, "302")["messages"]
+    assert [(m["from"], m["text"], m["action"]) for m in messages] == [
+        ("me", "Use dates", tap),
+        ("claude", "Done.", None),
+        ("me", "From the laptop", None),
+    ]
+    say(sessions, "d", claude("x") * phone_chats.KEEP)
+    clock.run(6)
+    assert chat(hub, "302")["cut"] and len(chat(hub, "302")["messages"]) == phone_chats.KEEP
+    assert "Use dates" not in texts(hub, "302")  # older than what is left
