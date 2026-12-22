@@ -49,7 +49,7 @@
     ['B', 'bulk run (Project of a `review: sprint` project): a panel lists the steps up to the first `Bulk: no` one; a number picks how many, Enter queues, Esc cancels. While a queue goes, B asks to stop it; `x` forgets a stop'],
     ['Ctrl+K', 'Close sprint (Project): the palette entry closes the sprint under the cursor; the panel shows planned, actual, the steps that move and the new factor; type your hours not in a run, Enter closes, Esc cancels'],
     ['Ctrl+K', 'Review sprint (Project): opens the review of the sprint under the cursor, also Enter on its row; h / l switch the tabs, [ ] z move in the diff'],
-    ['r  j k', 'finished step (Step): switch between its report and its spec; j k scroll the report. Tab to a picture, ↵ opens it large, Esc closes it'],
+    ['r  j k', 'finished step (Step): switch between its report and its spec; j k scroll the report; on a narrow window p shows the checklist, t the report. Tab to a picture, ↵ opens it large, Esc closes it'],
     ['p  t', 'Step: focus the Checklist / the Chat or Spec pane'],
     ['j k  Enter', 'Settings: pick a row; Enter edits a setting (Enter saves, Esc leaves) or copies a fix command'],
     ['Enter', 'Now, day not started: Start the day (nothing starts by itself); started: do the selected Needs you item (Check and Answer open the Step page)'],

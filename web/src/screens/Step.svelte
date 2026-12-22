@@ -156,7 +156,6 @@
   const walk = (d: number) => manual && s && (pick = Math.max(0, Math.min(s.tasks.length - 1, sel + d)))
 
   // Close the tab (the sidebar's OPEN entry) and fall back to Now.
-  let focus = $state<'p' | 't'>('p') // p: checklist (from sprint/progress), t: chat or spec
   const chat = $derived(hub.demo && hub.demo.chat.step === key(project, id) ? hub.demo.chat : null)
   // A finished step shows its report in place of the spec; `r` goes back and forth.
   const finished = $derived(s?.state === 'done' || s?.state === 'approved')
@@ -166,6 +165,8 @@
   let reportBody = $state<HTMLDivElement>()
   // The page takes j / k and the arrows from the browser: they scroll the report here.
   const scroll = (d: number) => reporting && (focus === 't' || !manual) && reportBody?.scrollBy({ top: d * 80 })
+  let chosen = $state<'p' | 't' | null>(null) // p: checklist (from sprint/progress), t: report, chat or spec
+  const focus = $derived(chosen ?? (finished ? 't' : 'p')) // a finished step is opened to read its report
   // Open questions first, answered ones after (stable sort keeps file order).
   const qs = $derived([...(s?.questions ?? [])].sort((a, b) => +a.answered - +b.answered))
 
@@ -186,7 +187,7 @@
   // First paragraph under `## Goal`, else the first paragraph of the spec.
   const lead = $derived((goal(s?.spec) || s?.spec || '').split(/\n\s*\n/)[0].replace(/^#+\s.*\n?/, '').trim())
 
-  useKeys({ close: leave, j: () => scroll(1) || walk(1), k: () => scroll(-1) || walk(-1), r: swap, x: () => manual && s?.tasks.length && tick(sel), p: () => (focus = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (focus = 't'), s: () => canStart && !busy && start(), n: () => (canFresh ? !busy && start(true) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: () => (leaving ? (clearTimeout(leaving), (leaving = undefined)) : approving ? (approving = false) : confirming ? (confirming = false) : back()) })
+  useKeys({ close: leave, j: () => scroll(1) || walk(1), k: () => scroll(-1) || walk(-1), r: swap, x: () => manual && s?.tasks.length && tick(sel), p: () => (chosen = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (chosen = 't'), s: () => canStart && !busy && start(), n: () => (canFresh ? !busy && start(true) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: () => (leaving ? (clearTimeout(leaving), (leaving = undefined)) : approving ? (approving = false) : confirming ? (confirming = false) : back()) })
 
   // Ticked tasks show the clock time, the current one its minutes so far (re-read every 30 s).
   let now = $state(Date.now())
@@ -222,6 +223,7 @@
     comment = ''
     said = ''
     other = false
+    chosen = null
     clearTimeout(leaving)
     leaving = undefined
     loadNow().catch(() => {})
@@ -291,7 +293,7 @@
   <p class="note" class:ask={stuck}>{s.sprint_branch}: {s.sprint_note}.{#if stuck}{' '}The next step of the sprint waits: merge it by hand, or request changes.{/if}{#if stuck && s.branch && s.sprint_note.startsWith('merge conflict')}<br />Fix by hand in the repo: <code>git switch {s.sprint_branch} && git merge {s.branch}</code>, resolve the files, <code>git commit</code>. <Copy text="git switch {s.sprint_branch} && git merge {s.branch}" label="command" />{/if}</p>
 {/if}
 {#if s}
-  <div class="body">
+  <div class="body" class:finished>
     <section class="pn head">
       <div class="crumb">STEP {s.step}</div>
       <h1>{s.title}</h1>
@@ -518,6 +520,10 @@
     .head { grid-column: 1 / -1; }
     .right { grid-row: 2; }
     .meta { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    /* Finished: two panes side by side are too narrow to read a report. One takes the width, p / t pick it. */
+    .body.finished .ck, .body.finished .right { grid-column: 1 / -1; grid-row: 2; }
+    .body.finished .pn:not(.f):not(.head) { display: none; }
+    .body.finished .head .last:not(.cm) { display: none; }
     .ix { display: none; }
     .task { grid-template-columns: 24px minmax(0, 1fr) auto; }
   }
