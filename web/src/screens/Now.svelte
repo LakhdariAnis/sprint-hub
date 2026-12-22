@@ -7,11 +7,11 @@
   import { fade, fly } from 'svelte/transition'
   import Header from '../Header.svelte'
   import NoProjects from '../NoProjects.svelte'
-  import { hub, loadPush } from '../hub.svelte'
+  import { hub, loadPush, tintOf } from '../hub.svelte'
   import { jump, keys, openPush, say, toggleRail, useKeys } from '../keys.svelte'
   import { internship, pushes } from '../store.svelte'
   import { todayLine } from '../push'
-  import { actLabel, agoOf, fmtMin, ringOf, startWhy, stateOf, stepHash, stepOf, stripBars, tint, type Lane } from '../now'
+  import { actLabel, agoOf, fmtMin, ringOf, startWhy, stateOf, stepHash, stepOf, stripBars, type Lane } from '../now'
   import { loadNow, now, panel, togglePanel } from '../now.svelte'
   import { startStep } from '../steps'
 
@@ -32,7 +32,10 @@
   const say_ = (text: string, isBad = false) => ((msg = text), (bad = isBad))
   let tickAt = $state(Date.now())
   const cur = $derived<Lane | undefined>(lanes[Math.min(at, lanes.length - 1)])
-  const colorOf = (letter: string | null) => (letter ? tint(Math.max(lanes.findIndex((l) => l.lane === letter), 0)) : 'var(--fg2)')
+  const colorOf = (letter: string | null) => {
+    const p = letter === '@' ? v?.mail?.project : lanes.find((l) => l.lane === letter)?.project
+    return p ? tintOf(p) : 'var(--fg2)'
+  }
   const dateText = $derived(v ? new Date(`${v.day.date}T12:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') : '')
   const left = $derived(!v?.day.left ? '' : v.day.left >= 60 ? `${Math.floor(v.day.left / 60)} h ${v.day.left % 60} min` : `${v.day.left} min`)
   const clock = $derived(v?.day.shift ? `${v.day.shift} shift${left ? `, ${left} left` : ''}` : v?.day.next_shift ? `outside the shifts, next ${v.day.next_shift}` : 'outside the shifts')
@@ -228,8 +231,8 @@
           <button type="button" class="big" onclick={click(startDay)}><span class="kb">Enter</span> Start the day</button>
           <p class="hint">{v.lanes.length} lane{v.lanes.length > 1 ? 's' : ''} run today. Nothing starts by itself.</p>
           <ul class="plan">
-            {#each v.lanes as l, i (l.lane)}
-              <li style="--x: {tint(i)}"><span class="tag">{l.lane}</span><b title={l.name}>{l.name}</b><span class="sub">{l.mode === 'alone' ? 'alone, to its goal' : 'with you, each step checked'} · goal {l.goal}</span></li>
+            {#each v.lanes as l (l.lane)}
+              <li style="--x: {tintOf(l.project)}"><span class="tag">{l.lane}</span><b title={l.name}>{l.name}</b><span class="sub">{l.mode === 'alone' ? 'alone, to its goal' : 'with you, each step checked'} · goal {l.goal}</span></li>
             {/each}
           </ul>
         {:else}
@@ -242,14 +245,14 @@
         <div class="count"><span class="n">{v.steps.done}</span><span class="of">/ {v.steps.planned} steps</span></div>
         <div class="squares" role="img" aria-label="{v.steps.done} of {v.steps.planned} steps done today">
           {#each v.steps.items as s (s.lane + s.step)}
-            <span class="sq" class:fill={isDone(s) && s.checked} class:half={isDone(s) && !s.checked} class:now={s.state === 'doing'} style="--x: {colorOf(s.lane)}" title="{s.lane} {s.step}"></span>
+            <span class="sq" class:fill={isDone(s) && s.checked} class:half={isDone(s) && !s.checked} class:now={s.state === 'doing'} style="--x: {tintOf(s.project)}" title="{s.lane} {s.step}"></span>
           {/each}
         </div>
         <div class="strip">
           <div class="lbl">Who you worked on today</div>
           {#if bars.length}
             <div class="bars" role="img" aria-label="Today from {hhmm(v.strip[0].from)}: {v.strip.map((s) => s.lane).join(', ')}">
-              {#each bars as b, i (i)}<i style="flex: {b.w / total} 1 0; background: {colorOf(b.lane)}">{b.lane}</i>{/each}
+              {#each bars as b, i (i)}<i style="flex: {b.w / total} 1 0; background: {tintOf(b.project)}">{b.lane}</i>{/each}
             </div>
             <div class="mono axis"><span>{hhmm(v.strip[0].from)}</span><span>{hhmm(v.strip[v.strip.length - 1].to)}</span></div>
           {:else}
@@ -312,7 +315,7 @@
           {@const m = v.mail}
           {@const mi = mailAt()}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-          <article class="lane mail" class:focus={mi >= 0 && onNeed && sel === mi} style="--x: var(--y); --s: var(--y)" aria-label="Lane @: {m.project}" onclick={() => pickMail()} in:fly={rise(160)}>
+          <article class="lane mail" class:focus={mi >= 0 && onNeed && sel === mi} style="--x: {tintOf(m.project)}; --s: var(--y)" aria-label="Lane @: {m.project}" onclick={() => pickMail()} in:fly={rise(160)}>
             <div class="lt">
               <span class="tag">@</span>
               <div class="who"><div class="nm">Internship</div><div class="sub">mails · with me · no shift time</div></div>
