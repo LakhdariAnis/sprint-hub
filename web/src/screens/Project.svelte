@@ -57,19 +57,21 @@
     const w = needsWork(steps)
     return groups.find((g) => w && g.steps.includes(w))
   })
-  let gi = $state(0)
-  let si = $state(0)
+  // The cursor is on a sprint and a step, not on a place in the list: rows that come, go or move never put it on another one.
+  let onSprint = $state('')
+  let onStep = $state<string>()
   let col = $state<'s' | 't'>('t')
+  const gi = $derived(Math.max(0, groups.findIndex((g) => g.key === onSprint)))
   const group = $derived(groups[gi])
+  const si = $derived(Math.max(0, group?.steps.findIndex((s) => s.step === onStep) ?? 0))
   const cur = $derived(group?.steps[si])
+  const place = (g: number, s: number) => ((onSprint = groups[g]?.key ?? ''), (onStep = groups[g]?.steps[s]?.step))
   const pick = (i: number) => {
     col = 's'
-    want = null
-    if (i !== gi) (gi = i), (si = 0)
+    if (i !== gi) place(i, 0)
   }
-  // `Close sprint` (palette): the panel for the sprint under the cursor. After it closes, the cursor follows that sprint to its new place in the list.
+  // `Close sprint` (palette): the panel for the sprint under the cursor.
   let closing = $state<{ sprint: number | null } | null>(null)
-  let want = $state<string | null>(null)
   // `B`: queue the next steps (a panel), or stop the queue that goes (asks first). `x` forgets a stop.
   let bulking = $state(false)
   const bulkKey = () => {
@@ -100,17 +102,13 @@
   }
   const closeKey = () => group && (closing = { sprint: group.sprint })
   const closed = (g: { sprint: number | null }) => g.sprint !== null && eta?.status[g.sprint] === 'closed'
-  $effect(() => {
-    const i = want === null ? -1 : groups.findIndex((g) => g.key === want)
-    if (i >= 0 && i !== gi) untrack(() => (gi = i))
-  })
   const clamp = (n: number, len: number) => Math.max(0, Math.min(n, len - 1))
   const href = (s: Step) => `#/steps/${encodeURIComponent(project)}/${encodeURIComponent(s.step)}`
   const open = (s: Step) => {
     back.set(project, { sprint: group.key, step: s.step })
     location.hash = href(s)
   }
-  const move = (d: number) => (col === 's' ? pick(clamp(gi + d, groups.length)) : (si = clamp(si + d, group?.steps.length ?? 0)))
+  const move = (d: number) => (col === 's' ? pick(clamp(gi + d, groups.length)) : place(gi, clamp(si + d, group?.steps.length ?? 0)))
   const left = () => (col = 's')
   const right = () => (col = 't')
   // `W`: a number box in the header; ↵ saves 2 to 9, empty clears it, Esc leaves it.
@@ -244,8 +242,7 @@
         g = gs.findIndex((x) => w && x.steps.includes(w))
         i = gs[g]?.steps.indexOf(w!) ?? 0
       }
-      gi = Math.max(g, 0)
-      si = Math.max(i, 0)
+      place(Math.max(g, 0), Math.max(i, 0))
     })
   })
 
@@ -348,7 +345,7 @@
       {#each group?.steps ?? [] as s, i (s.step)}
         {@const done = s.tasks.filter((t) => t.state === 'done').length}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <div class="lr grid row" class:blocked={s.blocked_by?.length} class:f={i === si} role="link" tabindex="0" onclick={() => ((col = 't'), (si = i))} ondblclick={() => open(s)} onfocus={() => ((col = 't'), (si = i))}>
+        <div class="lr grid row" class:blocked={s.blocked_by?.length} class:f={i === si} role="link" tabindex="0" onclick={() => ((col = 't'), place(gi, i))} ondblclick={() => open(s)} onfocus={() => ((col = 't'), place(gi, i))}>
           <span class="dot s-{s.state}"></span>
           <span class="id">{s.step}</span>
           <span class="tt"><span class="t">{s.title}</span>{#if s.blocked_by?.length}<span class="wait" title={s.blocked_why}>needs {s.blocked_by.join(', ')}</span>{/if}{#if s.bulk_no}<span class="need" title={s.bulk_no}>needs you</span>{/if}</span>
@@ -408,7 +405,7 @@
 {#if closing}
   <CloseSprint {project} sprint={closing.sprint} status={closing.sprint === null ? undefined : eta?.status[closing.sprint]}
     cancel={() => (closing = null)}
-    done={() => ((want = closing && closing.sprint !== null ? String(closing.sprint) : null), (closing = null), watchEta(project))} />
+    done={() => ((closing = null), watchEta(project))} />
 {/if}
 </div>
 
