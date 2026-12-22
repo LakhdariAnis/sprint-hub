@@ -3,9 +3,9 @@ from datetime import date, datetime
 from pathlib import Path
 
 import pytest
-from conftest import Recorder
+from conftest import Recorder, needs
 from fastapi.testclient import TestClient
-from test_bulk import add_step, checklist, run
+from test_bulk import add_step, checklist, run, stop
 from test_sprint_branch import STEPS, make_hub, step_file
 from test_sprint_branch import repo as repo  # its fixture: steps 201, 202 (sprint 2) and x1
 
@@ -428,3 +428,36 @@ def test_unchecked_before_the_next_step_starts(vault: Path, repo: Path, state: P
         "state": "waits",
         "step": "401",
     }
+
+
+def test_an_alone_lane_is_cut_short_like_a_bulk_run(vault: Path, repo: Path, state: Path) -> None:
+    needs(vault, "202", "201")
+    needs(vault, "203", "999")
+    hub = new_hub(vault)
+    plan(hub)
+    asyncio.run(hub.start_day(DAY))
+    assert hub.bulk_status("demo")["queue"] == ["202"]
+    demo = hub.now_view()["lanes"][0]
+    assert [n["how"] for n in demo["next"]] == ["auto", "after 999"]
+    for step_id in ("201", "202"):
+        checklist(repo, step_id)
+        stop(hub, step_id)
+    assert lanes(hub)["demo"] == {
+        "lane": "A",
+        "mode": "alone",
+        "goal": "203",
+        "state": "needs you",
+        "step": "203",
+        "reason": "needs 999, which does not exist",
+    }
+
+
+def test_a_paused_alone_lane_counts_its_running_step(vault: Path, repo: Path, state: Path) -> None:
+    needs(vault, "202", "201")
+    hub = new_hub(vault)
+    plan(hub)
+    asyncio.run(hub.start_day(DAY))
+    asyncio.run(hub.pause_lane(DAY, "demo"))
+    asyncio.run(hub.start_day(DAY))
+    assert hub.bulk_status("demo")["running"] == "201"
+    assert hub.bulk_status("demo")["queue"] == ["202", "203"]

@@ -2,11 +2,13 @@
 
 import asyncio
 import re
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+from conftest import needs
 from fastapi.testclient import TestClient
-from test_bulk import commit
+from test_bulk import checklist, commit, stop
 from test_bulk import new_hub as bulk_hub
 from test_bulk import state as state  # `review: sprint`, 201-203 of sprint 2 todo
 from test_sprint_branch import STEPS, git
@@ -15,11 +17,6 @@ from test_sprint_branch import repo as repo
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.states import InvalidTransition
-
-
-def needs(vault: Path, step_id: str, ids: str, steps: Path = STEPS) -> None:
-    path = vault / steps / f"{step_id}.md"
-    path.write_text(path.read_text().replace("by: claude", f"by: claude\nneeds: [{ids}]", 1))
 
 
 def field(vault: Path, step_id: str, old: str, new: str) -> None:
@@ -174,3 +171,64 @@ def test_start_works_once_the_need_is_in(vault: Path, repo: Path, state: Path) -
     asyncio.run(hub.finish("demo", "201"))
     asyncio.run(hub.start("demo", "202"))
     assert hub.entry("demo", "202").step.state == "doing"
+
+
+def test_a_bulk_queue_takes_a_step_after_its_need(vault: Path, repo: Path, state: Path) -> None:
+    needs(vault, "202", "201")
+    needs(vault, "203", "201, 202")
+    hub = bulk_hub(vault)
+    answer = asyncio.run(hub.bulk("demo", 3))
+    assert answer == {"queued": ["201", "202", "203"], "ended_by": None, "sprint": 2}
+    for step_id in ("201", "202", "203"):
+        assert hub.bulk_status("demo")["running"] == step_id
+        checklist(repo, step_id)
+        stop(hub, step_id)
+    assert hub.bulk_status("demo")["stopped"] is None
+    assert hub.entry("demo", "203").step.state == "done"
+
+
+@pytest.mark.parametrize(
+    ("ids", "why"),
+    [
+        ("203", "needs 203 (todo)"),  # in the sprint, but after it in the queue
+        ("999", "needs 999, which does not exist"),
+        ("201, 103", "needs 103 (done, not approved)"),
+    ],
+)
+def test_a_bulk_queue_is_cut_short_at_a_blocked_step(
+    vault: Path, repo: Path, state: Path, ids: str, why: str
+) -> None:
+    needs(vault, "202", ids)
+    hub = bulk_hub(vault)
+    answer = asyncio.run(hub.bulk("demo", 3))
+    assert answer["queued"] == ["201"]
+    assert answer["ended_by"] == {"step": "202", "reason": why}
+
+
+def cut_off(hub: Hub, step_id: str) -> None:
+    session = hub.entry("demo", step_id).step.runs[-1].session
+    hub.runner.errors[session] = "unknown"
+    asyncio.run(hub.run_ended(session, step_id))
+
+
+def test_a_step_cut_off_is_retried_before_the_ones_that_need_it(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    needs(vault, "203", "201")
+    hub = bulk_hub(vault)
+    asyncio.run(hub.bulk("demo", 3))
+    cut_off(hub, "201")
+    assert hub.bulk_status("demo")["queue"] == ["202", "201", "203"]
+
+
+def test_a_need_skipped_stops_the_bulk_run_there(vault: Path, repo: Path, state: Path) -> None:
+    needs(vault, "202", "201")
+    hub = bulk_hub(vault)
+    asyncio.run(hub.bulk("demo", 2))
+    for _ in range(2):
+        cut_off(hub, "201")
+        asyncio.run(hub.check_bulk(datetime.now() + timedelta(minutes=6)))
+    assert hub.bulk_status("demo")["stopped"] == {
+        "step": "202",
+        "reason": "step 202: needs 201 (doing)",
+    }
