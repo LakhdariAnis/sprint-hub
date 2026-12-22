@@ -528,6 +528,9 @@ class Hub:
                 if _new_verdict(was.step.review, entry.step.review):
                     self.verdicts.append(entry)  # its own event would find nothing new
         self.emit({"type": "reload"})
+        for entry in self.index.steps:  # a spec that came or went with no event: the lists lack it
+            if (was := old.get(entry.path)) and was.spec != entry.spec:
+                self.emit({"type": "step", **self.step_json(entry), "spec": spec_text(entry)})
 
     async def _sync_projects(self) -> None:
         """`projects.toml` changed: a project the vault lacks gets its folder and its steps."""
