@@ -40,9 +40,10 @@ fun DeadlineCard(deadline: Deadline, today: LocalDate) {
     val phone = LocalPhone.current
     val key = deadlineKey(deadline)
     val held = key in phone.held
-    val tap = phone.taps.tickOf(deadline)?.takeIf { it.result != "refused" }
+    // Done and still listed: it was added again.
+    val waiting = phone.taps.tickOf(deadline)?.waiting == true
     val late = deadline.date < today
-    val can = deadline.tick && phone.link == Link.READY && !held && tap == null
+    val can = deadline.tick && phone.link == Link.READY && !held && !waiting
     val tick = if (can) {
         Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClickLabel = "Tick", role = Role.Button) { phone.tick(deadline) }
     } else {
@@ -55,14 +56,13 @@ fun DeadlineCard(deadline: Deadline, today: LocalDate) {
                 Words(dueText(deadline.date, today), color = if (late) projectColor("r") else Ink.soft, size = 14.sp)
                 when {
                     held -> Words("Ticked, not sent yet", color = Ink.yellow, size = 14.sp)
-                    tap?.waiting == true -> Words("Waiting for the laptop", color = Ink.yellow, size = 14.sp)
-                    tap != null -> Words("Done on the laptop", color = projectColor("g"), size = 14.sp)
+                    waiting -> Words("Waiting for the laptop", color = Ink.yellow, size = 14.sp)
                     !deadline.tick -> Words("Goes when its step is approved", color = Ink.soft, size = 14.sp)
                 }
             }
             when {
                 held -> Button("Undo", Modifier.width(96.dp), main = true) { phone.undo(key) }
-                tap != null -> Chip(if (tap.waiting) "sent" else "done", Ink.soft)
+                waiting -> Chip("sent", Ink.soft)
                 late -> Chip("late", projectColor("r"))
                 else -> Chip("open", Ink.yellow)
             }
