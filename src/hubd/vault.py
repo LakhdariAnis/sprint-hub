@@ -147,10 +147,31 @@ def parse_tasks(text: str) -> list[Task]:
 
 
 def parse_questions(text: str) -> list[Question]:
+    # An open line is all question, a ` → ` in it too: nobody answered it yet.
     return [
-        Question(text=m["text"], answered=m["mark"] == "x", answer=m["answer"] or None)
+        Question(text=m["text"], answered=True, answer=m["answer"] or None)
+        if m["mark"] == "x"
+        else Question(text=m[0][6:].rstrip(), answered=False)
         for m in _QUESTION.finditer(text)
     ]
+
+
+def answer_question(path: Path, question: str, answer: str) -> None:
+    """`- [ ] question` becomes `- [x] question → answer`; every other byte stays.
+
+    ValueError: no open line says exactly that. An answered line is never changed.
+    """
+    lines = path.read_bytes().decode().split("\n")
+    for i, line in enumerate(lines):
+        bare = line.removesuffix("\r")
+        if bare.startswith("- [ ] ") and bare[6:].rstrip() == question:
+            lines[i] = f"- [x] {question} → {answer}" + line[len(bare) :]
+            _write_atomic(path, "\n".join(lines).encode())
+            return
+    asked = question.split(" → ")[0]  # an answered line is cut at its first ` → `
+    if any(q.answered and q.text == asked for q in parse_questions("\n".join(lines))):
+        raise ValueError("this question is answered already")
+    raise ValueError("this question is not there any more: it was changed or removed")
 
 
 def step_tasks(path: Path) -> list[Task]:

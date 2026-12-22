@@ -62,6 +62,7 @@ from hubd.vault import (
     _load_project,
     _load_step,
     _write_atomic,
+    answer_question,
     clear_verdict,
     live_file,
     load_day,
@@ -684,6 +685,23 @@ class Hub:
         if error := next((e for e in self.index.errors if e.path == path), None):
             out["error"] = error.message
         return out
+
+    async def answer_question(self, project: str, step_id: str, question: str, answer: str) -> None:
+        """Answer an open question in the step's `sprint/questions` file (409: not open)."""
+        if not (answer := one_line(answer)):
+            raise InvalidTransition("the answer is empty")
+        async with self.lock:
+            entry = self.entry(project, step_id)
+            repo = self.repo(project)
+            path = live_file(repo, "questions", step_id) if repo else None
+            if path is None:
+                raise NotFound(f"step {step_id} has no questions file")
+            try:
+                await asyncio.to_thread(answer_question, path, question, answer)
+            except ValueError as exc:
+                raise InvalidTransition(str(exc)) from None
+            entry.questions = parse_questions(path.read_text())
+            self.emit({"type": "tasks", **self.step_json(entry)})
 
     async def save_day(self, plan: DayPlan) -> dict:
         """Check each lane's goal (409 with the reason), write `days/<date>.md`, emit `day`."""

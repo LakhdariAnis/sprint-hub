@@ -75,11 +75,20 @@ class ApproveSprint(Tap):
     steps: dict[str, AwareDatetime | None]
 
 
+class Answer(Tap):
+    action: Literal["answer"]
+    project: str
+    step: str
+    question: str
+    answer: str
+
+
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
     "changes": Changes,
     "approve_step": ApproveStep,
     "approve_sprint": ApproveSprint,
+    "answer": Answer,
 }
 
 
@@ -238,6 +247,8 @@ class Inbox:
                 await self.hub.approve(tap.project, tap.step)
             case ApproveSprint():
                 await self.hub.approve_sprint(tap.project, tap.sprint, write=True)
+            case Answer():
+                await self.hub.answer_question(tap.project, tap.step, tap.question, tap.answer)
 
     def _as_shown(self, tap: Tap) -> None:
         """Refuse a tap on something Anis has not seen: the step ran again since."""
@@ -270,6 +281,12 @@ class Inbox:
             return False
         step = entry.step
         match tap:
+            case Answer():
+                given = one_line(tap.answer)
+                return any(
+                    q.answered and f"{q.text} → {q.answer}" == f"{tap.question} → {given}"
+                    for q in entry.questions
+                )
             case Checked():
                 return step.checked is not None and self._done_at(entry) == tap.done_at
             case Changes():
