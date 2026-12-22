@@ -1457,7 +1457,7 @@ class Hub:
             return True
         if s.state != State.done or sprint is None or self.sprint_branch(need) != sprint:
             return False
-        if review.merged(need) or (s.by == "me" and not s.branch):  # Anis's own: nothing to merge
+        if review.merged(need):
             return True
         # Not merged when its run ended (a conflict): by hand since?
         repo = self.repo(need.project)

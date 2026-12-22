@@ -100,6 +100,21 @@ def test_approve_sprint_with_a_no_code_step(
     assert [saved(vault, i).state for i in STEPS] == [State.approved] * 3
 
 
+def test_approve_sprint_with_a_step_of_anis(
+    vault: Path, repo: Path, remote: Path, merged: Hub
+) -> None:
+    step = merged.entry("demo", "202").step
+    step.by, step.branch, step.sprint_commit = "me", None, []
+    shown = asyncio.run(merged.sprint_review("demo", 2))
+    assert shown["ready"] and shown["steps"][1]["note"] == "nothing to merge"
+    step.state = State.doing  # not all ticked yet
+    with pytest.raises(InvalidTransition, match="step 202 is doing"):
+        approve(merged)
+    step.state = State.done
+    approve(merged)
+    assert [saved(vault, i).state for i in STEPS] == [State.approved] * 3
+
+
 def test_approve_sprint_with_a_conflict_note_refused(
     vault: Path, repo: Path, remote: Path, merged: Hub
 ) -> None:
