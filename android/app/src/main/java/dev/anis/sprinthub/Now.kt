@@ -33,16 +33,20 @@ import java.time.OffsetDateTime
 
 /** The frame of every list: what is wrong with the file comes first. */
 @Composable
-fun Screen(seen: Seen, folder: String, content: LazyListScope.() -> Unit) = LazyColumn(
-    Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(14.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-) {
-    seen.trouble?.let {
-        item(key = "trouble") { Card { Words(troubleText(it, folder), color = Ink.yellow, size = 15.sp) } }
+fun Screen(seen: Seen, folder: String, content: LazyListScope.() -> Unit) {
+    val linked = linkText(LocalPhone.current.link) != null
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        seen.trouble?.let {
+            item(key = "trouble") { Card { Words(troubleText(it, folder), color = Ink.yellow, size = 15.sp) } }
+        }
+        // No item at all when there is nothing to say: an empty one still takes its space.
+        if (linked) item(key = "pair") { PairCard() }
+        content()
     }
-    item(key = "pair") { PairCard() }
-    content()
 }
 
 @Composable

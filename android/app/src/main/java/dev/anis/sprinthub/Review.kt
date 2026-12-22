@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -74,7 +75,7 @@ fun Review(seen: Seen, folder: String, onReport: (String) -> Unit) {
     val sprints = toReview(seen.state)
     Screen(seen, folder) {
         // What was sent, also when its step is gone from the list: done or refused must be seen.
-        items(phone.taps, key = { "tap:${it.id}" }) { tap -> SentCard(tap) }
+        if (phone.taps.isNotEmpty()) item(key = "sent") { SentCard(phone.taps) }
         items(sprints, key = { "${it.project.id}/${it.group.sprint}" }) { SprintCard(it, onReport) }
         if (seen.state != null && sprints.isEmpty()) {
             item(key = "nothing") { Words("No finished step to look at.", color = Ink.soft) }
@@ -82,20 +83,24 @@ fun Review(seen: Seen, folder: String, onReport: (String) -> Unit) {
     }
 }
 
+/** One card for all of them, so the list below does not move far. */
 @Composable
-private fun SentCard(tap: Tap) {
+private fun SentCard(taps: List<Tap>) {
     val phone = LocalPhone.current
     Card {
-        Column {
-            Words(what(tap), bold = true)
-            val color = when {
-                tap.waiting -> Ink.soft
-                tap.result == "done" -> projectColor("g")
-                else -> Ink.orange
+        for (tap in taps) {
+            Column(Modifier.semantics(mergeDescendants = true) {}) {
+                Words(what(tap), bold = true)
+                val color = when {
+                    tap.waiting -> Ink.soft
+                    tap.result == "done" -> projectColor("g")
+                    else -> Ink.orange
+                }
+                Words(tapText(tap)!!, color = color, size = 14.sp)
             }
-            Words(tapText(tap)!!, color = color, size = 14.sp)
         }
-        if (!tap.waiting) Button("OK") { phone.dismiss(tap.id) }
+        val answered = taps.filter { !it.waiting }
+        if (answered.isNotEmpty()) Button("OK") { answered.forEach { phone.dismiss(it.id) } }
     }
 }
 
