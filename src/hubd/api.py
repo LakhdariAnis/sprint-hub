@@ -596,8 +596,8 @@ def create_app(
         return hub.bulk_status(project)
 
     @app.delete("/projects/{project}/bulk")
-    async def bulk_cancel(project: str) -> dict:
-        return await hub.bulk_cancel(project)
+    async def bulk_cancel(project: str, sprint: int | None = None) -> dict:
+        return await hub.bulk_cancel(project, sprint)
 
     @app.get("/questions")
     def questions() -> list[dict]:
