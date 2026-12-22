@@ -6,4 +6,4 @@ Shows `phone/state.json` from the vault that Syncthing copies to the phone (`doc
 - Build and check: `./gradlew testDebugUnitTest lintDebug assembleRelease`. APK: `app/build/outputs/apk/release/`.
 - Try it without a phone: `./emulator.sh start`, `app`, `files`, `stop`. No window opens.
 - Only Compose and `activity-compose`: the app has to start fast. No internet permission.
-- The app opens on Projects until Now has something to show.
+- The app opens on Now: what needs Anis, then what runs.
