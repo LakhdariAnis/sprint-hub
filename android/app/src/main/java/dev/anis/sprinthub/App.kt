@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
 import java.time.OffsetDateTime
 
 enum class Tab(val title: String, val comes: String) {
@@ -71,21 +72,26 @@ fun App(
     BackHandler(places.size > 1) { places = places.dropLast(1) }
     val place = places.last()
     val id = place.substringAfter("project:", "").ifEmpty { null }
-    val tab = if (id != null) Tab.PROJECTS else Tab.valueOf(place)
+    // "report:<project>/<step>": the tab it was opened from stays lit.
+    val report = place.substringAfter("report:", "").ifEmpty { null }
+    val under = places.last { !it.startsWith("report:") }
+    val tab = if (under.startsWith("project:")) Tab.PROJECTS else Tab.valueOf(under)
     val state = seen.state
     val project = remember(state, id) { state?.projects?.find { it.id == id } }
     // Each place keeps its own scroll position.
     val saved = rememberSaveableStateHolder()
     Top(
-        project?.name ?: tab.title,
+        report?.let { "Report ${it.substringAfter('/')}, ${it.substringBefore('/')}" } ?: project?.name ?: tab.title,
         if (state == null) "Nothing from the laptop yet" else seenText(state.writtenAt, now),
         warn = state != null && isOld(state.writtenAt, now),
     )
     Box(Modifier.weight(1f).windowInsetsPadding(sides)) {
         saved.SaveableStateProvider(place) {
+            val open = { key: String -> go("report:$key") }
             when {
-                id != null -> ProjectPage(seen, project, now, folder)
-                tab == Tab.NOW -> Now(seen, now, folder, pickProblem, onPick)
+                report != null -> ReportPage(reportFolder(File(folder), report.substringBefore('/'), report.substringAfter('/')))
+                id != null -> ProjectPage(seen, project, now, folder, open)
+                tab == Tab.NOW -> Now(seen, now, folder, pickProblem, onPick, open)
                 tab == Tab.PROJECTS -> Projects(seen, folder, pickProblem, onPick) { go("project:$it") }
                 else -> Words(tab.comes, Modifier.padding(16.dp), Ink.soft)
             }
