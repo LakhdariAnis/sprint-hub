@@ -80,6 +80,15 @@ def test_changed_command_updates_the_step_live(vault: Path, hub: Hub) -> None:
     ]
 
 
+def test_changed_command_updates_the_needs_of_a_todo_step_live(vault: Path, hub: Hub) -> None:
+    todo = next(e for e in hub.index.steps if e.project == "demo" and e.step.state == "todo")
+    path = command(vault, todo.step.step, "needs: [101]")
+    with hub.subscribe() as events:
+        asyncio.run(hub.reload(path))
+        assert events.get_nowait()["needs"] == ["101"]
+    assert "needs: [101]" in todo.path.read_text()
+
+
 def test_watcher_sees_a_command_file(vault: Path, hub: Hub) -> None:
     path = command(vault, "102", "hours: 1")
 

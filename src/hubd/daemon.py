@@ -60,6 +60,7 @@ from hubd.vault import (
     _load_step,
     _write_atomic,
     clear_verdict,
+    command_needs,
     live_file,
     load_day,
     load_deadlines,
@@ -1313,13 +1314,14 @@ class Hub:
             self.emit({"type": "step", **self.step_json(entry)})
 
     def _reload_command(self, path: Path) -> None:
-        """A command file changed: its step's planned hours may have."""
+        """A command file changed: its step's planned hours or `needs` may have."""
         for entry in self.index.steps:
             repo = self.repo(entry.project)
             if repo and path == repo / COMMANDS / f"sprint-{entry.step.step}.md":
                 planned = planned_hours(repo, entry.step.step)
-                if planned != entry.planned:
-                    entry.planned = planned
+                needs = importer.update_needs(entry.path, command_needs(repo, entry.step.step))
+                if planned != entry.planned or needs:
+                    entry.planned, entry.step = planned, needs or entry.step
                     self.emit({"type": "step", **self.step_json(entry)})
 
     def _reload_tasks(self, path: Path) -> None:
