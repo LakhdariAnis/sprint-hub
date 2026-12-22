@@ -152,6 +152,32 @@ def test_a_stop_of_one_queue_leaves_the_other(both: Hub, repo: Path) -> None:
     assert queues(both)[1]["stopped"] is None and queues(both)[0]["running"] == "202"
 
 
+def test_a_parallel_run_waits_for_its_background_task(both: Hub, repo: Path) -> None:
+    """Its queue waits (1206), the normal one goes on meanwhile."""
+    work(both, repo, "201")
+    work(both, repo, "301", " ")
+    asyncio.run(both.run_stopped(session(both, "301"), "301", background=True))
+    asyncio.run(turn_ends(both, "201"))
+    asyncio.run(both.check_bulk(datetime.now() + timedelta(hours=1)))
+    normal, own = queues(both)
+    assert normal["running"] == "202"
+    assert (own["running"], own["queue"], own["stopped"]) == ("301", ["302"], None)
+    work(both, repo, "301")
+    asyncio.run(turn_ends(both, "301"))
+    normal, own = queues(both)
+    assert (normal["running"], own["running"]) == ("202", "302")
+
+
+def test_a_parallel_run_whose_process_is_gone_stops_its_queue_only(both: Hub, repo: Path) -> None:
+    work(both, repo, "301", " ")
+    asyncio.run(both.run_stopped(session(both, "301"), "301", background=True))
+    both.runner.ended.add(session(both, "301"))
+    asyncio.run(both.check_bulk())
+    normal, own = queues(both)
+    assert own["stopped"] == {"step": "301", "reason": "checklist not done"}
+    assert normal["running"] == "201" and normal["stopped"] is None
+
+
 def test_cancel_empties_only_the_queue_of_its_sprint(both: Hub) -> None:
     asyncio.run(both.bulk_cancel("demo", 9))  # no queue of it: nothing changes
     assert [q["queue"] for q in queues(both)] == [["202"], ["302"]]
