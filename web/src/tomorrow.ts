@@ -11,6 +11,15 @@ export const WITH_ME = 2 // more with-me projects than this warns, never blocks 
 export const USUAL = 15 // steps in Anis's usual day
 export const DEFAULT_SHIFTS: Record<string, string> = { day: '10-19', night: '22-01' }
 
+// The day the page opens on, in days from today: until 05:00 the day Anis means is the one about to start.
+export const opensOn = (now: Date) => (now.getHours() < 5 ? 0 : 1)
+
+// Today's plan only: every shift it has on has ended. `10-19`; an end at or before the start is past midnight (`22-01`).
+export const noShiftLeft = (shifts: Record<string, string>, now: Date) => {
+  const spans = Object.values(shifts).map((s) => s.split('-').map(Number))
+  return spans.length > 0 && spans.every(([a, b]) => now.getHours() >= (b > a ? b : b + 24))
+}
+
 const find = (d: Day, project: string) => d.cards.find((c) => c.project === project)
 const put = (d: Day, project: string, f: (c: Card) => Card): Day => ({ ...d, cards: d.cards.map((c) => (c.project === project ? f(c) : c)) })
 const index = (c: Cand, goal: string | null) => (goal ? c.steps.findIndex((s) => s.step === goal) + 1 : 0)

@@ -5,14 +5,18 @@
   import Header from '../Header.svelte'
   import { dateOf, dayData } from '../day.svelte'
   import { ask, plainKey, say, useKeys } from '../keys.svelte'
-  import { build, DEFAULT_SHIFTS, fit, flip, lanes, minutes, move, ownText, payload, pillOf, PILLS, setGoal, sum, toEnd, toggle, total, warning, type Card, type Day, type Strip } from '../tomorrow'
+  import { build, DEFAULT_SHIFTS, fit, flip, lanes, minutes, move, ownText, payload, pillOf, PILLS, setGoal, sum, toEnd, toggle, total, warning, noShiftLeft, opensOn, type Card, type Day, type Strip } from '../tomorrow'
 
   const date = dayData.date
+  const today = dateOf(0)
   const tomorrow = dateOf(1)
   const after = dateOf(2)
   const dateLabel = (iso: string) => new Date(`${iso}T12:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '')
-  const days = [...new Set([tomorrow, after, date])].sort()
-  const word = date === tomorrow ? 'tomorrow' : date === after ? 'the day after' : dateLabel(date)
+  const dayName = (d: string) => (d === today ? 'Today' : d === tomorrow ? 'Tomorrow' : dateLabel(d))
+  const days = [...new Set([today, tomorrow, after, date])].sort()
+  // `t` walks Today, Tomorrow, the day after, round; from any other day it goes to Today.
+  const next = [today, tomorrow, after][([today, tomorrow, after].indexOf(date) + 1) % 3]
+  const word = date === today ? 'today' : date === tomorrow ? 'tomorrow' : date === after ? 'the day after' : dateLabel(date)
 
   let day = $state<Day>(build(dayData.cands, dayData.saved))
   // A shift left out of the saved plan is off; a day with neither is a day off.
@@ -30,6 +34,7 @@
   const cur = $derived(day.cards[at])
   const off = $derived(!shifts.day && !shifts.night)
   const sums = $derived(total(day))
+  const noneLeft = $derived(date === today && noShiftLeft(shiftsOut(), new Date()))
   const warn = $derived(warning(day))
   const letters = $derived(Object.fromEntries(lanes(day).map((l) => [l.card.project, l.letter])))
   const goalOf = (c: Card) => (c.goal ? c.steps[c.goal - 1] : null)
@@ -39,10 +44,9 @@
   let zone = $state<'plan' | 'strip'>('plan')
   let strip = $state<Strip[]>(dayData.strip)
   let sat = $state(0)
-  const today = dateOf(0)
   const pick = (by: number) => ((sat = (sat + by + strip.length) % strip.length), say_(`${strip[sat].name}: ${strip[sat].own == null ? 'time not set' : ownText(strip[sat].own!)}`))
   function swap() {
-    if (zone === 'strip') return ((zone = 'plan'), say_(`tomorrow: ${cur.name}`))
+    if (zone === 'strip') return ((zone = 'plan'), say_(`${word}: ${cur.name}`))
     if (!strip.length) return say_('nothing planned or run today: no time to set', true)
     zone = 'strip'
     say_(`today: ${strip[sat].name}, set your time`)
@@ -98,8 +102,9 @@
     shifts[k] = !shifts[k]
     say_(`${k} shift ${shifts[k] ? 'on' : 'off'}`)
   }
-  const goTo = (d: string) => (location.hash = d === tomorrow ? '#/tomorrow' : `#/tomorrow/${d}`)
-  const other = () => goTo(date === tomorrow ? after : tomorrow)
+  // `#/tomorrow` is the day the page opens on; if the hash is that already, the date is named so the page reloads.
+  const goTo = (d: string) => (location.hash = d === dateOf(opensOn(new Date())) && location.hash !== '#/tomorrow' ? '#/tomorrow' : `#/tomorrow/${d}`)
+  const other = () => goTo(next)
 
   async function save() {
     const r = await fetch(`/days/${date}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: body() }).catch(() => null)
@@ -110,6 +115,11 @@
     baseline = body()
     say_(`saved ~/Hub/days/${date}.md`)
     say(`Saved ${dateLabel(date)}`)
+    // Today's plan is also the strip's: a lane just added or dropped shows there.
+    if (date === today) {
+      const s = await fetch(`/days/${today}/strip`).catch(() => null)
+      if (s?.ok) ((strip = await s.json()), (sat = 0), strip.length || (zone = 'plan'))
+    }
   }
 
   useKeys({
@@ -147,7 +157,7 @@
 <div class="page">
 <Header>
   {#snippet crumb()}Day plan{/snippet}
-  Tomorrow
+  {dayName(date)}
 </Header>
 
 <div class="body">
@@ -171,12 +181,13 @@
 
   <section class="days" aria-label="Which day">
     <div class="seg" role="group" aria-label="Which day">
-      {#each days as d (d)}<button type="button" aria-pressed={d === date} onclick={click(() => d !== date && goTo(d))}>{dateLabel(d)}{#if d !== date && d === (date === tomorrow ? after : tomorrow)} <span class="kb">t</span>{/if}</button>{/each}
+      {#each days as d (d)}<button type="button" aria-pressed={d === date} onclick={click(() => d !== date && goTo(d))}>{d === today || d === tomorrow ? `${dayName(d)} · ` : ''}{dateLabel(d)}{#if d === next} <span class="kb">t</span>{/if}</button>{/each}
     </div>
     {#each ['day', 'night'] as const as k}
       <button type="button" class="sw" aria-pressed={shifts[k]} onclick={click(() => shift(k))}><span class="knob"></span>{k === 'day' ? 'Day' : 'Night'} {spans[k].replace('-', '–')} <span class="kb">{k[0]}</span></button>
     {/each}
     {#if off}<span class="dayoff">Day off. Nothing planned.</span>{/if}
+    {#if noneLeft}<span class="dayoff" role="status">No shift is left today. You can still save.</span>{/if}
     {#if dayData.saved.error}<span class="dayoff">The day file is broken: {dayData.saved.error}</span>{/if}
   </section>
 
