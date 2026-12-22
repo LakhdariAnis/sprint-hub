@@ -766,8 +766,11 @@ class Hub:
             return
         if not (step_id := lane["next"]):
             return
+        entry = self.entry(project, step_id)
+        if self.blocked_by(entry):
+            return  # it waits for its needs, `check_bulk` asks again each minute
         lane["next"] = None
-        if self.entry(project, step_id).step.state not in (State.todo, State.changes):
+        if entry.step.state not in (State.todo, State.changes):
             self._day_changed()  # done outside hubd (`D`) while it waited: it waits for checked
             return
         try:
@@ -906,7 +909,10 @@ class Hub:
                 return {"state": "needs you", **needs}
             return {"state": "at goal"}
         if lane["next"]:
-            return {"state": "waiting", "step": lane["next"]}
+            due = (project, lane["next"])
+            entry = next((e for e in self.index.steps if (e.project, e.step.step) == due), None)
+            why = self.blocked_why(entry) if entry else None
+            return {"state": "waiting", "step": lane["next"]} | ({"reason": why} if why else {})
         at = lane.get("at")  # None: at its goal, or a lane started before 903
         step = next(
             (e.step for e in self.index.steps if (e.project, e.step.step) == (project, at)), None

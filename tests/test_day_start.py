@@ -461,3 +461,37 @@ def test_a_paused_alone_lane_counts_its_running_step(vault: Path, repo: Path, st
     asyncio.run(hub.start_day(DAY))
     assert hub.bulk_status("demo")["running"] == "201"
     assert hub.bulk_status("demo")["queue"] == ["202", "203"]
+
+
+def test_a_with_me_lane_waits_for_a_need(vault: Path, repo: Path, state: Path) -> None:
+    needs(vault, "402", "401", project="side")  # review: step, so 401 must be approved
+    hub = new_hub(vault, state)
+    plan(hub)
+    asyncio.run(hub.start_day(DAY))
+    asyncio.run(hub.finish("side", "401"))
+    asyncio.run(hub.checked("side", "401"))
+    side = lanes(hub)["side"]
+    assert (side["state"], side["step"]) == ("idle", "402")
+    assert side["reason"] == "needs 401 (done, not approved)"
+    assert hub.now_view()["lanes"][1]["reason"] == side["reason"]
+    asyncio.run(hub.check_bulk())
+    assert lanes(hub)["side"] == side and hub.entry("side", "402").step.state == "todo"
+
+    path = vault / SIDE / "steps" / "401.md"
+    path.write_text(path.read_text().replace("state: done", "state: approved"))
+    asyncio.run(hub.reload(path))
+    asyncio.run(hub.check_bulk())
+    assert hub.entry("side", "402").step.state == "doing"
+    assert lanes(hub)["side"]["state"] == "running"
+
+
+def test_a_with_me_lane_that_waits_for_a_need_can_be_paused(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    needs(vault, "401", "999", project="side")
+    hub = new_hub(vault, state)
+    plan(hub)
+    asyncio.run(hub.start_day(DAY))
+    assert lanes(hub)["side"]["reason"] == "needs 999, which does not exist"
+    asyncio.run(hub.pause_lane(DAY, "side"))
+    assert lanes(hub)["side"]["reason"] == "paused"
