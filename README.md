@@ -68,7 +68,8 @@ After that, a project added to `projects.toml` and a new spec in a repo's `sprin
 
     o.bind("SUPER + SHIFT + ALT + P", "Sprint hub (new window)", "/path/to/sprint-hub/bin/sprint-hub-app --new")
 
-Ctrl+W, Alt+F4 and the close button ask "Leave site?" first. Chromium keeps Ctrl+W, Ctrl+N and Ctrl+T for itself in an app window.
+On a chat or a step, Ctrl+W closes that row and shows the next one; the window stays. Everywhere else, and for Alt+F4 and
+the close button, the browser asks "Leave site?" first. In a normal browser tab the browser keeps Ctrl+W.
 
 This runs the real `hubd` on your vault, not the demo. Closing the window leaves `hubd` running.
 

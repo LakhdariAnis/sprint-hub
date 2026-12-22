@@ -5,7 +5,8 @@
   import Markdown from '../Markdown.svelte'
   import { answer, answerOf, prefill, asksOf, toolsOf, change, chats, edit, saved, chip, contextOf, loadChat, pills, send, stop, type Ask, type Context } from '../chat.svelte'
   import { costLine } from '../cost'
-  import { keys, useKeys } from '../keys.svelte'
+  import { ask as popup, keys, useKeys } from '../keys.svelte'
+  import { closeRow } from '../open.svelte'
   import { loadProject } from '../nav.svelte'
   import { loadProjects } from '../projects'
   import { filter, options, slashQuery, split, type Opt } from '../slash'
@@ -22,6 +23,7 @@
   let failed = $state('')
   let sending = $state(false)
   let box = $state<HTMLTextAreaElement>()
+  let typing = $state(false) // the box has the focus
   let log = $state<HTMLElement>()
 
   const turns = $derived(cid ? (chats[cid]?.turns ?? []) : [])
@@ -33,14 +35,14 @@
     const a = waiting
     if (!a?.request || !cid || (choice === 'chat' && !a.wide)) return
     failed = ''
-    await answer(cid, a.request, choice).then(focusBox, (e: Error) => (failed = e.message))
+    await answer(cid, a.request, choice).catch((e: Error) => (failed = e.message))
   }
   // A turn is running: Stop, or Esc Esc.
   const busy = $derived(turns.some((t) => !t.done))
-  async function halt(refocus = false) {
+  async function halt() {
     if (!cid || !busy) return
     failed = ''
-    await stop(cid).then(() => refocus && focusBox(), (e: Error) => (failed = e.message))
+    await stop(cid).catch((e: Error) => (failed = e.message))
   }
   // NORMAL mode (the box has no focus): j k pick a turn, ↵ opens or closes its tool lines.
   let sel = $state<number | null>(null)
@@ -61,6 +63,18 @@
     failed = ''
     await edit(cid, { open: false }).then(() => (location.hash = '#/chat'), (e: Error) => (failed = e.message))
   }
+  // `Ctrl+W`: like `x`, then the next open row. A text not sent is asked about first.
+  function leave() {
+    const gone = () => {
+      text = ''
+      failed = ''
+      // A chat that hubd no longer has cannot be closed there: only move on.
+      closeRow(cid ?? '').catch((e: Error) => (failed = e.message))
+    }
+    if (!text.trim() || sending) return gone()
+    box?.blur() // or Enter would send it instead of answering the popup
+    popup({ title: 'Close this chat?', text: 'What you typed is not sent and will be lost.', yes: 'Close', run: gone })
+  }
   // The saved chat's name (the vault's, `R` changes it); a chat that was not sent has none.
   const title = $derived(saved.list?.find((c) => c.id === cid)?.title ?? '')
   // No turns and no saved name: the greeting and the box sit in the middle, until the first send.
@@ -77,7 +91,6 @@
   async function saveName() {
     const t = draft.trim()
     renaming = false
-    focusBox()
     if (!t || t === title || !cid) return
     failed = ''
     await edit(cid, { title: t }).catch((e: Error) => (failed = e.message))
@@ -90,8 +103,10 @@
       halt()
     } else lastEsc = now
   }
+  // Send, Stop and the card's buttons: a click leaves the focus where it was, in the box or not.
+  const stay = (e: MouseEvent) => e.preventDefault()
   const choices: Record<string, 'allow' | 'deny' | 'chat'> = { a: 'allow', d: 'deny', A: 'chat' }
-  useKeys({ get g() { return graphOn ? () => (open = !open) : undefined }, x: close, R: rename, c: focusBox, i: focusBox, Escape: esc, j: () => pick(1), k: () => pick(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
+  useKeys({ get g() { return graphOn ? () => (open = !open) : undefined }, x: close, close: leave, R: rename, c: focusBox, i: focusBox, Escape: esc, j: () => pick(1), k: () => pick(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
   const verb = (a: Ask) => (a.tool === 'Bash' || a.tool === 'PowerShell' ? 'run' : a.diff !== null || /Edit|Write/.test(a.tool) ? 'change' : 'use')
   const outcome: Record<string, string> = {
     allow: 'Allowed',
@@ -101,14 +116,18 @@
     stopped: 'The chat was stopped',
   }
 
-  // On load, and when the URL names another chat (n again, a link): the cursor goes to the box.
+  // On load, and when the URL names another chat: the box is left, so the page keys work; `i` enters it.
+  // A text filled in for Anis (chatWith) is the exception: Enter sends it, so the cursor goes to its end.
   $effect(() => {
+    const same = untrack(() => cid) === id // the URL catching up with a first send: the box keeps the cursor
     cid = id
     sel = null
     failed = ''
-    if (!id && prefill.text) ((text = prefill.text), (prefill.text = ''))
+    if (!id && prefill.text) {
+      ;((text = prefill.text), (prefill.text = ''))
+      tick().then(() => (focusBox(), box?.setSelectionRange(text.length, text.length)))
+    } else if (!same) box?.blur()
     untrack(() => id && !chats[id] && loadChat(id).catch((e) => (failed = e.message)))
-    tick().then(focusBox)
   })
 
   async function submit() {
@@ -336,7 +355,7 @@
     {/snippet}
     {#if renaming}
       <input class="name" aria-label="Chat name" maxlength="100" bind:this={nameBox} bind:value={draft} onblur={() => (renaming = false)}
-        onkeydown={(e) => (e.key === 'Enter' && !e.isComposing ? saveName() : e.key === 'Escape' && ((renaming = false), focusBox()))} />
+        onkeydown={(e) => (e.key === 'Enter' && !e.isComposing ? saveName() : e.key === 'Escape' && (renaming = false))} />
     {:else}{title || 'New chat'}{/if}
   </Header>
   <div class="split" class:on={shared} style:--left="{left}%" bind:this={grid}>
@@ -376,9 +395,9 @@
                   {#if a.diff}<pre class="diff">{#each a.diff.split('\n') as line}<span class:add={line.startsWith('+')} class:del={line.startsWith('-')}>{line}</span>{'\n'}{/each}</pre>{/if}
                   {#if a === waiting}
                     <div class="btns">
-                      <button type="button" class="b ok" onclick={() => decide('allow')}><span class="k" aria-hidden="true">a</span> Allow</button>
-                      <button type="button" class="b" onclick={() => decide('deny')}><span class="k" aria-hidden="true">d</span> Deny</button>
-                      {#if a.wide}<button type="button" class="b" onclick={() => decide('chat')}><span class="k" aria-hidden="true">A</span> Allow for this chat</button>{/if}
+                      <button type="button" class="b ok" onmousedown={stay} onclick={() => decide('allow')}><span class="k" aria-hidden="true">a</span> Allow</button>
+                      <button type="button" class="b" onmousedown={stay} onclick={() => decide('deny')}><span class="k" aria-hidden="true">d</span> Deny</button>
+                      {#if a.wide}<button type="button" class="b" onmousedown={stay} onclick={() => decide('chat')}><span class="k" aria-hidden="true">A</span> Allow for this chat</button>{/if}
                       <span class="note dim xs">Claude waits. No answer in 10 min denies it. a d A work in the box while it is empty.</span>
                     </div>
                   {:else}
@@ -425,12 +444,12 @@
           {/if}
           <div class="in">
           <label class="sr" for="msg">Message</label>
-          <textarea id="msg" rows="1" placeholder="Message Claude…" bind:this={box} bind:value={text} {onkeydown} oninput={typed}></textarea>
+          <textarea id="msg" rows="1" placeholder={typing ? 'Message Claude…' : 'i to type'} onfocus={() => (typing = true)} onblur={() => (typing = false)} bind:this={box} bind:value={text} {onkeydown} oninput={typed}></textarea>
           {#if cid}<span class="meta" title="This chat's model and project">{view.model} · {projectName(view.project)}</span>{/if}
           {#if busy}
-            <button type="button" class="go" aria-label="Stop (Esc Esc)" title="Stop (Esc Esc)" onclick={() => halt(true)}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
+            <button type="button" class="go" aria-label="Stop (Esc Esc)" title="Stop (Esc Esc)" onmousedown={stay} onclick={halt}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
           {:else}
-            <button type="submit" class="go" aria-label="Send" title="Send (↵)" disabled={!text.trim() || sending}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+            <button type="submit" onmousedown={stay} class="go" aria-label="Send" title="Send (↵)" disabled={!text.trim() || sending}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
           {/if}
           </div>
         </div>

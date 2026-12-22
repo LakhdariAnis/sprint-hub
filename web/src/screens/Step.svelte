@@ -12,7 +12,7 @@
   import { loadNow, now as day } from '../now.svelte'
   import type { NowView } from '../now'
   import { ago, approveWith, checkStep, finishStep, goal, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, tickTask } from '../steps'
-  import { router } from '../route.svelte'
+  import { closeRow } from '../open.svelte'
   import { key, put, remoteControlOf, steps, workspaceOf } from '../store.svelte'
 
   let { project, id }: { project: string; id: string } = $props()
@@ -160,9 +160,12 @@
   // Open questions first, answered ones after (stable sort keeps file order).
   const qs = $derived([...(s?.questions ?? [])].sort((a, b) => +a.answered - +b.answered))
 
-  const close = () => {
-    router.open = router.open.filter((k) => k !== key(project, id))
-    location.hash = '#/now'
+  // `Ctrl+W`: out of OPEN, on to the next row. A typed comment or hours are asked about first; a run goes on.
+  const leave = () => {
+    const gone = () => ((comment = ''), (own = ''), closeRow(key(project, id)))
+    if (!comment.trim() && !own.trim()) return void gone()
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    ask({ title: `Close ${id}?`, text: 'What you typed is not sent and will be lost.', yes: 'Close', run: gone })
   }
   // The vault step wins over its command file; the screen says so when they differ.
   // The step's own `remote_control:` wins over the project's (same rule as hubd).
@@ -174,7 +177,7 @@
   // First paragraph under `## Goal`, else the first paragraph of the spec.
   const lead = $derived((goal(s?.spec) || s?.spec || '').split(/\n\s*\n/)[0].replace(/^#+\s.*\n?/, '').trim())
 
-  useKeys({ j: () => walk(1), k: () => walk(-1), x: () => manual && s?.tasks.length && tick(sel), p: () => (focus = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (focus = 't'), s: () => canStart && !busy && start(), n: () => (canFresh ? !busy && start(true) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: () => (leaving ? (clearTimeout(leaving), (leaving = undefined)) : approving ? (approving = false) : confirming ? (confirming = false) : back()) })
+  useKeys({ close: leave, j: () => walk(1), k: () => walk(-1), x: () => manual && s?.tasks.length && tick(sel), p: () => (focus = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (focus = 't'), s: () => canStart && !busy && start(), n: () => (canFresh ? !busy && start(true) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: () => (leaving ? (clearTimeout(leaving), (leaving = undefined)) : approving ? (approving = false) : confirming ? (confirming = false) : back()) })
 
   // Ticked tasks show the clock time, the current one its minutes so far (re-read every 30 s).
   let now = $state(Date.now())
@@ -241,7 +244,7 @@
     {#if canFinish}
       <button class="btn" type="button" disabled={busy} onclick={finishKey}><span class="t">Finish</span> <span class="kb">f</span></button>
     {/if}
-    <button class="btn dim" type="button" onclick={close}><span class="t">Close tab</span> <span class="kb">^W</span></button>
+    <button class="btn dim" type="button" onclick={leave}><span class="t">Close tab</span> <span class="kb">^W</span></button>
   </span>
 </div>
 {#if error || loadError}
