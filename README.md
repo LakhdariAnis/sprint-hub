@@ -185,6 +185,15 @@ needs a step outside the list ends the list before it.
 The queue stops, with a notification and the reason, at the first step whose checklist is not all ticked, whose log ends
 in `STOPPED:`, whose merge conflicts, or that runs over 4 h. `B` again stops a running queue; `x` forgets a stop.
 
+### A sprint in its own folder
+
+`parallel: [16]` in `project.md` (with `review: sprint`) is for a sprint that has nothing to do with the current one. Its
+branch starts from the base branch, never from an older sprint, and its steps run in their own git worktree,
+`~/.local/share/sprint-hub/worktrees/<project>/sprint-16`, made at the first start. Your own folder keeps its branch and files.
+
+`sprint/`, `.claude/commands/` and `.claude/settings.local.json` are linked into that folder when git ignores them, so
+checklists, questions and decisions stay in one place. The links are listed in the repo's `.git/info/exclude`.
+
 ### Dependencies
 
 `needs: [1105, 1106]` in the frontmatter of a step's command file (`.claude/commands/sprint-<id>.md`): the step cannot start
