@@ -1309,6 +1309,12 @@ class Hub:
             raise NotFound(f"no report of {project} {step_id}")
         return found
 
+    def report_media(self, project: str, step_id: str, name: str) -> Path:
+        path = step_report.media_file(self._report_dir(self.entry(project, step_id)), name)
+        if path is None:
+            raise NotFound(f"no media {name} in the report of {project} {step_id}")
+        return path
+
     def sprint_branch(self, entry: StepEntry) -> str | None:
         """`sprint/<n>` of a step of a `review: sprint` project; else None, or with no sprint."""
         project = self.index.projects.get(entry.project)
