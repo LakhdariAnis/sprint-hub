@@ -3,6 +3,7 @@ import { chats, loadChat, loadSaved, onChat } from './chat.svelte'
 import { windowId } from './presence'
 import { demo } from './demo'
 import { loadProjects, type FileError } from './projects'
+import { reportsSeen } from './report.svelte'
 import { loadPushes } from './push'
 import { colorOf } from './project'
 import { loadNow, now } from './now.svelte'
@@ -178,6 +179,7 @@ function connect() {
   })
   events.addEventListener('sprint', () => (sprintSeen.n++, loadPush()))
   events.addEventListener('push', loadPush)
+  events.addEventListener('step_report', () => reportsSeen.n++)
   for (const type of ['report_started', 'report_done', 'report_failed'])
     events.addEventListener(type, (e) => {
       reportSeen.failed = type === 'report_failed' ? (JSON.parse(e.data).reason ?? 'the report failed') : ''
@@ -190,6 +192,7 @@ function connect() {
     loadTheme()
     loadBulks()
     loadPush()
+    reportsSeen.n++
     if (now.view) loadNow().catch(() => {})
     loadSaved().catch(() => {})
     for (const id of Object.keys(chats)) loadChat(id).catch(() => {})

@@ -3,12 +3,13 @@
   import Copy from './Copy.svelte'
   import Inline from './Inline.svelte'
   import type { Snippet } from 'svelte'
-  import { parse, type List } from './markdown'
+  import { parse, type Block, type List } from './markdown'
 
   // `fence`: draws the fenced blocks of those langs itself (the explainer's stages, kpis and bars) from the block's text.
-  let { text, skipTitle = false, fence, fences = [] }: { text: string; skipTitle?: boolean; fence?: Snippet<[string, string]>; fences?: string[] } = $props()
+  // `media`: a report draws its pictures and videos with it; without it an image line stays text (chats, specs).
+  let { text, skipTitle = false, fence, fences = [], media }: { text: string; skipTitle?: boolean; fence?: Snippet<[string, string]>; fences?: string[]; media?: Snippet<[Extract<Block, { t: 'media' }>]> } = $props()
   // A leading `# Step NN — title` repeats the page title: every screen that shows a spec already has it.
-  const blocks = $derived(parse(text).filter((b, i) => !(skipTitle && i === 0 && b.t === 'h' && b.n === 1)))
+  const blocks = $derived(parse(text, !!media).filter((b, i) => !(skipTitle && i === 0 && b.t === 'h' && b.n === 1)))
 
   // `y` on a focused code block clicks its copy button.
   const yank = (e: KeyboardEvent) => e.key === 'y' && !e.ctrlKey && !e.metaKey && !e.altKey && (e.currentTarget as HTMLElement).querySelector<HTMLElement>('.cp')?.click()
@@ -22,7 +23,9 @@
 
 <div class="md">
   {#each blocks as b}
-    {#if b.t === 'code' && fence && fences.includes(b.lang)}
+    {#if b.t === 'media'}
+      {@render media?.(b)}
+    {:else if b.t === 'code' && fence && fences.includes(b.lang)}
       {@render fence(b.lang, b.text)}
     {:else if b.t === 'code'}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
