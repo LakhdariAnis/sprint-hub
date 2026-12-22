@@ -1,6 +1,7 @@
 """Two sprints of one project at once (1203): one run and one bulk queue per folder."""
 
 import asyncio
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -8,8 +9,9 @@ import test_parallel
 from conftest import Recorder
 from test_parallel import Where
 
+from hubd import days
 from hubd.daemon import Hub
-from hubd.model import State
+from hubd.model import DayPlan, DayProject, State
 from hubd.runners.claude import ClaudeCodeRunner
 from hubd.states import InvalidTransition
 
@@ -53,3 +55,18 @@ def test_one_run_per_folder(vault: Path, repo: Path, trees: Path) -> None:
         with pytest.raises(InvalidTransition, match=f"step {busy} is running .*parallel"):
             asyncio.run(hub.start("demo", step_id))
         assert hub.entry("demo", step_id).step.state == State.todo
+
+
+def test_a_day_lane_takes_no_step_of_a_parallel_sprint(
+    vault: Path, repo: Path, trees: Path
+) -> None:
+    hub = new_hub(vault, trees)
+    hub.index.projects["demo"].parallel = [2]  # the lower one: the day's sprint is 3
+    assert days.current_sprint(hub.index, "demo") == 3
+    [found] = [c for c in hub.day_candidates(date.today()) if c["project"] == "demo"]
+    assert [s["step"] for s in found["steps"]] == ["301", "302"]
+    lane = DayProject(project="demo", mode="alone", goal="302")
+    assert [e.step.step for e in days.lane_steps(hub.index, lane)] == ["301", "302"]
+    plan = DayPlan(date=date.today(), projects=[lane.model_copy(update={"goal": "202"})])
+    with pytest.raises(InvalidTransition, match="202 is in the parallel sprint 2: start it with"):
+        asyncio.run(hub.save_day(plan))
