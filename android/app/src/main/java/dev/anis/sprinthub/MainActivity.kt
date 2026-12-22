@@ -148,10 +148,12 @@ class MainActivity : ComponentActivity() {
             if (from !== vault) return@post // another folder was picked meanwhile
             seen = new
             // The laptop has the changes now: their text is not needed any more.
-            val waited = taps.filter { it.waiting && it.action == "changes" }.map { it.id }.toSet()
+            val waited = taps.filter { it.waiting }.map { it.id }.toSet()
             prefs.edit {
-                sent.filter { it.id in waited && it.result == "done" }
-                    .forEach { remove("draft:${it.project}/${it.step}") }
+                for (tap in sent.filter { it.id in waited && it.result == "done" }) {
+                    if (tap.action == "changes") remove("draft:${tap.project}/${tap.step}")
+                    if (tap.action == "answer") remove("draft:${answerDraft(tap.project, tap.step, tap.question)}")
+                }
             }
             taps = sent
             now = OffsetDateTime.now()
