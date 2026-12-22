@@ -1,8 +1,10 @@
 """Step dependencies (1112): what blocks a step, and what `start`, a bulk run and a lane do then."""
 
 import asyncio
+import re
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from test_bulk import commit
 from test_bulk import new_hub as bulk_hub
@@ -12,6 +14,7 @@ from test_sprint_branch import repo as repo
 
 from hubd.api import create_app
 from hubd.daemon import Hub
+from hubd.states import InvalidTransition
 
 
 def needs(vault: Path, step_id: str, ids: str, steps: Path = STEPS) -> None:
@@ -143,3 +146,31 @@ def test_api_shows_blocked_by(vault: Path, repo: Path, state: Path) -> None:
         assert client.get("/steps/demo/202").json()["blocked_why"] == "needs 201 (todo)"
     assert got["201"] == [] and got["202"] == ["201"]
     assert "blocked" not in (vault / STEPS / "202.md").read_text()  # computed, never stored
+
+
+@pytest.mark.parametrize(
+    ("ids", "why"),
+    [
+        ("201", "needs 201 (todo)"),
+        ("999", "needs 999, which does not exist"),
+        ("202", "needs itself"),
+    ],
+)
+def test_start_refuses_a_blocked_step(
+    vault: Path, repo: Path, state: Path, ids: str, why: str
+) -> None:
+    needs(vault, "202", ids)
+    hub = bulk_hub(vault)
+    before = (vault / STEPS / "202.md").read_text()
+    with pytest.raises(InvalidTransition, match=re.escape(f"step 202: {why}")):
+        asyncio.run(hub.start("demo", "202"))
+    assert (vault / STEPS / "202.md").read_text() == before and hub.runner.started == []
+
+
+def test_start_works_once_the_need_is_in(vault: Path, repo: Path, state: Path) -> None:
+    needs(vault, "202", "201")
+    hub = bulk_hub(vault)
+    asyncio.run(hub.start("demo", "201"))
+    asyncio.run(hub.finish("demo", "201"))
+    asyncio.run(hub.start("demo", "202"))
+    assert hub.entry("demo", "202").step.state == "doing"

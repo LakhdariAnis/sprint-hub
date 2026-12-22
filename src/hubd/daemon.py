@@ -1503,6 +1503,8 @@ class Hub:
             changes = entry.step.state == State.changes
             if fresh and not changes:
                 raise InvalidTransition(f"step {step_id}: a new chat is for a step in changes")
+            if why := self.blocked_why(entry):
+                raise InvalidTransition(f"step {step_id}: {why}")
             last = new.runs[-1] if changes and new.runs else None
             comment = new.review.comment if changes and new.review else ""
             resume = last if last and comment and not fresh else None

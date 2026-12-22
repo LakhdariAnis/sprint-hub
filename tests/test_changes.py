@@ -60,6 +60,7 @@ def test_changes_api_refuses_empty(vault: Path, hub: Hub, comment: str) -> None:
 
 
 def test_next_start_resumes_with_the_comment(vault: Path, hub: Hub) -> None:
+    hub.entry("demo", "103").step.needs = []  # 102 is not approved: it would block the rerun
     (vault / "demo-repo" / "sprint" / "103-ui.md").write_text("# Step 103\n\n## Tasks\n- Sort\n")
 
     async def main() -> None:
@@ -107,6 +108,7 @@ def test_empty_comment_changes_nothing(vault: Path, hub: Hub) -> None:
 
 
 def test_fresh_run_from_changes_is_a_new_chat_with_the_comment(vault: Path, hub: Hub) -> None:
+    hub.entry("demo", "103").step.needs = []  # 102 is not approved: it would block the rerun
     (vault / "demo-repo" / "sprint" / "103-ui.md").write_text("# Step 103\n\n## Tasks\n- Sort\n")
 
     async def main() -> None:
