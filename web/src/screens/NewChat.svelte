@@ -77,7 +77,6 @@
   async function saveName() {
     const t = draft.trim()
     renaming = false
-    focusBox()
     if (!t || t === title || !cid) return
     failed = ''
     await edit(cid, { title: t }).catch((e: Error) => (failed = e.message))
@@ -101,14 +100,18 @@
     stopped: 'The chat was stopped',
   }
 
-  // On load, and when the URL names another chat (n again, a link): the cursor goes to the box.
+  // On load, and when the URL names another chat: the box is left, so the page keys work; `i` enters it.
+  // A text filled in for Anis (chatWith) is the exception: Enter sends it, so the cursor goes to its end.
   $effect(() => {
+    const same = untrack(() => cid) === id // the URL catching up with a first send: the box keeps the cursor
     cid = id
     sel = null
     failed = ''
-    if (!id && prefill.text) ((text = prefill.text), (prefill.text = ''))
+    if (!id && prefill.text) {
+      ;((text = prefill.text), (prefill.text = ''))
+      tick().then(() => (focusBox(), box?.setSelectionRange(text.length, text.length)))
+    } else if (!same) box?.blur()
     untrack(() => id && !chats[id] && loadChat(id).catch((e) => (failed = e.message)))
-    tick().then(focusBox)
   })
 
   async function submit() {
@@ -336,7 +339,7 @@
     {/snippet}
     {#if renaming}
       <input class="name" aria-label="Chat name" maxlength="100" bind:this={nameBox} bind:value={draft} onblur={() => (renaming = false)}
-        onkeydown={(e) => (e.key === 'Enter' && !e.isComposing ? saveName() : e.key === 'Escape' && ((renaming = false), focusBox()))} />
+        onkeydown={(e) => (e.key === 'Enter' && !e.isComposing ? saveName() : e.key === 'Escape' && (renaming = false))} />
     {:else}{title || 'New chat'}{/if}
   </Header>
   <div class="split" class:on={shared} style:--left="{left}%" bind:this={grid}>
