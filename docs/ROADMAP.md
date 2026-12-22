@@ -190,7 +190,12 @@ them one by one. This version makes the checking fast and fixes what annoys him 
   stopped the bulk run); a colour per project fixed in `project.md`.
 - No new tool. ffmpeg is already on the machine and optional: without it, videos stay as they are.
 
-### 0.8.0 — Phone app (Sprint 12)
+### 0.8.0 — Two sprints at once and the phone app (Sprint 12)
+**Two sprints at once** (steps 1201–1208, built 2026-12-22, added by Anis): a sprint marked parallel runs in its own folder with
+its own bulk queue, beside the current one, and each is approved on its own. In the same steps, moved here from 0.7.0: a bulk run
+waits for Claude's background command, and each project keeps one colour and short name.
+
+**The phone app** (steps 1209–1222).
 Moved up from Parked on 2026-12-22 (Anis): the rule "only after the internship applications are sent" is dropped for it.
 A native Android app, reusing the IDC app (`~/Projects/IDC`) where it fits. It only reads and writes the md files of the
 vault `~/Hub`; Syncthing copies them between phone and laptop, and hubd acts on a changed file, as it already does for
@@ -203,7 +208,6 @@ approve (705). No server, no Tailscale, no Remote Control.
   far questions in the repo's `sprint/questions/` reach the vault, and which file edits hubd must learn to act on.
 - **Before its first step (rule 2)**: an ADR for the app, and ADR 0002 (Syncthing) still lacks its Decision. TODO(Anis): Decision and Why
   of both. Syncthing is not installed on the laptop yet.
-- Steps get written when Sprint 11 closes.
 
 ### 1.0.0 — Insight (Sprints 13–14)
 Tokens per step, chat history (Sprint 13); the Chats and Planning chat screens from the mockups (Sprint 14).
