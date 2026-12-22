@@ -127,7 +127,11 @@ fun parseState(text: String): State = try {
         acks = root.getJSONObject("acks").let { all ->
             all.keys().asSequence().associateWith { id ->
                 val ack = all.getJSONObject(id)
-                Ack(ack.getString("result"), ack.orNull("reason") { key -> getString(key) })
+                Ack(
+                    ack.getString("result"),
+                    ack.orNull("reason") { key -> getString(key) },
+                    OffsetDateTime.parse(ack.getString("at")),
+                )
             }
         },
         projects = root.objects("projects").map {

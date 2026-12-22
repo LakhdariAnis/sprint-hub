@@ -1,9 +1,15 @@
 package dev.anis.sprinthub
 
 import java.io.File
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 private val fixtures = File(System.getProperty("fixtures")!!)
 
@@ -33,5 +39,68 @@ class ChatFileTest {
         val step = state.running.first { it.key == "notes/301" }
         assertEquals(listOf("done", "done", "doing"), step.checklist.map { it.state })
         assertEquals("phone/chats/notes/301.json", step.chat)
+    }
+}
+
+class MessageTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private val vault by lazy { temp.newFolder("Hub") }
+    private val outbox by lazy { Outbox(temp.newFolder("outbox")) }
+    private val key = JSONObject(File(fixtures, "key.json").readText()).getString("key")
+    private val now = OffsetDateTime.parse("2026-12-22T14:32:05+01:00")
+    private val zone = ZoneOffset.ofHours(1)
+
+    private fun say(text: String, after: Long = 0) = outbox.send(
+        vault, key, "message", linkedMapOf("project" to "notes", "step" to "301", "text" to text),
+        now.plusSeconds(after),
+    )!!
+
+    private fun states(at: OffsetDateTime = now) = ownMessages(null, outbox.all(), "notes/301")
+        .map { messageState(it, at, zone) }
+
+    @Test
+    fun `a message waits, the laptop has it, Claude gets it`() {
+        val tap = say("one")
+        assertEquals("one", outbox.all().single().text)
+        assertEquals(listOf("Waiting for the laptop"), states())
+        outbox.update(vault, mapOf(tap.id to Ack("waiting", "Claude waits for a permission on the laptop", now)), now)
+        assertEquals(listOf("The laptop has it. Claude waits for a permission on the laptop"), states())
+        outbox.update(vault, mapOf(tap.id to Ack("waiting", null, now)), now)
+        assertEquals(listOf("The laptop has it"), states())
+        // The laptop has it: it is not lost, however long Claude takes.
+        outbox.update(vault, mapOf(tap.id to Ack("waiting", null, now)), now.plusDays(8))
+        assertEquals(listOf("The laptop has it"), states())
+        outbox.update(vault, mapOf(tap.id to Ack("done", null, now.plusMinutes(1))), now.plusMinutes(2))
+        assertEquals(listOf("Claude got it, 14:33"), states())
+        assertEquals(listOf("Claude got it, 22 Dec, 14:33"), states(now.plusDays(1)))
+    }
+
+    @Test
+    fun `a refused one says why`() {
+        val tap = say("one")
+        outbox.update(vault, mapOf(tap.id to Ack("refused", "step 301 is approved", now)), now)
+        assertEquals(listOf("Not sent: step 301 is approved"), states())
+    }
+
+    @Test
+    fun `several wait, in the order they were written`() {
+        val first = say("one")
+        say("two", after = 1)
+        say("three", after = 2)
+        assertEquals(listOf("one", "two", "three"), ownMessages(null, outbox.all(), "notes/301").map { it.text })
+        assertEquals(emptyList<Tap>(), ownMessages(null, outbox.all(), "notes/302"))
+        // What the chat file has is not shown twice.
+        val chat = Chat(true, false, listOf(Said("me", now, "one", first.id)))
+        assertEquals(listOf("two", "three"), ownMessages(chat, outbox.all(), "notes/301").map { it.text })
+    }
+
+    @Test
+    fun `a message decides nothing`() {
+        say("one")
+        assertNull(outbox.all().waitingFor("notes", "301", 3))
+        val checked = linkedMapOf<String, Any?>("project" to "notes", "step" to "301", "done_at" to null)
+        assertTrue(outbox.send(vault, key, "checked", checked, now) != null)
+        assertEquals(2, outbox.all().size)
     }
 }
