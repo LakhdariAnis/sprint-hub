@@ -60,7 +60,6 @@ from hubd.vault import (
     _load_step,
     _write_atomic,
     clear_verdict,
-    command_needs,
     live_file,
     load_day,
     load_deadlines,
@@ -422,7 +421,7 @@ class Hub:
         async with self.lock:
             for project, settings in self.index.projects.items():
                 repo = self.repo(project)
-                if repo and repo / "sprint" in sprints:
+                if repo and {repo / "sprint", repo / COMMANDS} & sprints:
                     folder = self.vault / "projects" / project
                     await asyncio.to_thread(importer.import_project, folder, settings, repo)
             self._reload_all()
@@ -1347,14 +1346,17 @@ class Hub:
             self.emit({"type": "step", **self.step_json(entry)})
 
     def _reload_command(self, path: Path) -> None:
-        """A command file changed: its step's planned hours or `needs` may have."""
+        """A command file changed or came after its spec: hours, `needs` or `model` may have."""
         for entry in self.index.steps:
             repo = self.repo(entry.project)
             if repo and path == repo / COMMANDS / f"sprint-{entry.step.step}.md":
                 planned = planned_hours(repo, entry.step.step)
-                needs = importer.update_needs(entry.path, command_needs(repo, entry.step.step))
-                if planned != entry.planned or needs:
-                    entry.planned, entry.step = planned, needs or entry.step
+                new = importer.update_late(entry.path, repo, entry.step.step)
+                if planned != entry.planned or new:
+                    entry.planned = planned
+                    if new:  # the vault's step has no derived sprint: keep the one shown
+                        new.sprint = new.sprint or entry.step.sprint
+                        entry.step = new
                     self.emit({"type": "step", **self.step_json(entry)})
 
     def _reload_tasks(self, path: Path) -> None:

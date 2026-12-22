@@ -1,4 +1,5 @@
 import type { End } from './cost'
+import { newStepText } from './newstep'
 
 // Chats of this session, by id (hubd keeps them in memory; 609 makes them last). A turn is the message sent and the answer to it: text, tool lines and permission cards in the order Claude produced them.
 export type Turn = { me: string; blocks: Block[]; done: boolean; error?: string; stopped?: boolean; end?: End }
@@ -120,16 +121,21 @@ export async function stop(id: string) {
 }
 
 // `c` on a Step or Project screen: New chat with that project (and step) set.
-export function chatAbout(project: string, step: string | null = null) {
-  Object.assign(pills, { project, sprint: null, step })
+export function chatAbout(project: string, step: string | null = null, sprint: string | null = null) {
+  Object.assign(pills, { project, sprint, step })
   location.hash = '#/chat'
 }
 
 // `r` on Search runs (1007): New chat on the project with the box already holding the prompt. Nothing is sent: Anis reads it and presses Enter.
 export const prefill = $state({ text: '' })
-export function chatWith(project: string, text: string) {
+export function chatWith(project: string, text: string, sprint: string | null = null) {
   prefill.text = text
-  chatAbout(project)
+  chatAbout(project, null, sprint)
+}
+
+// `n` on a Project page (1114): a chat that writes a new step of the sprint under the cursor; Anis types what it does after the text.
+export function chatNewStep(project: string, sprint: number | null) {
+  chatWith(project, newStepText(sprint), sprint === null ? null : String(sprint))
 }
 
 // What a new chat with these pills would be told, before it opens.

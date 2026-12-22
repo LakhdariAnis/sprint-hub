@@ -161,7 +161,7 @@ def import_project(folder: Path, project: Project, repo: Path, only: Path | None
     """Write the missing step files of a project; `only` limits it to one spec file.
 
     A step file already there is kept, except a `todo` or `done` one that is now known reviewed: it
-    becomes `approved`, and a `todo` one whose command has other `needs:` gets those.
+    becomes `approved`, and a `todo` one gets what `update_late` finds.
     """
     new = kept = upgraded = 0
     logged = progress_merged(repo)
@@ -180,7 +180,7 @@ def import_project(folder: Path, project: Project, repo: Path, only: Path | None
             if approved:
                 upgraded += approve_kept(target)
             else:
-                update_needs(target, command_needs(repo, step_id))
+                update_late(target, repo, step_id)
             continue
         try:
             m = _TITLE.search(spec.read_text())
@@ -225,16 +225,25 @@ def approve_kept(path: Path) -> int:
     return 1
 
 
-def update_needs(path: Path, needs: list[str] | None) -> Step | None:
-    """Copy the command's `needs` to a `todo` step; the step when it changed.
+def update_late(path: Path, repo: Path, step_id: str) -> Step | None:
+    """Copy to a `todo` step what can land after its spec; the step when it changed.
 
-    A command without `needs:` (None) leaves the ones written in the vault alone.
+    The command's `needs` and `model`. A command without `needs:` leaves the vault's alone;
+    `model` only fills an empty field.
     """
     try:
         step = _load_step(path)
-        if needs is None or step.state != State.todo or step.needs == needs:
+        if step.state != State.todo:
             return None
-        new = step.model_copy(update={"needs": needs})
+        changes: dict[str, object] = {}
+        needs = command_needs(repo, step_id)
+        if needs is not None and step.needs != needs:
+            changes["needs"] = needs
+        if step.model is None and (model := model_of(repo, step_id)):
+            changes["model"] = model
+        if not changes:
+            return None
+        new = step.model_copy(update=changes)
         save_step(path, new)
     except (OSError, ValueError, yaml.YAMLError) as exc:
         print(f"warning: {path}: {exc}", file=sys.stderr)
