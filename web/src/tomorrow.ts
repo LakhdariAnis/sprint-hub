@@ -1,6 +1,6 @@
 // The Tomorrow plan (904): a goal per project, with me / alone, in lane order. Pure: the screen holds the state and calls these.
 export type Mode = 'with-me' | 'alone'
-export type Cand = { project: string; name: string; sprint: number | null; steps: { step: string; title: string; state: string }[]; minutes: number; mode: Mode | null; goal: string | null }
+export type Cand = { project: string; name: string; sprint: number | null; steps: { step: string; title: string; state: string; blocked?: string | null }[]; minutes: number; mode: Mode | null; goal: string | null }
 export type Saved = { shifts: Record<string, string>; own_time: Record<string, number>; projects: { project: string; mode: Mode; goal: string }[]; warn: string | null; error?: string }
 // `goal`: how many steps of the list the day takes (0 = the project is off); `last`: the goal to come back to when it is turned on again.
 export type Card = Omit<Cand, 'goal' | 'mode'> & { mode: Mode; goal: number; last: number }
@@ -68,6 +68,9 @@ export const flip = (d: Day, project: string): Day => put(d, project, (c) => ({ 
 export const lanes = (d: Day) => d.order.map((p, i) => ({ letter: String.fromCharCode(65 + i), card: find(d, p)! }))
 export const withMe = (d: Day) => lanes(d).filter((l) => l.card.mode === 'with-me').length
 export const warning = (d: Day) => (withMe(d) > WITH_ME ? `${withMe(d)} projects with me: you ping-pong between ${WITH_ME}. Switch one to alone.` : '')
+
+// Where the run to the goal stops: its first blocked step, when the goal is that step or behind it.
+export const stopOf = (c: Card) => c.steps.slice(0, c.goal).find((s) => s.blocked) ?? null
 
 // A project's steps, minutes and whether it ends the sprint.
 export const sum = (c: Card) => ({ steps: c.goal, minutes: c.goal * c.minutes, end: c.goal > 0 && c.goal === c.steps.length })

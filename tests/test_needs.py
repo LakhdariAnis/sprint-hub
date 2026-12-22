@@ -2,7 +2,7 @@
 
 import asyncio
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -232,3 +232,15 @@ def test_a_need_skipped_stops_the_bulk_run_there(vault: Path, repo: Path, state:
         "step": "202",
         "reason": "step 202: needs 201 (doing)",
     }
+
+
+def test_candidates_say_where_a_run_stops(vault: Path, repo: Path, state: Path) -> None:
+    for step_id in ("102", "103", "104"):  # sprint 1 closed: sprint 2 is the day's work
+        path = vault / STEPS / f"{step_id}.md"
+        path.write_text(re.sub("state: \\w+", "state: approved", path.read_text(), count=1))
+    needs(vault, "202", "201")  # queued first, so merged by then
+    needs(vault, "203", "999")
+    found = bulk_hub(vault).day_candidates(date(2026, 12, 16))
+    [demo] = [c for c in found if c["project"] == "demo"]
+    blocked = {s["step"]: s["blocked"] for s in demo["steps"]}
+    assert blocked == {"201": None, "202": None, "203": "needs 999, which does not exist"}
