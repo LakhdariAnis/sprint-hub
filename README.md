@@ -173,6 +173,9 @@ has nothing to merge and does not hold the sprint back.
   from the browser. Approve asks first if there is no report.
 - **Push**: `push: false` in `project.md` keeps a project local only (no Push button). `P`, from any screen, opens the
   Push panel: every project whose base is ahead of its upstream; `p` pushes one, `a` all, `y` confirms. Never forced.
+- **Colour and short name**: each project keeps one colour and a short name on every screen. Change them on Settings
+  (`c` next colour, `s` short name), or with `color:` (`ac`, `y`, `o`, `g`, `m`, `r`) and `short:` (1 or 2 letters) in
+  `project.md`.
 
 ### Bulk run
 

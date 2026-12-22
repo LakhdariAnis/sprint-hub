@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { colorOf, shortOf } from '../src/project.ts'
+import { colorFor, colorOf, shortFor, shortOf } from '../src/project.ts'
 
 test('a colour follows the project, not the order it is asked in', () => {
   assert.equal(colorOf('notes', ['notes', 'demo']), colorOf('notes', ['demo', 'notes']))
@@ -20,4 +20,12 @@ test('short names: 2 or 3 letters, never the same twice', () => {
   assert.equal(shortOf('ros2-car', ids), 'rc')
   assert.equal(new Set(shorts).size, ids.length)
   assert.ok(shorts.every((s) => s.length >= 2 && s.length <= 3), shorts.join())
+})
+
+test("hubd's colour and short name win; an older hubd sends none", () => {
+  const ids = ['demo', 'notes']
+  assert.equal(colorFor('demo', ids, { color: 'r' }), 'var(--r)')
+  assert.equal(shortFor('demo', ids, { short: 'DM' }), 'DM')
+  assert.equal(colorFor('demo', ids, {}), colorOf('demo', ids))
+  assert.equal(shortFor('demo', ids), shortOf('demo', ids))
 })
