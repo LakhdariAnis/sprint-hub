@@ -10,7 +10,7 @@ import { loadNow, now } from './now.svelte'
 import { loadStep, loadSteps, type OpenQuestion, type Step } from './steps'
 import { bulks, etas, explainingOf, internship, keepOnly, key, lists, mark, pushes, put, setExplaining, steps } from './store.svelte'
 import { applyTheme, loadTheme } from './theme'
-import { loadEta, loadWeek, type Week } from './week'
+import { loadEta } from './week'
 
 // Live numbers for the frame: hubd health, the fake demo data (`--demo` only), the counts shown in the bar and the tabs, and broken vault files.
 export type Deadline = { date: string; text: string; tags: string[]; link: string | null; overdue: boolean }
@@ -28,8 +28,6 @@ export const hub = $state({ live: null as boolean | null, ready: false, vault: '
   // Ids of the archived projects, and whether every project's steps are in the store: the Review page (1107).
   archived: [] as string[],
   allSteps: false,
-  // This ISO week's sprints (GET /week); null until the first load.
-  week: null as Week | null,
   // `project/id` of the steps in each Today pane, in hubd's order; the steps themselves are in the store.
   today: { running: [], review: [], next: [] } as Record<'running' | 'review' | 'next', string[]>,
 })
@@ -60,7 +58,6 @@ async function load() {
     hub.conflicts = (await sy.json()).conflicts
     hub.questions = await q.json()
     hub.deadlines = await dl.json()
-    hub.week = await loadWeek()
     await Promise.all(Object.keys(etas).map(watchEta))
     hub.ready = true
   } catch {

@@ -1,7 +1,5 @@
 import { fmtHours } from './steps'
-// The week view and the project ETA, both read from the `## Sprints` tables (GET /week, GET /projects/<id>/eta).
-export type WeekSprint = { project: string; name: string; sprint: number; goal: string; status: string; steps_done: number; steps_total: number; planned: number | null; hours_done: number }
-export type Week = { week: string; monday: string; sunday: string; days_left: number; tracks: Record<'work' | 'personal', WeekSprint[]>; warnings: string[] }
+// The project ETA, read from its `## Sprints` table (GET /projects/<id>/eta).
 export type Eta = {
   data: boolean; sprints: number; hours: number; raw_hours: number
   factor: number; factor_sprints: number; factor_from: 'project' | 'track' | 'none'
@@ -9,7 +7,6 @@ export type Eta = {
   status: Record<string, string>
 }
 
-export const loadWeek = (): Promise<Week> => fetch('/week').then((r) => r.json())
 export const loadEta = (project: string): Promise<Eta> => fetch(`/projects/${encodeURIComponent(project)}/eta`).then((r) => r.json())
 
 const hours = (h: number) => String(+h.toFixed(1))

@@ -32,6 +32,8 @@ test('the hours left, their factor and a live edit; no week, date or flag', asyn
     row(4, 'personal', '2026-W01', '~6 h', 'planned'),
   ]
   await writeFile(readme(), table(...rows('~14 h')))
+  const asked: string[] = []
+  page.on('request', (r) => asked.push(new URL(r.url()).pathname))
   await page.goto('/#/projects/weekly')
   const eta = page.locator('.eta')
   // 28 h open × 0.5 (5 h of 10 h) = 14 h.
@@ -42,6 +44,8 @@ test('the hours left, their factor and a live edit; no week, date or flag', asyn
   await writeFile(readme(), table(...rows('~24 h'))) // +10 h planned, no reload
   await expect(eta.locator('.line')).toContainText('~19 h left', { timeout: 5000 })
   await expect(eta.locator('.note')).toContainText('38 h planned')
+  expect(asked).toContain('/projects/weekly/eta')
+  expect(asked).not.toContain('/week')
 })
 
 test('a broken row is a warning in the status line, the app keeps working', async ({ page }) => {
