@@ -119,7 +119,9 @@ fun App(
                             none = step != null && step.report == null,
                         )
                     }
-                    step?.let { DecideBar(it) }
+                    step?.let { of ->
+                        DecideBar(of, eachStep = project?.groups?.find { it.sprint == of.sprint }?.review == "step")
+                    }
                 }
                 id != null -> ProjectPage(seen, project, now, folder, open)
                 tab == Tab.NOW -> Now(seen, now, folder, pickProblem, onPick, open)
