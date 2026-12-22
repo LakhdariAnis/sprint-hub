@@ -1,19 +1,28 @@
-"""Claude Code hook: tells hubd that a hub-started run ended or waits for Anis.
+"""Claude Code hook: tells hubd what a hub-started run does, and gives Claude Anis's messages.
 
-One script for `SessionEnd` (run ended), `Stop` (turn done) and `Notification` (permission or
-idle prompt). Claude runs it for every session on the machine, so it must be fast, import little,
-do nothing outside hub runs, and never fail. Docs: https://code.claude.com/docs/en/hooks
+`SessionEnd` (run ended), `Stop` (turn done), `Notification` (permission or idle prompt) and
+`PostToolBatch` (Claude goes on after its tools). Claude runs it for every session on the machine,
+so it must be fast, import little, do nothing outside hub runs, and never fail.
+
+`python -m hubd.hook listen` is the second one on `Stop` and `SessionStart`: it stays while the chat
+is open and wakes Claude up for a message (`asyncRewake`: exit code 2, the text on stderr).
+Docs: https://code.claude.com/docs/en/hooks (checked 2026-12-22)
 """
 
 import json
 import os
 import sys
+import time
+import urllib.error
 import urllib.request
 from collections.abc import Mapping
 from typing import TextIO
 
 # SessionEnd hooks get 1.5 s in total by default; Stop holds Claude while it runs.
 TIMEOUT = 1.0
+TOOK_TIMEOUT = 5.0  # hubd counts the message as given: do not lose its answer
+EVERY = 2.0  # seconds between two looks of `listen`
+WAKE = 2  # the exit code that wakes Claude up
 # `notification_type` -> kind; other types (auth, elicitation, ...) send nothing.
 NOTIFICATIONS = {"permission_prompt": "permission", "idle_prompt": "idle"}
 
@@ -24,7 +33,7 @@ def request(event: dict, step: str) -> tuple[str, dict] | None:
     body = {"session_id": event["session_id"], "step": step}
     if name == "SessionEnd":
         return "/runs/ended", body
-    if name == "Stop" and not event.get("stop_hook_active"):  # a hook made Claude go on
+    if name == "Stop":  # also after a message made Claude go on: that turn ends too (1214)
         # Work that will wake Claude up again: hubd must not take this turn for the end (1206).
         background = bool(event.get("background_tasks") or event.get("session_crons"))
         transcript = event.get("transcript_path")
@@ -32,28 +41,79 @@ def request(event: dict, step: str) -> tuple[str, dict] | None:
         return "/runs/waiting", {**body, **turn}
     if name == "Notification" and (kind := NOTIFICATIONS.get(event.get("notification_type"))):
         return "/runs/waiting", {**body, "kind": kind}
+    if name == "PostToolBatch" and not event.get("agent_id"):  # a subagent is not the chat
+        return "/runs/messages", {**body, "working": True}
     return None
 
 
-def main(stdin: TextIO = sys.stdin, env: Mapping[str, str] = os.environ) -> int:
+def post(env: Mapping[str, str], path: str, body: dict, timeout: float = TIMEOUT) -> dict:
+    req = urllib.request.Request(
+        env.get("HUB_URL", "http://127.0.0.1:8765") + path,
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as answer:
+        return json.loads(answer.read() or b"{}")
+
+
+def take(env: Mapping[str, str], body: dict, answer: dict) -> str | None:
+    """The messages in hubd's answer, once hubd knows that this hook gives them to Claude."""
+    if not answer.get("ids"):
+        return None
+    who = {"session_id": body["session_id"], "step": body["step"], "ids": answer["ids"]}
+    return answer["text"] if post(env, "/runs/messages/took", who, TOOK_TIMEOUT)["took"] else None
+
+
+def output(event: dict, text: str) -> dict:
+    """The documented JSON that has Claude read `text` and go on."""
+    if event["hook_event_name"] == "Stop":
+        return {"decision": "block", "reason": text}
+    name = event["hook_event_name"]
+    return {"hookSpecificOutput": {"hookEventName": name, "additionalContext": text}}
+
+
+def listen(event: dict, step: str, env: Mapping[str, str]) -> int:
+    """Ask hubd for a message until there is one, a newer listener is there, or Claude is gone."""
+    body = {"session_id": event["session_id"], "step": step, "since": time.time()}
+    claude = os.getppid()
+    while os.getppid() == claude:
+        try:
+            answer = post(env, "/runs/messages", body)
+            if not answer.get("listen"):
+                return 0
+            if text := take(env, body, answer):
+                print(text, file=sys.stderr)
+                return WAKE
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:  # not a run of this hubd, or an older hubd
+                return 0
+        except (OSError, ValueError):
+            pass  # hubd is down: it may come back
+        time.sleep(EVERY)
+    return 0
+
+
+def main(
+    stdin: TextIO = sys.stdin, env: Mapping[str, str] = os.environ, args: tuple[str, ...] = ()
+) -> int:
     step = env.get("HUB_RUN")
     if not step:
         return 0  # not a hub run
     try:
-        sent = request(json.load(stdin), step)
+        event = json.load(stdin)
+        if "listen" in args:
+            return listen(event, step, env)
+        sent = request(event, step)
         if sent is None:
             return 0
         path, body = sent
-        req = urllib.request.Request(
-            env.get("HUB_URL", "http://127.0.0.1:8765") + path,
-            data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json"},
-        )
-        urllib.request.urlopen(req, timeout=TIMEOUT).close()
+        answer = post(env, path, body)
+        if path != "/runs/ended" and (text := take(env, body, answer)):
+            print(json.dumps(output(event, text)))
     except (OSError, ValueError, KeyError, AttributeError, TypeError):
         pass  # hubd down or odd input: never block or break Claude
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(args=tuple(sys.argv[1:])))

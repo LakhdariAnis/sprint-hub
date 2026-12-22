@@ -204,6 +204,9 @@ class Hub:
         self.messages_path = state.with_name("messages.json") if state else None
         self.messages = bulk.load(self.messages_path)
         self.listeners: dict[str, tuple[float, float]] = {}  # session -> (its start, last asked)
+        # Sessions in a turn: only a hook of that turn gives them a message. One that listens could
+        # take it while the last words are written, and the turn end would close the step.
+        self.working: set[str] = set()
         self.closed: dict[str, float] = {}  # session -> `clock` when its process was first missed
         self.now = datetime.now  # tests move it: the day's shifts (902)
         self.day_path = state.with_name("day.json") if state else None
@@ -1880,6 +1883,7 @@ class Hub:
                 _write_atomic(entry.path, before)  # no run started: the file says so too
                 entry.step = old
                 raise
+            self.working.add(session)
             self.emit({"type": "step", **self.step_json(entry)})
             return new
 
@@ -2253,6 +2257,7 @@ class Hub:
                 self._mark(given, "waiting", entry)
                 raise
             self._mark(given, "got", entry, reply)
+            (self.working.add if prompt else self.working.discard)(last.session)
             self.emit({"type": "step", **self.step_json(entry)})
             if not give:  # Anis is not at the laptop
                 self.look(project)
@@ -2377,19 +2382,25 @@ class Hub:
     ) -> dict:
         """What a hook gives Claude: `text`, and the `ids` it names in `hook_took` first.
 
-        `since`: the hook that listens while the chat is open, by its start; `listen` False: it can
-        end, a newer one does it. `working`: Claude ran tools, so no permission is open.
+        `since`: the hook that listens while the chat is open, by its start: it gives a message to
+        an idle chat only. `listen` False: it can end, a newer one does it. `working`: Claude ran
+        tools and goes on, so no permission is open.
         """
         entry = self._run_entry(session_id, step_id)
-        if working and entry.step.state == State.doing:
-            self._asks_changed(entry, session_id, False)
+        if working:
+            self.working.add(session_id)
+            if entry.step.state == State.doing:
+                self._asks_changed(entry, session_id, False)
         listen = entry.step.runs[-1].session == session_id and entry.step.state != State.approved
         if listen and since is not None:
             listen = since >= self.listeners.get(session_id, (0.0, 0.0))[0]
             if listen:
                 self.listeners[session_id] = since, self.clock()
         # Locked: a run ends or starts, and what is true now may not be a moment later.
-        given = self._to_give(entry) if listen and not self.lock.locked() else []
+        now = listen and not self.lock.locked()
+        if since is not None and session_id in self.working:
+            now = False
+        given = self._to_give(entry) if now else []
         return {
             "ids": [m["id"] for m in given],
             "text": self._message_text(entry, given) if given else "",
@@ -2414,6 +2425,7 @@ class Hub:
             save_step(entry.path, new)
             entry.step = new
         entry.run_gone = False
+        self.working.add(session_id)
         self._mark(given, "got", entry, reply)
         return True
 
@@ -2595,6 +2607,8 @@ class Hub:
         At most one per session and kind every `WAIT_GAP` s. True = a popup was sent.
         """
         entry = self._run_entry(session_id, step_id)
+        if kind == "idle":  # a turn cut off has no turn end
+            self.working.discard(session_id)
         if entry.step.state == State.doing:
             self._asks_changed(entry, session_id, kind == "permission")
         if not notify or entry.step.state != State.doing:
@@ -2675,6 +2689,8 @@ class Hub:
                 return False
             self._asks_changed(entry, session_id, False)  # a turn end: no prompt is open
             first = bool(self._to_give(entry))  # a message
+            if not first:
+                self.working.discard(session_id)
             if not key:
                 if first or background or not self._is_reply(entry):
                     return False
