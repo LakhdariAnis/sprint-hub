@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from 'svelte'
+  import { inView } from '../scroll'
   import { onMount } from 'svelte'
   import { cubicOut } from 'svelte/easing'
   import { flip } from 'svelte/animate'
@@ -57,8 +59,13 @@
     at = (i + lanes.length) % lanes.length
     onNeed = false
     if (!quiet) say_(`lane ${lanes[at].lane}: ${lanes[at].name}`)
-    document.querySelector('.lane.focus')?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' })
+    tick().then(() => inView('.lane', '.focus', reduced() ? 'auto' : 'smooth'))
   }
+  // The selected need stays in view in the rail.
+  $effect(() => {
+    void sel
+    if (onNeed) tick().then(() => inView('.list .ni', '.focus'))
+  })
   const letter = (c: string) => () => {
     const i = started ? lanes.findIndex((l) => l.lane === c.toUpperCase()) : -1
     if (i >= 0) pick(i)

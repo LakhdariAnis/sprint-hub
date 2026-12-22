@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inView } from '../scroll'
   import Copy from '../Copy.svelte'
   import Header from '../Header.svelte'
   import Workspace from '../Workspace.svelte'
@@ -20,7 +21,7 @@
   const move = (d: number) => (sel = Math.max(0, Math.min(rows.length - 1, sel + d)))
   $effect(() => {
     void sel
-    document.querySelector('.body .lr.f')?.scrollIntoView({ block: 'nearest' })
+    inView('.body .lr')
   })
   useKeys({ j: () => move(1), k: () => move(-1), Enter: () => rows[sel] && open(rows[sel].id), a: () => !archived && (location.hash = '#/archived'), Escape: () => archived && (location.hash = '#/projects') })
 

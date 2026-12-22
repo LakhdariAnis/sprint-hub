@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inView } from './scroll'
   import { onMount, tick } from 'svelte'
   import { keys } from './keys.svelte'
   import { loadPush } from './hub.svelte'
@@ -26,6 +27,12 @@
   onMount(() => {
     loadPush()
     tick().then(() => root?.focus())
+  })
+
+  // Instant: the row, opened or not, stays in view.
+  $effect(() => {
+    void at
+    inView('.box .list .row', '.sel')
   })
 
   const refocus = () => tick().then(() => root?.focus())
