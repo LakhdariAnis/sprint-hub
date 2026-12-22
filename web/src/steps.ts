@@ -210,6 +210,9 @@ export const setArchived = (project: string, archived: boolean) => patchProject(
 // `G`: the project's code graph on (hubd builds it now) or off.
 export const setGraph = (project: string, graph: boolean) => patchProject(project, { graph })
 
+// `m`: a sprint parallel or not (1204); hubd refuses once one of its steps has started.
+export const setParallel = (project: string, sprint: number, on: boolean) => patchProject(project, { parallel: { sprint, on } })
+
 // The explainer tab's select: the project's type (ml, app, robotics, report) in its project.md.
 export const setType = (project: string, type: string) => patchProject(project, { type })
 
