@@ -43,3 +43,32 @@ class ReviewTest {
         assertEquals("No step waits for you", reviewLine(emptyList()))
     }
 }
+
+class DecideTest {
+    private val done = toReview(state).flatMap { it.done }
+
+    @Test
+    fun `a finished step offers both, a checked one only changes`() {
+        val step = done.first { !it.checked }
+        assertEquals(Choices(checked = true, changes = true), choices(step, Link.READY, emptyList()))
+        done.find { it.checked }?.let {
+            assertEquals(Choices(checked = false, changes = true), choices(it, Link.READY, emptyList()))
+        }
+    }
+
+    @Test
+    fun `nothing while a tap waits or the phone only reads`() {
+        val step = done.first { !it.checked }
+        val none = Choices(checked = false, changes = false)
+        assertEquals(none, choices(step, Link.READY, listOf(tap(step))))
+        assertEquals(none, choices(step, Link.UNPAIRED, emptyList()))
+        assertEquals(true, choices(step, Link.READY, listOf(tap(step, "refused", "no"))).checked)
+    }
+
+    @Test
+    fun `the tap says what Anis looked at`() {
+        val step = done.first()
+        assertEquals(listOf("project", "step", "done_at"), stepFields(step).keys.toList())
+        assertEquals(step.doneAt, stepFields(step)["done_at"])
+    }
+}

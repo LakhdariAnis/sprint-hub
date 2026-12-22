@@ -81,16 +81,23 @@ fun App(
     val pairing = place == PAIR
     val tab = if (under.startsWith("project:")) Tab.PROJECTS else Tab.valueOf(under)
     val state = seen.state
-    val project = remember(state, id) { state?.projects?.find { it.id == id } }
+    val of = id ?: report?.substringBefore('/')
+    val project = remember(state, of) { state?.projects?.find { it.id == of } }
+    // Null: no report is open, or its step is approved.
+    val step = remember(state, report) {
+        state?.projects?.flatMap { it.groups }?.flatMap { it.steps }?.find { it.key == report }
+    }
     // Each place keeps its own scroll position.
     val saved = rememberSaveableStateHolder()
     Top(
         when {
             pairing -> "Pair this phone"
-            else -> report?.let { "Report ${it.substringAfter('/')}, ${it.substringBefore('/')}" } ?: project?.name ?: tab.title
+            step != null -> "${step.step} ${step.title}"
+            else -> report?.let { "Report ${it.substringAfter('/')}, ${it.substringBefore('/')}" } ?: project?.name?.takeIf { id != null } ?: tab.title
         },
         when {
             state == null -> "Nothing from the laptop yet"
+            step != null && state != null && !isOld(state.writtenAt, now) -> reportLine(step, project?.name)
             // An old list is said before what is in it.
             place == Tab.REVIEW.name && !isOld(state.writtenAt, now) -> reviewLine(toReview(state))
             else -> seenText(state.writtenAt, now)
@@ -100,12 +107,20 @@ fun App(
     Box(Modifier.weight(1f).windowInsetsPadding(sides)) {
         saved.SaveableStateProvider(place) {
             val open = { key: String -> go("report:$key") }
-            val screen = Phone(phone.link, phone.taps, phone.problem, phone.send, phone.dismiss) { go(PAIR) }
+            val screen = phone.with { go(PAIR) }
             CompositionLocalProvider(LocalPhone provides screen) {
             when {
                 // Paired: back to where Anis was.
                 pairing -> PairPage { typed -> onPair(typed).also { if (it == null) places = places - PAIR } }
-                report != null -> ReportPage(reportFolder(File(folder), report.substringBefore('/'), report.substringAfter('/')))
+                report != null -> Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f)) {
+                        ReportPage(
+                            reportFolder(File(folder), report.substringBefore('/'), report.substringAfter('/')),
+                            none = step != null && step.report == null,
+                        )
+                    }
+                    step?.let { DecideBar(it) }
+                }
                 id != null -> ProjectPage(seen, project, now, folder, open)
                 tab == Tab.NOW -> Now(seen, now, folder, pickProblem, onPick, open)
                 tab == Tab.REVIEW -> Review(seen, folder, open)
