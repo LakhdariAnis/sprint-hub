@@ -43,11 +43,11 @@ import androidx.compose.ui.unit.sp
 import java.io.File
 import java.time.OffsetDateTime
 
-enum class Tab(val title: String, val comes: String) {
-    NOW("Now", ""),
-    REVIEW("Review", ""),
-    PLAN("Plan", "The plan of today and tomorrow and the deadlines will be here."),
-    PROJECTS("Projects", ""),
+enum class Tab(val title: String) {
+    NOW("Now"),
+    REVIEW("Review"),
+    PLAN("Plan"),
+    PROJECTS("Projects"),
 }
 
 @Composable
@@ -91,6 +91,8 @@ fun App(
     }
     // Each place keeps its own scroll position.
     val saved = rememberSaveableStateHolder()
+    // A plan or a tick that is on its way is said at the top of the tab.
+    val unsent = place == Tab.PLAN.name && phone.taps.any { it.waiting && (it.action == "plan" || it.action == "deadline") }
     Top(
         when {
             pairing -> "Pair this phone"
@@ -104,9 +106,10 @@ fun App(
             step != null && !isOld(state.writtenAt, now) -> reportLine(step, project?.name)
             // An old list is said before what is in it.
             place == Tab.REVIEW.name && !isOld(state.writtenAt, now) -> reviewLine(toReview(state))
+            unsent && !isOld(state.writtenAt, now) -> "Saved here, waiting for the laptop"
             else -> seenText(state.writtenAt, now)
         },
-        warn = state != null && isOld(state.writtenAt, now),
+        warn = state != null && (isOld(state.writtenAt, now) || unsent),
     )
     Box(Modifier.weight(1f).windowInsetsPadding(sides)) {
         saved.SaveableStateProvider(place) {
@@ -140,8 +143,8 @@ fun App(
                 id != null -> ProjectPage(seen, project, now, folder, open)
                 tab == Tab.NOW -> Now(seen, now, folder, pickProblem, onPick, open)
                 tab == Tab.REVIEW -> Review(seen, folder, open)
-                tab == Tab.PROJECTS -> Projects(seen, folder, pickProblem, onPick) { go("project:$it") }
-                else -> Words(tab.comes, Modifier.padding(16.dp), Ink.soft)
+                tab == Tab.PLAN -> PlanPage(seen, now, folder)
+                else -> Projects(seen, folder, pickProblem, onPick) { go("project:$it") }
             }
             }
         }
