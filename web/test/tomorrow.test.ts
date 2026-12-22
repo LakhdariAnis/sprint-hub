@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { build, fit, flip, lanes, move, ownText, payload, pillOf, setGoal, sum, toEnd, toggle, total, warning, type Cand } from '../src/tomorrow.ts'
+import { build, fit, flip, lanes, move, ownText, payload, pillOf, setGoal, sum, toEnd, toggle, total, warning, noShiftLeft, opensOn, type Cand } from '../src/tomorrow.ts'
 
 const cand = (project: string, n: number, over: Partial<Cand> = {}): Cand =>
   ({ project, name: project, sprint: 1, steps: Array.from({ length: n }, (_, i) => ({ step: `${i + 1}`, title: `t${i + 1}`, state: 'todo' })), minutes: 10, mode: null, goal: null, ...over })
@@ -68,4 +68,16 @@ test('own-time pills: . is a half, 3 is 3+, a comma works as a point', () => {
   assert.deepEqual(['0', '.', ',', '1', '2', '3', '4'].map((k) => pillOf(k)?.v), [0, 0.5, 0.5, 1, 2, 3, undefined])
   assert.equal(ownText(3), '3+ h')
   assert.equal(ownText(0.5), '½ h')
+})
+
+test('the page opens on today until 05:00, then on tomorrow', () => {
+  assert.deepEqual([0, 1, 4, 5, 14, 23].map((h) => opensOn(new Date(2026, 0, 1, h, 59))), [0, 0, 0, 1, 1, 1])
+})
+test('no shift left only when every shift on has ended', () => {
+  const at = (h: number) => new Date(2026, 0, 1, h)
+  assert.equal(noShiftLeft({ day: '10-19' }, at(18)), false)
+  assert.equal(noShiftLeft({ day: '10-19' }, at(19)), true)
+  assert.equal(noShiftLeft({ day: '10-19', night: '22-01' }, at(23)), false) // the night runs past midnight
+  assert.equal(noShiftLeft({ day: '10-24' }, at(23)), false)
+  assert.equal(noShiftLeft({}, at(23)), false) // a day off says so itself
 })
