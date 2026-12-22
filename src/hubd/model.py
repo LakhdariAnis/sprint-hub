@@ -12,6 +12,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    ValidationInfo,
     field_validator,
 )
 
@@ -63,10 +64,20 @@ class Project(BaseModel):
     type: Literal["ml", "app", "robotics", "report", "internship"] | None = None
     # `sprint`: every step of a sprint runs on a branch made from `sprint/<n>` (801).
     review: Literal["step", "sprint"] = "step"
+    # `parallel: [16]`: these sprints start from `base` and run in a folder of their own (1201).
+    parallel: list[Annotated[int, Field(ge=1)]] = []
     # The client's name: set = a work project, its sprint review gets a client report (811a).
     client: str | None = None
     # `push: false`: local only, the night push lists it but never pushes it (812).
     push: bool = True
+
+    @field_validator("parallel")
+    @classmethod
+    def _own_branch(cls, parallel: list[int], info: ValidationInfo) -> list[int]:
+        # After `review`, so its value is known here; missing = it was wrong itself.
+        if parallel and info.data.get("review", "sprint") != "sprint":
+            raise ValueError("a parallel sprint needs `review: sprint`")
+        return parallel
 
 
 class Task(BaseModel):

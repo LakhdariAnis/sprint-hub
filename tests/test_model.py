@@ -37,6 +37,18 @@ def test_project_workspace_rejected(workspace: object) -> None:
         Project(name="p", model="sonnet", merge=Merge.manual, workspace=workspace)
 
 
+def test_project_parallel_needs_review_sprint() -> None:
+    head = {"name": "p", "model": "sonnet", "merge": "manual"}
+    assert Project.model_validate(head).parallel == []
+    assert Project.model_validate(head | {"parallel": []}).parallel == []
+    good = Project.model_validate(head | {"parallel": [16], "review": "sprint"})
+    assert good.parallel == [16]
+    with pytest.raises(ValidationError, match="a parallel sprint needs `review: sprint`"):
+        Project.model_validate(head | {"parallel": [16]})
+    with pytest.raises(ValidationError):
+        Project.model_validate(head | {"parallel": [0], "review": "sprint"})
+
+
 def test_one_step_file_per_state() -> None:
     paths = sorted((DEMO / "steps").glob("*.md"))
     steps = [Step.model_validate(frontmatter.load(p).metadata) for p in paths]
