@@ -114,7 +114,7 @@ What was already synced is still on the lost phone.
 | "This phone only reads" | Step 8. |
 | Doctor: "syncthing is not running" | `systemctl --user enable --now syncthing` |
 | Doctor: "older than an hour" | hubd is not running, or runs without `phone = true`: step 7. |
-| Today: "N sync conflicts in the vault" | Two sides edited one file. Keep what you want in the original, delete the `.sync-conflict-` copy. |
+| Now: "N sync conflicts in the vault" | Two sides edited one file. Keep what you want in the original, delete the `.sync-conflict-` copy. |
 
 ## Obsidian (optional)
 
