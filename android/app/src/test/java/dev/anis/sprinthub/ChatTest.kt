@@ -137,3 +137,15 @@ class ChatLinesTest {
         assertEquals(listOf(Block.Para(listOf(Span("The list")))), chatBlocks("![The list](1.png)"))
     }
 }
+
+class SayTest {
+    @Test
+    fun `only a finished step says that a message starts Claude again`() {
+        val step = parseState(File(fixtures, "state.json").readText()).running.first()
+        assertNull(saysAgain(step))
+        fun of(state: String) =
+            Step("demo", "1", "t", 1, state, null, null, false, 0, 0, null, null, null, null, emptyList(), null)
+        assertTrue(saysAgain(of("done"))!!.contains("starts Claude again"))
+        assertNull(saysAgain(of("changes")))
+    }
+}

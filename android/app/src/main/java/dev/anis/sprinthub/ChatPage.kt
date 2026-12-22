@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -78,8 +80,52 @@ fun ChatPage(vault: File, key: String, step: Step?, now: OffsetDateTime, modifie
             else -> null
         }
         Messages(vault, lines, note, chat?.cut == true, Modifier.weight(1f))
+        step?.let { SayBar(it) }
     }
 }
+
+/** The field and *Send*; a phone that only reads says why instead. */
+@Composable
+private fun SayBar(step: Step) {
+    val phone = LocalPhone.current
+    if (phone.link == Link.NOTHING_TO_ANSWER) return
+    val kept = "msg:${step.key}"
+    var draft by remember(step.key) { mutableStateOf(phone.draft(kept)) }
+    var sending by remember(step.key) { mutableStateOf<String?>(null) }
+    Column(
+        Modifier.fillMaxWidth().background(Ink.dark).padding(12.dp, 10.dp),
+        Arrangement.spacedBy(8.dp),
+    ) {
+        linkText(phone.link)?.let {
+            Words(it, color = Ink.yellow, size = 14.sp)
+            Button("Pair this phone", onClick = phone.openPairing)
+            return@Column
+        }
+        saysAgain(step)?.let { Words(it, color = Ink.yellow, size = 14.sp) }
+        phone.problem?.let { Words(it, color = Ink.orange, size = 14.sp) }
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextBox(draft, "Message to ${step.step}", {
+                draft = it.take(MOST_TEXT)
+                phone.saveDraft(kept, draft)
+            }, Modifier.weight(1f))
+            Button("Send", Modifier.width(80.dp), main = true) {
+                val text = draft
+                // A second tap before the file is written must not send it twice.
+                if (text.isNotBlank() && text != sending) {
+                    sending = text
+                    phone.say(step.project, step.step, text) {
+                        // Not written: the problem is above, and the text stays.
+                        if (phone.draft(kept).isEmpty() && draft == text) draft = ""
+                        sending = null
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun saysAgain(step: Step): String? =
+    if (step.state == "done" && step.run == null) "This step is finished. A message starts Claude again." else null
 
 /** One message as the screen shows it; [state] is the line under one of Anis. */
 class Line(val key: String, val said: Said, val state: String?, val tap: Tap? = null)
