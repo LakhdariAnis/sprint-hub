@@ -1,6 +1,7 @@
 package dev.anis.sprinthub
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -43,7 +45,14 @@ fun Screen(seen: Seen, folder: String, content: LazyListScope.() -> Unit) = Lazy
 }
 
 @Composable
-fun Now(seen: Seen, now: OffsetDateTime, folder: String, pickProblem: Boolean, onPick: () -> Unit) {
+fun Now(
+    seen: Seen,
+    now: OffsetDateTime,
+    folder: String,
+    pickProblem: Boolean,
+    onPick: () -> Unit,
+    onReport: (String) -> Unit,
+) {
     val state = seen.state
     val projects = remember(state) { state?.projects.orEmpty().associateBy { it.id } }
     Screen(seen, folder) {
@@ -54,7 +63,7 @@ fun Now(seen: Seen, now: OffsetDateTime, folder: String, pickProblem: Boolean, o
         if (state == null) return@Screen
         heading("Needs you")
         if (state.needs.isEmpty()) item(key = "no needs") { Words("Nothing needs you.", color = Ink.soft) }
-        items(state.needs, key = { "need:${it.key}" }) { NeedCard(it, projects[it.project], now) }
+        items(state.needs, key = { "need:${it.key}" }) { NeedCard(it, projects[it.project], now, onReport) }
         heading("Running")
         if (state.running.isEmpty()) item(key = "no runs") { Words("Nothing runs.", color = Ink.soft) }
         items(state.running, key = { "run:${it.key}" }) { RunCard(it, projects[it.project], now) }
@@ -102,10 +111,24 @@ fun Bar(part: Float, color: Color) =
     }
 
 @Composable
-fun NeedCard(need: Need, project: Project?, now: OffsetDateTime) = Card(Modifier.semantics(mergeDescendants = true) {}) {
-    Head(project, needTitle(need, project?.name ?: need.project), agoText(need.since, now))
-    Words(needText(need), size = 15.sp)
+fun NeedCard(need: Need, project: Project?, now: OffsetDateTime, onReport: (String) -> Unit) {
+    val open = need.report?.let { { onReport("${need.project}/${need.step}") } }
+    Card(Modifier.opens(open)) {
+        Head(project, needTitle(need, project?.name ?: need.project), agoText(need.since, now))
+        Words(needText(need), size = 15.sp)
+        if (open != null) ReadIt()
+    }
 }
+
+/** A card with a report is one button; the others are only read out as one. */
+fun Modifier.opens(onClick: (() -> Unit)?): Modifier = if (onClick == null) {
+    semantics(mergeDescendants = true) {}
+} else {
+    clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick)
+}
+
+@Composable
+fun ReadIt() = Words("Read the report ›", color = Ink.accent, size = 15.sp, bold = true)
 
 @Composable
 private fun RunCard(step: Step, project: Project?, now: OffsetDateTime) = Card(Modifier.semantics(mergeDescendants = true) {}) {

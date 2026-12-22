@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The headless phone for checks. Never opens a window, never touches another device or ~/Hub.
 #   emulator.sh start            make it if it is not there, start it, wait until it is ready
-#   emulator.sh files [kind]     put a demo state.json on it: fresh (default), old, broken, newer, empty or none
+#   emulator.sh files [kind]     put a demo state.json and report on it: fresh (default), old, broken, newer,
+#                                empty or none (the state file only)
 #   emulator.sh app              install the release build and give it All files access
 #   emulator.sh stop
 # First time: sdkmanager "emulator" "system-images;android-36;default;x86_64"
@@ -55,11 +56,13 @@ files)
   adb shell mkdir -p /sdcard/Hub/phone
   adb push "$tmp" /sdcard/Hub/phone/state.json.tmp >/dev/null
   adb shell mv /sdcard/Hub/phone/state.json.tmp /sdcard/Hub/phone/state.json
+  adb shell mkdir -p /sdcard/Hub/projects
+  adb push $FIXTURES/reports/demo/103/. /sdcard/Hub/projects/demo/reports/103 >/dev/null
   ;;
 app)
   adb install -r app/build/outputs/apk/release/app-release.apk
   adb shell appops set --uid dev.anis.sprinthub MANAGE_EXTERNAL_STORAGE allow
   ;;
 stop) adb emu kill ;;
-*) sed -n '2,7s/^# \{0,1\}//p' "$0" && exit 1 ;;
+*) sed -n '2,8s/^# \{0,1\}//p' "$0" && exit 1 ;;
 esac
