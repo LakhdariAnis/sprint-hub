@@ -104,6 +104,7 @@ def serve(vault: Path, work: Path) -> None:
                 git(cwd, "add", ".")
                 git(cwd, "commit", "-q", "-m", f"step {step.step}, run {len(step.runs)}")
             if self.resumed and self.resumed[-1][0] == session_id:
+                await asyncio.sleep(2)  # as in `_hooks`
                 say(session_id, f"Done: {NEW}")
             else:
                 say(session_id, "I start with the test.")
@@ -484,7 +485,7 @@ def bad(laptop: Laptop, phone: Phone, sync: Sync) -> None:
     print("-- a file that comes twice")
     until("the inbox is empty", lambda: not phone.inbox())
     ack = acks()[sent[0][:-5]]
-    again = signed(sent[0][:-5], "checked", project="walk", step="101", done_at=None)
+    again = signed(laptop.work, sent[0][:-5], "checked", project="walk", step="101", done_at=None)
     sync.push(again, f"phone/inbox/{sent[0]}")
     until("it is gone again", lambda: not phone.inbox() and sent[0] not in sync.taps)
     assert acks()[sent[0][:-5]] == ack
@@ -493,7 +494,9 @@ def bad(laptop: Laptop, phone: Phone, sync: Sync) -> None:
     merged = laptop.log("rev-parse", "main")
     tap_id = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-0badf11e"
     steps = {s["step"]: s["done_at"] for s in laptop.state()["steps"] if s["project"] == "walk"}
-    forged = signed(tap_id, "approve_sprint", "X" * 20, project="walk", sprint=1, steps=steps)
+    forged = signed(
+        laptop.work, tap_id, "approve_sprint", "X" * 20, project="walk", sprint=1, steps=steps
+    )
     sync.push(forged, f"phone/inbox/{tap_id}.json")
     until("hubd removed it", lambda: tap_id + ".json" not in phone.inbox() and not phone.inbox())
     assert tap_id not in acks()
@@ -504,10 +507,10 @@ def bad(laptop: Laptop, phone: Phone, sync: Sync) -> None:
     print("bad: all of it worked")
 
 
-def signed(tap_id: str, action: str, key: str = KEY, **fields: object) -> Path:
+def signed(work: Path, tap_id: str, action: str, key: str = KEY, **fields: object) -> Path:
     at = datetime.now().astimezone().isoformat(timespec="seconds")
     payload = json.dumps({"version": 1, "id": tap_id, "made_at": at, "action": action} | fields)
-    path = Path(tempfile.mkdtemp(prefix="phone-walk-")) / f"{tap_id}.json"
+    path = work / f"{tap_id}.json"
     path.write_text(json.dumps({"payload": payload, "sig": phone_inbox.sign(key, payload)}))
     return path
 
