@@ -1292,6 +1292,9 @@ class Hub:
                 }
             if why:
                 raise InvalidTransition(f"sprint {number} is not ready: {why}")
+            folder = worktree.path(self.folders, project, number)
+            if folder in self.setups:  # a chat of it is opening
+                raise InvalidTransition(f"{folder} is still being set up, try again after that")
             try:
                 commit = await asyncio.to_thread(_merge, repo, base, branch)
             except MergeConflict as exc:
@@ -1306,6 +1309,8 @@ class Hub:
                 self.emit({"type": "step", **self.step_json(entry)})
                 await asyncio.to_thread(self._write_time, project, repo, new, commit)
             self.rebuild(project)
+            if kept := await asyncio.to_thread(worktree.remove, repo, folder):
+                self.notifier.notify("Folder kept", f"{project} {branch}: {folder}: {kept}")
             closed = await self._close(project, repo, number, own_hours, True)
             return {"base": base, "branch": branch, "commit": commit, "close": asdict(closed)}
 

@@ -1,7 +1,7 @@
 """The folder of a parallel sprint (1201): a git worktree, with the project's local files linked in.
 
 Its path never changes: Claude finds a chat to resume by the folder it ran in.
-It is set up once by the project's `sprint/setup.sh` (1202).
+It is set up once by the project's `sprint/setup.sh`, and removed after the sprint's approve (1202).
 """
 
 import asyncio
@@ -144,3 +144,29 @@ async def setup(repo: Path, folder: Path) -> None:
         (log.parent / "hubd-setup-done").touch()
     except OSError as exc:
         raise InvalidTransition(f"{SETUP} did not run: {exc}") from exc
+
+
+def remove(repo: Path, folder: Path) -> str | None:
+    """Remove the worktree `folder`, its links first; why it stays, None when it is gone.
+
+    Git refuses with uncommitted changes. What git ignores in it goes too, a link's target never.
+    """
+    repo = repo.resolve()
+    if not _ours(repo, folder):
+        return None
+    try:
+        for name in LINKS:
+            if (link := folder / name).is_symlink():
+                link.unlink()
+        done = subprocess.run(
+            ["git", "worktree", "remove", str(folder)], cwd=repo, capture_output=True, text=True
+        )
+        if not done.returncode:
+            return None
+        why = (done.stderr or done.stdout).strip() or "git worktree remove failed"
+        if changed := git(folder, "status", "--porcelain").splitlines():
+            why = f"uncommitted changes in {', '.join(c.split(maxsplit=1)[1] for c in changed)}"
+        _link(repo, folder)  # it stays: usable as before
+        return why
+    except OSError as exc:
+        return str(exc)
