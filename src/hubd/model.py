@@ -37,6 +37,12 @@ class TaskState(StrEnum):
     done = "x"
 
 
+# The theme colours a project can be given; TINTS: the default, by its place among the sorted ids,
+# so up to six projects never share one.
+COLORS = ("ac", "y", "o", "g", "m", "r")
+TINTS = ("b", "g", "m", "y", "o", "c")
+
+
 class Project(BaseModel):
     """`projects/<project>/project.md` frontmatter."""
 
@@ -70,6 +76,20 @@ class Project(BaseModel):
     client: str | None = None
     # `push: false`: local only, the night push lists it but never pushes it (812).
     push: bool = True
+    # Its colour (a theme name) and short name on every screen; None: `looks` picks.
+    color: str | None = None
+    short: str | None = None
+
+    # A typo must not break the project: an unknown value counts as not set.
+    @field_validator("color", mode="before")
+    @classmethod
+    def _color(cls, color: object) -> str | None:
+        return color if color in COLORS else None
+
+    @field_validator("short", mode="before")
+    @classmethod
+    def _short(cls, short: object) -> str | None:
+        return short if is_short(short) else None
 
     @field_validator("parallel")
     @classmethod
@@ -78,6 +98,36 @@ class Project(BaseModel):
         if parallel and info.data.get("review", "sprint") != "sprint":
             raise ValueError("a parallel sprint needs `review: sprint`")
         return parallel
+
+
+def is_short(short: object) -> bool:
+    return isinstance(short, str) and 1 <= len(short) <= 2 and short.isalpha()
+
+
+def looks(projects: dict[str, Project]) -> dict[str, tuple[str, str]]:
+    """(colour, short name) of every project, by id.
+
+    A default short name is the initials of an id with several words, else its first two letters;
+    one already taken (set by hand, or by an earlier id) tries other letters.
+    """
+    ids = sorted(projects)
+    taken = {p.short.lower() for p in projects.values() if p.short}
+    out = {}
+    for place, project in enumerate(ids):
+        p = projects[project]
+        if not (short := p.short):
+            words = [w for w in re.split(r"[\W_]+", project.lower()) if w]
+            joined = "".join(words) or project
+            first = "".join(w[0] for w in words)[:3] if len(words) > 1 else joined[:2]
+            tries = [first, joined[:3], *(joined[0] + c for c in joined[2:])]
+            short = next((t for t in tries if t not in taken), None)
+            n = 2
+            while not short:
+                short = f"{joined[0]}{n}" if f"{joined[0]}{n}" not in taken else None
+                n += 1
+            taken.add(short)
+        out[project] = (p.color or TINTS[place % len(TINTS)], short)
+    return out
 
 
 class Task(BaseModel):

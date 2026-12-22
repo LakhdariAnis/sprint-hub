@@ -1,4 +1,9 @@
-// How a project looks on every screen: its colour and its short name. `ids` = every project's id (hub.names), so all screens agree.
+// How a project looks on every screen: its colour and its short name. hubd decides (`Look`, on GET /projects);
+// `colorOf` and `shortOf` are the same rule for a hubd that does not send it. `ids` = every project's id (hub.names).
+export type Look = { color?: string; short?: string }
+export const colorFor = (project: string, ids: string[], look?: Look) => (look?.color ? `var(--${look.color})` : colorOf(project, ids))
+export const shortFor = (project: string, ids: string[], look?: Look) => look?.short || shortOf(project, ids)
+
 const tints = ['--b', '--g', '--m', '--y', '--o', '--c']
 
 // By the project's place among the sorted ids: up to six projects never share a colour.

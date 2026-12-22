@@ -3,8 +3,9 @@
   import { onMount, tick } from 'svelte'
   import Copy from '../Copy.svelte'
   import Header from '../Header.svelte'
+  import { shortName, tintOf } from '../hub.svelte'
   import { useKeys } from '../keys.svelte'
-  import type { Row } from '../projects'
+  import { loadProjects, type Row } from '../projects'
   import { loadSettings, saveSettings, sx, type Check } from '../settings.svelte'
   import { lists } from '../store.svelte'
 
@@ -45,7 +46,7 @@
   let editing = $state<Name | null>(null)
   let text = $state('')
   let busy = $state(false)
-  let note = $state<{ name: Name; ok: boolean; text: string } | null>(null)
+  let note = $state<{ name: string; ok: boolean; text: string } | null>(null)
 
   function edit(name: Name) {
     editing = name
@@ -85,13 +86,48 @@
     }
     busy = false
   }
+  // A project's colour and short name (project.md). null = the default. A hubd that does not send `color_set` cannot save them: no controls.
+  const colors = [null, 'ac', 'y', 'o', 'g', 'm', 'r']
+  const hue: Record<string, string> = { ac: 'accent', y: 'yellow', o: 'orange', g: 'green', m: 'magenta', r: 'red' }
+  let shorting = $state<string | null>(null)
+  async function setLook(p: Row, change: { color?: string | null; short?: string | null }) {
+    if (busy) return
+    busy = true
+    const name = `p:${p.id}`
+    note = null
+    try {
+      const r = await fetch(`/projects/${encodeURIComponent(p.id)}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(change) })
+      if (r.ok) {
+        shorting = null
+        lists.projects = await loadProjects()
+        note = { name, ok: true, text: 'saved to project.md' }
+      } else note = { name, ok: false, text: 'short' in change ? 'refused: 1 or 2 letters' : 'refused' }
+    } catch {
+      note = { name, ok: false, text: 'cannot reach hubd' }
+    }
+    busy = false
+  }
+  function editShort(p: Row) {
+    shorting = p.id
+    text = p.shortSet ?? ''
+    note = null
+  }
+  const project = () => {
+    const r = rows[at]
+    return r?.kind === 'project' && r.p.colorSet !== undefined ? r.p : null
+  }
+  function cycle() {
+    const p = project()
+    if (p) setLook(p, { color: colors[(colors.indexOf(p.colorSet ?? null) + 1) % colors.length] })
+  }
   function activate() {
+    if (project()) return editShort(project()!)
     const r = rows[at]
     if (r?.kind === 'set' && r.name === 'notify_waiting') toggle()
     else if (r?.kind === 'set') edit(r.name)
     else if (r?.kind === 'check') (document.querySelector('.row.f .cp') as HTMLElement | null)?.click()
   }
-  useKeys({ j: () => move(1), k: () => move(-1), Enter: activate })
+  useKeys({ j: () => move(1), k: () => move(-1), Enter: activate, c: cycle, s: () => project() && editShort(project()!) })
 
   onMount(() => {
     const again = () => loadSettings().catch(() => {})
@@ -140,10 +176,29 @@
             <span class="hint">{editing === r.name ? 'Enter saves · Esc leaves' : hint[r.name]}{r.name === 'notify_waiting' ? ' · ↵ toggles' : ''}{settings.restart.includes(r.name) ? ' · needs a restart' : ' · applies at once'}</span>
             {#if note?.name === r.name}<span class="note" class:err={!note.ok} role={note.ok ? 'status' : 'alert'}>{note.text}</span>{/if}
           {:else}
-            <b class="pname">{r.p.name}</b>
+            <b class="pname"><span class="ic" style="background: {tintOf(r.p.id)}">{shortName(r.p.id)}</span>{r.p.name}</b>
             <span class="mono repo">{r.p.path || 'vault only'}</span>
             <span class="mono base">base {r.p.base}</span>
             <span class="ex" class:no={r.p.repoMissing}>{r.p.path ? (r.p.repoMissing ? 'repo missing' : 'repo found') : ''}</span>
+            {#if r.p.colorSet !== undefined}
+              <span class="look">
+                <span class="dim">colour</span>
+                {#each colors as c (c)}
+                  <button class="sw" class:auto={!c} style={c ? `--x: var(--${c})` : ''} aria-label={c ? `${hue[c]} for ${r.p.name}` : `default colour for ${r.p.name}`} title={c ? hue[c] : 'default'} aria-pressed={(r.p.colorSet ?? null) === c} disabled={busy}
+                    onclick={(e) => { e.stopPropagation(); sel = i; setLook(r.p, { color: c }) }}>{c ? '' : 'auto'}</button>
+                {/each}
+                <span class="dim">short</span>
+                {#if shorting === r.p.id}
+                  <input class="in mono letters" aria-label="short name of {r.p.name}" maxlength="2" bind:value={text} use:focus disabled={busy}
+                    onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setLook(r.p, { short: text.trim() || null }) } else if (e.key === 'Escape') { shorting = null; note = null } }} />
+                  <span class="hint">Enter saves · empty is the default · Esc leaves</span>
+                {:else}
+                  <button class="val mono tg" aria-label="change the short name of {r.p.name}" onclick={(e) => { e.stopPropagation(); sel = i; editShort(r.p) }}>{r.p.shortSet ?? 'auto'}</button>
+                  {#if i === at}<span class="hint"><span class="kb">c</span> next colour · <span class="kb">s</span> short name</span>{/if}
+                {/if}
+                {#if note?.name === `p:${r.p.id}`}<span class="said" class:err={!note.ok} role={note.ok ? 'status' : 'alert'}>{note.text}</span>{/if}
+              </span>
+            {/if}
           {/if}
         </div>
       {/each}
@@ -179,7 +234,16 @@
   .note { grid-column: 2 / -1; color: var(--g); }
   .note.err { color: var(--r); }
   .project { grid-template-columns: 150px minmax(0, 1fr) 90px 90px; }
-  .pname { font-weight: 500; }
+  .pname { font-weight: 500; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .ic { flex: none; text-transform: uppercase; width: 26px; height: 26px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font: 700 11px var(--mono); color: var(--bg); }
+  .look { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-left: 34px; font-size: 12.5px; }
+  .look .dim:not(:first-child) { margin-left: 10px; }
+  .sw { width: 22px; height: 22px; padding: 0; border: 2px solid var(--dk); border-radius: 50%; background: var(--x); cursor: pointer; }
+  .sw.auto { width: auto; padding: 0 8px; border-radius: 11px; border-color: var(--mu); background: var(--bg); font-size: 11.5px; line-height: 18px; }
+  .sw[aria-pressed='true'] { outline: 2px solid var(--fg); outline-offset: 1px; }
+  .letters { width: 52px; text-transform: none; }
+  .said { color: var(--g); }
+  .said.err { color: var(--r); }
   .repo, .base { color: var(--fg2); }
   .ex { color: var(--g); font-size: 12.5px; }
   .ex.no { color: var(--r); }
@@ -194,6 +258,7 @@
     .project .repo { grid-column: 1 / -1; grid-row: 2; }
     .project .base { grid-row: 3; }
     .project .ex { grid-row: 3; text-align: right; }
+    .look { padding-left: 0; }
   }
   @container (max-height: 640px) { .body { padding-bottom: 10px; } }
 </style>

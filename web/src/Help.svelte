@@ -59,6 +59,7 @@
     ['r  j k', 'finished step (Step): switch between its report and its spec; j k scroll the report; on a narrow window p shows the checklist, t the report. Tab to a picture, ↵ opens it large, Esc closes it'],
     ['p  t', 'Step: focus the Checklist / the Chat or Spec pane'],
     ['j k  Enter', 'Settings: pick a row; Enter edits a setting (Enter saves, Esc leaves) or copies a fix command'],
+    ['c  s', 'Settings, on a project row: c takes the next colour (auto, then the six), s or Enter edits its short name (1 or 2 letters, empty = auto)'],
     ['Enter', 'Now, day not started: Start the day (nothing starts by itself); started: do the selected Needs you item (Check opens it on Review, Answer opens the Step page)'],
     ['a b c …  ← →', 'Now: pick a lane (its letter, A B C… in the day\'s order); o opens its step, s starts its next step when the lane is idle, p pauses / goes on with a lane that runs alone, w jumps to its workspace. A parallel sprint has its own card beside its lane (the letter again picks it): o, w, and x stops its queue'],
     ['j k  \\  t', 'Now: j k move in Needs you (oldest first), \\ hides / shows the panel (remembered), t goes to Tomorrow'],

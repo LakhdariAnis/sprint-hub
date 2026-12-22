@@ -24,7 +24,7 @@ from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
 from hubd.importer import git
 from hubd.init import PROJECTS
 from hubd.internship import FakeInternship, FolderInternship, InternshipSource, Mail
-from hubd.model import DayPlan, Project, one_line
+from hubd.model import COLORS, DayPlan, Project, looks, one_line
 from hubd.notify import Click, NotifySend
 from hubd.runners.base import Unavailable
 from hubd.runners.chat import ChatEvent, ChatRunner, ClaudeChat
@@ -129,6 +129,8 @@ class ProjectChange(BaseModel):
     graph: bool | None = None
     type: Literal["ml", "app", "robotics", "report"] | None = None
     parallel: ParallelSprint | None = None  # one sprint's `parallel` mark on or off (1204)
+    color: Literal[COLORS] | None = None  # null: back to the default, as `short`
+    short: Annotated[str, StringConstraints(pattern=r"^\p{L}{1,2}$")] | None = None
 
 
 class Bulk(BaseModel):
@@ -261,10 +263,16 @@ def create_app(
 
     @app.get("/projects")
     def projects() -> list[dict]:
+        shown = looks(hub.index.projects)
         return [
             {
                 "id": k,
                 **p.model_dump(mode="json"),
+                # The result every client shows; `*_set` is what project.md says.
+                "color": shown[k][0],
+                "short": shown[k][1],
+                "color_set": p.color,
+                "short_set": p.short,
                 "repo_missing": hub.repo_missing(k),
                 "graph_status": hub.graphs.get(k) if p.graph else None,
             }
@@ -289,14 +297,21 @@ def create_app(
             await hub.set_type(project, body.type)
         if body.parallel:
             await hub.set_parallel(project, body.parallel.sprint, body.parallel.on)
+        for name in ("color", "short"):
+            if name in body.model_fields_set:
+                await hub.set_look(project, name, getattr(body, name))
         p = hub.index.projects[project]
-        return {
-            "workspace": p.workspace,
-            "account": p.account,
-            "archived": p.archived,
-            "graph": p.graph,
-            "type": p.type,
-        } | ({"parallel": p.parallel} if body.parallel else {})
+        return (
+            {
+                "workspace": p.workspace,
+                "account": p.account,
+                "archived": p.archived,
+                "graph": p.graph,
+                "type": p.type,
+            }
+            | body.model_dump(include=body.model_fields_set & {"color", "short"})
+            | ({"parallel": p.parallel} if body.parallel else {})
+        )
 
     def node_json(n: Node) -> dict:
         return {"id": n.id, "label": n.label, "file": n.file, "line": n.line,
