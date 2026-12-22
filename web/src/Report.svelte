@@ -1,6 +1,7 @@
 <script lang="ts">
   // One step's report: its markdown with its pictures and videos (1106; the Review page, 1107, uses it too).
   import Markdown from './Markdown.svelte'
+  import { splitNeeds } from './review'
   import { reportOf, reportsSeen, type StepReport } from './report.svelte'
 
   let { project, id }: { project: string; id: string } = $props()
@@ -53,7 +54,12 @@
   <p class="gone">{report}</p>
 {:else}
   {#if report.source !== 'report'}<p class="gone">No report in the vault: this is from {report.source === 'PROGRESS' ? 'sprint/PROGRESS.md' : 'sprint/reports'}.</p>{/if}
-  <Markdown text={report.text} skipTitle {media} />
+  {@const part = splitNeeds(report.text)}
+  <Markdown text={part.before} skipTitle {media} />
+  {#if part.needs}
+    <div class:asks={part.has}><Markdown text={part.needs} {media} /></div>
+    <Markdown text={part.after} {media} />
+  {/if}
 {/if}
 
 {#if large}
@@ -66,6 +72,8 @@
 {/if}
 
 <style>
+  /* `Needs from you` with something in it: a yellow bar, the sidebar badge's colour. */
+  .asks { margin: 10px 0 14px; padding: 2px 14px; border-left: 3px solid var(--y); border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--y) 10%, transparent); }
   .gone { margin: 0 0 10px; color: var(--fgd); }
   figure { margin: 6px 0 14px; max-width: 760px; }
   /* A fixed shape: the space is there before the file is, so the text does not jump. */

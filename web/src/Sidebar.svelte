@@ -6,11 +6,13 @@
   import { now } from './now.svelte'
   import { hashOf, rows } from './open.svelte'
   import { shortOf } from './project'
+  import { toReview } from './review'
   import { router } from './route.svelte'
   import { steps, workspaceOf } from './store.svelte'
   import Workspace from './Workspace.svelte'
 
   // Icons from the canvas. The Chats screen comes in a later sprint. `key`: the digit that opens the tab.
+  const toCheck = $derived(toReview(Object.values(steps), hub.archived).reduce((n, g) => n + g.steps.length, 0))
   const tabs = [
     { id: 'chat', key: 1, label: 'Chat', icon: '<path d="M3 4h14v10H8.5L5 17v-3H3z"/>' },
     { id: 'now', key: 2, label: 'Now', icon: '<circle cx="10" cy="10" r="7.5"/><path d="M10 5.5V10l3 2"/>' },
@@ -18,6 +20,7 @@
     { id: 'projects', key: 4, label: 'Projects', icon: '<path d="M2 5.5h6l1.8 2H18v9H2z"/>' },
     { id: 'questions', key: 5, label: 'Questions', icon: '<circle cx="10" cy="10" r="7.5"/><path d="M7.8 8a2.3 2.3 0 114 1.5c-.8.7-1.8 1-1.8 2.2M10 14.2v.1"/>' },
     { id: 'settings', key: 6, label: 'Settings', icon: '<path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/>' },
+    { id: 'review', key: 0, label: 'Review', icon: '<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M6.5 10l2.5 2.5 4.5-5"/>' },
   ]
   const CHAT = tabs[0].icon
   const PLUS = '<path d="M10 4v12M4 10h12"/>'
@@ -59,6 +62,7 @@
       <svg viewBox="0 0 20 20" aria-hidden="true">{@html t.icon}</svg><span class="lbl">{t.label}</span>
       {#if t.id === 'now' && (now.view?.needs.length ?? 0) > 0}<span class="bd">{now.view?.needs.length}</span>{/if}
       {#if t.id === 'questions' && hub.questions.length > 0}<span class="bd">{hub.questions.length}</span>{/if}
+      {#if t.id === 'review' && toCheck > 0}<span class="bd">{toCheck}</span>{/if}
       <span class="k">{t.key}</span>
     </a>
   {/each}

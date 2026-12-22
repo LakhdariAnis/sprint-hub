@@ -13,6 +13,8 @@
     ['g q', 'go to Questions'],
     ['g s', 'go to Settings'],
     ['1 … 6', 'Chat, Now, Tomorrow, Projects, Questions, Settings (also Ctrl+1 … 6 in the app window)'],
+    ['j k  ↵', 'Review: pick a step; Space and Shift+Space scroll its report, ↵ opens the step'],
+    ['0', 'Review: the finished steps to check, with their reports (on the Internship project and in Tomorrow’s strip, 0 keeps its own meaning)'],
     ['7 … 9', 'the steps and chats under OPEN in the sidebar, newest first'],
     ['b', 'hide / show the sidebar labels'],
     ['h  l  ← →', 'Project: focus the Sprints / Steps column; Enter on a step opens it'],

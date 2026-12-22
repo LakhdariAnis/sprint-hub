@@ -8,7 +8,7 @@ import { loadPushes } from './push'
 import { colorOf } from './project'
 import { loadNow, now } from './now.svelte'
 import { loadStep, loadSteps, type OpenQuestion, type Step } from './steps'
-import { bulks, etas, explainingOf, internship, key, lists, mark, pushes, put, setExplaining, steps } from './store.svelte'
+import { bulks, etas, explainingOf, internship, keepOnly, key, lists, mark, pushes, put, setExplaining, steps } from './store.svelte'
 import { applyTheme, loadTheme } from './theme'
 import { loadEta, loadWeek, type Week } from './week'
 
@@ -25,6 +25,9 @@ export const hub = $state({ live: null as boolean | null, ready: false, vault: '
   questions: [] as OpenQuestion[],
   // Every project's name by id (GET /projects): what project.ts gives colours and short names from.
   names: {} as Record<string, string>,
+  // Ids of the archived projects, and whether every project's steps are in the store: the Review page (1107).
+  archived: [] as string[],
+  allSteps: false,
   // This ISO week's sprints (GET /week); null until the first load.
   week: null as Week | null,
   // `project/id` of the steps in each Today pane, in hubd's order; the steps themselves are in the store.
@@ -49,9 +52,10 @@ async function load() {
     hub.running = today.running.length
     hub.review = today.review.length
     hub.next = today.next.length
-    const projects: { id: string; name: string }[] = await p.json()
+    const projects: { id: string; name: string; archived?: boolean }[] = await p.json()
     hub.projects = projects.length
     hub.names = Object.fromEntries(projects.map((x) => [x.id, x.name]))
+    hub.archived = projects.filter((x) => x.archived).map((x) => x.id)
     hub.errors = await e.json()
     hub.conflicts = (await sy.json()).conflicts
     hub.questions = await q.json()
@@ -62,6 +66,22 @@ async function load() {
   } catch {
     hub.live = false
   }
+}
+
+// Every step of every project, once per (re)connect; events keep them fresh. The sidebar's review count needs them.
+async function loadAllSteps() {
+  const since = mark()
+  try {
+    const projects: { id: string }[] = await fetch('/projects').then((r) => r.json())
+    await Promise.all(
+      projects.map(async ({ id }) => {
+        const l = await loadSteps(id)
+        for (const s of l) put(id, s, since)
+        keepOnly(id, l.map((s) => s.step), since)
+      }),
+    )
+    hub.allSteps = true
+  } catch {}
 }
 
 // A project screen asks for its ETA once; every load after that keeps it fresh.
@@ -197,7 +217,9 @@ function connect() {
     loadSaved().catch(() => {})
     for (const id of Object.keys(chats)) loadChat(id).catch(() => {})
     const since = mark()
-    for (const s of Object.values(steps)) loadStep(s.project, s.step).then((d) => put(s.project, d, since), () => {})
+    loadAllSteps()
+    // The opened ones also have their spec to read again.
+    for (const s of Object.values(steps)) if ('spec' in s) loadStep(s.project, s.step).then((d) => put(s.project, d, since), () => {})
   }
   events.onerror = () => {
     hub.live = false
