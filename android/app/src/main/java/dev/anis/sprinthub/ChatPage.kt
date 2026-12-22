@@ -209,7 +209,7 @@ private fun Messages(vault: File, lines: List<Line>, note: String?, cut: Boolean
     }
     LaunchedEffect(newest?.key) { if (follow) list.scrollToItem(0) }
     val scope = rememberCoroutineScope()
-    Box(modifier.fillMaxWidth()) {
+    Box(modifier.fillMaxWidth().background(Ink.bg)) {
         LazyColumn(
             Modifier.fillMaxSize(),
             list,
