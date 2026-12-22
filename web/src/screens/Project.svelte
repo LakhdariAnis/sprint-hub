@@ -320,6 +320,7 @@
   <div class="body">
     <section class="pn list" class:f={col === 's'}>
       <div class="ph"><span class="full">Sprints</span><span class="short">#</span><span class="n">{groups.length}</span></div>
+      <div class="scroll">
       {#each groups as g, i (g.key)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div class="lr gh row" class:f={i === gi} role="button" tabindex="0" aria-label={g.sprint === null ? "Steps" : `Sprint ${g.sprint}`} aria-pressed={i === gi} onclick={() => pick(i)} onfocus={() => pick(i)}>
@@ -332,10 +333,10 @@
       {:else}
         <p class="dim pad">No steps in this project.</p>
       {/each}
+      </div>
     </section>
 
     <section class="pn list" class:f={col === 't'}>
-      <div class="stick">
         <div class="ph">Steps<span class="n">{group?.steps.length ?? 0}</span><span class="r"><span class="kb">↵</span> open</span></div>
         {#if group && group.sprint !== null}
           <div class="budget" aria-label="Sprint {group.sprint} hours">
@@ -343,7 +344,7 @@
             {@render meter('actual', group.actual, ACTUAL_MAX)}
           </div>
         {/if}
-      </div>
+      <div class="scroll">
       {#each group?.steps ?? [] as s, i (s.step)}
         {@const done = s.tasks.filter((t) => t.state === 'done').length}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -359,6 +360,7 @@
           <span class="sc"><span class="chip s-{s.state}">{s.state}</span></span>
         </div>
       {/each}
+      </div>
     </section>
 
     <section class="pn">
@@ -430,11 +432,8 @@
   .body { flex: 1; min-height: 0; padding: 8px 28px 22px; display: grid; grid-template-columns: 220px minmax(0, 5fr) minmax(0, 4fr); gap: 20px; align-items: stretch; }
   .page { height: 100%; display: flex; flex-direction: column; container-type: size; }
   .short { display: none; }
-  .list { overflow-y: auto; }
-  .ph { position: sticky; top: 0; background: var(--dk); z-index: 1; }
-  .stick { position: sticky; top: 0; z-index: 1; flex: none; background: var(--dk); }
   /* The selected sprint's budget, next to the sprint list and above its steps. Red only past the limit. */
-  .budget { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 16px; border-bottom: 1px solid var(--sel); font: 12px var(--mono); color: var(--fg2); }
+  .budget { flex: none; display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 16px; border-bottom: 1px solid var(--sel); font: 12px var(--mono); color: var(--fg2); }
   .m { flex: 1 1 170px; min-width: 0; display: flex; align-items: center; gap: 8px; --x: var(--b); }
   .m .pbar { flex: 1; min-width: 16px; }
   .v { white-space: nowrap; }

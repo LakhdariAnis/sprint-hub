@@ -22,6 +22,7 @@
 <div class="body">
   <section class="pn">
     <div class="ph">Open<span class="n">{hub.questions.length} across projects</span><span class="r"><span class="kb">↵</span> open step</span></div>
+    <div class="scroll">
     {#each hub.questions as q, i (id(q) + q.text)}
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <div class="row" class:f={i === at} role="link" tabindex="0" onclick={() => open(q)} onfocus={() => (sel = i)}>
@@ -33,6 +34,7 @@
     {:else}
       <p class="dim pad">No open questions.</p>
     {/each}
+    </div>
   </section>
 </div>
 </div>
@@ -41,9 +43,6 @@
   /* Fills the window: no page scroll, the list scrolls inside its pane. */
   .page { height: 100%; display: flex; flex-direction: column; container-type: size; }
   .body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 28px 22px; }
-  .pn { overflow-y: auto; }
-  .pn > :global(*) { flex-shrink: 0; }
-  .ph { position: sticky; top: 0; background: var(--dk); z-index: 1; }
   .dim { color: var(--fgd); }
   .pad { padding: 12px 16px; margin: 0; }
   .id { font: 12.5px var(--mono); color: var(--fg2); }
