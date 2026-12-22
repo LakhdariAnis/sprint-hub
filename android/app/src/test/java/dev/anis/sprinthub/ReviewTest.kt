@@ -75,7 +75,7 @@ class DecideTest {
 
 class ApproveTest {
     private fun step(id: String, doneAt: String?) =
-        Step("demo", id, id, 1, "done", null, null, true, 0, 0, null, null, doneAt, null)
+        Step("demo", id, id, 1, "done", null, null, true, 0, 0, null, null, doneAt, null, emptyList(), null)
 
     private fun group(checked: Int = 2, review: String = "sprint", why: String? = null) =
         Group(1, false, 2, 2, checked, listOf(step("102", "b"), step("101", null)), review, "main", why)
