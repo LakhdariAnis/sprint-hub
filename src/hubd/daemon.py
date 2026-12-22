@@ -720,12 +720,40 @@ class Hub:
     async def save_day(self, plan: DayPlan) -> dict:
         """Check each lane's goal (409 with the reason), write `days/<date>.md`, emit `day`."""
         async with self.lock:
-            days.check(self.index, plan, date.today())
-            path = await asyncio.to_thread(save_day, self.vault, plan)
-            self.index.days[plan.date] = plan
-            self.index.errors = [e for e in self.index.errors if e.path != path]
-            self.emit({"type": "day", "date": plan.date.isoformat()})
+            await self._save_day(plan)
         return self.day(plan.date)
+
+    async def _save_day(self, plan: DayPlan) -> None:
+        days.check(self.index, plan, date.today())
+        path = await asyncio.to_thread(save_day, self.vault, plan)
+        self.index.days[plan.date] = plan
+        self.index.errors = [e for e in self.index.errors if e.path != path]
+        self.emit({"type": "day", "date": plan.date.isoformat()})
+
+    async def plan_lane(self, day: date, lane: DayProject) -> None:
+        """Set one project's lane of today or tomorrow, or add it at the end (the phone, 1212).
+
+        As Save on the plan page: a lane whose goal is not listed any more is left out.
+        """
+        async with self.lock:
+            if (day - self.now().date()).days not in (0, 1):
+                raise InvalidTransition(f"{day} is not today or tomorrow")
+            path = self.vault / "days" / f"{day}.md"
+            if any(e.path == path for e in self.index.errors):
+                raise InvalidTransition(f"the day file of {day} is broken: fix it on the laptop")
+            plan = self.index.days.get(day) or DayPlan(date=day)
+            listed = {
+                c["project"]: [s["step"] for s in c["steps"]]
+                for c in days.candidates(self.index, day)
+            }
+            lanes = [
+                lane if x.project == lane.project else x
+                for x in plan.projects
+                if x.project == lane.project or x.goal in listed.get(x.project, [])
+            ]
+            if lane not in lanes:
+                lanes.append(lane)
+            await self._save_day(plan.model_copy(update={"projects": lanes}))
 
     def day_strip(self, day: date) -> list[dict]:
         return days.strip(self.index, self.index.days.get(day) or DayPlan(date=day))
