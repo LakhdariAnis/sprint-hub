@@ -28,7 +28,7 @@ cat ~/Hub/.stignore
 ```
 
 It ignores `.obsidian/workspace*` (Obsidian rewrites it on every open). Chat logs (`chats/`) are synced unless you
-remove the `//` before `// chats/` in `~/Hub/.stignore` (see `sprint/questions/706.md`).
+remove the `//` before `// /chats/` in `~/Hub/.stignore` (see `sprint/questions/706.md`).
 
 ## 2. Phone: install the apps
 

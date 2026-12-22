@@ -17,8 +17,8 @@ class Settings(BaseModel):
     reminder_hour: int = 9
     # A popup when a step run or a chat ends its turn or waits for a permission.
     notify_waiting: bool = True
-    # Write `phone/state.json` in the vault for the Android app, and act on the taps in
-    # `phone/inbox/` (docs/phone-format.md).
+    # Write `phone/state.json` and the step chats in the vault for the Android app, and act on the
+    # taps in `phone/inbox/` (docs/phone-format.md).
     phone: bool = False
 
     @field_validator("terminal")

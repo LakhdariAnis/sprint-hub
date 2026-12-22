@@ -14,7 +14,7 @@ STIGNORE = """\
 // Written by hubd. Obsidian rewrites its window layout on every open: never sync that.
 .obsidian/workspace*
 // Chat logs can be big or private. Remove the // to keep them off the phone.
-// chats/
+// /chats/
 """
 
 

@@ -51,7 +51,7 @@ from hubd.model import (
     one_line,
 )
 from hubd.notify import Click, Notifier
-from hubd.runners.base import AgentRunner, RunEnded
+from hubd.runners.base import CHANGES, AgentRunner, RunEnded
 from hubd.sprint_table import Sprint, parse_sprints
 from hubd.states import Actor, Event, InvalidTransition, transition
 from hubd.vault import (
@@ -1845,7 +1845,7 @@ class Hub:
                     )
                 else:
                     # The command file gets note and comment as its arguments (`ARGUMENTS: ...`).
-                    changed = f"Changes requested on the earlier run: {comment}" if comment else ""
+                    changed = f"{CHANGES}{comment}" if comment else ""
                     prompt = f"/sprint-{step_id} {note}{changed}".rstrip()
                     await self.runner.start(
                         new,

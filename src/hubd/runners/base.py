@@ -9,6 +9,9 @@ from hubd.model import Step
 # Called once when a run ends: (session_id, step id).
 RunEnded = Callable[[str, str], Awaitable[None]]
 
+# In the first prompt of a new chat, before Anis's review comment.
+CHANGES = "Changes requested on the earlier run: "
+
 
 class Unavailable(Exception):
     """The desktop cannot do it right now (no `hyprctl`, or it refused): the API says 503."""
