@@ -3,8 +3,11 @@
 `reports/sprint-<n>.md` in the same folder is the client report (`hubd.client_report`), not this.
 """
 
+import filecmp
 import os
 import re
+import shutil
+from contextlib import suppress
 from datetime import datetime
 from itertools import count
 from pathlib import Path
@@ -159,3 +162,28 @@ def swap(video: Path, small: Path, was: os.stat_result) -> bool:
         _write_atomic(report, text.encode(errors="surrogateescape"))
     video.unlink()
     return True
+
+
+def to_laptop(where: Path, repo: Path, number: int, step_id: str) -> list[str]:
+    """Move the folder's videos to the repo's archive of sprint `number`; text and pictures stay.
+
+    Never deletes: the vault's file goes only once its copy reads the same. Returns what failed.
+    """
+    failed = []
+    target = repo / "sprint" / "archive" / f"sprint-{number}" / "media" / step_id
+    for video in videos(where):
+        new = target / video.name
+        part = target / f"{video.name}.tmp"
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            if not new.exists():
+                shutil.copy2(video, part)
+                os.replace(part, new)
+            if not filecmp.cmp(video, new, shallow=False):
+                raise OSError(f"{new} is another file")
+            video.unlink()
+        except OSError as exc:
+            with suppress(OSError):
+                part.unlink(missing_ok=True)  # half a copy, the video itself is still there
+            failed.append(f"{video.name}: {exc}")
+    return failed

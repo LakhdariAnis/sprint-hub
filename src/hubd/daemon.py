@@ -1163,7 +1163,20 @@ class Hub:
                 save_sprint(entry.path, closed.next)
                 entry.step.sprint = closed.next
                 self.emit({"type": "step", **self.step_json(entry)})
+        await self._archive_videos(project, repo, number)
         return closed
+
+    async def _archive_videos(self, project: str, repo: Path, number: int) -> None:
+        """The closed sprint's report videos leave the vault; a failure never undoes the close."""
+        for entry in self.index.steps:
+            if entry.project != project or entry.step.sprint != number:
+                continue
+            args = (self._report_dir(entry), repo, number, entry.step.step)
+            for why in await asyncio.to_thread(step_report.to_laptop, *args):
+                log.warning("%s %s: video not moved: %s", project, entry.step.step, why)
+                self.notifier.notify(
+                    "Video not moved", f"{project} {entry.step.step}, still in the vault: {why}"
+                )
 
     async def approve_sprint(
         self, project: str, number: int, own_hours: float | None = None, write: bool = False
