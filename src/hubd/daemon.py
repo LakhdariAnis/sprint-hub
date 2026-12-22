@@ -5,7 +5,7 @@ import logging
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Awaitable, Callable, Collection, Iterator
 from contextlib import aclosing, contextmanager, suppress
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
@@ -178,6 +178,7 @@ class Hub:
         self.internship = internship  # None: the `type: internship` project's `path:` (1002)
         self.graphs: dict[str, dict] = {}  # project -> its graph's status, for its page
         self.builds: dict[str, asyncio.Task[None]] = {}  # the one build running per project
+        self.setups: set[Path] = set()  # sprint folders whose `setup.sh` runs now (1202)
         self.shrinks: set[asyncio.Task[None]] = set()  # report videos made smaller (1105)
         self.shrink_lock = asyncio.Lock()  # one ffmpeg at a time
         self.again: set[str] = set()  # projects asked for while their build ran
@@ -1291,6 +1292,9 @@ class Hub:
                 }
             if why:
                 raise InvalidTransition(f"sprint {number} is not ready: {why}")
+            folder = worktree.path(self.folders, project, number)
+            if folder in self.setups:  # a chat of it is opening
+                raise InvalidTransition(f"{folder} is still being set up, try again after that")
             try:
                 commit = await asyncio.to_thread(_merge, repo, base, branch)
             except MergeConflict as exc:
@@ -1305,6 +1309,8 @@ class Hub:
                 self.emit({"type": "step", **self.step_json(entry)})
                 await asyncio.to_thread(self._write_time, project, repo, new, commit)
             self.rebuild(project)
+            if kept := await asyncio.to_thread(worktree.remove, repo, folder):
+                self.notifier.notify("Folder kept", f"{project} {branch}: {folder}: {kept}")
             closed = await self._close(project, repo, number, own_hours, True)
             return {"base": base, "branch": branch, "commit": commit, "close": asdict(closed)}
 
@@ -1536,6 +1542,28 @@ class Hub:
 
         `in_bulk`: a bulk run (803), with the bulk rules and no permission prompts.
         """
+        return await self._set_up(lambda: self._start(project, step_id, fresh, in_bulk))
+
+    async def _set_up(self, launch: Callable[[], Awaitable[Step]]) -> Step:
+        """`launch`; when its folder needs its setup first (1202), again after that, so what
+        changed meanwhile counts. The lock is free while the setup runs."""
+        while True:
+            try:
+                return await launch()
+            except worktree.NeedsSetup as need:
+                repo, folder = need.repo, need.folder
+            if folder in self.setups:
+                raise InvalidTransition(f"{folder} is still being set up, try again after that")
+            self.setups.add(folder)
+            self.notifier.notify(
+                "Setting up a folder", f"{folder}: {worktree.SETUP} runs, the chat opens after it"
+            )
+            try:
+                await worktree.setup(repo, folder)
+            finally:
+                self.setups.discard(folder)
+
+    async def _start(self, project: str, step_id: str, fresh: bool, in_bulk: bool) -> Step:
         async with self.lock:
             entry = self.entry(project, step_id)
             if entry.step.by == "me":
@@ -1735,6 +1763,11 @@ class Hub:
             await self.start(project, step_id, in_bulk=True)
         except (InvalidTransition, NotFound) as exc:
             self._bulk_stop(project, step_id, getattr(exc, "reason", str(exc)))
+        except asyncio.CancelledError:  # hubd stops during a setup: its next start goes on here
+            q["queue"].insert(0, step_id)
+            q.update(running=None, retry_at=self.now().isoformat(timespec="seconds"))
+            self._bulk_changed(project)
+            raise
 
     async def check_bulk(self, now: datetime | None = None) -> None:
         """A bulk run going for over `CAP_HOURS` ends and stops its queue; its window stays."""
@@ -1853,13 +1886,18 @@ class Hub:
         return self.chat_dir(entry.project)
 
     async def _run_folder(self, entry: StepEntry, repo: Path, branch: str | None) -> Path:
-        """`run_dir`, made when it is a parallel sprint's and not there yet."""
+        """`run_dir`, made when it is a parallel sprint's and not there yet.
+
+        Raises `NeedsSetup` until the project's `sprint/setup.sh` has run in it.
+        """
         where = self.run_dir(entry)
         if where is None or where == repo:
             return repo
         if not branch:
             raise InvalidTransition(f"step {entry.step.step}: no branch; add `branch:` to it")
         await asyncio.to_thread(worktree.make, repo, where, branch)
+        if where in self.setups or await asyncio.to_thread(worktree.needs_setup, repo, where):
+            raise worktree.NeedsSetup(repo, where)
         return where
 
     def _tree(self, entry: StepEntry) -> Path | None:
@@ -1887,6 +1925,9 @@ class Hub:
         A `doing` step whose run is gone reopens too and stays `doing`. Each open is its own run
         line with the same session, so `run_ended` and `finish` match it and its minutes count.
         """
+        return await self._set_up(lambda: self._reopen(project, step_id))
+
+    async def _reopen(self, project: str, step_id: str) -> Step:
         async with self.lock:
             entry = self.entry(project, step_id)
             if entry.step.by == "me":
