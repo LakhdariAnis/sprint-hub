@@ -5,6 +5,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -300,4 +302,14 @@ def demo_app() -> FastAPI:
     vault = demo_vault()
     internship = FakeInternship(vault / "internship")
     hub = Hub(vault, lambda ended: FakeRunner(ended), RecordingNotifier(), internship=internship)
-    return create_app(hub, demo=True)
+    app = create_app(hub, demo=True)
+    serve = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with serve(app):
+            yield
+        shutil.rmtree(vault, ignore_errors=True)  # each start makes its own
+
+    app.router.lifespan_context = lifespan
+    return app

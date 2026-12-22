@@ -91,8 +91,8 @@ deadlines file + reminders (asyncio loop + notify-send), overdue on Today, manua
 **Weekly planning** (new, from Anis 2026-10-16), same rules as the `new-sprint` skill:
 - Read `hours:` from step frontmatter. Actual hours = agent time (run start → run-ended hook, recorded by hubd for every run) + Anis's own time not overlapping a run (entered on approve), written as `Time: <h> h (agent <a> h)` in PROGRESS.
 - Sprint bar on the Project screen: planned / 15 h and actual / 18 h; turns red over budget.
-- **Week view** on Today: this week's `work` sprint and `personal` sprint across all projects, hours done vs planned, days left in the week. Warns on two sprints in one track, or none in `work`.
-- **Project ETA**: remaining sprints and hours, finish week, with the calibration factor (actual ÷ planned over the last 3 closed sprints).
+- **Week view** on Today (removed in 0.7.0): this week's `work` sprint and `personal` sprint across all projects, hours done vs planned, days left in the week. Warns on two sprints in one track, or none in `work`.
+- **Project ETA**: remaining sprints and hours, finish week (weeks removed in 0.7.0), with the calibration factor (actual ÷ planned over the last 3 closed sprints).
 - Data only from the md files (zero tokens). No calendar sync.
 
 
@@ -170,19 +170,24 @@ No new tool.
   `POST /internship/replies/step`, no screen or Tomorrow rule calls it yet (questions in `sprint/questions/1008.md`,
   open); a search run starts as a chat because steps cannot be created from the app before 1.0.0.
 
-### 0.7.0 — Reports and review (Sprint 11)
-Added 2026-12-22 (Anis), ahead of 1.0.0. Anis runs steps in bulk, then checks them one by one. This version makes the
-checking fast and fixes what annoys him every day.
+### 0.7.0 — Reports and review (Sprint 11). Built 2026-12-22, steps 1101–1118
+Released once Anis approves the sprint. Added 2026-12-22 (Anis), ahead of 1.0.0. Anis runs steps in bulk, then checks
+them one by one. This version makes the checking fast and fixes what annoys him every day.
 - **A report per step, in every project**: `~/Hub/projects/<p>/reports/<id>/report.md` with pictures and short videos next
   to it. Md, not HTML: the hub draws it now, the phone app reads the same files in 0.8.0. Videos are made small, and leave
   the vault when the sprint closes.
-- **One Review page**: every finished step that waits, its report, `y` checked, `c` changes, `d` code.
+- **One Review page** (`0`): every finished step that waits, its report, `y` checked, `u` undo, `c` changes, `d` code, then the
+  sprint's approve. One browser test walks it all, from planning the day to the approved sprint.
 - **Fixes**: selected rows never hide under a list's header, a readable collapsed sidebar, a chat does not take the
   keyboard when it opens, today can be planned (also after midnight), a step with no code no longer blocks its sprint.
 - **Dependencies** (`needs:`) and **a new step from the app** (`n`, written in a chat), both moved here from 1.0.0.
 - **Internship**: searching happens on claude.ai with a prompt the hub prepares; Claude Code checks and records.
 - **Removed**: calendar weeks (week view, finish week, overdue flags). Remote Control is off by default.
 - Not built: step runs inside the hub's own chat (the terminal does the job, the gain would mostly be looks).
+- Changed from the plan: a need is *in* when it is merged into the same sprint or approved, checked alone is not enough; a new
+  step needs the `new-sprint-step` skill in Claude; the claude.ai search is started by hand from a copied prompt.
+- Moved, no step yet: hubd takes a run that waits for a background command for finished (seen in 1117: it merged early and
+  stopped the bulk run); a colour per project fixed in `project.md`.
 - No new tool. ffmpeg is already on the machine and optional: without it, videos stay as they are.
 
 ### 0.8.0 — Phone app (Sprint 12)

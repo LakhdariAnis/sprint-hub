@@ -49,7 +49,7 @@
     }
   }
   $effect(() => {
-    void own
+    void [own, why] // `why` too: the sprint table may load after the panel opened
     const t = setTimeout(look, 150)
     return () => clearTimeout(t)
   })
