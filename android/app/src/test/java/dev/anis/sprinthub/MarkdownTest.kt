@@ -106,3 +106,14 @@ class PicturesTest {
         assertEquals(1 to 3_999_999, fitted(1, 3_999_999, 1080, 4_000_000))
     }
 }
+
+class DemoReportTest {
+    @Test
+    fun the_report_the_emulator_shows() {
+        val folder = File(System.getProperty("fixtures"), "reports/demo/103")
+        val blocks = parseReport(File(folder, "report.md").readText())
+        assertEquals(listOf("1.png", "2.png", "3.png"), blocks.filterIsInstance<Block.Picture>().map { it.name })
+        assertEquals(listOf("demo.mp4"), blocks.filterIsInstance<Block.Video>().map { it.name })
+        assertEquals(1, blocks.filterIsInstance<Block.Table>().size)
+    }
+}
