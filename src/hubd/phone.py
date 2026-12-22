@@ -316,6 +316,7 @@ class Writer:
         acked = await self._taps(key)
         now, check = self.hub.clock(), phone_inbox.key_check(key)
         refresh = self.last is None or now - self.wrote >= REFRESH
+        self.hub.tapped |= refresh  # in case the watcher missed one
         paired = self.last is not None and self.last["key_check"] != check
         changed, was = paired or self.hub.changes != self.seen, self.pending
         self.pending = changed

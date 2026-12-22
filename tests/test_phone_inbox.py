@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -12,17 +13,20 @@ import test_approve
 import test_approve_sprint
 import test_phone
 from conftest import Recorder
+from fastapi.testclient import TestClient
 from test_approve import git
-from test_phone import Clock, written
+from test_phone import Clock, wait, written
 from test_phone_format import BAD, INBOX, KEY
 
 from hubd import __main__ as cli
 from hubd import phone, phone_inbox
+from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.model import DayPlan, DayProject, State
 from hubd.phone import Writer
 from hubd.phone_inbox import Dropped, Refused
 from hubd.runners.fake import FakeRunner
+from hubd.settings import Current, Settings
 
 phone_hub = test_phone.hub
 step_repo = test_approve.repo
@@ -612,3 +616,49 @@ def test_ids_are_kept_longer_than_a_tap_is_valid(app: Phone) -> None:
         app.tick()
         assert (old in written(app.hub)["acks"]) is acks
         assert (old in json.loads(app.ids.read_text())) is kept
+
+
+# In a running hubd
+
+
+def test_the_watcher_sees_only_taps(hub: Hub) -> None:
+    inbox = hub.vault / "phone" / "inbox"
+    for name in ("", f"{ID}.json"):
+        assert hub._watchable(None, str(inbox / name))
+    for name in (f"{ID}.json.tmp", f"{ID}.sync-conflict-1.json", "a.md", "deeper/a.json"):
+        assert not hub._watchable(None, str(inbox / name))
+    assert not hub._watchable(None, str(hub.vault / "phone" / "chats" / "demo" / "103.json"))
+
+
+def served(app: Phone, on: bool = True) -> TestClient:
+    app.hub.bulk_path = app.ids.with_name("bulk.json")
+    current = Current(Settings(phone=on))
+    return TestClient(create_app(app.hub, current=current, phone_key=app.key))
+
+
+def test_hubd_reads_what_came_while_it_was_down_and_what_comes_now(app: Phone) -> None:
+    before = app.tap("checked", "103")
+    app.hub.tapped = True  # as a new Hub has it
+    with served(app):
+        wait(lambda: app.waiting() == [])
+        assert app.ack(before) == ("done", None)
+        time.sleep(1.5)  # the watcher is on by now
+        app.folder.rmdir()
+        now = app.tap("changes", "103", comment="Wider")
+        app.hub.tapped = False  # the watcher's work, not the test's
+        wait(lambda: now in written(app.hub)["acks"])
+        assert app.ack(now) == ("done", None)
+        text = app.tap("checked", "103")
+        app.hub.tapped = False
+        wait(lambda: text in written(app.hub)["acks"])
+        assert app.ack(text)[0] == "refused"
+        wait(lambda: app.waiting() == [])
+    assert set(json.loads(app.ids.read_text())) == {before, now, text}
+
+
+def test_off_leaves_the_inbox_alone(app: Phone) -> None:
+    app.tap("checked", "103")
+    with served(app, on=False):
+        time.sleep(1.5)
+    assert len(app.waiting()) == 1
+    assert app.hub.entry("demo", "103").step.checked is None
