@@ -4,10 +4,24 @@
 """
 
 import re
+from datetime import datetime
 from pathlib import Path
+
+from hubd.context import _entries
+from hubd.vault import live_file
 
 FOLDER = "reports"
 FILE = "report.md"
+VIDEOS = {".mp4": "video/mp4", ".webm": "video/webm"}
+MEDIA = {  # the only files the media route serves, and as what
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    **VIDEOS,
+}
+ON_LAPTOP = "on the laptop only"  # a video of a closed sprint: not in the vault any more
 
 # Appended to every run's system prompt; `{folder}` is absolute, the vault is not the run's repo.
 RULES = """\
@@ -55,3 +69,53 @@ def folder_in(text: str) -> Path | None:
     """The folder the rules name: how FakeRunner, like Claude, learns where the report goes."""
     m = re.search(r"report for Anis: (.+)/report\.md \(make", text)
     return Path(m[1]) if m else None
+
+
+def read(where: Path, repo: Path | None, step_id: str) -> dict | None:
+    """The step's report as the API gives it, None when there is none.
+
+    `source` says which: `report` (the vault), `sprint/reports` (the repo or its archive), then
+    `PROGRESS` (the step's entries, newest first).
+    """
+    path = where / FILE
+    source = "report"
+    if not path.is_file() and repo:
+        archived = sorted((repo / "sprint").glob(f"archive/**/reports/{step_id}.md"))
+        path = live_file(repo, "reports", step_id) or next(iter(archived), path)
+        source = "sprint/reports"
+    if path.is_file():
+        text = path.read_text(errors="replace")
+        at = datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="seconds")
+    elif entries := _progress(repo, step_id) if repo else []:
+        source, text = "PROGRESS", "\n\n".join(entries)
+        at = m[1] if (m := re.match(r"## (\d{4}-\d{2}-\d{2})\b", text)) else None
+    else:
+        return None
+    return {"source": source, "text": text, "at": at, "media": _media(where, repo, step_id)}
+
+
+def _progress(repo: Path, step_id: str) -> list[str]:
+    """The step's entries in `sprint/PROGRESS.md`, else in an archived one."""
+    sprint = repo / "sprint"
+    for path in (sprint / "PROGRESS.md", *sorted(sprint.glob("archive/**/PROGRESS*.md"))):
+        if path.is_file() and (
+            found := _entries(path.read_text(errors="replace"), {step_id.lower()})
+        ):
+            return found
+    return []
+
+
+def _media(where: Path, repo: Path | None, step_id: str) -> list[dict]:
+    """The report's media files; `note` is set on one that the media route cannot serve."""
+    here = {p.name for p in where.glob("*") if media_file(where, p.name)}
+    moved = (repo / "sprint").glob(f"archive/*/media/{step_id}/*") if repo else ()
+    gone = {p.name for p in moved if p.suffix.lower() in VIDEOS and p.is_file()} - here
+    return [{"name": n, "note": ON_LAPTOP if n in gone else None} for n in sorted(here | gone)]
+
+
+def media_file(where: Path, name: str) -> Path | None:
+    """The media file `name` of the folder; None for another kind, a path, or a link out of it."""
+    if Path(name).name != name or Path(name).suffix.lower() not in MEDIA:
+        return None
+    path = (where / name).resolve()
+    return path if path.is_file() and path.parent == where.resolve() else None

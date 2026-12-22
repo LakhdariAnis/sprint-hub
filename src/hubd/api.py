@@ -474,6 +474,11 @@ def create_app(
     async def diffstat(project: str, step_id: str) -> dict:
         return {"stat": await hub.diffstat(project, step_id)}
 
+    @app.get("/steps/{project}/{step_id}/report")
+    async def step_report(project: str, step_id: str) -> dict:
+        """Its text, `source` (which file it is), `at`, and the media by name (1105)."""
+        return await hub.report(project, step_id)
+
     @app.get("/today")
     def today() -> dict[str, list[dict]]:
         return {k: [hub.step_json(e) for e in v] for k, v in hub.today().items()}
