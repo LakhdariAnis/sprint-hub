@@ -1,4 +1,5 @@
 import subprocess
+import tempfile
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -13,6 +14,12 @@ from hubd.demo import demo_app, demo_vault
 from hubd.notify import NullNotifier
 from hubd.runners.fake import FakeRunner
 from hubd.vault import load_vault
+
+
+@pytest.fixture(autouse=True)
+def demo_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Demo vaults go where pytest cleans up, not into `/tmp`."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
 
 
 def test_demo_vault_is_a_git_repo_without_broken() -> None:
