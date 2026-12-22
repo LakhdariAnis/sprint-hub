@@ -341,6 +341,8 @@ class Hub:
             return ".sync-conflict-" in path  # never loaded, but Today counts them
         if Path(path).is_dir():  # a new project or steps folder: reload reads the vault again
             return Path(path).is_relative_to(self.vault / "projects")
+        if Path(path).suffix.lower() in step_report.MEDIA and self._reported(Path(path)):
+            return True
         return path.endswith(".md") or Path(path) == self.projects_file  # `.md` skips `.tmp` too
 
     async def watch(self, stop: asyncio.Event) -> None:
@@ -416,6 +418,10 @@ class Hub:
         if ".sync-conflict-" in path.name:
             self.emit({"type": "reload"})  # a copy appeared or went: Today recounts them
             return
+        if steps := self._reported(path):
+            for project, step in steps:
+                self.emit({"type": "step_report", "project": project, "step": step})
+            return
         if path.is_dir():  # a file written into a new folder before its watch existed has no event
             async with self.lock:
                 self._reload_all()
@@ -449,6 +455,18 @@ class Hub:
             else:
                 self._reload_tasks(path)
         await self._act_on_verdicts()
+
+    def _reported(self, path: Path) -> list[tuple[str, str]]:
+        """(project, step) of the report `path` is in; a new `reports/` has all of its folders:
+        a file written into a folder before its watch existed has no event."""
+        parts = path.relative_to(self.vault).parts if path.is_relative_to(self.vault) else ()
+        if len(parts) < 3 or (parts[0], parts[2]) != ("projects", step_report.FOLDER):
+            return []
+        if len(parts) == 3:
+            return [(parts[1], d.name) for d in sorted(path.glob("*")) if d.is_dir()]
+        if len(parts) == 4 and not path.is_dir():
+            return []  # `reports/sprint-<n>.md`, the client report: its own events
+        return [(parts[1], parts[3])]
 
     async def _act_on_verdicts(self) -> None:
         """The new verdicts found under the lock, acted on once it is free (approve takes it)."""
