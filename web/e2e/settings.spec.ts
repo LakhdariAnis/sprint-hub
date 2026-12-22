@@ -9,7 +9,7 @@ async function moveTo(page: import('@playwright/test').Page, name: string) {
   for (let i = 0; i < 60; i++) {
     const [names, at] = await page.evaluate(() => {
       const rows = [...document.querySelectorAll('.row')]
-      return [rows.map((r) => r.querySelector('.nm')?.textContent), rows.findIndex((r) => r.classList.contains('f'))] as const
+      return [rows.map((r) => r.querySelector('.nm, .pname')?.lastChild?.textContent), rows.findIndex((r) => r.classList.contains('f'))] as const
     })
     const to = names.indexOf(name)
     if (to === at) return
@@ -123,4 +123,37 @@ test('Settings that cannot load shows a line, not a blank screen', async ({ page
   await page.route('**/settings', (route) => route.abort())
   await page.goto('/#/settings')
   await expect(page.locator('main')).toContainText('Cannot load settings')
+})
+
+// Step 1207: a project's colour and short name, changed here, show on every screen.
+test('c takes the next colour, s edits the short name, both show in Projects, auto puts them back', async ({ page }) => {
+  const demo = async () => (await (await page.request.get('/projects')).json()).find((p: { id: string }) => p.id === 'demo')
+  const was = await demo()
+  await page.goto('/#/settings')
+  await moveTo(page, 'demo')
+  const row = page.locator('.row.project', { has: page.locator('.nm, .pname', { hasText: /demo$/ }) })
+  await page.keyboard.press('c')
+  await expect(row.getByRole('button', { name: 'accent for demo' })).toHaveAttribute('aria-pressed', 'true')
+  await row.getByRole('button', { name: 'red for demo' }).click()
+  await expect(row.locator('.ic')).toHaveAttribute('style', /--r/)
+  await page.keyboard.press('s')
+  const box = page.getByRole('textbox', { name: 'short name of demo' })
+  await box.fill('4')
+  await box.press('Enter')
+  await expect(row.getByRole('alert')).toContainText('1 or 2 letters')
+  await box.fill('DX')
+  await box.press('Enter')
+  await expect(row.locator('.ic')).toHaveText('DX')
+  await page.keyboard.press('4')
+  const card = page.locator('.ic', { hasText: 'DX' })
+  await expect(card).toHaveAttribute('style', /--r/)
+  await page.keyboard.press('6')
+  await moveTo(page, 'demo')
+  await row.getByRole('button', { name: 'default colour for demo' }).click()
+  await expect(row.getByRole('button', { name: 'default colour for demo' })).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Enter')
+  await box.fill('')
+  await box.press('Enter')
+  await expect(row.locator('.ic')).toHaveText(was.short)
+  expect(await demo()).toMatchObject({ color: was.color, short: was.short, color_set: null, short_set: null })
 })

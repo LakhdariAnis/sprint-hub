@@ -96,3 +96,22 @@ def test_notify_waiting_off_also_silences_chats(hub: Hub, notifier) -> None:
         client.post(f"/chats/{chat_id}/message", json={"text": "again"})
         until(lambda: notifier.sent)
     assert notifier.sent == [("Claude answered", "say hi")]
+
+
+def test_a_projects_colour_and_short_name_save_and_clear(hub: Hub) -> None:
+    client = TestClient(create_app(hub))
+    file = hub.vault / "projects" / "demo" / "project.md"
+    before = file.read_text()
+
+    def demo() -> dict:
+        return next(p for p in client.get("/projects").json() if p["id"] == "demo")
+
+    default = (demo()["color"], demo()["short"])
+    response = client.patch("/projects/demo", json={"color": "r", "short": "no"})
+    assert (response.json()["color"], response.json()["short"]) == ("r", "no")
+    assert (demo()["color"], demo()["short"], demo()["short_set"]) == ("r", "no", "no")
+    for bad in ({"color": "pink"}, {"short": "abc"}, {"short": "4"}):
+        assert client.patch("/projects/demo", json=bad).status_code == 422
+    client.patch("/projects/demo", json={"color": None, "short": None})
+    assert (demo()["color"], demo()["short"]) == default
+    assert file.read_text() == before
