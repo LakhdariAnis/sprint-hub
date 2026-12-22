@@ -72,6 +72,12 @@
   {:else if !cur}
     <p class="calm">Nothing to check. <a href="#/now">Go to Now</a></p>
   {:else}
+    <!-- Half screen: the list is this one line. -->
+    <p class="one">
+      <span class="kb">k</span> <b>{at + 1} of {list.length}</b> <span class="kb">j</span>
+      <span class="t"><span style="color: {tintOf(cur.project)}">{nameOf(cur.project)}</span> · {sprintOf(cur.sprint)}</span>
+      {#if asks[keys[at]]}{@render mark()}{/if}
+    </p>
     <div class="body">
       <nav class="list" aria-label="Steps to check">
         {#each groups as g (`${g.project}/${g.sprint}`)}
@@ -118,4 +124,13 @@
   .pn h2 { display: flex; align-items: baseline; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--sel); font: inherit; color: var(--fg); }
   .open { margin-left: auto; flex: none; font-size: 13px; color: var(--fg2); text-decoration: none; }
   .rep { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; }
+  .one { display: none; }
+  @container (max-width: 800px) {
+    .list { display: none; }
+    .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); padding: 0 16px 12px; }
+    .one { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 16px 10px; font-size: 13px; color: var(--fg2); white-space: nowrap; }
+    .one b { color: var(--fg); }
+    .one .t { margin-left: 6px; }
+    .calm { padding: 8px 16px; }
+  }
 </style>
