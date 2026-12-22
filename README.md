@@ -185,6 +185,10 @@ needs a step outside the list ends the list before it.
 The queue stops, with a notification and the reason, at the first step whose checklist is not all ticked, whose log ends
 in `STOPPED:`, whose merge conflicts, or that runs over 4 h. `B` again stops a running queue; `x` stops a queue or forgets a stop.
 
+When Claude ends a turn while a command still runs in the background, the step is not finished: the queue waits until Claude
+wakes up and ends it. Open tasks with nothing in the background: the queue stops after 15 minutes without a sign of Claude, or
+when its process is gone. All tasks ticked but something still runs, a dev server say: the step ends after 15 quiet minutes.
+
 ### A sprint in its own folder
 
 On the Project page `m` marks the sprint under the cursor parallel, until one of its steps starts. `B` then starts it
