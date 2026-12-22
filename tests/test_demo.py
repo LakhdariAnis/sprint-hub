@@ -44,10 +44,10 @@ def test_demo_approve_merges_into_the_demo_repo() -> None:
         response = client.post("/steps/demo/103/approve")
         assert response.json()["state"] == "approved"
         repo = client.get("/steps/demo/103").json()["path"].split("/projects/")[0] + "/demo-repo"
-    log = subprocess.run(
-        ["git", "log", "-1", "--format=%s"], cwd=repo, capture_output=True, text=True
-    )
-    assert log.stdout.strip() == "Merge branch 'step/103-ui'"
+        log = subprocess.run(
+            ["git", "log", "-1", "--format=%s"], cwd=repo, capture_output=True, text=True
+        )
+        assert log.stdout.strip() == "Merge branch 'step/103-ui'"
 
 
 def test_demo_has_two_open_questions() -> None:
@@ -131,11 +131,11 @@ def test_demo_sprint_branch_on_notes() -> None:
         assert projects == {"demo": "step", "internship": "step", "notes": "sprint"}
         assert client.post("/steps/notes/301/start").status_code == 200
         step = client.get("/steps/notes/301").json()
-    repo = step["path"].split("/projects/")[0] + "/notes-repo"
-    branches = subprocess.run(
-        ["git", "branch", "--format=%(refname:short)"], cwd=repo, capture_output=True, text=True
-    ).stdout.split()
-    assert step["sprint_branch"] == "sprint/3" and "sprint/3" in branches
+        repo = step["path"].split("/projects/")[0] + "/notes-repo"
+        branches = subprocess.run(
+            ["git", "branch", "--format=%(refname:short)"], cwd=repo, capture_output=True, text=True
+        ).stdout.split()
+        assert step["sprint_branch"] == "sprint/3" and "sprint/3" in branches
 
 
 def test_demo_run_end_merges_into_notes_sprint() -> None:
@@ -145,12 +145,12 @@ def test_demo_run_end_merges_into_notes_sprint() -> None:
         while (step := client.get("/steps/notes/301").json())["state"] != "done":
             assert time.monotonic() < deadline, "FakeRunner did not end the run"
             time.sleep(0.05)
-    repo = step["path"].split("/projects/")[0] + "/notes-repo"
-    log = subprocess.run(
-        ["git", "log", "--format=%H %s", "sprint/3"], cwd=repo, capture_output=True, text=True
-    ).stdout.splitlines()
-    assert log[0] == f"{step['sprint_commit'][-1]} Merge branch 'step/301-parse' into sprint/3"
-    assert any(line.endswith(" step 301") for line in log)
+        repo = step["path"].split("/projects/")[0] + "/notes-repo"
+        log = subprocess.run(
+            ["git", "log", "--format=%H %s", "sprint/3"], cwd=repo, capture_output=True, text=True
+        ).stdout.splitlines()
+        assert log[0] == f"{step['sprint_commit'][-1]} Merge branch 'step/301-parse' into sprint/3"
+        assert any(line.endswith(" step 301") for line in log)
 
 
 def test_demo_bulk_run_ends_before_bulk_no() -> None:
@@ -288,3 +288,10 @@ def test_demo_internship_sent_log_then_reset() -> None:
         mails = {m["file"]: m["folder"] for m in client.get("/internship/mails").json()}
         assert mails["tinyedge.md"] == "to-send"
         assert client.post("/internship/mails/tinyedge.md/sent").status_code == 409
+
+
+def test_demo_vault_goes_when_hubd_stops() -> None:
+    with TestClient(demo_app()) as client:
+        vault = Path(client.get("/health").json()["vault"])
+        assert vault.is_dir()
+    assert not vault.exists()
