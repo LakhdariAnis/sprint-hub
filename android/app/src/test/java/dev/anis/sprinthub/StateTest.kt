@@ -36,6 +36,58 @@ class StateTest {
     }
 
     @Test
+    fun `what needs Anis is oldest first, whatever the order in the file`() {
+        val reversed = changed {
+            val needs = getJSONArray("needs")
+            put("needs", org.json.JSONArray(List(needs.length()) { needs.get(needs.length() - 1 - it) }))
+        }
+        for (text in listOf(example, reversed)) {
+            assertEquals(
+                listOf("mail", "stopped", "check", "permission", "question", "question"),
+                parseState(text).needs.map { it.kind },
+            )
+        }
+    }
+
+    @Test
+    fun `offsets count when needs are ordered`() {
+        val state = parseState(
+            changed { getJSONArray("needs").getJSONObject(5).put("since", "2026-12-22T07:00:00Z") },
+        )
+        assertEquals("question", state.needs.first().kind) // 07:00Z is before 09:00+01:00
+    }
+
+    @Test
+    fun `the same need twice is one card`() {
+        val twice = changed { getJSONArray("needs").let { it.put(it.getJSONObject(0)) } }
+        assertEquals(6, parseState(twice).needs.size)
+    }
+
+    @Test
+    fun `a finished step brings its report`() {
+        val check = parseState(example).needs.single { it.kind == "check" }
+        assertEquals(2 to 1, check.report!!.pictures to check.report!!.videos)
+    }
+
+    @Test
+    fun `every step with a run is one card, also two of one project`() {
+        val running = parseState(example).running
+        assertEquals(listOf("demo/104", "notes/301", "notes/302"), running.map { it.key })
+        assertEquals(2 to 3, running[1].tasksDone to running[1].tasks)
+    }
+
+    @Test
+    fun `a project has its sprints and steps, what needs Anis first`() {
+        val notes = parseState(example).projects.single { it.id == "notes" }
+        // 401 stopped before 302 asked.
+        assertEquals(listOf(4, 3), notes.groups.map { it.sprint })
+        assertEquals(listOf(true, false), notes.groups.map { it.parallel })
+        assertEquals(listOf("401", "402"), notes.groups[0].steps.map { it.step })
+        assertEquals(listOf("302", "300", "301", "303"), notes.groups[1].steps.map { it.step })
+        assertEquals(listOf("stopped", "question", "question"), notes.needs.map { it.kind })
+    }
+
+    @Test
     fun `an empty state is no trouble`() {
         assertTrue(parseState(File(fixtures, "state-empty.json").readText()).projects.isEmpty())
     }
@@ -49,6 +101,9 @@ class StateTest {
             changed { put("written_at", "yesterday") },
             changed { getJSONArray("projects").getJSONObject(0).remove("hours_left") },
             changed { getJSONArray("projects").put(0, "demo") },
+            changed { remove("needs") },
+            changed { getJSONArray("steps").getJSONObject(0).remove("run") },
+            changed { getJSONArray("needs").getJSONObject(0).put("since", "today") },
         )
         for (text in bad) assertEquals(text.take(60), Trouble.BROKEN, troubleOf(text))
     }
