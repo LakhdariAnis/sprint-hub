@@ -1,5 +1,6 @@
 package dev.anis.sprinthub
 
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import org.json.JSONException
 import org.json.JSONObject
@@ -16,7 +17,25 @@ class State(
     val keyCheck: String?,
     /** What happened to each tap, by its id. */
     val acks: Map<String, Ack>,
+    /** Every open question. */
+    val questions: List<Question>,
+    /** By day: the late ones are first. */
+    val deadlines: List<Deadline>,
+    /** Today and tomorrow as the laptop saw them. */
+    val plan: List<Day>,
 )
+
+/** [options] are the answers the question names itself, [recommended] is one of them or null. */
+class Question(val project: String, val step: String, val text: String, val options: List<String>, val recommended: String?)
+
+/** [tick] false: it comes from a step's `due:` and cannot be ticked. */
+class Deadline(val date: LocalDate, val text: String, val tick: Boolean)
+
+/** [goals]: per project the steps that can be its goal, in order. */
+class Day(val date: LocalDate, val lanes: List<Lane>, val goals: Map<String, List<String>>)
+
+/** [mode] is `with-me` or `alone`. */
+data class Lane(val project: String, val mode: String, val goal: String, val title: String?)
 
 class Need(
     val kind: String,
@@ -137,6 +156,34 @@ fun parseState(text: String): State = try {
                 )
             }
         },
+        questions = root.objects("questions").map {
+            Question(
+                it.getString("project"),
+                it.getString("step"),
+                it.getString("text"),
+                it.strings("options"),
+                it.orNull("recommended") { key -> getString(key) },
+            )
+        },
+        deadlines = root.objects("deadlines")
+            .map { Deadline(LocalDate.parse(it.getString("date")), it.getString("text"), it.getBoolean("tick")) }
+            .sortedBy { it.date }
+            .distinctBy { it.date to it.text },
+        plan = root.objects("plan").map {
+            val goals = it.getJSONObject("goals")
+            Day(
+                date = LocalDate.parse(it.getString("date")),
+                lanes = it.objects("lanes").map { lane ->
+                    Lane(
+                        lane.getString("project"),
+                        lane.getString("mode"),
+                        lane.getString("goal"),
+                        lane.orNull("title") { key -> getString(key) },
+                    )
+                }.distinctBy { lane -> lane.project },
+                goals = goals.keys().asSequence().associateWith { id -> goals.strings(id) },
+            )
+        },
         projects = root.objects("projects").map {
             val id = it.getString("id")
             val sprint = it.orNull("sprint") { key -> getInt(key) }
@@ -222,6 +269,9 @@ private fun groups(
 
 internal fun JSONObject.objects(key: String): List<JSONObject> =
     getJSONArray(key).let { list -> List(list.length()) { list.getJSONObject(it) } }
+
+private fun JSONObject.strings(key: String): List<String> =
+    getJSONArray(key).let { list -> List(list.length()) { list.getString(it) } }
 
 /** A field is always there, so a missing one is a broken file and not a null. */
 internal fun <T> JSONObject.orNull(key: String, read: JSONObject.(String) -> T): T? {

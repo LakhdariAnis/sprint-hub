@@ -153,6 +153,27 @@ class OutboxTest {
         assertEquals("refused", tap.result)
         assertEquals("It never arrived at the laptop.", tap.reason)
     }
+
+    @Test
+    fun `a deadline, an answer and a plan are kept and do not block the step`() {
+        val outbox = Outbox(own)
+        fun send(action: String, vararg fields: Pair<String, Any?>) = outbox.send(vault, key, action, linkedMapOf(*fields), now)
+        val tick = arrayOf("date" to "2026-12-20", "text" to "TP report")
+        val answer = arrayOf("project" to "demo", "step" to "103", "question" to "Case?", "answer" to "Yes")
+        val plan = arrayOf("date" to "2026-12-23", "project" to "demo", "mode" to "alone", "goal" to "104")
+        send("deadline", *tick)!!
+        send("answer", *answer)!!
+        send("plan", *plan)!!
+        send("plan", *plan)!! // several can wait, the newest wins
+        assertNull(send("deadline", *tick))
+        assertNull(send("answer", *answer))
+        assertNull(outbox.all().waitingFor("demo", "103", null))
+        assertTrue(send("checked", "project" to "demo", "step" to "103", "done_at" to null) != null)
+        val kept = Outbox(own).all().associateBy { it.action }
+        assertEquals("" to "TP report", kept.getValue("deadline").let { it.project to it.text })
+        assertEquals("Case?" to "Yes", kept.getValue("answer").let { it.question to it.text })
+        assertEquals("alone" to "104", kept.getValue("plan").let { it.mode to it.goal })
+    }
 }
 
 class LinkTest {

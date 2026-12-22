@@ -222,4 +222,25 @@ class VaultTest {
         assertEquals("/storage/1A2B-3C4D/Hub", pickedFolder("1A2B-3C4D:Hub", primary)!!.path)
         assertNull(pickedFolder("something", primary))
     }
+
+    @Test
+    fun `questions, deadlines and the plan are read`() {
+        val state = parseState(example)
+        assertEquals(listOf("Yes" to "No", "`drafts/`" to "`old/`"), state.questions.take(2).map { it.options[0] to it.options[1] })
+        assertEquals("`drafts/`", state.questions[1].recommended)
+        assertEquals(listOf("Compilation TP report", "Search the notes", "Release notes"), state.deadlines.map { it.text })
+        assertEquals(listOf(true, false, true), state.deadlines.map { it.tick })
+        assertEquals(listOf("2026-12-22", "2026-12-23"), state.plan.map { it.date.toString() })
+        assertEquals(Lane("notes", "alone", "303", "Export"), state.plan[1].lanes[1])
+        assertEquals(listOf("301", "302", "303"), state.plan[1].goals["notes"])
+    }
+
+    @Test
+    fun `late deadlines come first, whatever the order in the file`() {
+        val reversed = changed {
+            val list = getJSONArray("deadlines")
+            put("deadlines", org.json.JSONArray(List(list.length()) { list.get(list.length() - 1 - it) }))
+        }
+        assertEquals(listOf("2026-12-20", "2026-12-23", "2026-12-25"), parseState(reversed).deadlines.map { it.date.toString() })
+    }
 }

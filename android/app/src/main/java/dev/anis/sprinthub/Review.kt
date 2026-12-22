@@ -55,7 +55,7 @@ fun tapText(tap: Tap?): String? = when {
 }
 
 fun List<Tap>.lastFor(step: Step): Tap? = waitingFor(step.project, step.step, step.sprint)
-    ?: lastOrNull { !it.isMessage && it.project == step.project && it.step == step.step }
+    ?: lastOrNull { it.decides && it.project == step.project && it.step == step.step }
 
 private fun what(tap: Tap): String {
     val action = when (tap.action) {
@@ -75,8 +75,8 @@ fun Review(seen: Seen, folder: String, onReport: (String) -> Unit) {
     val sprints = toReview(seen.state)
     Screen(seen, folder) {
         // What was sent, also when its step is gone from the list: done or refused must be seen.
-        // Messages are in their chat.
-        val sent = phone.taps.filterNot { it.isMessage }
+        // Messages are in their chat, answers and the plan where they were made.
+        val sent = phone.taps.filter { it.decides }
         if (sent.isNotEmpty()) item(key = "sent") { SentCard(sent) }
         items(sprints, key = { "${it.project.id}/${it.group.sprint}" }) { SprintCard(it, onReport) }
         if (seen.state != null && sprints.isEmpty()) {
