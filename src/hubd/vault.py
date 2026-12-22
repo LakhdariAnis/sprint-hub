@@ -294,6 +294,12 @@ def save_type(path: Path, kind: str) -> None:
     _save_field(path, "type", kind)
 
 
+def save_look(path: Path, name: str, value: str | None) -> None:
+    """Set or remove `color:` or `short:` in a `project.md` frontmatter."""
+    # Quoted: YAML reads a bare `no` or `on` as a bool.
+    _save_field(path, name, None if value is None else json.dumps(value, ensure_ascii=False))
+
+
 def save_parallel(path: Path, sprints: list[int]) -> None:
     """Set `parallel: [16]` in a `project.md` frontmatter (none removes it)."""
     _save_field(path, "parallel", str(sorted(sprints)) if sprints else None)

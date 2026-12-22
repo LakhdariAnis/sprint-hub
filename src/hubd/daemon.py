@@ -73,6 +73,7 @@ from hubd.vault import (
     save_archived,
     save_day,
     save_graph,
+    save_look,
     save_parallel,
     save_sprint,
     save_step,
@@ -242,6 +243,15 @@ class Hub:
         path = self.vault / "projects" / project / "project.md"
         async with self.lock:
             await asyncio.to_thread(save_type, path, kind)
+            self._reload_all()
+
+    async def set_look(self, project: str, name: str, value: str | None) -> None:
+        """Write the project's `color:` or `short:` (None = the default) to its project.md."""
+        if project not in self.index.projects:
+            raise NotFound(f"no project {project}")
+        path = self.vault / "projects" / project / "project.md"
+        async with self.lock:
+            await asyncio.to_thread(save_look, path, name, value)
             self._reload_all()
 
     async def set_parallel(self, project: str, sprint: int, on: bool) -> None:
