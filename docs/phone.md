@@ -1,85 +1,123 @@
-# Phone: read and approve from Obsidian
+# Put sprint-hub on your phone
 
-The vault `~/Hub` syncs to your phone with Syncthing. You open it in Obsidian, edit a step's `## Review`
-(`verdict: approve`), and hubd on the laptop acts on it (step 705). Files go from device to device. No cloud, no relay of
-your files to anyone else. Plan about 30 minutes. Decision record: `docs/decisions/0002-vault-sync.md`.
+The app shows what needs you and what runs, and you approve, answer, plan and write to step chats from it.
+Syncthing copies the vault `~/Hub` between laptop and phone, from device to device: no cloud, no server.
+Plan about 30 minutes. Commands run on the laptop, in `~/Projects/sprint-hub`.
 
-This is not Remote Control. Remote Control (runs listed in the Claude phone app) is off by default; `remote_control: true`
-on a project or a step turns it on.
+**Know this first**
 
-## 1. Laptop: install and start Syncthing
+- **The laptop must be awake.** While it sleeps, nothing syncs and nothing you tap is done. Nothing is lost.
+- **Away from home**, Syncthing on the phone must be allowed to use mobile data (step 2).
+- **Lost phone:** see [the last part](#lost-phone).
+
+## 1. Syncthing on the laptop
 
 ```bash
 sudo pacman -S --needed syncthing
 systemctl --user enable --now syncthing
-systemctl --user status syncthing --no-pager
+uv run hubd doctor --fix     # writes ~/Hub/.stignore
 ```
 
-The web page is at <http://127.0.0.1:8384>. Syncthing listens on `127.0.0.1` only: leave it so.
-Set a GUI password: Actions → Settings → GUI. `hubd doctor` reads the API key from
-`~/.local/state/syncthing/config.xml` (or `~/.config/syncthing/config.xml`); no other setup for hubd.
+Open <http://127.0.0.1:8384> and set a password: Actions → Settings → GUI. Leave the address on `127.0.0.1`.
 
-Write the ignore file (also done by `hubd init`):
+## 2. Syncthing on the phone
 
-```bash
-cd ~/Projects/sprint-hub
-uv run hubd doctor --fix
-cat ~/Hub/.stignore
-```
+Install **Syncthing-Fork**: [its page on F-Droid](https://f-droid.org/en/packages/com.github.catfriend1.syncthingfork/)
+([source](https://github.com/researchxxl/syncthing-android)). It is the maintained Android app that
+[Syncthing's own list](https://docs.syncthing.net/users/contrib.html#android) names. The old official "Syncthing" app
+is archived since December 2024: do not use it.
 
-It ignores `.obsidian/workspace*` (Obsidian rewrites it on every open). Chat logs (`chats/`) are synced unless you
-remove the `//` before `// /chats/` in `~/Hub/.stignore` (see `sprint/questions/706.md`).
+Open it and give it the storage permission. Allow it to ignore battery optimization, or Android stops it.
+In Settings → Run Conditions:
 
-## 2. Phone: install the apps
+- **Run on Wi-Fi**: on.
+- **Run on mobile data**: on, if the app should work away from home.
 
-- Syncthing-Fork (F-Droid) or Syncthing (Google Play). Open it, accept the permissions, set it to run on **Wi-Fi only**
-  (Settings → Run Conditions) to save battery.
-- Obsidian (Google Play or obsidian.md).
-
-## 3. Pair the two devices by id
+## 3. Pair the two devices
 
 Pair only your own two devices. Never accept a device you do not know.
 
-1. Laptop: Actions → Show ID. A QR code and a long id.
-2. Phone, Syncthing: Devices → `+` → scan the QR code (or type the id). Name it `laptop`. Save.
-3. Laptop web page: a banner "New Device" appears. Accept it. Name the phone (e.g. `pixel`).
-   Do **not** tick "Introducer" or "Auto Accept". Leave addresses on `dynamic`.
-4. Both lists show the other device as "Connected". If not, allow both to use local discovery on the same Wi-Fi.
+1. Laptop web page: Actions → Show ID. A QR code appears.
+2. Phone: Devices → Add Device → scan the QR code. Name it `laptop`. Save.
+3. Laptop web page: accept the "New Device" banner and name the phone. Do **not** tick "Introducer" or "Auto Accept".
 
-Do not switch to relays only: on the same Wi-Fi the devices connect directly. Files stay encrypted between your two
-devices either way. Never share the folder with a third device.
+## 4. Share `~/Hub`
 
-## 4. Share `~/Hub` as send-receive
+1. Laptop web page: Add Folder. Label `Hub`, Folder Path `~/Hub`, Folder Type **Send & Receive**.
+   Tab Sharing: tick only your phone. Save.
+2. Phone: accept the new folder. Path `/storage/emulated/0/Hub` (the app looks there), Folder Type **Send & Receive**.
+3. Wait until both sides say "Up to Date".
 
-1. Laptop web page: Add Folder. Label `Hub`, Folder Path `~/Hub`. Folder Type **Send & Receive**.
-2. Tab Sharing: tick only your phone.
-3. Tab Ignore Patterns: leave empty (the folder's `.stignore` is read as is).
-4. Save. On the phone, accept the "New Folder" banner: path `/storage/emulated/0/Hub` (or any folder), type
-   **Send & Receive**.
-5. Wait until both sides say "Up to Date".
+`uv run hubd doctor` must show `✔` on every Syncthing line, shared with your phone only.
 
-## 5. Open it in Obsidian on the phone
+## 5. Build the app and install it
 
-Obsidian → Open folder as vault → pick the `Hub` folder. Check that `deadlines.md` and `projects/` are there.
-
-## 6. Check from the laptop
+Needs Java 21 and the Android SDK on the laptop (`ANDROID_HOME`, or `sdk.dir=<path>` in `android/local.properties`).
 
 ```bash
-cd ~/Projects/sprint-hub
-uv run hubd doctor
+./scripts/release-apk.sh
+cp android/app/build/outputs/apk/release/app-release.apk ~/Hub/sprint-hub.apk
 ```
 
-Every Syncthing line is `✔`, and the "shared with" lines name only your phone. A name you do not know = stop, remove
-that device in the Syncthing web page.
+On the phone, open `Hub/sprint-hub.apk` in the Files app and allow that app to install. Then delete the file:
+`rm ~/Hub/sprint-hub.apk`. (With a USB cable instead: `adb install -r android/app/build/outputs/apk/release/app-release.apk`.)
 
-Try it: edit `deadlines.md` in Obsidian. Within a minute the hub's Today shows the change. To approve, write in the
-step file under `## Review`: `hours:` first (if you want to), then `verdict: approve` last.
+The first run of the script makes the signing key `~/.config/sprint-hub/apk.p12` and its password `apk.pass`.
+**Keep a copy of both.** An update installs over the app only when it is signed with the same key: run the same two
+commands again after an update.
+
+## 6. All files access
+
+Open the app. Tap **Open the setting**, turn the switch on, come back. The app has no internet permission.
+
+## 7. Turn the phone on in hubd
+
+Add this line to `~/Hub/hub.toml`:
+
+```toml
+phone = true
+```
+
+Then restart hubd, when no run and no chat is going:
+
+```bash
+systemctl --user restart hubd     # with the service (hubd install-service)
+pkill -x hubd                     # without it; then open sprint-hub again
+```
+
+A minute later the app on the phone shows your projects.
+
+## 8. Pair the app
+
+```bash
+uv run hubd phone pair
+```
+
+On the phone tap **Pair this phone**, type the code, tap **Pair**. Without this the app only reads. Once is enough.
+
+`uv run hubd doctor` also checks that the key is there, that only you can read it, and that no tap from the phone
+waits in the vault for more than an hour.
+
+## Lost phone
+
+1. `uv run hubd phone pair`. The old phone's taps are refused from now on, also without a restart.
+2. Laptop web page: Devices → the phone → Edit → Remove. It gets no more files.
+
+What was already synced is still on the lost phone.
 
 ## When something is wrong
 
-- Today shows "N sync conflicts in the vault": both sides edited one file before they synced. Syncthing kept both,
-  next to each other, as `name.sync-conflict-<date>-<id>.md`. hubd never merges or deletes them. Open both in Obsidian,
-  keep what you want in the original, delete the copy by hand.
-- Doctor says "syncthing is not running": `systemctl --user enable --now syncthing`.
-- Doctor says "not a Syncthing folder": redo step 4, with the exact path `~/Hub`.
-- The laptop was asleep: nothing syncs until it wakes. Nothing is lost.
+| You see | Do |
+|---|---|
+| The app's numbers are old | Wake the laptop. Away from home, check "Run on mobile data" in Syncthing-Fork. |
+| The app finds no folder or no file | Step 4 path, then step 7. "Change folder" in the app picks another one. |
+| "This phone only reads" | Step 8. |
+| Doctor: "syncthing is not running" | `systemctl --user enable --now syncthing` |
+| Doctor: "older than an hour" | hubd is not running, or runs without `phone = true`: step 7. |
+| Today: "N sync conflicts in the vault" | Two sides edited one file. Keep what you want in the original, delete the `.sync-conflict-` copy. |
+
+## Obsidian (optional)
+
+To read the vault's markdown on the phone, install Obsidian and open the `Hub` folder as a vault. Approving also works
+there: in a step file under `## Review`, write `hours:` (optional), then `verdict: approve` last. Decision records:
+`docs/decisions/0002-vault-sync.md`, `docs/decisions/0005-phone-app.md`.
