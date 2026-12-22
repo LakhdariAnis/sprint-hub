@@ -4,6 +4,9 @@ The vault `~/Hub` syncs to your phone with Syncthing. You open it in Obsidian, e
 (`verdict: approve`), and hubd on the laptop acts on it (step 705). Files go from device to device. No cloud, no relay of
 your files to anyone else. Plan about 30 minutes. Decision record: `docs/decisions/0002-vault-sync.md`.
 
+This is not Remote Control. Remote Control (runs listed in the Claude phone app) is off by default; `remote_control: true`
+on a project or a step turns it on.
+
 ## 1. Laptop: install and start Syncthing
 
 ```bash
