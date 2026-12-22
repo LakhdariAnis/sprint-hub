@@ -8,7 +8,8 @@
   import Report from '../Report.svelte'
   import { useKeys } from '../keys.svelte'
   import { hub, tintOf } from '../hub.svelte'
-  import { toReview } from '../review'
+  import { reportOf, reportsSeen } from '../report.svelte'
+  import { splitNeeds, toReview } from '../review'
   import { inView } from '../scroll'
   import { key, steps } from '../store.svelte'
   import { tick } from 'svelte'
@@ -25,6 +26,20 @@
     const i = keys.indexOf(kept.sel)
     if (i >= 0) kept.at = i
     else kept.sel = keys[Math.min(kept.at, keys.length - 1)]
+  })
+
+  // Which of them ask something of Anis: their row has a mark. Each report is read once, again after a report event.
+  let asks = $state<Record<string, boolean>>({})
+  const read = new Set<string>()
+  $effect(() => {
+    if (!hub.allSteps) return
+    for (const s of list) {
+      const k = key(s.project, s.step)
+      const once = `${k} ${reportsSeen.n}`
+      if (read.has(once)) continue
+      read.add(once)
+      reportOf(s.project, s.step).then((r) => (asks[k] = typeof r !== 'string' && splitNeeds(r.text).has))
+    }
   })
 
   const show = (i: number) => {
@@ -47,6 +62,8 @@
   })
 </script>
 
+{#snippet mark()}<span class="mark" role="img" aria-label="needs something from you" title="Needs from you">?</span>{/snippet}
+
 <div class="page">
   <Header>Review{#if hub.allSteps && list.length}<span class="count"> · {list.length} to check</span>{/if}</Header>
 
@@ -65,6 +82,7 @@
               <!-- A click selects and keeps no focus: the next ↵ opens the step. -->
               <button type="button" class="row" class:f={s === cur} aria-current={s === cur} title={s.title} onmousedown={(e) => e.preventDefault()} onclick={() => show(keys.indexOf(k))}>
                 <span class="id">{s.step}</span><span class="t">{s.title}</span>
+                {#if asks[k]}{@render mark()}{/if}
               </button>
             {/each}
           </section>
@@ -93,6 +111,7 @@
   .row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 10px; border: 0; border-left: 3px solid transparent; border-radius: 6px; background: none; color: var(--fg2); font: inherit; text-align: left; cursor: pointer; }
   .row:hover { background: var(--lt); }
   .row.f { background: var(--sel); color: var(--fg); border-left-color: var(--ac); }
+  .mark { margin-left: auto; flex: none; background: var(--y); color: var(--bg); border-radius: 8px; padding: 0 6px; font: 700 10.5px/16px var(--mono); }
   .id { font: 12px var(--mono); flex: none; }
   .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pn { min-width: 0; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--sel); border-radius: 10px; background: var(--dk); }
