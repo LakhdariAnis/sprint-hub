@@ -6,6 +6,7 @@ import java.io.File
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -28,6 +29,8 @@ class Secret(private val file: File) {
         null
     } catch (_: IllegalArgumentException) {
         null // a file cut short
+    } catch (_: ProviderException) {
+        null // some phones' Keystore fails like this: the app must still open
     }
 
     /** False: it could not be kept. */
@@ -39,6 +42,8 @@ class Secret(private val file: File) {
     } catch (_: IOException) {
         false
     } catch (_: GeneralSecurityException) {
+        false
+    } catch (_: ProviderException) {
         false
     }
 

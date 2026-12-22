@@ -15,12 +15,15 @@ STIGNORE = """\
 .obsidian/workspace*
 // Half-written files of the phone app: it renames them when they are whole.
 /phone/**.tmp
+// Holds a command that hubd runs: it never comes from another device.
+/hub.toml
 // Chat logs can be big or private. Remove the // to keep them off the phone.
 // /chats/
 """
 
 
-APP_TMP = "/phone/**.tmp"
+# What must be there: an app on the phone could write a `hub.toml` with its own `terminal`.
+NEEDED = ("/phone/**.tmp", "/hub.toml")
 
 
 class Unreachable(Exception):
@@ -64,22 +67,23 @@ def fetch(config_dirs: list[Path] = CONFIG_DIRS) -> dict:
         raise Unreachable(str(exc) or type(exc).__name__) from None
 
 
-def misses_app_tmp(vault: Path) -> bool:
-    return APP_TMP not in (vault / ".stignore").read_text(errors="replace").splitlines()
+def missing_ignores(vault: Path) -> list[str]:
+    lines = (vault / ".stignore").read_text(errors="replace").splitlines()
+    return [n for n in NEEDED if n not in lines]
 
 
 def ensure_stignore(vault: Path) -> bool:
-    """Write `.stignore` if missing, else add the app's line; True when written. Nothing else in an
-    existing file is changed."""
+    """Write `.stignore` if missing, else add the `NEEDED` lines; True when written. Nothing else in
+    an existing file is changed."""
     path = vault / ".stignore"
     try:
         with path.open("x") as f:
             f.write(STIGNORE)
     except FileExistsError:
-        if not misses_app_tmp(vault):
+        if not (missing := missing_ignores(vault)):
             return False
         with path.open("a") as f:
-            f.write(f"\n{APP_TMP}\n")
+            f.write("\n" + "\n".join(missing) + "\n")
     return True
 
 
