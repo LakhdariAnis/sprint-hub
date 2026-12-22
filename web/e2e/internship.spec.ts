@@ -98,7 +98,7 @@ test('a draft to sent, a reply into Leads, a chance, a search run, the @ item on
   expect({ status: formwerk.status, chance: formwerk.chance, follow: formwerk.follow_up_date }).toEqual({ status: 'processing', chance: 'low-med', follow: '2027-01-15' })
 
   // r on Mails: today's check-replies step, made and started; pressed again it opens the same one.
-  const replySteps = async () => ((await (await request.get('/projects/internship/steps')).json()) as { title: string; step: string }[]).filter((s) => /^Check replies/.test(s.title))
+  const replySteps = async () => ((await (await request.get('/projects/internship/steps')).json()) as { title: string; step: string }[]).filter((s) => s.title === `Check replies ${new Date().toLocaleDateString('sv')}`) // other specs' saved plans add other days
   await page.keyboard.press('1')
   await expect(tab(page, 'Mails')).toHaveAttribute('aria-selected', 'true')
   await shoot(page, '5-mails-check-key')
