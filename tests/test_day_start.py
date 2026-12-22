@@ -69,7 +69,7 @@ def test_start_fills_alone_to_the_goal_and_starts_with_me(
             events.get_nowait() for _ in range(events.qsize())
         ]
     assert answer["started"] == ["demo", "side"]
-    assert hub.bulk_status("demo") | {"stopped": None, "parallel": {}} == {
+    assert hub.bulk_status("demo") | {"stopped": None} == {
         "queue": ["202"],
         "running": "201",
         "sprint": 2,
@@ -166,7 +166,7 @@ def test_outside_the_shifts_nothing_starts_until_one_opens(
     at(hub, 15, 19)  # a run already going is never stopped; the next one waits
     checklist(repo, "201")
     asyncio.run(hub.run_stopped(run(hub, "201"), "201"))
-    assert hub.bulk_status("demo") | {"stopped": None, "parallel": {}} == {
+    assert hub.bulk_status("demo") | {"stopped": None} == {
         "queue": ["202", "203"],
         "running": None,
         "sprint": 2,

@@ -1643,7 +1643,7 @@ class Hub:
             remote = await self._remote(project, new)
             rules = step_report.rules(self._report_dir(entry), step_id)
             if in_bulk:  # one argument: a second flag would replace the first
-                rules = f"{bulk.rules(step_id, repo)}\n{rules}"
+                rules = f"{bulk.rules(step_id, repo, self._beside(entry))}\n{rules}"
             try:
                 if resume:
                     await self.runner.resume(
@@ -1966,6 +1966,20 @@ class Hub:
                 and self.run_dir(e) == where
             ),
             None,
+        )
+
+    def _beside(self, entry: StepEntry) -> bool:
+        """Another sprint of this repo runs in another folder, or its bulk queue goes on."""
+        repo, where, mine = self.repo(entry.project), self.run_dir(entry), self._queue_of(entry)
+        return any(
+            e.step.state == State.doing
+            and e.step.by == "claude"
+            and self.repo(e.project) == repo
+            and self.run_dir(e) != where
+            for e in self.index.steps
+        ) or any(
+            k != mine and (self.bulks[k].get("running") or self.bulks[k].get("queue"))
+            for k in self._queues(entry.project)
         )
 
     async def reopen(self, project: str, step_id: str) -> Step:
