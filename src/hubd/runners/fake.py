@@ -1,9 +1,11 @@
 """A runner that behaves like Claude without Claude: ticks the checklist, then reports the end."""
 
 import asyncio
+import shutil
 from asyncio import sleep
 from pathlib import Path
 
+from hubd import step_report
 from hubd.client_report import HEAD as REPORT_HEAD
 from hubd.explainer import HEAD
 from hubd.model import Step
@@ -61,7 +63,7 @@ class FakeRunner:
         if bulk:
             self.bulk.add(session_id)
         self.ended.discard(session_id)
-        self.tasks[session_id] = asyncio.create_task(self._run(session_id, step.step, cwd))
+        self.tasks[session_id] = asyncio.create_task(self._run(session_id, step, cwd))
 
     async def resume(
         self,
@@ -77,9 +79,10 @@ class FakeRunner:
         self.resumed.append((session_id, prompt))
         self.rules[session_id] = rules
         self.ended.discard(session_id)
-        self.tasks[session_id] = asyncio.create_task(self._run(session_id, step.step, cwd))
+        self.tasks[session_id] = asyncio.create_task(self._run(session_id, step, cwd))
 
-    async def _run(self, session_id: str, step_id: str, cwd: Path) -> None:
+    async def _run(self, session_id: str, step: Step, cwd: Path) -> None:
+        step_id = step.step
         tasks = _spec_tasks(cwd, step_id)
         marks = [" "] * len(tasks)
         progress = cwd / "sprint" / "progress" / f"{step_id}.md"
@@ -98,8 +101,29 @@ class FakeRunner:
             await write()
             marks[i] = "x"
             await write()
+        if folder := step_report.folder_in(self.rules[session_id] or ""):
+            _report(folder, step)
         self.ended.add(session_id)
         await self.run_ended(session_id, step_id)
+
+
+MEDIA = Path(__file__).with_name("fake_report")  # one picture and one short video, webm: every
+# browser plays it, Playwright's Chromium has no H.264
+
+
+def _report(folder: Path, step: Step) -> None:
+    """The report the rules ask for, with its media next to it."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in ("1.png", "demo.webm"):
+        shutil.copyfile(MEDIA / name, folder / name)
+    (folder / step_report.FILE).write_text(
+        f"# {step.step} — {step.title}\n\nYou can walk the demo list row by row.\n\n"
+        "## What changed\n- The selected row has a blue mark.\n\n"
+        "## See it\n![The list, first row selected](1.png)\n"
+        "![The mark goes down the rows](demo.webm)\n\n"
+        "## Not checked\nNothing left out.\n\n## Needs from you\nNothing.\n\n"
+        "## Details\n- A fake run: no code changed.\n"
+    )
 
 
 REPLY = ["This is ", "a fake ", "answer. ", "The folder ", "has one file."]
