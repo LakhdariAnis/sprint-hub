@@ -19,7 +19,6 @@ from hubd.model import DayPlan
 from hubd.notify import Click, NullNotifier
 from hubd.runners.fake import EXPLAINER, FakeRunner
 from hubd.vault import save_day, save_graph, save_type
-from hubd.weeks import week_of
 
 # shortcut: the demo data is the test fixture, so it only runs from a source checkout.
 FIXTURE = Path(__file__).parents[2] / "tests" / "fixtures" / "vault"
@@ -96,7 +95,7 @@ def demo_vault() -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     (vault / "deadlines.md").write_text(demo_deadlines(date.today()))
-    for name, text in demo_readmes(date.today()).items():
+    for name, text in demo_readmes().items():
         (vault / name).write_text(text)
     # The step files have fixed `due:` dates: date them from today, so the overdue one stays first.
     for name, days in (("projects/demo/steps/102.md", 1), ("projects/notes/steps/301.md", 5)):
@@ -261,22 +260,21 @@ def demo_deadlines(today: date) -> str:
     )
 
 
-def demo_readmes(today: date) -> dict[str, str]:
-    """A sprint table per repo, weeks counted from today: one work and one personal sprint now."""
-    wk = [week_of(today + timedelta(weeks=n)) for n in (-1, 0, 1, 2)]
+def demo_readmes() -> dict[str, str]:
+    """A sprint table per repo, one work and one personal sprint under way."""
     head = (
         "# Demo\n\n## Sprints\n\n"
-        "| Sprint | Track | Week | Version | Goal | Planned | Actual | Status |\n"
-        "|---|---|---|---|---|---|---|---|\n"
+        "| Sprint | Track | Version | Goal | Planned | Actual | Status |\n"
+        "|---|---|---|---|---|---|---|\n"
     )
     demo = [
-        f"| 1 | personal | {wk[1]} | 0.2.0 | Show the list and serve the API | 12 h | | current |",
-        f"| 2 | personal | {wk[0]} | 0.2.0 | Tag the release | 16 h | 19.5 h | closed |",
-        f"| 3 | personal | {wk[2]} | 0.3.0 | Docs and polish | ~10 h | | planned |",
+        "| 1 | personal | 0.2.0 | Show the list and serve the API | 12 h | | current |",
+        "| 2 | personal | 0.2.0 | Tag the release | 16 h | 19.5 h | closed |",
+        "| 3 | personal | 0.3.0 | Docs and polish | ~10 h | | planned |",
     ]
     notes = [
-        f"| 3 | work | {wk[1]} | 0.1.0 | Search the notes | 8 h | | current |",
-        f"| 4 | work | {wk[3]} | 0.2.0 | Tags and links | ~6 h | | planned |",
+        "| 3 | work | 0.1.0 | Search the notes | 8 h | | current |",
+        "| 4 | work | 0.2.0 | Tags and links | ~6 h | | planned |",
     ]
     return {
         "demo-repo/sprint/README.md": head + "\n".join(demo) + "\n",

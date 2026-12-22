@@ -5,7 +5,6 @@ Files only.
 
 import re
 from dataclasses import dataclass
-from datetime import date
 
 from hubd.vault import StepEntry
 
@@ -89,11 +88,6 @@ def _row(project: str, head: list[str], cells: list[str]) -> Sprint:
         actual=float(m[1]) if m else None,
         status=row["status"],
     )
-
-
-def week_of(day: date) -> str:
-    year, week, _ = day.isocalendar()
-    return f"{year}-W{week:02d}"
 
 
 def _progress(sprint: Sprint, steps: list[StepEntry]) -> tuple[int, int]:
