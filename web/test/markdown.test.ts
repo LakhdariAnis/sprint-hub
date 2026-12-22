@@ -49,3 +49,12 @@ test('markup in the text is text: no tag becomes a node', () => {
   assert.deepEqual(parse('<b>hi</b><script>alert(1)</script>'), [{ t: 'p', runs: [txt('<b>hi</b><script>alert(1)</script>')] }])
   assert.deepEqual(parse('- <img src=x onerror=alert(1)>')[0], { t: 'list', ordered: false, items: [{ runs: [txt('<img src=x onerror=alert(1)>')] }] })
 })
+test('media: only a report reads it, and only bare file names', () => {
+  assert.deepEqual(parse('![a list](1.png)\n![](demo%202.webm)', true), [
+    { t: 'media', name: '1.png', cap: 'a list', video: false }, { t: 'media', name: 'demo 2.webm', cap: '', video: true },
+  ])
+  for (const bad of ['https://x.org/a.png', '../../x.png', '..%2F..%2Fx.png', '/etc/x.png', 'data:x.png', 'x.svg', 'a\\b.png'])
+    assert.deepEqual(parse(`![x](${bad})`, true), [{ t: 'p', runs: [txt(`![x](${bad})`)] }])
+  // Chats and specs: no media block at all.
+  assert.deepEqual(parse('![a](1.png)'), [{ t: 'p', runs: [txt('![a](1.png)')] }])
+})
