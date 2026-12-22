@@ -88,15 +88,23 @@ data class Tap(
     val result: String? = null,
     val reason: String? = null,
     val resolvedAt: OffsetDateTime? = null,
+    /** What a `message` says. */
+    val text: String? = null,
+    /** When the laptop said [result]. */
+    val ackAt: OffsetDateTime? = null,
 ) {
+    val isMessage get() = action == "message"
     val waiting get() = result == null || result == "waiting"
 }
 
-class Ack(val result: String, val reason: String?)
+class Ack(val result: String, val reason: String?, val at: OffsetDateTime? = null)
 
-/** A tap that is on its way for this step, or for its whole sprint: a second one must not be sent. */
+/**
+ * A tap that is on its way for this step, or for its whole sprint: a second one must not be sent.
+ * A message is not such a tap: several can wait, and they decide nothing.
+ */
 fun List<Tap>.waitingFor(project: String, step: String?, sprint: Int?): Tap? = find {
-    it.waiting && it.project == project &&
+    it.waiting && !it.isMessage && it.project == project &&
         ((step != null && it.step == step) || (it.action == "approve_sprint" && it.sprint == sprint))
 }
 
@@ -123,7 +131,8 @@ class Outbox(private val own: File) {
         val project = fields["project"] as String
         val step = fields["step"] as String?
         val sprint = fields["sprint"] as Int?
-        if (all().waitingFor(project, step, sprint) != null) return null
+        val message = action == "message"
+        if (!message && all().waitingFor(project, step, sprint) != null) return null
         val id = tapId(now)
         val text = payload(id, now.truncatedTo(ChronoUnit.SECONDS).format(MOMENT), action, fields)
         val file = inboxText(text, sign(key, text))
@@ -137,9 +146,10 @@ class Outbox(private val own: File) {
         }
         unsent.renameTo(File(own, "$id.json"))
         // What was said about an earlier try is old now.
-        all().filter { !it.waiting && it.project == project && it.step == step && it.sprint == sprint }
+        all().filter { !message && !it.isMessage && !it.waiting }
+            .filter { it.project == project && it.step == step && it.sprint == sprint }
             .forEach { drop(it.id) }
-        return Tap(id, action, project, step, sprint, now)
+        return Tap(id, action, project, step, sprint, now, text = fields["text"] as String?)
     }
 
     /** Takes in the acks, sends what a kill cut off, drops what is old; the taps that are left, oldest first. */
@@ -157,11 +167,16 @@ class Outbox(private val own: File) {
             when {
                 !tap.waiting -> {
                     // A refusal stays until Anis has seen it.
-                    if (tap.result == "done" && Duration.between(tap.resolvedAt, now) >= SHOWN) drop(tap.id)
+                    // A message stays until its chat shows it, see the chat screen.
+                    val shown = if (tap.isMessage) LOST else SHOWN
+                    if (tap.result == "done" && Duration.between(tap.resolvedAt, now) >= shown) drop(tap.id)
                 }
-                ack != null && ack.result != "waiting" -> resolve(tap.id, ack.result, ack.reason, now)
-                Duration.between(tap.madeAt, now) >= LOST ->
-                    resolve(tap.id, "refused", "It never arrived at the laptop.", now)
+                ack == null -> if (Duration.between(tap.madeAt, now) >= LOST) {
+                    resolve(tap.id, Ack("refused", "It never arrived at the laptop."), now)
+                }
+                // Only a message has a "waiting" ack: the laptop has it, Claude not yet.
+                ack.result != "waiting" || tap.result != "waiting" || tap.reason != ack.reason ->
+                    resolve(tap.id, ack, now)
             }
         }
         return all()
@@ -200,8 +215,9 @@ class Outbox(private val own: File) {
         }
     }
 
-    private fun resolve(id: String, result: String, reason: String?, now: OffsetDateTime) {
-        val text = JSONObject().put("result", result).put("reason", reason).put("at", now.toString()).toString()
+    private fun resolve(id: String, ack: Ack, now: OffsetDateTime) {
+        val text = JSONObject().put("result", ack.result).put("reason", ack.reason).put("at", now.toString())
+            .put("ack_at", ack.at?.toString()).toString()
         try {
             write(File(own, "$id.result"), text)
         } catch (_: IOException) {
@@ -219,6 +235,7 @@ class Outbox(private val own: File) {
             step = if (body.has("step")) body.getString("step") else null,
             sprint = if (body.has("sprint")) body.getInt("sprint") else null,
             madeAt = OffsetDateTime.parse(body.getString("made_at")),
+            text = if (body.has("text") && body.getString("action") == "message") body.getString("text") else null,
         )
         val result = File(own, "$id.result").takeIf { it.isFile }?.let { JSONObject(it.readText()) }
         if (result == null) {
@@ -228,6 +245,7 @@ class Outbox(private val own: File) {
                 result = result.getString("result"),
                 reason = if (result.has("reason")) result.getString("reason") else null,
                 resolvedAt = OffsetDateTime.parse(result.getString("at")),
+                ackAt = if (result.has("ack_at")) OffsetDateTime.parse(result.getString("ack_at")) else null,
             )
         }
     } catch (_: IOException) {
