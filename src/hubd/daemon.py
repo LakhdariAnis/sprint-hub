@@ -1855,7 +1855,7 @@ class Hub:
                 workspace = q["workspace"]
             account = self.index.projects[project].account
             remote = await self._remote(project, new)
-            rules = step_report.rules(self._report_dir(entry), step_id)
+            rules = self._rules(entry)
             if in_bulk:  # one argument: a second flag would replace the first
                 rules = f"{bulk.rules(step_id, repo, self._beside(entry))}\n{rules}"
             try:
@@ -2249,7 +2249,7 @@ class Hub:
                     self.index.projects[project].workspace,
                     self.index.projects[project].account,
                     await self._remote(project, new),
-                    step_report.rules(self._report_dir(entry), step_id),
+                    self._rules(entry),
                 )
             except BaseException:
                 _write_atomic(entry.path, before)  # no terminal: the file says so too
@@ -2262,6 +2262,11 @@ class Hub:
             if not give:  # Anis is not at the laptop
                 self.look(project)
             return new
+
+    def _rules(self, entry: StepEntry) -> str:
+        """What every run is told: its report, and what a message is."""
+        report = step_report.rules(self._report_dir(entry), entry.step.step)
+        return f"{report}\n{messages.RULES}"
 
     def _again(self, entry: StepEntry, message: bool) -> Step:
         """The step `doing` again in its last chat. A message (1214) opens one in `changes` too."""
