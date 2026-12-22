@@ -15,7 +15,7 @@ async function needs(request: APIRequestContext, id: string, list: string) {
   const vault: string = (await (await request.get('/health')).json()).vault
   const file = join(vault, 'projects', NAME, 'steps', `${id}.md`)
   await writeFile(file, (await readFile(file, 'utf8')).replace(/^needs:.*\n/m, '').replace('by: claude\n', `by: claude\nneeds: [${list}]\n`))
-  await expect.poll(async () => (await p.step(request, id)).blocked_by).toEqual([list])
+  await expect.poll(async () => (await p.step(request, id)).blocked_by).toEqual(list ? [list] : [])
 }
 
 test.beforeAll(async ({ request }) => {
@@ -94,4 +94,39 @@ test('Tomorrow: a goal behind a blocked step says where the run stops and why', 
     await expect(halted).toHaveCount(0)
     await page.keyboard.press(' ') // off again: nothing unsaved, so the next load does not ask
   }
+})
+
+test('Now: a lane on a blocked step says it waits, a blocked next step says what it needs', async ({ page }) => {
+  const today = await page.evaluate(() => new Date().toLocaleDateString('sv'))
+  const before = await (await page.request.get(`/days/${today}`)).json()
+  const put = (data: object) => page.request.put(`/days/${today}`, { data })
+  const lanes = [{ project: NAME, mode: 'with-me', goal: '9852' }]
+  expect((await put({ shifts: { day: '10-19' }, projects: lanes })).status()).toBe(200)
+  const start = page.getByRole('region', { name: 'Start the day' })
+  const lane = page.getByRole('article', { name: `Lane A: ${NAME}` })
+  // 9851 is free: nothing to say.
+  await page.goto('/#/now')
+  await expect(start.getByRole('listitem')).toContainText(NAME)
+  await expect(start.locator('.wait')).toHaveCount(0)
+  await needs(page.request, '9851', '9861')
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height })
+    await page.goto('/#/now')
+    await expect(start.locator('.wait')).toHaveText('9851 needs 9861 (todo)')
+    await page.screenshot({ path: `${shots}/now-start-${width}.png` })
+  }
+  // Started: the lane takes no step while its need is open.
+  await page.keyboard.press('Enter')
+  await expect(lane.locator('.state')).toHaveText('Waits for a step')
+  await expect(lane.locator('.sub.wait')).toHaveText('needs 9861 (todo)')
+  await expect(lane.locator('.q .chip')).toHaveText('needs 9861')
+  await expect(start).toHaveCount(0)
+  await page.keyboard.press('\\') // the panel lies over the lanes at half screen
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height })
+    await lane.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: `${shots}/now-${width}.png` })
+  }
+  expect((await p.step(page.request, '9851')).state).toBe('todo')
+  await put({ shifts: before.shifts, own_time: before.own_time, projects: before.projects })
 })

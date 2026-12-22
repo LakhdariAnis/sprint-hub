@@ -9,7 +9,7 @@ export type Lane = {
   state: 'idle' | 'outside shift' | 'running' | 'asks' | 'waits' | 'needs you' | 'stopped' | 'at goal'
   step?: string
   reason?: string
-  current: { step: string; title: string; state: string; tasks: [number, number]; minutes: number; median: number } | null
+  current: { step: string; title: string; state: string; tasks: [number, number]; minutes: number; median: number; needs?: string | null } | null
   next: { step: string; title: string; how: string }[]
 }
 // The @ lane (1010): what waits in the Internship project. `folder` is where Enter opens Mails; `command` is the first mail in To send (the hub never sends: `c` copies it).
@@ -27,9 +27,13 @@ export type NowView = {
   mail: MailLane | null
 }
 
+// The lane would go on, but its step has a need still open (1113).
+export const waitsOnNeed = (l: Lane) => !!l.current?.needs && (l.state === 'idle' || l.state === 'outside shift')
+
 // Colour and words of a lane's state; `min` is the minutes its step has run.
 export function stateOf(l: Lane): { text: string; color: string; live: boolean } {
   const min = l.current?.minutes ?? 0
+  if (waitsOnNeed(l)) return { text: 'Waits for a step', color: 'var(--y)', live: false }
   switch (l.state) {
     case 'running': return { text: `Agent running · ${fmtMin(min)}`, color: 'var(--b)', live: true }
     case 'asks': return { text: 'Asks you', color: 'var(--ac)', live: true }

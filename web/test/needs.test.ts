@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { plan } from '../src/bulk.ts'
 import { whyParts, type Step } from '../src/steps.ts'
 import { stopOf, type Card } from '../src/tomorrow.ts'
+import { stateOf, type Lane } from '../src/now.ts'
 
 const ids = (why: string, needs: string[]) => whyParts(why, needs).flatMap((p) => (p.id ? [p.id] : []))
 
@@ -35,4 +36,11 @@ test('a goal at or behind a blocked step stops there, one before it does not', (
   const steps = [{ step: '101' }, { step: '102', blocked: 'needs 201 (todo)' }, { step: '103' }]
   const at = (goal: number) => stopOf({ goal, steps } as unknown as Card)?.step ?? null
   assert.deepEqual([at(0), at(1), at(2), at(3)], [null, null, '102', '102'])
+})
+
+test('a lane that waits on a need says so', () => {
+  const lane = (state: string, needs: string | null) => ({ state, current: { needs } }) as unknown as Lane
+  assert.equal(stateOf(lane('idle', 'needs 101 (doing)')).text, 'Waits for a step')
+  assert.equal(stateOf(lane('outside shift', 'needs 101 (doing)')).text, 'Waits for a step')
+  assert.equal(stateOf(lane('idle', null)).text, 'Idle')
 })

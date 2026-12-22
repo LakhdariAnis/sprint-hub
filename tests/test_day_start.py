@@ -438,7 +438,7 @@ def test_an_alone_lane_is_cut_short_like_a_bulk_run(vault: Path, repo: Path, sta
     asyncio.run(hub.start_day(DAY))
     assert hub.bulk_status("demo")["queue"] == ["202"]
     demo = hub.now_view()["lanes"][0]
-    assert [n["how"] for n in demo["next"]] == ["auto", "after 999"]
+    assert [n["how"] for n in demo["next"]] == ["auto", "needs 999"]
     for step_id in ("201", "202"):
         checklist(repo, step_id)
         stop(hub, step_id)
