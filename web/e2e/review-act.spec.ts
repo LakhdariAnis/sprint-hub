@@ -102,7 +102,7 @@ test('y, c, y, u, y: the disk is right after each key; then approve the sprint f
 
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/#\/projects\/aa-act-a\/sprints\/1\/review$/)
-  await expect(page.locator('main')).toHaveAttribute('data-shown', /sprints\/1\/review/)
+  await expect(page.getByText('3/3 steps merged')).toBeVisible() // loaded: before that `a` does nothing
   await page.keyboard.press('a')
   await expect(page.getByRole('dialog', { name: 'Approve sprint 1' })).toContainText('into main')
   await page.keyboard.press('Enter')

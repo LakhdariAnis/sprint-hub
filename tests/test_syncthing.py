@@ -72,3 +72,10 @@ def test_conflicts_listed(tmp_path: Path) -> None:
         "deadlines.sync-conflict-20260101-120000-ABCDEFG.md",
         "projects/a/101.sync-conflict-20260101-120000-ABCDEFG.md",
     ]
+
+
+def test_conflicts_never_walks_git(tmp_path: Path) -> None:
+    """1117: every page read asks for this; a repo's `.git` in the vault made it slow."""
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "x.sync-conflict-20261116-120000-ABC").touch()
+    assert syncthing.conflicts(tmp_path) == []

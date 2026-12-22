@@ -71,5 +71,8 @@ def ensure_stignore(vault: Path) -> bool:
 
 def conflicts(vault: Path) -> list[str]:
     """Vault-relative paths of Syncthing's conflict copies. Nothing merges or deletes them."""
-    found = (p for p in vault.rglob("*.sync-conflict-*") if ".trash" not in p.parts)
+    found = []
+    for folder, names, files in vault.walk():
+        names[:] = [n for n in names if n not in (".trash", ".git")]  # not walked at all
+        found += [folder / f for f in files if ".sync-conflict-" in f]
     return sorted(str(p.relative_to(vault)) for p in found)
