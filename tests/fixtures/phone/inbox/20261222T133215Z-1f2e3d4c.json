@@ -1,0 +1,4 @@
+{
+  "payload": "{\"version\":1,\"id\":\"20261222T133215Z-1f2e3d4c\",\"made_at\":\"2026-12-22T14:32:15+01:00\",\"action\":\"changes\",\"project\":\"demo\",\"step\":\"103\",\"done_at\":\"2026-12-22T13:02:00+01:00\",\"comment\":\"The list is too wide on a phone.\\nMake it one column.\"}",
+  "sig": "a5e09223d508a3f11afd63b4ab08ef0cb3c67f35a9bdf42b98e815fa1b38534b"
+}
