@@ -151,8 +151,8 @@ def _syncthing(
     stignore = vault / ".stignore"
     if not stignore.is_file():
         results.append((False, f"no {stignore}: run hubd doctor --fix"))
-    elif syncthing.misses_app_tmp(vault):
-        results.append((False, f"{stignore} syncs the app's .tmp files: run hubd doctor --fix"))
+    elif missing := syncthing.missing_ignores(vault):
+        results.append((False, f"{stignore} misses {', '.join(missing)}: run hubd doctor --fix"))
     else:
         results.append((True, f".stignore at {stignore}"))
     return results

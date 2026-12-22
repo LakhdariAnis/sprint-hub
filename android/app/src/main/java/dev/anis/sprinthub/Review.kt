@@ -56,6 +56,8 @@ fun tapText(tap: Tap?): String? = when {
 
 fun List<Tap>.lastFor(step: Step): Tap? = waitingFor(step.project, step.step, step.sprint)
     ?: lastOrNull { it.decides && it.project == step.project && it.step == step.step }
+        // Done, and yet the step waits to be read: it ran again since, the tap was about its last result.
+        ?.takeUnless { it.result == "done" && step.state == "done" && !step.checked }
 
 private fun what(tap: Tap): String {
     val action = when (tap.action) {
