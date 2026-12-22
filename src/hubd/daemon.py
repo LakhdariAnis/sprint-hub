@@ -1088,7 +1088,7 @@ class Hub:
 
     def _now_lane(self, letter: str, lane: DayProject, started: bool, now: datetime) -> dict:
         """A lane on Now: its state, its step now with the ring's minutes, and how the next ones
-        start: `after <id>`, `after you check`, `auto` or `needs you`."""
+        start: `after <id>`, `needs <id>`, `after you check`, `auto` or `needs you`."""
         p, settings = lane.project, self.index.projects[lane.project]
         state = self.lane_state(p) if started else {"state": "idle"}
         steps = days.lane_steps(self.index, lane)
@@ -1112,6 +1112,7 @@ class Hub:
                 if running
                 else (runs[-1].minutes if runs else None),
                 "median": round(days.step_minutes(self.index, p)),
+                "needs": self.blocked_why(entry),  # None: nothing keeps it from starting
             }
         nxt, prev, stop = [], at, None
         # `review: sprint`: a step before this one in the lane is merged by then, so it is no wait.
@@ -1131,7 +1132,7 @@ class Hub:
             elif stop:
                 how = f"after {stop}"
             elif blocked:
-                how = f"after {blocked[0]}"
+                how = f"needs {blocked[0]}"
             elif lane.mode == "alone":
                 how = "auto"
             elif prev == at and current and current["state"] == State.done:
