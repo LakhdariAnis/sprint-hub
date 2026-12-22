@@ -23,6 +23,8 @@ REMOTE_CONTROL = "--remote-control"
 # Same page (checked 2026-11-30): a bulk run decides alone; every run gets rules after the defaults.
 PERMISSION_MODE = "--permission-mode"
 APPEND_SYSTEM_PROMPT = "--append-system-prompt"
+# Same page (checked 2026-12-22): takes several folders, so another flag must follow it.
+ADD_DIR = "--add-dir"
 HYPRCTL_WAIT = 5  # seconds hyprctl gets to answer
 GRACE = 0.3  # seconds a terminal gets to fail on bad arguments, before the start counts as launched
 
@@ -33,6 +35,12 @@ def _remote(name: str | None) -> list[str]:
 
 def _append(rules: str | None) -> list[str]:
     return [APPEND_SYSTEM_PROMPT, rules] if rules else []
+
+
+def _linked(cwd: Path) -> list[str]:
+    """A parallel sprint's `sprint/` is a link out of its folder: Claude may not write there."""
+    link = cwd / "sprint"
+    return [ADD_DIR, str(link.resolve())] if link.is_symlink() and link.is_dir() else []
 
 
 class ClaudeCodeRunner:
@@ -130,7 +138,16 @@ class ClaudeCodeRunner:
     ) -> None:
         # `remote`: the name the phone lists; before the prompt, so it is not read as one.
         auto = [PERMISSION_MODE, "auto"] if bulk else []
-        args = [MODEL, model, SESSION_ID, session_id, *_remote(remote), *auto, *_append(rules)]
+        args = [
+            *_linked(cwd),
+            MODEL,
+            model,
+            SESSION_ID,
+            session_id,
+            *_remote(remote),
+            *auto,
+            *_append(rules),
+        ]
         args.append(prompt)
         await self._launch(step, cwd, args, workspace, account)
 
@@ -146,7 +163,7 @@ class ClaudeCodeRunner:
         rules: str | None = None,
     ) -> None:
         # No prompt (a reopen): the chat opens as it was left, waiting for Anis.
-        args = [RESUME, session_id, *_remote(remote), *_append(rules)]
+        args = [*_linked(cwd), RESUME, session_id, *_remote(remote), *_append(rules)]
         args += [prompt] if prompt else []
         await self._launch(step, cwd, args, workspace, account)
 
