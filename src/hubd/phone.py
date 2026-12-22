@@ -3,8 +3,13 @@
 Built from what hubd computes for its own screens. Off unless `phone = true` in hub.toml.
 """
 
+import asyncio
+import json
+import logging
 import re
 from collections import defaultdict
+from collections.abc import Callable
+from contextlib import suppress
 from datetime import datetime, timedelta
 
 from hubd import close, days, review, sprint_table, step_report
@@ -12,11 +17,16 @@ from hubd.daemon import Hub
 from hubd.model import Run, State, looks
 from hubd.sprint_table import Sprint
 from hubd.states import InvalidTransition
-from hubd.vault import StepEntry
+from hubd.vault import StepEntry, _write_atomic
+
+log = logging.getLogger(__name__)
 
 VERSION = 1
 FOLDER = "phone"  # in the vault
 DEADLINE_DAYS = 30
+EVERY = 5.0  # seconds between two writes, at least
+REFRESH = 300.0  # with no change `written_at` is written again: "laptop seen"
+TICK = 1.0
 
 _RECOMMENDED = re.compile(r"\(?\brecommended:\s*(?P<answer>[^)]+)\)?", re.I)
 # "`a`, `b` or `c`?": the answers a question names itself
@@ -257,3 +267,54 @@ def _plan(hub: Hub, now: dict, full: set[str]) -> list[dict]:
             }
         )
     return out
+
+
+class Writer:
+    """Keeps `phone/state.json` up to date while `on()`."""
+
+    def __init__(self, hub: Hub, on: Callable[[], bool]):
+        self.hub, self.on = hub, on
+        self.path = hub.vault / FOLDER / "state.json"
+        self.last: dict | None = None  # what the file says; None: not written since the start
+        self.at = -REFRESH  # `hub.clock` of the last build, and of the last write
+        self.wrote = -REFRESH
+        self.seen: int | None = None  # `hub.changes` of the last build
+        self.pending = False
+        self.error = ""
+
+    async def tick(self) -> None:
+        """Write if due. A change waits one tick, so what comes with it goes in the same write."""
+        if not self.on() or not self.hub.vault.is_dir():
+            return
+        now = self.hub.clock()
+        refresh = self.last is None or now - self.wrote >= REFRESH
+        changed, was = self.hub.changes != self.seen, self.pending
+        self.pending = changed
+        if not refresh and not (changed and was):
+            return
+        if now - self.at < EVERY:
+            return
+        self.at, seen = now, self.hub.changes
+        try:
+            new = state(self.hub)
+            if refresh or new != self.last:
+                await asyncio.to_thread(self._write, new)
+                self.last, self.wrote = new, now
+        except Exception as exc:  # the phone's file never stops hubd; tried again in `EVERY`
+            if repr(exc) != self.error:
+                log.exception("phone: %s not written", self.path.name)
+            self.error = repr(exc)
+            return
+        self.seen, self.pending, self.error = seen, False, ""
+
+    def _write(self, new: dict) -> None:
+        data = {"version": VERSION, "written_at": _moment(self.hub.now())} | new
+        self.path.parent.mkdir(exist_ok=True)
+        text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        _write_atomic(self.path, text.encode())
+
+    async def loop(self, stop: asyncio.Event) -> None:
+        while not stop.is_set():
+            await self.tick()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), TICK)

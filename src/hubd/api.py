@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Str
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, ValidationError
 
-from hubd import client_report, doctor, reminders, service, syncthing, windows, worktree
+from hubd import client_report, doctor, phone, reminders, service, syncthing, windows, worktree
 from hubd.chats import Chats, Full
 from hubd.daemon import Hub, MergeConflict, NotFound, spec_text
 from hubd.explainer import FILE as EXPLAINER_FILE
@@ -208,6 +208,8 @@ def create_app(
         stop = asyncio.Event()
         tasks = [asyncio.create_task(hub.watch(stop)), asyncio.create_task(chats.loop(stop))]
         tasks.append(asyncio.create_task(hub.bulk_loop(stop)))
+        writer = phone.Writer(hub, lambda: current.settings.phone)
+        tasks.append(asyncio.create_task(writer.loop(stop)))
         if isinstance(theme, OmarchyTheme):  # FakeTheme (demo, tests) never changes
             tasks.append(asyncio.create_task(watch_theme(theme, hub.emit, stop)))
             tasks.append(asyncio.create_task(windows.loop(stop)))  # the real desktop only

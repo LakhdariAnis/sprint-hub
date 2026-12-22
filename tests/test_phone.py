@@ -1,17 +1,25 @@
 """`phone/state.json` as hubd writes it. The format itself: `test_phone_format.py`."""
 
+import asyncio
 import json
-from datetime import datetime
+import time
+from collections.abc import Iterator
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from test_phone_format import fits_together, has_every_field
 
 from hubd import phone
+from hubd.api import create_app
 from hubd.daemon import Hub
+from hubd.demo import demo_app
 from hubd.internship import FakeInternship
-from hubd.phone import answers
+from hubd.model import State
+from hubd.phone import Writer, answers
 from hubd.runners.fake import FakeRunner
+from hubd.settings import Current, Settings
 
 NOW = datetime(2026, 12, 22, 14, 35, 10)
 REPO = "notes-repo/sprint"
@@ -215,3 +223,203 @@ def test_plan(hub: Hub) -> None:
 )
 def test_answers(text: str, options: list[str], recommended: str | None) -> None:
     assert answers(text) == {"options": options, "recommended": recommended}
+
+
+# The writer, on a clock the test moves
+
+
+class Clock:
+    def __init__(self, hub: Hub, on: bool = True):
+        self.t, self.hub, self.on = 1000.0, hub, on
+        hub.clock = lambda: self.t
+        self.writer = Writer(hub, lambda: self.on)
+        self.writes: list[float] = []
+        write = self.writer._write
+
+        def counted(new: dict) -> None:
+            self.writes.append(self.t)
+            write(new)
+
+        self.writer._write = counted
+
+    def run(self, seconds: int) -> None:
+        async def ticks() -> None:
+            for _ in range(seconds):
+                self.t += 1
+                await self.writer.tick()
+
+        asyncio.run(ticks())
+
+
+@pytest.fixture
+def clock(hub: Hub) -> Clock:
+    """Its first write is done and long ago."""
+    clock = Clock(hub)
+    clock.run(20)
+    assert len(clock.writes) == 1
+    clock.writes.clear()
+    return clock
+
+
+def change(hub: Hub, title: str) -> None:
+    hub.entry("notes", "302").step.title = title
+    hub.emit({"type": "reload"})
+
+
+def written(hub: Hub) -> dict:
+    return json.loads((hub.vault / "phone" / "state.json").read_text())
+
+
+def test_ten_changes_in_a_second_are_one_write(clock: Clock, hub: Hub) -> None:
+    for n in range(5):
+        change(hub, f"Title {n}")
+    clock.run(1)
+    for n in range(5, 10):
+        change(hub, f"Title {n}")
+    clock.run(20)
+    assert len(clock.writes) == 1
+    assert by(written(hub)["steps"], step="302")["title"] == "Title 9"
+    has_every_field(written(hub))
+
+
+def test_changes_all_the_time_write_every_5_seconds(clock: Clock, hub: Hub) -> None:
+    for n in range(30):
+        change(hub, f"Title {n}")
+        clock.run(1)
+    gaps = [b - a for a, b in zip(clock.writes, clock.writes[1:], strict=False)]
+    assert min(gaps) >= 5
+    assert len(clock.writes) >= 5
+
+
+def test_no_change_no_write_but_written_at_every_5_minutes(clock: Clock, hub: Hub) -> None:
+    path = hub.vault / "phone" / "state.json"
+    before = path.read_bytes()
+    hub.emit({"type": "reload"})  # an event that changes nothing the phone shows
+    clock.run(60)
+    assert clock.writes == []
+    assert path.read_bytes() == before
+    hub.now = lambda: NOW + timedelta(minutes=5)
+    clock.run(300)
+    assert len(clock.writes) == 1
+    assert written(hub)["written_at"] == at("2026-12-22T14:40:10")
+
+
+def test_off_writes_nothing(hub: Hub) -> None:
+    clock = Clock(hub, on=False)
+    change(hub, "New")
+    clock.run(400)
+    assert clock.writes == []
+    assert not (hub.vault / "phone").exists()
+    clock.on = True
+    clock.run(3)
+    assert len(clock.writes) == 1
+
+
+def test_an_error_is_logged_once_and_the_change_is_written_later(
+    clock: Clock, hub: Hub, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    good = phone.state
+    monkeypatch.setattr(phone, "state", lambda _: 1 / 0)
+    change(hub, "New")
+    clock.run(30)
+    assert len(caplog.records) == 1
+    monkeypatch.setattr(phone, "state", good)
+    clock.run(6)
+    assert by(written(hub)["steps"], step="302")["title"] == "New"
+
+
+def test_nobody_reads_half_a_file_and_the_watcher_ignores_it(hub: Hub) -> None:
+    Writer(hub, lambda: True)._write(phone.state(hub))
+    folder = hub.vault / "phone"
+    assert [p.name for p in folder.iterdir()] == ["state.json"]  # no `.tmp` left
+    for name in ("", "state.json", "state.json.x.tmp", "state.sync-conflict-1.json", "a.md"):
+        assert not hub._watchable(None, str(folder / name))
+    assert hub._watchable(None, str(hub.vault / "deadlines.md"))
+
+
+def test_hubd_writes_it_only_with_the_setting(hub: Hub) -> None:
+    path = hub.vault / "phone" / "state.json"
+    with TestClient(create_app(hub)):
+        time.sleep(0.2)
+    assert not path.exists()
+    with TestClient(create_app(hub, current=Current(Settings(phone=True)))):
+        wait(path.exists)
+
+
+def wait(done, seconds: float = 20) -> None:  # noqa: ANN001
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end
+        time.sleep(0.05)
+
+
+def test_under_100_kb_with_15_projects_and_40_open_steps(tmp_path: Path) -> None:
+    """Long texts everywhere: 40 open steps, ten tasks each, two questions and a deadline."""
+    today = date(2026, 12, 22)
+    for p in range(15):
+        folder, sprint = tmp_path / f"projects/project-{p:02}", tmp_path / f"repo-{p}/sprint"
+        for d in (folder / "steps", sprint / "progress", sprint / "questions"):
+            d.mkdir(parents=True)
+        (folder / "project.md").write_text(
+            f"---\nname: Project number {p:02}\nrepo: repo-{p}\nmodel: sonnet\nmerge: manual\n"
+            "review: sprint\n---\n"
+        )
+    for n in range(40):
+        p, step = n % 15, str(101 + n)
+        state = [State.todo, State.doing, State.done, State.changes][n % 4]
+        run = "- 2026-12-22 09:00 · sonnet · session s · 20 min · task all\n"
+        (tmp_path / f"projects/project-{p:02}/steps/{step}.md").write_text(
+            f"---\nstep: {step}\ntitle: {'A long title of a step ' * 3}\nstate: {state}\n"
+            f"by: claude\ndue: {today}\n---\n\n## Runs\n{run}"
+        )
+        sprint = tmp_path / f"repo-{p}/sprint"
+        (sprint / f"progress/{step}.md").write_text(
+            "".join(f"- [x] {'A long line of the checklist ' * 4}{i}\n" for i in range(10))
+        )
+        (sprint / f"questions/{step}.md").write_text(
+            "".join(f"- [ ] {'A long question that Anis has to answer ' * 5}{i}?\n" for i in "ab")
+        )
+    hub = Hub(tmp_path, lambda ended: FakeRunner(ended, delay=0), None)
+    hub.now = lambda: NOW
+    begin = time.perf_counter()
+    state = phone.state(hub)
+    assert time.perf_counter() - begin < 1  # it is built on the event loop
+    assert (len(state["projects"]), len(state["steps"])) == (15, 40)
+    Writer(hub, lambda: True)._write(state)
+    assert (tmp_path / "phone" / "state.json").stat().st_size < 100_000
+
+
+@pytest.fixture
+def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    monkeypatch.setattr(phone, "TICK", 0.05)
+    monkeypatch.setattr(phone, "EVERY", 0.1)
+    with TestClient(demo_app()) as client:
+        yield client
+
+
+def test_the_demo_file_follows_a_run(demo: TestClient) -> None:
+    vault = Path(demo.get("/health").json()["vault"])
+    path = vault / "phone" / "state.json"
+    wait(path.exists)
+
+    def step() -> dict:
+        return by(json.loads(path.read_text())["steps"], project="demo", step="104")
+
+    has_every_field(json.loads(path.read_text()))
+    assert step()["run"] is None
+    demo.post("/steps/demo/104/start")
+    seen: list[tuple] = []
+
+    def follow() -> bool:
+        s = step()
+        now = (s["state"], s["run"], sum(t["state"] == "done" for t in s["tasks"]))
+        if now not in seen:
+            seen.append(now)
+        return s["state"] == "done" and s["report"] is not None
+
+    wait(follow)
+    assert any(s[:2] == ("doing", "running") for s in seen)
+    assert len({s[2] for s in seen if s[0] == "doing"}) > 1  # the checklist moves
+    assert step()["done_at"]
+    assert step()["report"]["videos"] == 1
