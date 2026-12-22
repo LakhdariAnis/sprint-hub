@@ -1299,6 +1299,16 @@ class Hub:
     def _report_dir(self, entry: StepEntry) -> Path:
         return step_report.folder(self.vault, entry.project, entry.step.step)
 
+    async def report(self, project: str, step_id: str) -> dict:
+        """The step's report, or what stands in for it (1105)."""
+        entry = self.entry(project, step_id)
+        found = await asyncio.to_thread(
+            step_report.read, self._report_dir(entry), self.repo(project), step_id
+        )
+        if found is None:
+            raise NotFound(f"no report of {project} {step_id}")
+        return found
+
     def sprint_branch(self, entry: StepEntry) -> str | None:
         """`sprint/<n>` of a step of a `review: sprint` project; else None, or with no sprint."""
         project = self.index.projects.get(entry.project)
