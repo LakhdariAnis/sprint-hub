@@ -26,8 +26,7 @@ fun ProjectPage(seen: Seen, project: Project?, now: OffsetDateTime, folder: Stri
         items(project.needs, key = { "need:${it.key}" }) { NeedCard(it, project, now) }
     }
     for (group in project.groups) {
-        heading(groupTitle(group))
-        groupText(group)?.let { item(key = "count:${group.sprint}") { Words(it, color = Ink.soft, size = 14.sp) } }
+        heading(groupTitle(group), groupText(group))
         items(group.steps, key = { "step:${it.key}" }) { StepCard(it, project) }
     }
     if (project.groups.isEmpty()) {
