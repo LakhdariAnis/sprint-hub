@@ -78,6 +78,15 @@ export async function approveWith(s: Step, base: string, text: string) {
 }
 // `y`: the done step looked at; in a with-me lane of today the next one starts.
 export const checkStep = (project: string, id: string) => post(project, id, 'checked')
+// The Review page's `u`: takes the last `y` back.
+export async function uncheckStep(project: string, id: string): Promise<Step> {
+  const r = await fetch(`/steps/${encodeURIComponent(project)}/${encodeURIComponent(id)}/checked`, { method: 'DELETE' })
+  const reply = await r.json().catch(() => null)
+  if (r.ok) return reply
+  // An older hubd has no such route.
+  if (r.status === 405 || reply?.detail === 'Not Found') throw new Error('This hubd cannot undo yet: restart it.')
+  throw new Error(typeof reply?.detail === 'string' ? reply.detail : `hubd answered ${r.status}`)
+}
 export const tickTask = (project: string, id: string, n: number) => post(project, id, `tasks/${n}/tick`)
 export const requestChanges = (project: string, id: string, comment: string, whole = false) => post(project, id, 'changes', { comment, whole })
 
@@ -98,6 +107,15 @@ export async function loadDiffstat(project: string, id: string): Promise<string>
   const body = await r.json().catch(() => null)
   if (!r.ok) throw new Error(body?.detail ?? `hubd answered ${r.status}`)
   return body.stat
+}
+
+export type StepDiff = { diff: string; truncated: boolean; cmd: string }
+export async function loadDiff(project: string, id: string): Promise<StepDiff> {
+  const r = await fetch(`/steps/${encodeURIComponent(project)}/${encodeURIComponent(id)}/diff`)
+  const body = await r.json().catch(() => null)
+  if (r.ok) return body
+  if (body?.detail === 'Not Found') throw new Error('This hubd does not serve code changes yet: restart it.')
+  throw new Error(body?.detail ?? `hubd answered ${r.status}`)
 }
 
 export type Group = {

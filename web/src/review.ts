@@ -1,7 +1,8 @@
-import type { Step } from './steps'
+import { waitingSprints, type Step } from './steps.ts'
 
 // The Review page (1107): which steps wait for Anis, and what their reports ask of him. Pure.
-export type Group = { project: string; sprint: number | null; steps: Step[] }
+// `approve`: every step of this `review: sprint` sprint is checked, only the sprint's approve is left.
+export type Group = { project: string; sprint: number | null; steps: Step[]; approve?: number }
 
 const by = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true })
 
@@ -16,7 +17,11 @@ export function toReview(steps: Step[], archived: string[] = []): Group[] {
     if (g && g.project === s.project && g.sprint === s.sprint) g.steps.push(s)
     else out.push({ project: s.project, sprint: s.sprint, steps: [s] })
   }
-  return out
+  for (const { project, sprint } of waitingSprints(steps)) {
+    const all = steps.filter((s) => s.project === project && s.sprint === sprint)
+    if (!archived.includes(project) && all.every((s) => s.state === 'approved' || (s.state === 'done' && s.checked))) out.push({ project, sprint, steps: [], approve: all.length })
+  }
+  return out.sort((a, b) => by(a.project, b.project) || (a.sprint ?? 0) - (b.sprint ?? 0))
 }
 
 // The report cut at `## Needs from you`. `has`: it asks something ("Nothing." does not).
