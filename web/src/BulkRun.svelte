@@ -52,14 +52,14 @@
     <h2>Bulk run</h2>
     <div class="sum">
       {#if max === 0}
-        <p class="why">{p.ender ? `Nothing to queue: ${p.ender.step.step} needs you first (${p.ender.reason}).` : 'No todo step in a sprint.'}</p>
+        <p class="why">{p.ender ? `Nothing to queue: ${p.ender.step.step} ${p.ender.blocked ? p.ender.reason : `needs you first (${p.ender.reason})`}.` : 'No todo step in a sprint.'}</p>
       {:else}
         <p class="dim">Runs with nobody there, one after the other; each merges into its sprint branch.</p>
         <ol aria-label="Steps it will run">
           {#each p.run.slice(0, count ?? max) as s (s.step)}<li><span class="id">{s.step}</span> {s.title}</li>{/each}
         </ol>
         {#if p.ender && (count ?? max) === max}
-          <p class="end"><span class="id">{p.ender.step.step}</span> ends the list: <span class="need">needs you</span> {p.ender.reason}</p>
+          <p class="end"><span class="id">{p.ender.step.step}</span> ends the list: {#if !p.ender.blocked}<span class="need">needs you</span> {/if}{p.ender.reason}</p>
         {:else if (count ?? max) < max}
           <p class="dim">{max - (count ?? max)} more could run before the list ends.</p>
         {:else}
