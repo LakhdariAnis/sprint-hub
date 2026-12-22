@@ -17,6 +17,8 @@ class Settings(BaseModel):
     reminder_hour: int = 9
     # A popup when a step run or a chat ends its turn or waits for a permission.
     notify_waiting: bool = True
+    # Write `phone/state.json` in the vault for the Android app (docs/phone-format.md).
+    phone: bool = False
 
     @field_validator("terminal")
     @classmethod
@@ -79,6 +81,7 @@ def save_settings(path: Path, settings: Settings) -> None:
         f"terminal = {json.dumps(settings.terminal)}\n"
         f"reminder_hour = {settings.reminder_hour}\n"
         f"notify_waiting = {json.dumps(settings.notify_waiting)}\n"
+        f"phone = {json.dumps(settings.phone)}\n"
     )
     if path.exists():
         _write_atomic(path, text.encode())
