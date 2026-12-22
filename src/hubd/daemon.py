@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable, Iterator
 from contextlib import aclosing, contextmanager, suppress
@@ -24,6 +25,7 @@ from hubd import (
     review,
     session,
     step_report,
+    video,
     weeks,
 )
 from hubd.close import Closed
@@ -169,6 +171,8 @@ class Hub:
         self.internship = internship  # None: the `type: internship` project's `path:` (1002)
         self.graphs: dict[str, dict] = {}  # project -> its graph's status, for its page
         self.builds: dict[str, asyncio.Task[None]] = {}  # the one build running per project
+        self.shrinks: set[asyncio.Task[None]] = set()  # report videos made smaller (1105)
+        self.shrink_lock = asyncio.Lock()  # one ffmpeg at a time
         self.again: set[str] = set()  # projects asked for while their build ran
         self.bulk_path = state
         self.bulks = bulk.load(state)  # project -> its bulk queue (803), kept across restarts
@@ -2001,9 +2005,41 @@ class Hub:
         entry.step = new
         self.emit({"type": "step", **self.step_json(entry)})
         self.rebuild(entry.project)
+        self._shrink_videos(entry)
         if entry.project in self.day_run.get("lanes", {}):
             self._day_check()  # a with-me lane's goal is done
         return new
+
+    def _shrink_videos(self, entry: StepEntry) -> None:
+        """Make the report's videos over `video.LIMIT` smaller, in the background: neither the
+        merge nor the next bulk step waits for it."""
+        big = [
+            p for p in step_report.videos(self._report_dir(entry)) if p.stat().st_size > video.LIMIT
+        ]
+        if big:
+            task = asyncio.create_task(self._shrink(f"{entry.project} {entry.step.step}", big))
+            self.shrinks.add(task)
+            task.add_done_callback(self.shrinks.discard)
+
+    async def _shrink(self, where: str, big: list[Path]) -> None:
+        async with self.shrink_lock:
+            for path in big:
+                try:
+                    was = path.stat()
+                    with tempfile.TemporaryDirectory(prefix="hubd-video-") as tmp:
+                        small = Path(tmp) / "small.mp4"
+                        await video.shrink(path, small, video.LIMIT)
+                        async with self.lock:  # a sprint close may be moving it
+                            await asyncio.to_thread(step_report.swap, path, small, was)
+                except (video.Failed, OSError) as exc:
+                    log.warning("%s: %s stays as it is: %s", where, path.name, exc)
+                    self.notifier.notify("Video not made smaller", f"{where} {path.name}: {exc}")
+
+    async def close(self) -> None:
+        """hubd stops: end the ffmpeg still running; its video stays as it was."""
+        for task in self.shrinks:
+            task.cancel()
+        await asyncio.gather(*self.shrinks, return_exceptions=True)
 
     async def _into_sprint(self, entry: StepEntry, sprint: str) -> tuple[list[str], str | None]:
         """Merge the step branch into `sprint`: (its merges + this one, None), or (kept, why not).

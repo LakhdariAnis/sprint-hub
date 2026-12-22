@@ -210,6 +210,7 @@ def create_app(
         await chats.close_all()
         await explainers.close_all()
         await reports.close_all()
+        await hub.close()
 
     app = FastAPI(title="hubd", lifespan=lifespan)
     app.state.chats = chats  # tests reach the idle check through it

@@ -3,12 +3,15 @@
 `reports/sprint-<n>.md` in the same folder is the client report (`hubd.client_report`), not this.
 """
 
+import os
 import re
 from datetime import datetime
+from itertools import count
 from pathlib import Path
+from urllib.parse import quote
 
 from hubd.context import _entries
-from hubd.vault import live_file
+from hubd.vault import _write_atomic, live_file
 
 FOLDER = "reports"
 FILE = "report.md"
@@ -119,3 +122,40 @@ def media_file(where: Path, name: str) -> Path | None:
         return None
     path = (where / name).resolve()
     return path if path.is_file() and path.parent == where.resolve() else None
+
+
+def videos(where: Path) -> list[Path]:
+    """The videos in the folder itself; a link is not one, what it points to is not the report's."""
+    return sorted(
+        p
+        for p in where.glob("*")
+        if p.suffix.lower() in VIDEOS and p.is_file() and not p.is_symlink()
+    )
+
+
+def swap(video: Path, small: Path, was: os.stat_result) -> bool:
+    """Put `small` (an mp4) in the place of `video`; `report.md` still points to it.
+
+    `was`: the video's stat before ffmpeg read it. False: it changed or went since, nothing done.
+    """
+    try:
+        now = video.stat()
+    except FileNotFoundError:
+        return False
+    if (now.st_mtime_ns, now.st_size) != (was.st_mtime_ns, was.st_size):
+        return False
+    if video.suffix.lower() == ".mp4":
+        _write_atomic(video, small.read_bytes())
+        return True
+    # A webm becomes an mp4: a new name, in the report before the old file goes.
+    names = (f"{video.stem}{f'-{n}' if n else ''}.mp4" for n in count())
+    new = next(p for name in names if not (p := video.with_name(name)).exists())
+    _write_atomic(new, small.read_bytes())
+    report = video.with_name(FILE)
+    if report.is_file():
+        text = report.read_bytes().decode(errors="surrogateescape")
+        for old, name in ((video.name, new.name), (quote(video.name), quote(new.name))):
+            text = re.sub(rf"(?<![\w.%-]){re.escape(old)}(?![\w-])", lambda _, n=name: n, text)
+        _write_atomic(report, text.encode(errors="surrogateescape"))
+    video.unlink()
+    return True
