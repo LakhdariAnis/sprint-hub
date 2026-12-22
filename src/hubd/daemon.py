@@ -586,11 +586,6 @@ class Hub:
             problems += [FileError(path, line, message) for line, message in found]
         return tables, problems
 
-    def week(self, today: date | None = None) -> dict:
-        tables, _ = self.sprint_tables()
-        names = {k: p.name for k, p in self.index.projects.items()}
-        return weeks.week_view(tables, self.index.steps, names, today or date.today())
-
     def day(self, day: date) -> dict:
         """The plan of `day` (none saved: the default day, no lane) with its lanes' steps.
 
@@ -1144,11 +1139,11 @@ class Hub:
         said = ", ".join(f"{v} {s}" for s, v in n.items() if v)
         self.notifier.notify("Day done", f"Day done: {said}")
 
-    def eta(self, project: str, today: date | None = None) -> dict:
+    def eta(self, project: str) -> dict:
         if project not in self.index.projects:
             raise NotFound(f"no project {project}")
         tables, _ = self.sprint_tables()
-        return weeks.eta(project, tables, self.index.steps, today or date.today())
+        return weeks.eta(project, tables, self.index.steps)
 
     async def close_sprint(
         self, project: str, number: int, own_hours: float | None = None, write: bool = False
