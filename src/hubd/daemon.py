@@ -23,6 +23,7 @@ from hubd import (
     focus,
     importer,
     init,
+    messages,
     night,
     review,
     session,
@@ -104,6 +105,10 @@ NOW_EVENTS = (
     "internship",
 )  # events that may change `/now`
 WAIT_GAP = 30.0  # seconds between two "waits for you" popups of one session and kind
+MESSAGE_EVERY = 2.0  # seconds between two looks at the messages that wait (1214)
+CLOSED = 3.0  # seconds a chat's process is gone before it is resumed: its `SessionEnd` comes first
+STARTING = timedelta(minutes=2)  # a new run may have no process yet
+HEARD = 10.0  # seconds since the listening hook of an open chat asked: longer ago, it is not there
 
 
 class NotFound(Exception):
@@ -195,6 +200,11 @@ class Hub:
         # project -> its bulk queue (803), `<project>/<n>` -> parallel sprint n's own (1203); kept
         # across restarts
         self.bulks = bulk.load(state)
+        # id -> a message to a step chat (1214), in the order Anis wrote them; kept across restarts
+        self.messages_path = state.with_name("messages.json") if state else None
+        self.messages = bulk.load(self.messages_path)
+        self.listeners: dict[str, tuple[float, float]] = {}  # session -> (its start, last asked)
+        self.closed: dict[str, float] = {}  # session -> `clock` when its process was first missed
         self.now = datetime.now  # tests move it: the day's shifts (902)
         self.day_path = state.with_name("day.json") if state else None
         self.day_run = bulk.load(self.day_path)  # the day started: its date and lanes (902)
@@ -205,6 +215,9 @@ class Hub:
             if entry.step.state == State.doing and entry.step.by == "claude":
                 runs = entry.step.runs
                 entry.run_gone = not (runs and self.runner.running(runs[-1].session))
+        for m in self.messages.values():  # hubd stopped while it resumed a chat with them
+            if m["state"] == "sending":
+                m["state"] = "got" if self.runner.running(m["session"]) else "waiting"
 
     async def focus(self, project: str) -> int:
         """Switch the desktop to the project's workspace; returns its number."""
@@ -1642,6 +1655,10 @@ class Hub:
             "blocked_by": self.blocked_by(entry),
             "blocked_why": self.blocked_why(entry),
             "folder": self._own_folder(entry),
+            "messages": [
+                {k: m[k] for k in ("id", "text", "at", "reason")}
+                for m in self._waiting(entry.project, entry.step.step)
+            ],
         }
 
     def _own_folder(self, entry: StepEntry) -> str | None:
@@ -2187,9 +2204,13 @@ class Hub:
         """
         return await self._set_up(lambda: self._reopen(project, step_id))
 
-    async def _reopen(self, project: str, step_id: str) -> Step:
+    async def _reopen(self, project: str, step_id: str, give: bool = False) -> Step:
+        """`give`: with the messages that wait as the prompt (1214); none can go: nothing opens."""
         async with self.lock:
             entry = self.entry(project, step_id)
+            given = self._to_give(entry) if give else []
+            if give and not given:
+                return entry.step
             if entry.step.by == "me":
                 raise InvalidTransition(f"step {step_id}: manual step, tick its tasks")
             if not entry.step.runs:
@@ -2198,11 +2219,7 @@ class Hub:
             if self.runner.running(last.session):
                 raise InvalidTransition(f"step {step_id}: the chat is still open")
             gone = entry.step.state == State.doing and entry.run_gone
-            new = (
-                entry.step.model_copy()
-                if gone
-                else transition(entry.step, Event.reopen, Actor.daemon)
-            )
+            new = entry.step.model_copy() if gone else self._again(entry, bool(given))
             repo = self._run_repo(project)
             running = self._running_in(entry)
             if reason := self.runner.refusal(
@@ -2214,14 +2231,17 @@ class Hub:
             new.runs = [*new.runs, Run(started=started, model=last.model, session=last.session)]
             before = entry.path.read_bytes()
             save_step(entry.path, new)
+            prompt = self._message_text(entry, given) if given else ""
+            reply = not gone or self._is_reply(entry)  # else an unfinished run goes on
             old, entry.step = entry.step, new
             entry.run_gone = False
+            self._mark(given, "sending", entry, reply)
             try:
                 await self.runner.resume(
                     new,
                     last.session,
                     cwd,
-                    "",
+                    prompt,
                     self.index.projects[project].workspace,
                     self.index.projects[project].account,
                     await self._remote(project, new),
@@ -2230,10 +2250,239 @@ class Hub:
             except BaseException:
                 _write_atomic(entry.path, before)  # no terminal: the file says so too
                 entry.step, entry.run_gone = old, gone
+                self._mark(given, "waiting", entry)
                 raise
+            self._mark(given, "got", entry, reply)
             self.emit({"type": "step", **self.step_json(entry)})
-            self.look(project)
+            if not give:  # Anis is not at the laptop
+                self.look(project)
             return new
+
+    def _again(self, entry: StepEntry, message: bool) -> Step:
+        """The step `doing` again in its last chat. A message (1214) opens one in `changes` too."""
+        changes = message and entry.step.state == State.changes
+        return transition(entry.step, Event.start if changes else Event.reopen, Actor.daemon)
+
+    async def message(
+        self, project: str, step_id: str, text: str, message_id: str | None = None
+    ) -> dict:
+        """Anis writes to the step's chat: kept until Claude got it (`deliver`, `hook_messages`).
+        `message_id`: the phone's tap; the same one twice is one message."""
+        entry = self.entry(project, step_id)
+        message_id = message_id or uuid4().hex
+        if known := self.messages.get(message_id):
+            return known
+        if why := _no_chat(entry.step):
+            raise InvalidTransition(f"step {step_id}: {why}")
+        if not (text := text.strip()):
+            raise InvalidTransition(f"step {step_id}: write something first")
+        if len(text) > messages.LONGEST:
+            raise InvalidTransition(f"a message can have {messages.LONGEST} characters at most")
+        old = self.now() - timedelta(days=messages.KEEP_DAYS)
+        for k, m in list(self.messages.items()):
+            if m["state"] in ("got", "refused") and datetime.fromisoformat(m["ended"]) < old:
+                del self.messages[k]
+        self.messages[message_id] = message = {
+            "id": message_id,
+            "project": project,
+            "step": step_id,
+            "text": text,
+            "at": self.now().isoformat(timespec="seconds"),
+            "state": "waiting",  # then `sending` (a chat is resumed with it), `got` or `refused`
+            "reason": None,  # what it waits for, or why not
+            "session": None,  # the chat that got it, and when
+            "ended": None,
+            "reply": None,  # how many runs the step had, when this message opened it again
+        }
+        self._messages_changed(entry)
+        return message
+
+    def _messages_changed(self, entry: StepEntry | None) -> None:
+        bulk.save(self.messages_path, self.messages)
+        if entry:
+            self.emit({"type": "step", **self.step_json(entry)})
+
+    def _waiting(self, project: str, step_id: str) -> list[dict]:
+        """The step's messages Claude has not got, oldest first."""
+        return [
+            m
+            for m in self.messages.values()
+            if m["state"] == "waiting" and (m["project"], m["step"]) == (project, step_id)
+        ]
+
+    def _message_waits(self, entry: StepEntry) -> str | None:
+        """What the step's messages wait for; None: they can go to its chat now."""
+        step = entry.step
+        if step.state == State.todo or not step.runs:
+            return "the step has no chat now: its next one gets it"
+        if step.state != State.doing or entry.run_gone:
+            if busy := self._busy(entry):
+                return f"step {busy} works in the same folder: Claude gets it after that"
+        if step.runs[-1].session in self.asking:
+            return "Claude waits for a permission on the laptop"
+        if self.run_dir(entry) in self.setups:
+            return "the folder of the step is being set up"
+        return None
+
+    def _busy(self, entry: StepEntry) -> str | None:
+        """The step that runs in this one's folder, or that a bulk run starts there next: a chat
+        opened in between would stop the queue."""
+        if running := self._running_in(entry):
+            return running
+        where = self.run_dir(entry) if self.repo(entry.project) else None
+        for q in (self.bulks[k] for k in self._queues(entry.project)):
+            step_id = q.get("running") or next(iter(q.get("queue", [])), None)
+            if where and step_id and step_id != entry.step.step:
+                with suppress(NotFound):
+                    if self.run_dir(self.entry(entry.project, step_id)) == where:
+                        return step_id
+        return None
+
+    def _to_give(self, entry: StepEntry) -> list[dict]:
+        """The messages that can go to the step's chat now, in one text."""
+        waiting = self._waiting(entry.project, entry.step.step)
+        if not waiting or _no_chat(entry.step) or self._message_waits(entry):
+            return []
+        return messages.fitting(waiting)
+
+    def _message_text(self, entry: StepEntry, given: list[dict]) -> str:
+        """The text for Claude, made before the step is `doing` again."""
+        step, notes = entry.step, []
+        if step.state == State.changes and step.review and step.review.comment:
+            notes.append(f"{CHANGES}{step.review.comment}")
+        if step.state != State.doing and step.branch:
+            notes.append(
+                f"Step {step.step} goes on with this. Its branch is {step.branch}: if another one "
+                "is open in this folder, switch to it before you change a file."
+            )
+        return messages.for_claude([m["text"] for m in given], *notes)
+
+    def _mark(self, given: list[dict], state: str, entry: StepEntry, reply: bool = False) -> None:
+        """The new state of messages on their way to the step's last run."""
+        if not given:
+            return
+        for m in given:
+            m.update(state=state, reason=None, session=entry.step.runs[-1].session)
+            m["ended"] = self.now().isoformat(timespec="seconds")
+            m["reply"] = len(entry.step.runs) if reply else None
+        self._messages_changed(entry)
+
+    def _is_reply(self, entry: StepEntry) -> bool:
+        """A message opened the finished step again: the turn that answers it is the whole run."""
+        last = (entry.project, entry.step.step, len(entry.step.runs))
+        return any(last == (m["project"], m["step"], m["reply"]) for m in self.messages.values())
+
+    def hook_messages(
+        self, session_id: str, step_id: str, since: float | None = None, working: bool = False
+    ) -> dict:
+        """What a hook gives Claude: `text`, and the `ids` it names in `hook_took` first.
+
+        `since`: the hook that listens while the chat is open, by its start; `listen` False: it can
+        end, a newer one does it. `working`: Claude ran tools, so no permission is open.
+        """
+        entry = self._run_entry(session_id, step_id)
+        if working and entry.step.state == State.doing:
+            self._asks_changed(entry, session_id, False)
+        listen = entry.step.runs[-1].session == session_id and entry.step.state != State.approved
+        if listen and since is not None:
+            listen = since >= self.listeners.get(session_id, (0.0, 0.0))[0]
+            if listen:
+                self.listeners[session_id] = since, self.clock()
+        # Locked: a run ends or starts, and what is true now may not be a moment later.
+        given = self._to_give(entry) if listen and not self.lock.locked() else []
+        return {
+            "ids": [m["id"] for m in given],
+            "text": self._message_text(entry, given) if given else "",
+            "listen": listen,
+        }
+
+    def hook_took(self, session_id: str, step_id: str, ids: list[str]) -> bool:
+        """The hook has the messages `ids` and gives them to Claude now. False: it must not,
+        another one took them or they have to wait again. No `await` in here: once only."""
+        entry = self._run_entry(session_id, step_id)
+        if self.lock.locked() or entry.step.runs[-1].session != session_id or not ids:
+            return False
+        given = self._to_give(entry)[: len(ids)]
+        if [m["id"] for m in given] != ids:
+            return False
+        reply = entry.step.state != State.doing
+        if reply:  # the chat of a finished step was still open
+            new = self._again(entry, True)
+            last = new.runs[-1]
+            started = datetime.now().replace(second=0, microsecond=0)
+            new.runs = [*new.runs, Run(started=started, model=last.model, session=session_id)]
+            save_step(entry.path, new)
+            entry.step = new
+        entry.run_gone = False
+        self._mark(given, "got", entry, reply)
+        return True
+
+    async def deliver(self) -> None:
+        """Resume each closed chat a message waits for; for the others say what they wait for."""
+        where = [(m["project"], m["step"]) for m in self.messages.values()]
+        for project, step_id in dict.fromkeys(where):
+            if not (waiting := self._waiting(project, step_id)):
+                continue
+            entry = None
+            try:
+                entry = self.entry(project, step_id)
+                if why := _no_chat(entry.step, sent=True):
+                    self._refuse(waiting, entry, f"step {step_id}: {why}")
+                else:
+                    self._wait_for(waiting, entry, await self._deliver(entry))
+            except NotFound:
+                self._wait_for(waiting, entry, "its step is not in the vault now")
+            except InvalidTransition as exc:  # not tried again: each try may open a terminal
+                self._refuse(self._waiting(project, step_id), entry, exc.reason)
+            except Exception as exc:  # one step never stops the others
+                log.exception("message to %s %s", project, step_id)
+                self._refuse(self._waiting(project, step_id), entry, f"hubd failed: {exc!r}")
+
+    async def _deliver(self, entry: StepEntry) -> str | None:
+        """What the step's messages still wait for; None: they went, or go in a moment."""
+        if why := self._message_waits(entry):
+            return why
+        last = entry.step.runs[-1]
+        if await asyncio.to_thread(self.runner.running, last.session):
+            self.closed.pop(last.session, None)
+            if self.clock() - self.listeners.get(last.session, (0.0, -HEARD))[1] < HEARD:
+                return None
+            return (
+                "Claude gets it when it ends its turn. An idle chat needs the new hook: "
+                "run `hubd install-hook` on the laptop and open the chat again"
+            )
+        if self.clock() - self.closed.setdefault(last.session, self.clock()) < CLOSED:
+            return None
+        if entry.step.state == State.doing and not entry.run_gone:
+            if datetime.now() - last.started < STARTING:
+                return None
+            entry.run_gone = True  # its end never reached hubd
+        del self.closed[last.session]
+        await self._set_up(lambda: self._reopen(entry.project, entry.step.step, give=True))
+        return None
+
+    def _wait_for(self, waiting: list[dict], entry: StepEntry | None, why: str | None) -> None:
+        new = [m for m in waiting if m["state"] == "waiting" and m["reason"] != why]
+        for m in new:
+            m["reason"] = why
+        if new:
+            self._messages_changed(entry)
+
+    def _refuse(self, waiting: list[dict], entry: StepEntry | None, why: str) -> None:
+        for m in waiting:
+            m.update(state="refused", reason=why, ended=self.now().isoformat(timespec="seconds"))
+        if waiting:
+            self._messages_changed(entry)
+            m = waiting[0]
+            self.notifier.notify("Message not sent", f"{m['project']} {m['step']}: {why}")
+
+    async def message_loop(self, stop: asyncio.Event) -> None:
+        # shortcut: one chat after the other; a resume whose folder needs its setup first holds the
+        # others up to 10 minutes. A task per step if that hurts.
+        while not stop.is_set():
+            await self.deliver()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), MESSAGE_EVERY)
 
     async def replies_step(self, day: date) -> Step:
         """`day`'s check-replies step of the Internship project (1008), made once from the
@@ -2346,11 +2595,8 @@ class Hub:
         At most one per session and kind every `WAIT_GAP` s. True = a popup was sent.
         """
         entry = self._run_entry(session_id, step_id)
-        if entry.step.state == State.doing and self._ask(session_id, kind == "permission"):
-            if entry.project in self.day_run.get("lanes", {}):
-                self.emit({"type": "day", "date": self.day_run["date"]})
-            else:
-                self._now_changed()  # a step run by hand: its prompt is in Now's needs
+        if entry.step.state == State.doing:
+            self._asks_changed(entry, session_id, kind == "permission")
         if not notify or entry.step.state != State.doing:
             return False  # off in Settings, or a late hook after the run ended
         where = f"{entry.project} {step_id}"
@@ -2368,15 +2614,15 @@ class Hub:
             lambda: focus.open_run(session_id, project, step_id, workspace),
         )
 
-    def _ask(self, session_id: str, on: bool) -> bool:
-        """A permission prompt opened (on) or Claude went on (any other hook): True if changed.
-
-        shortcut: no hook says a prompt was answered; the next turn end clears it. A PostToolUse
-        hook would clear it sooner, add one if `asks` lingers.
-        """
-        was = session_id in self.asking
+    def _asks_changed(self, entry: StepEntry, session_id: str, on: bool) -> None:
+        """A permission prompt opened (on) or Claude went on (any other hook)."""
+        if (session_id in self.asking) == on:
+            return
         (self.asking.add if on else self.asking.discard)(session_id)
-        return was != on
+        if entry.project in self.day_run.get("lanes", {}):
+            self.emit({"type": "day", "date": self.day_run["date"]})
+        else:
+            self._now_changed()  # a step run by hand: its prompt is in Now's needs
 
     def popup(self, key: tuple[str, str], title: str, body: str, on_click: Click) -> bool:
         """A "waits for you" popup, at most one per `key` (session or chat, kind) per `WAIT_GAP`."""
@@ -2415,7 +2661,9 @@ class Hub:
         transcript: str | None = None,
     ) -> bool:
         """The `Stop` hook: a bulk run's turn is its whole step, so it ends. False: not one.
+        So is the turn that answers a message to a finished step (1214).
 
+        A message that waits goes first: the run goes on, and the hook gives it to Claude.
         Not the end (1206): work in the background wakes Claude up again, or the checklist has open
         tasks. The run goes on and `_wait_over` looks after it. A `STOPPED:` line always ends it.
         """
@@ -2423,11 +2671,21 @@ class Hub:
             entry = self._run_entry(session_id, step_id)
             last = entry.step.runs[-1].session
             key = self._queue_of(entry)
-            if last != session_id or entry.step.state != State.doing or not key:
+            if last != session_id or entry.step.state != State.doing:
                 return False
+            self._asks_changed(entry, session_id, False)  # a turn end: no prompt is open
+            first = bool(self._to_give(entry))  # a message
+            if not key:
+                if first or background or not self._is_reply(entry):
+                    return False
+                new = await self._end_run(entry)
+                self.notifier.notify(
+                    "Claude answered", f"{entry.project} {step_id} {new.title}: your message"
+                )
+                return True
             repo = self.repo(entry.project)
-            if repo and not await asyncio.to_thread(bulk.stopped, repo, step_id):
-                if background or not await asyncio.to_thread(bulk.ticked, repo, step_id):
+            if first or (repo and not await asyncio.to_thread(bulk.stopped, repo, step_id)):
+                if first or background or not await asyncio.to_thread(bulk.ticked, repo, step_id):
                     self.bulks[key]["wait"] = {
                         "session": session_id,
                         "since": self.now().isoformat(timespec="seconds"),
@@ -2801,6 +3059,17 @@ class Hub:
             return None
         project_md = self.vault / "projects" / project / "project.md"
         return graph_block(path, graph, settings.graph_docs, project_md)
+
+
+def _no_chat(step: Step, sent: bool = False) -> str | None:
+    """Why no message can go to this step. `sent`: it was accepted, and the step went on since."""
+    if step.by == "me":
+        return "manual step, it has no chat"
+    if step.state == State.approved:
+        return "approved before Claude got it" if sent else "approved, its chat is over"
+    if not sent and (step.state == State.todo or not step.runs):
+        return "no chat yet, start the step first"
+    return None
 
 
 def _circle(steps: dict[str, StepEntry], step_id: str, need: str) -> list[str] | None:
