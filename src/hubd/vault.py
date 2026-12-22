@@ -262,6 +262,34 @@ def parse_deadline(line: str) -> Deadline:
     )
 
 
+def tick_deadline(path: Path, when: date, text: str) -> None:
+    """Tick the open line of `deadlines.md` with this date and text; every other byte stays.
+
+    ValueError: no open line says that any more.
+    """
+    lines = path.read_bytes().decode().split("\n") if path.is_file() else []
+    ticked = False
+    for i, line in enumerate(lines):
+        if not line.startswith("- "):
+            continue
+        try:
+            deadline = parse_deadline(line)
+        except ValueError:
+            continue
+        if (deadline.date, deadline.text) != (when, text):
+            continue
+        if deadline.done:
+            ticked = True
+            continue  # the same one may be there again, still open
+        rest = line[6:] if line.startswith("- [ ] ") else line[2:]
+        lines[i] = f"- [x] {rest}"
+        _write_atomic(path, "\n".join(lines).encode())
+        return
+    if ticked:
+        raise ValueError("this deadline is ticked already")
+    raise ValueError("this deadline is not in deadlines.md any more: it was changed or removed")
+
+
 def load_day(path: Path) -> DayPlan:
     """`days/<date>.md`: the frontmatter is the plan; its `date:` must be the file's name."""
     meta = frontmatter.load(path).metadata

@@ -751,3 +751,46 @@ def fails_after(notes: Phone, monkeypatch: pytest.MonkeyPatch, method: str) -> N
 def test_an_answer_that_is_written_is_done(notes: Phone, monkeypatch) -> None:
     fails_after(notes, monkeypatch, "answer_question")
     assert answer(notes, "no,\nnever") == ("done", None)
+
+
+def ticks(notes: Phone, day: str, text: str) -> tuple[str, str | None]:
+    return send(notes, "deadline", date=day, text=text)
+
+
+def test_deadline(notes: Phone) -> None:
+    path = notes.hub.vault / "deadlines.md"
+    path.write_bytes(
+        b"# D\r\n- [ ] 2026-12-20 TP `a` \xe2\x86\x92 b #school [[notes/302]]\r\n"
+        b"- 2026-12-25 Bare\r\n"
+    )
+    asyncio.run(notes.hub.reload(path))
+    assert ticks(notes, "2026-12-20", "TP `a` → b") == ("done", None)
+    assert ticks(notes, "2026-12-25", "Bare") == ("done", None)
+    assert path.read_bytes() == (
+        b"# D\r\n- [x] 2026-12-20 TP `a` \xe2\x86\x92 b #school [[notes/302]]\r\n"
+        b"- [x] 2026-12-25 Bare\r\n"
+    )
+    assert not any(d["tick"] for d in written(notes.hub)["deadlines"])
+    assert ticks(notes, "2026-12-25", "Bare") == ("refused", "this deadline is ticked already")
+
+
+@pytest.mark.parametrize(
+    "day,text",
+    [("2026-12-21", "TP report"), ("2026-12-20", "TP report!"), ("2026-12-23", "Search")],
+)
+def test_a_deadline_that_changed_is_refused(notes: Phone, day: str, text: str) -> None:
+    """The last one is a step's `due:`: not a line of the file."""
+    path = notes.hub.vault / "deadlines.md"
+    before = path.read_bytes()
+    result, why = ticks(notes, day, text)
+    assert result == "refused" and "not in deadlines.md" in why
+    assert path.read_bytes() == before
+
+
+def test_a_ticked_line_that_is_written_is_done(notes: Phone, monkeypatch) -> None:
+    fails_after(notes, monkeypatch, "tick_deadline")
+    assert ticks(notes, "2026-12-20", "TP report") == ("done", None)
+
+
+def test_a_date_that_is_none_is_refused(notes: Phone) -> None:
+    assert ticks(notes, "soon", "TP report") == ("refused", "`date` has a wrong value")

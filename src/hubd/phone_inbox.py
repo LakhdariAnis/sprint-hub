@@ -9,7 +9,7 @@ import secrets
 import shutil
 import stat
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -83,12 +83,19 @@ class Answer(Tap):
     answer: str
 
 
+class TickDeadline(Tap):
+    action: Literal["deadline"]
+    date: date
+    text: str
+
+
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
     "changes": Changes,
     "approve_step": ApproveStep,
     "approve_sprint": ApproveSprint,
     "answer": Answer,
+    "deadline": TickDeadline,
 }
 
 
@@ -249,6 +256,8 @@ class Inbox:
                 await self.hub.approve_sprint(tap.project, tap.sprint, write=True)
             case Answer():
                 await self.hub.answer_question(tap.project, tap.step, tap.question, tap.answer)
+            case TickDeadline():
+                await self.hub.tick_deadline(tap.date, tap.text)
 
     def _as_shown(self, tap: Tap) -> None:
         """Refuse a tap on something Anis has not seen: the step ran again since."""
@@ -272,6 +281,9 @@ class Inbox:
 
     def _happened(self, tap: Tap) -> bool:
         """hubd stopped after the tap was begun: is what it asks for there?"""
+        if isinstance(tap, TickDeadline):
+            wanted = (tap.date, tap.text, True)
+            return any((d.date, d.text, d.done) == wanted for d in self.hub.index.deadlines)
         try:
             if isinstance(tap, ApproveSprint):
                 steps = [self.hub.entry(tap.project, s).step for s in tap.steps]
