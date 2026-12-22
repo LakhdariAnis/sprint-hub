@@ -23,8 +23,15 @@ def current_sprint(index: Index, project: str) -> int | None:
     """The lowest sprint with an open step; none open: the lowest not approved yet, or None.
 
     A sprint all done waits for its review: the work of the day is in the next one.
+    A parallel sprint is never the day's: it runs beside it, started with a bulk run (1203).
     """
-    mine = [e.step for e in index.steps if e.project == project and e.step.sprint]
+    settings = index.projects.get(project)
+    beside = settings.parallel if settings else []
+    mine = [
+        e.step
+        for e in index.steps
+        if e.project == project and e.step.sprint and e.step.sprint not in beside
+    ]
     left = [s.sprint for s in mine if s.state in OPEN] or [
         s.sprint for s in mine if s.state != State.approved
     ]
@@ -53,6 +60,11 @@ def check(index: Index, plan: DayPlan, today: date) -> None:
         )
         if entry is None:
             raise InvalidTransition(f"{lane.project} has no step {lane.goal}")
+        if entry.step.sprint in index.projects[lane.project].parallel:
+            raise InvalidTransition(
+                f"{lane.project} {lane.goal} is in the parallel sprint {entry.step.sprint}: "
+                "start it with a bulk run, a day lane does not take it"
+            )
         if done_on(entry.step, today):
             continue
         if entry.step.sprint != sprint:
