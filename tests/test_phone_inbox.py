@@ -357,7 +357,7 @@ def test_a_conflict_is_refused_and_nothing_is_merged(app: Phone, step_repo: Path
     assert git(step_repo, "rev-parse", "main") == before
 
 
-def test_a_result_he_has_not_seen_is_refused(app: Phone) -> None:
+def test_a_result_he_has_not_seen_is_refused(app: Phone, caplog) -> None:
     taps = [
         app.tap("checked", "103", done_at="2020-01-01T10:00:00+01:00"),
         app.tap("changes", "103", comment="x", done_at="2020-01-01T10:00:00+01:00"),
@@ -366,6 +366,7 @@ def test_a_result_he_has_not_seen_is_refused(app: Phone) -> None:
     app.tick()
     for tap in taps:
         assert app.ack(tap) == ("refused", "step 103 ran again since: look at its new result first")
+        assert f"{tap} refused step 103 ran again" in caplog.text
     assert state_of(app, "103") == State.done
 
 
