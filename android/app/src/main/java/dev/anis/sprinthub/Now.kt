@@ -123,7 +123,7 @@ fun NeedCard(need: Need, project: Project?, now: OffsetDateTime, onReport: (Stri
         Words(needText(need), size = 15.sp)
         val waits = LocalPhone.current.taps.waitingFor(need.project, need.step, need.sprint)
         if (waits != null) Words(tapText(waits)!!, color = Ink.yellow, size = 14.sp)
-        if (open != null) ReadIt()
+        if (open != null) ReadIt() else if (need.chat) ChatButton("${need.project}/${need.step}")
     }
 }
 
@@ -147,4 +147,5 @@ private fun RunCard(step: Step, project: Project?, now: OffsetDateTime) = Card(M
         if (step.run == "running") Ink.accent else Ink.orange,
     )
     if (step.tasks > 0) Bar(step.tasksDone.toFloat() / step.tasks, projectColor(project?.color.orEmpty()))
+    if (step.chat != null) ChatButton(step.key, main = true)
 }

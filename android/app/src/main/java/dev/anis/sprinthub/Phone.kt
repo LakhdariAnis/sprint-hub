@@ -75,8 +75,10 @@ class Phone(
     /** The text of *Ask changes*, kept until the laptop has it: per step key. */
     val draft: (step: String) -> String = { "" },
     val saveDraft: (step: String, text: String) -> Unit = { _, _ -> },
+    /** Writes a message to a step's chat; [sent] runs only when it is written. */
+    val say: (project: String, step: String, text: String, sent: () -> Unit) -> Unit = { _, _, _, _ -> },
 ) {
-    fun with(openPairing: () -> Unit) = Phone(link, taps, problem, send, dismiss, openPairing, draft, saveDraft)
+    fun with(openPairing: () -> Unit) = Phone(link, taps, problem, send, dismiss, openPairing, draft, saveDraft, say)
 }
 
 val LocalPhone = compositionLocalOf { Phone(Link.NOTHING_TO_ANSWER) }

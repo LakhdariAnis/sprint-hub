@@ -87,10 +87,11 @@ class MainActivity : ComponentActivity() {
                     link(key, seen),
                     taps,
                     sendProblem,
-                    ::send,
+                    { action, fields -> send(action, fields) },
                     ::dismiss,
                     draft = { prefs.getString("draft:$it", null).orEmpty() },
                     saveDraft = { step, text -> prefs.edit { putString("draft:$step", text) } },
+                    say = ::say,
                 ),
                 onPair = ::pair,
             )
@@ -179,7 +180,15 @@ class MainActivity : ComponentActivity() {
         watch()
     }
 
-    private fun send(action: String, fields: Map<String, Any?>) {
+    /** The text of a message is kept until it is in the vault. */
+    private fun say(project: String, step: String, text: String, sent: () -> Unit) =
+        send("message", linkedMapOf("project" to project, "step" to step, "text" to text.trim())) { written ->
+            val draft = "draft:msg:$project/$step"
+            if (written && prefs.getString(draft, null) == text) prefs.edit { remove(draft) }
+            sent()
+        }
+
+    private fun send(action: String, fields: Map<String, Any?>, after: (written: Boolean) -> Unit = {}) {
         val code = key ?: return
         val to = vault.folder
         sendProblem = null
@@ -195,6 +204,7 @@ class MainActivity : ComponentActivity() {
             main.post {
                 taps = sent
                 sendProblem = problem
+                after(problem == null)
             }
         }
     }
