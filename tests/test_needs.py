@@ -16,6 +16,7 @@ from test_sprint_branch import repo as repo
 
 from hubd.api import create_app
 from hubd.daemon import Hub
+from hubd.model import DayPlan
 from hubd.states import InvalidTransition
 
 
@@ -234,13 +235,30 @@ def test_a_need_skipped_stops_the_bulk_run_there(vault: Path, repo: Path, state:
     }
 
 
-def test_candidates_say_where_a_run_stops(vault: Path, repo: Path, state: Path) -> None:
-    for step_id in ("102", "103", "104"):  # sprint 1 closed: sprint 2 is the day's work
+def close_sprint_1(vault: Path) -> None:
+    """Sprint 2 is then the day's work."""
+    for step_id in ("102", "103", "104"):
         path = vault / STEPS / f"{step_id}.md"
         path.write_text(re.sub("state: \\w+", "state: approved", path.read_text(), count=1))
+
+
+def test_candidates_say_where_a_run_stops(vault: Path, repo: Path, state: Path) -> None:
+    close_sprint_1(vault)
     needs(vault, "202", "201")  # queued first, so merged by then
     needs(vault, "203", "999")
     found = bulk_hub(vault).day_candidates(date(2026, 12, 16))
     [demo] = [c for c in found if c["project"] == "demo"]
     blocked = {s["step"]: s["blocked"] for s in demo["steps"]}
     assert blocked == {"201": None, "202": None, "203": "needs 999, which does not exist"}
+
+
+def test_now_says_what_the_step_of_a_lane_needs(vault: Path, repo: Path, state: Path) -> None:
+    close_sprint_1(vault)
+    needs(vault, "201", "999")
+    hub = bulk_hub(vault)
+    today = hub.now().date()
+    lane = {"project": "demo", "mode": "with-me", "goal": "202"}
+    asyncio.run(hub.save_day(DayPlan(date=today, shifts={"day": "10-19"}, projects=[lane])))
+    [demo] = hub.now_view()["lanes"]
+    current = demo["current"]
+    assert (current["step"], current["needs"]) == ("201", "needs 999, which does not exist")

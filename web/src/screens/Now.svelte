@@ -12,7 +12,7 @@
   import { internship, pushes } from '../store.svelte'
   import { todayLine } from '../push'
   import { showOnReview } from './Review.svelte'
-  import { actLabel, agoOf, fmtMin, ringOf, startWhy, stateOf, stepHash, stepOf, stripBars, type Lane } from '../now'
+  import { actLabel, agoOf, fmtMin, ringOf, startWhy, stateOf, stepHash, stepOf, stripBars, waitsOnNeed, type Lane } from '../now'
   import { loadNow, now, panel, togglePanel } from '../now.svelte'
   import { startStep } from '../steps'
 
@@ -235,7 +235,7 @@
           <p class="hint">{v.lanes.length} lane{v.lanes.length > 1 ? 's' : ''} run today. Nothing starts by itself.</p>
           <ul class="plan">
             {#each v.lanes as l (l.lane)}
-              <li style="--x: {tintOf(l.project)}"><span class="tag">{l.lane}</span><b title={l.name}>{l.name}</b><span class="sub">{l.mode === 'alone' ? 'alone, to its goal' : 'with you, each step checked'} · goal {l.goal}</span></li>
+              <li style="--x: {tintOf(l.project)}"><span class="tag">{l.lane}</span><b title={l.name}>{l.name}</b><span class="sub">{l.mode === 'alone' ? 'alone, to its goal' : 'with you, each step checked'} · goal {l.goal}</span>{#if l.current?.needs}<span class="sub wait">{l.current.step} {l.current.needs}</span>{/if}</li>
             {/each}
           </ul>
         {:else}
@@ -294,7 +294,7 @@
                   <div class="clamp" title="{l.current.step} {l.current.title}"><span class="mono id">{l.current.step}</span> {l.current.title}</div>
                   <div class="sub">checklist {l.current.tasks[0]}/{l.current.tasks[1]}</div>
                 {:else}<div class="sub">no step yet</div>{/if}
-                {#if l.reason && l.state !== 'stopped'}<div class="sub">{l.reason}</div>{/if}
+                {#if waitsOnNeed(l)}<div class="sub wait">{l.current!.needs}</div>{:else if l.reason && l.state !== 'stopped'}<div class="sub">{l.reason}</div>{/if}
               </div>
             </div>
             <div class="nx">
@@ -447,6 +447,8 @@
   .clamp { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
   .plan b { min-width: 0; flex: 1 1 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { font: 11.5px var(--mono); color: var(--fg2); }
+  .sub.wait { color: var(--y); }
+  .plan .sub.wait { flex-basis: 100%; margin-left: 0; }
   .done { margin-left: auto; font-size: 13px; color: var(--fg2); white-space: nowrap; }
   .state { display: inline-flex; align-items: center; gap: 8px; font: 600 13px var(--sans); color: var(--s); transition: color 160ms ease-out; min-width: 0; }
   .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--s); box-shadow: 0 0 0 4px color-mix(in srgb, var(--s) 25%, transparent); transition: background-color 160ms ease-out, box-shadow 160ms ease-out; flex: none; }
