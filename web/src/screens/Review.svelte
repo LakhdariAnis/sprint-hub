@@ -3,6 +3,9 @@
   let kept = $state({ sel: '', at: 0 })
   // What Anis typed for a step and did not send yet.
   let drafts = $state<Record<string, string>>({})
+
+  // Now's Needs you: the page opens on this step.
+  export const showOnReview = (project: string, id: string) => (kept.sel = `${project}/${id}`)
 </script>
 
 <script lang="ts">
