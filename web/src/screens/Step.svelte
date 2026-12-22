@@ -3,6 +3,7 @@
   import Approve from '../Approve.svelte'
   import Copy from '../Copy.svelte'
   import Inline from '../Inline.svelte'
+  import Report from '../Report.svelte'
   import Spec from '../Spec.svelte'
   import Workspace from '../Workspace.svelte'
   import { hub } from '../hub.svelte'
@@ -157,6 +158,14 @@
   // Close the tab (the sidebar's OPEN entry) and fall back to Now.
   let focus = $state<'p' | 't'>('p') // p: checklist (from sprint/progress), t: chat or spec
   const chat = $derived(hub.demo && hub.demo.chat.step === key(project, id) ? hub.demo.chat : null)
+  // A finished step shows its report in place of the spec; `r` goes back and forth.
+  const finished = $derived(s?.state === 'done' || s?.state === 'approved')
+  let other = $state(false) // the spec (or chat) was asked for
+  const reporting = $derived(finished && !other)
+  const swap = () => finished && (other = !other)
+  let reportBody = $state<HTMLDivElement>()
+  // The page takes j / k and the arrows from the browser: they scroll the report here.
+  const scroll = (d: number) => reporting && (focus === 't' || !manual) && reportBody?.scrollBy({ top: d * 80 })
   // Open questions first, answered ones after (stable sort keeps file order).
   const qs = $derived([...(s?.questions ?? [])].sort((a, b) => +a.answered - +b.answered))
 
@@ -177,7 +186,7 @@
   // First paragraph under `## Goal`, else the first paragraph of the spec.
   const lead = $derived((goal(s?.spec) || s?.spec || '').split(/\n\s*\n/)[0].replace(/^#+\s.*\n?/, '').trim())
 
-  useKeys({ close: leave, j: () => walk(1), k: () => walk(-1), x: () => manual && s?.tasks.length && tick(sel), p: () => (focus = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (focus = 't'), s: () => canStart && !busy && start(), n: () => (canFresh ? !busy && start(true) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: () => (leaving ? (clearTimeout(leaving), (leaving = undefined)) : approving ? (approving = false) : confirming ? (confirming = false) : back()) })
+  useKeys({ close: leave, j: () => scroll(1) || walk(1), k: () => scroll(-1) || walk(-1), r: swap, x: () => manual && s?.tasks.length && tick(sel), p: () => (focus = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (focus = 't'), s: () => canStart && !busy && start(), n: () => (canFresh ? !busy && start(true) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: () => (leaving ? (clearTimeout(leaving), (leaving = undefined)) : approving ? (approving = false) : confirming ? (confirming = false) : back()) })
 
   // Ticked tasks show the clock time, the current one its minutes so far (re-read every 30 s).
   let now = $state(Date.now())
@@ -212,6 +221,7 @@
     own = ''
     comment = ''
     said = ''
+    other = false
     clearTimeout(leaving)
     leaving = undefined
     loadNow().catch(() => {})
@@ -337,10 +347,13 @@
     </section>
 
     <section class="pn right" class:f={focus === 't'}>
-      {#if chat}
+      {#if reporting}
+        <div class="ph"><span class="hk">t</span>Report<span class="r"><button class="sw" type="button" onclick={swap}><span class="kb">r</span> spec</button></span></div>
+        <div class="spec" bind:this={reportBody}><Report {project} {id} /></div>
+      {:else if chat}
         <div class="ph">
           <span class="hk">t</span>Chat<span class="n">session {chat.session} · {chat.count} messages</span>
-          <span class="r"><span class="kb">^F</span> find <span class="kb">G</span> latest</span>
+          <span class="r">{#if finished}<button class="sw" type="button" onclick={swap}><span class="kb">r</span> report</button>{/if}<span class="kb">^F</span> find <span class="kb">G</span> latest</span>
         </div>
         <div class="chat">
           {#each chat.messages as m}
@@ -370,7 +383,7 @@
           <div class="bt"><span class="pill">{s.model ?? 'model'}</span><span>resumes {chat.session}</span><span class="go">^↵ send</span></div>
         </div>
       {:else}
-        <div class="ph"><span class="hk">t</span>Spec<span class="n">from the repo</span></div>
+        <div class="ph"><span class="hk">t</span>Spec<span class="n">from the repo</span>{#if finished}<span class="r"><button class="sw" type="button" onclick={swap}><span class="kb">r</span> report</button></span>{/if}</div>
         <div class="spec">
           {#if s.spec}
             <Spec text={s.spec} />
@@ -468,6 +481,7 @@
   .qt.ans { color: var(--fgm); }
   .qt .a { color: var(--fg2); }
   .spec { padding: 16px 20px; overflow: auto; min-height: 0; font-size: 14.5px; }
+  .sw { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
   .chat { flex: 1; padding: 20px 28px; display: flex; flex-direction: column; gap: 18px; overflow: auto; font-size: 15px; line-height: 1.65; }
   .ts { align-self: center; color: var(--fgm); font: 11.5px var(--mono); display: flex; align-items: center; gap: 10px; }
   .ts::before, .ts::after { content: ''; width: 50px; height: 1px; background: var(--sel); }
