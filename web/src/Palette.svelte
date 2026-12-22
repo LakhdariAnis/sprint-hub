@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inView } from './scroll'
   import { tick, untrack } from 'svelte'
   import { keys, openPush, press } from './keys.svelte'
   import { loadProject, nav } from './nav.svelte'
@@ -48,7 +49,7 @@
   })
   $effect(() => {
     void at
-    list?.querySelector('.on')?.scrollIntoView({ block: 'nearest' })
+    if (list) inView('.list [role=option]', '.on')
   })
 
   const focus = (n: HTMLElement) => n.focus()

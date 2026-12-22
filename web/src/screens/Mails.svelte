@@ -1,6 +1,7 @@
 <script lang="ts">
   // The Mails tab of the Internship project (1005): the folders of outreach/, a list, and the mail. The hub never sends: `c` copies the command, Anis runs it, `s` says he did.
   // The Replies folder (1009) also lists the check-replies suggestions as cards: `y` confirms one (the tracker row changes), `n` skips it, `enter` opens its row.
+  import { inView } from '../scroll'
   import Markdown from '../Markdown.svelte'
   import Copy from '../Copy.svelte'
   import { say } from '../keys.svelte'
@@ -105,7 +106,9 @@
   // The selected rows stay in view.
   $effect(() => {
     void [fi, mi, items.length]
-    for (const el of document.querySelectorAll('.mails .lr.f')) el.scrollIntoView({ block: 'nearest' })
+    // The folders are a short fixed column: only the mail list jumps to its top and end.
+    for (const el of document.querySelectorAll('.mails .fl .lr.f')) el.scrollIntoView({ block: 'nearest' })
+    inView('.mails .list .lr')
   })
 
   const hot = (id: string, n: number) => (id === 'replies' ? open.length : n) > 0 && id !== 'sent'
