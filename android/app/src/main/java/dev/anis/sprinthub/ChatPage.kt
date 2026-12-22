@@ -1,0 +1,228 @@
+package dev.anis.sprinthub
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import java.io.File
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** The chat of one step: the checklist, the messages with the newest at the bottom, and the field. */
+@Composable
+fun ChatPage(vault: File, key: String, step: Step?, now: OffsetDateTime, modifier: Modifier = Modifier) {
+    val phone = LocalPhone.current
+    val file = remember(vault, key) { chatFile(vault, key.substringBefore('/'), key.substringAfter('/')) }
+    var change by remember { mutableIntStateOf(0) }
+    // Null: not looked yet.
+    var read by remember(file) { mutableStateOf<Pair<Chat?, Int>?>(null) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { change++ }
+    file?.parentFile?.let { folder -> Watch(folder, change) { change++ } }
+    LaunchedEffect(file, change) {
+        // One that cannot be read just now leaves the last good one.
+        read = withContext(Dispatchers.IO) { (file?.let(::loadChat) ?: read?.first?.takeIf { file?.isFile == true }) to change }
+    }
+    val chat = read?.first
+    val lines = chatLines(chat, ownMessages(chat, phone.taps, key), now, ZoneId.systemDefault())
+    // What the chat file shows needs no copy in the outbox any more.
+    val shown = chat?.messages?.mapNotNull { it.action }.orEmpty()
+    LaunchedEffect(shown, phone.taps) {
+        phone.taps.filter { it.isMessage && it.result == "done" && it.id in shown }.forEach { phone.dismiss(it.id) }
+    }
+    Column(modifier.fillMaxSize()) {
+        step?.let { Checklist(it) }
+        val note = when {
+            read == null -> null
+            step == null -> "This step is approved. Its chat is gone."
+            chat == null -> "This chat is not on this phone yet. It appears when Syncthing brings it."
+            !chat.readable -> "The laptop could not read this chat."
+            lines.isEmpty() -> "No messages yet."
+            else -> null
+        }
+        Messages(vault, lines, note, chat?.cut == true, Modifier.weight(1f))
+    }
+}
+
+/** One message as the screen shows it; [state] is the line under one of Anis. */
+class Line(val key: String, val said: Said, val state: String?, val tap: Tap? = null)
+
+/** What the chat file has, then what this phone sent and the file does not show yet. Oldest first. */
+fun chatLines(chat: Chat?, own: List<Tap>, now: OffsetDateTime, zone: ZoneId): List<Line> {
+    // A key stays the same when older messages drop out, so the list does not jump.
+    val seen = mutableMapOf<String, Int>()
+    var before = ""
+    val there = chat?.messages.orEmpty().map { said ->
+        // The last "work" line counts on: it is known by what stands before it.
+        val name = if (said.from == "work") "work after $before" else "${said.from} ${said.at} ${said.text}"
+        before = name
+        val times = seen.merge(name, 1, Int::plus)
+        Line("$name #$times", said, if (said.from == "me") gotText(said.at, now, zone) else null)
+    }
+    return there + own.map { Line(it.id, Said("me", it.madeAt, it.text.orEmpty(), it.id), messageState(it, now, zone), it) }
+}
+
+@Composable
+private fun Checklist(step: Step) {
+    val tasks = step.checklist
+    if (tasks.isEmpty()) return
+    var open by rememberSaveable(step.key) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().background(Ink.light)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button) { open = !open }
+                .semantics { stateDescription = if (open) "open" else "closed" }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            Alignment.CenterStart,
+        ) {
+            Words("${if (open) "▾" else "▸"} ${checklistLine(step)}", size = 14.sp, lines = 1)
+        }
+        if (open) {
+            Column(
+                Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(14.dp, 0.dp, 14.dp, 10.dp),
+                Arrangement.spacedBy(4.dp),
+            ) {
+                for (task in tasks) {
+                    val (mark, color) = when (task.state) {
+                        "done" -> "✓" to Ink.soft
+                        "doing" -> "●" to Ink.accent
+                        else -> "○" to Ink.text
+                    }
+                    Words("$mark ${task.text.replace("`", "")}", color = color, size = 14.sp)
+                }
+            }
+        }
+    }
+}
+
+fun checklistLine(step: Step): String {
+    val on = step.checklist.find { it.state == "doing" }?.let { ": ${it.text.replace("`", "")}" }.orEmpty()
+    return "Checklist ${step.tasksDone} of ${step.tasks}$on"
+}
+
+private fun LazyListState.atBottom() = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset < 40
+
+@Composable
+private fun Messages(vault: File, lines: List<Line>, note: String?, cut: Boolean, modifier: Modifier) {
+    // Upside down: item 0 is the newest, so the list opens at the bottom and the keyboard does not move it.
+    val list = rememberLazyListState()
+    val atBottom by remember { derivedStateOf { list.atBottom() } }
+    val newest = lines.lastOrNull()
+    // Asked before the list has moved for the new one: was Anis at the bottom?
+    val follow = remember(newest?.key) {
+        Snapshot.withoutReadObservation { list.atBottom() } || (newest?.tap != null && newest.tap.result == null)
+    }
+    LaunchedEffect(newest?.key) { if (follow) list.scrollToItem(0) }
+    val scope = rememberCoroutineScope()
+    Box(modifier.fillMaxWidth()) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            list,
+            PaddingValues(14.dp),
+            reverseLayout = true,
+            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Top),
+        ) {
+            items(lines.asReversed(), key = { it.key }) { Bubble(vault, it) }
+            if (cut) item(key = "cut") { Words("Older messages are on the laptop.", color = Ink.soft, size = 13.sp) }
+            if (note != null) item(key = "note") { Words(note, color = Ink.soft, size = 14.sp) }
+        }
+        if (!atBottom) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Ink.accent)
+                    // Compose does not animate when Android's animations are off.
+                    .clickable(role = Role.Button) { scope.launch { list.animateScrollToItem(0) } }
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                Alignment.Center,
+            ) {
+                Words("↓ To the newest", color = Ink.darker, size = 14.sp, bold = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Bubble(vault: File, line: Line) = when (line.said.from) {
+    "claude" -> Column(
+        Modifier.fillMaxWidth(0.92f).background(Ink.dark, RoundedCornerShape(14.dp)).padding(12.dp),
+        Arrangement.spacedBy(8.dp),
+    ) {
+        val blocks = remember(line.said.text) { chatBlocks(line.said.text) }
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (block in blocks) Part(block, vault, 0) {}
+            }
+        }
+    }
+    "me" -> Box(Modifier.fillMaxWidth().padding(start = 40.dp), Alignment.CenterEnd) {
+        Column(Modifier.background(Ink.mine, RoundedCornerShape(14.dp)).padding(12.dp)) {
+            SelectionContainer { Words(line.said.text) }
+            val refused = line.tap?.result == "refused"
+            line.state?.let {
+                val color = when {
+                    refused -> Ink.orange
+                    line.tap?.waiting == true -> Ink.yellow
+                    else -> Ink.soft
+                }
+                Words(it, color = color, size = 13.sp)
+            }
+            if (refused) {
+                val phone = LocalPhone.current
+                Button("Remove", Modifier.padding(top = 8.dp)) { phone.dismiss(line.tap!!.id) }
+            }
+        }
+    }
+    else -> Words(line.said.text, color = Ink.soft, size = 13.sp)
+}
+
+/** As a report, but a picture named in a message is only its words: the chat has no files. */
+fun chatBlocks(text: String): List<Block> = parseReport(text).map {
+    when (it) {
+        is Block.Picture -> Block.Para(listOf(Span(it.alt.ifEmpty { it.name })))
+        is Block.Video -> Block.Para(listOf(Span(it.alt.ifEmpty { it.name })))
+        else -> it
+    }
+}
