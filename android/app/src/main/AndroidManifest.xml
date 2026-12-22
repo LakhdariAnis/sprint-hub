@@ -15,11 +15,11 @@
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/no_backup"
+        android:fullBackupContent="@xml/no_backup_11"
         android:icon="@mipmap/icon"
         android:label="Sprint Hub"
         android:requestLegacyExternalStorage="true"
-        android:theme="@style/App"
-        tools:ignore="DataExtractionRules">
+        android:theme="@style/App">
         <activity
             android:name=".MainActivity"
             android:exported="true"
