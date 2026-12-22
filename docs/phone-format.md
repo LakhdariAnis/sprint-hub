@@ -85,7 +85,7 @@ The lists of the app are filters on `steps`. Running: `run` is not `null`. To re
 | `done_at` | when its last run ended, else `null`. The app sends it back with a tap (→ Taps on something old) |
 | `minutes` | all its finished runs together, `null`: not recorded |
 | `checked` | `true`: Anis looked at it |
-| `tasks` | the checklist: `{"text", "state"}` with state `todo`, `doing` or `done`. Always `[]` for a `todo` step |
+| `tasks` | the checklist: `{"text", "state"}` with state `todo`, `doing` or `done`. `[]` for a `todo` step, and for a `done` one with every task ticked |
 | `blocked` | why it cannot start yet, or `null` |
 | `report` | `{"path", "pictures", "videos"}`: the path from the vault's root and how many of each, or `null`: no report in the vault |
 | `chat` | the path of its chat file, or `null` |
