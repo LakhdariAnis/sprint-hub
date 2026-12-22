@@ -8,7 +8,8 @@ const SPRINT_FLOW = /sprint-(branch|review-flow|changes|approve-flow|client-repo
 // new-step.spec (1114) adds a project.
 // internship.spec (1011a) resets the demo's internship folder: after the other mail specs, one at a time.
 // review.spec (1107), review-act.spec (1108) and no-code.spec (1109) add projects, which shifts the project colours sidebar.spec compares.
-const DAY_PLAN = /(step-check|motion|internship|\/review|review-act|no-code|needs|new-step)\.spec\.ts$/
+// report-flow.spec (1117) adds a project, swaps today's plan and starts the day.
+const DAY_PLAN = /(step-check|report-flow|motion|internship|\/review|review-act|no-code|needs|new-step)\.spec\.ts$/
 
 export default defineConfig({
   testDir: 'e2e',
