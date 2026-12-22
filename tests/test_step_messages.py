@@ -81,7 +81,7 @@ def test_a_working_chat_gets_two_in_order_and_once(hub: Hub) -> None:
         ids = await write(hub, "102", "first", "second\nline")
         given = hub.hook_messages(OPEN, "102", working=True)
         assert given["ids"] == ids
-        said = f"{MARK}first\n\n{MARK}second\nline\n\nAnswer in this chat."
+        said = f"{MARK}first\n\n{MARK}second\nline\n\nAnswer in this chat. {messages.QUOTE}"
         assert given["text"] == said  # it is `doing`: nothing about a branch
         assert states(hub) == ["waiting"] * 2  # not before the hook has them
         assert hub.hook_took(OPEN, "102", ids)
