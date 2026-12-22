@@ -122,11 +122,23 @@ test('a draft to sent, a reply into Leads, a chance, a search run, the @ item on
   const claude = await popup
   await expect.poll(() => claude.url()).toBe('https://claude.ai/new')
   await claude.close()
-  await expect(toast(page)).toContainText('Search prompt copied')
+  await expect(toast(page)).toContainText('Prompt copied')
   const prompt = await page.evaluate(() => navigator.clipboard.readText())
   expect(prompt).toContain('- Acme Robotics: Embedded robotics internship')
   for (const gone of ['@', 'Best fit', 'drafted']) expect(prompt).not.toContain(gone)
   await shoot(page, '5-search-run')
+
+  // A clipboard that refuses: the prompt is on screen to copy by hand, Esc closes it.
+  await page.evaluate(() => (navigator.clipboard.writeText = () => Promise.reject(new Error('no'))))
+  const again = page.context().waitForEvent('page')
+  await page.keyboard.press('r')
+  await (await again).close()
+  const byHand = page.getByRole('region', { name: 'Search prompt' })
+  await expect(byHand).toContainText('- Acme Robotics: Embedded robotics internship')
+  await expect(toast(page)).toContainText('Cannot copy')
+  await shoot(page, '5-search-by-hand')
+  await page.keyboard.press('Escape')
+  await expect(byHand).toHaveCount(0)
 
   // c opens a New chat on the project that checks the pasted results, not sent.
   await page.keyboard.press('c')

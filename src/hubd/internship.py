@@ -77,7 +77,8 @@ Checked Gmail from <since> to <today>: <n> replies. <notes: replies with no row,
 PRIVATE = {"status", "date_applied", "follow_up_date", "notes"}
 # The lines of SEARCH-STATE.md's Scope that go to claude.ai; the rest is about mails and Anis.
 SCOPE = ("- Countries", "- Funded")
-_SEE = re.compile(r"\s*\((?:[^()]*: )?see [^()]*\)")  # pointers to files claude.ai does not have
+# Pointers to files claude.ai does not have: "(see X)", "(…: see X)", "against … in CLAUDE.md".
+_SEE = re.compile(r"\s*\((?:[^()]*: )?see [^()]*\)| against [^:\n]*\.md\b")
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _FILE = re.compile(r"(followups/)?[\w.-]+\.md")  # a mail's name under its folder, no `..`
