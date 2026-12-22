@@ -157,7 +157,7 @@ The file has two fields and no others:
 (Android writes `/` as `\/`, Python does not).
 
 - `id`: `<time>-<random>`, the time in UTC as `YYYYMMDDTHHMMSSZ` and 8 random hex digits, small letters. It is the file
-  name without `.json`. A file whose name and `id` differ is refused.
+  name without `.json`. Two taps of one phone never have the same second: the later one takes the next. A file whose name and `id` differ is refused.
 - `made_at`: the moment of the tap.
 - `action`: one of the eight below. Nothing else is accepted.
 
@@ -225,7 +225,9 @@ In this order. "Dropped" is: logged, removed, no ack, because hubd cannot know t
 hubd notes the id before step 5. When it is stopped in the middle, it looks at the next start if the thing happened, and
 does it only if it did not.
 
-Files are read in the order of their names, so in the order of the taps.
+Files are read in the order of their names, so in the order of the taps. Syncthing can still bring a newer one first. An
+older `plan` of the same day and project is then `done` and changes nothing, and messages that still wait are put in the
+order they were written.
 
 ### What the app does
 

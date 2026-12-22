@@ -208,13 +208,18 @@ class Inbox:
         """`shown`: a step's `done_at` as `state.json` has it."""
         self.hub, self.path, self.shown = hub, path, shown
         self.folder = hub.vault / "phone" / "inbox"
-        # id -> its ack; `result` None: begun, and hubd stopped before it knew how it ended
+        # id -> its ack; `result` None: begun, and hubd stopped before it knew how it ended. A plan
+        # that is done has its `lane` too.
         self.done: dict[str, dict] | None = None
 
     def acks(self) -> dict[str, dict]:
         self._follow()
         since = self._now() - MAX_AGE
-        return {k: a for k, a in (self.done or {}).items() if a["result"] and _at(a) >= since}
+        return {
+            k: {"result": a["result"], "reason": a["reason"], "at": a["at"]}
+            for k, a in (self.done or {}).items()
+            if a["result"] and _at(a) >= since
+        }
 
     async def read(self, key: str | None) -> list[Path]:
         """Act on every file, in the order of the taps. Returns those to remove once their ack is
@@ -262,7 +267,8 @@ class Inbox:
             happened = tap is not None and self._happened(tap)
             there = "waiting" if isinstance(tap, Message) else "done"
             result, why = (there, None) if happened else ("refused", f"hubd failed: {exc!r}")
-        self._keep(tap_id, result, why)
+        lane = _lane(tap) if isinstance(tap, PlanLane) and result == "done" else None
+        self._keep(tap_id, result, why, lane)
         level = logging.WARNING if why else logging.INFO
         log.log(level, "phone: %s %s %s", tap_id, result, why or tap.action)
 
@@ -282,9 +288,13 @@ class Inbox:
             case TickDeadline():
                 await self.hub.tick_deadline(tap.date, tap.text)
             case PlanLane():
-                await self.hub.plan_lane(tap.date, tap.lane())
+                # Syncthing can bring the newer of two first: the older one is over then.
+                lane = _lane(tap)
+                if not any(k > tap.id and a.get("lane") == lane for k, a in self.done.items()):
+                    await self.hub.plan_lane(tap.date, tap.lane())
             case Message():  # only kept: Claude gets it later, `_follow` says when
-                await self.hub.message(tap.project, tap.step, tap.text, tap.id)
+                written = tap.made_at.astimezone().replace(tzinfo=None)
+                await self.hub.message(tap.project, tap.step, tap.text, tap.id, written)
 
     def _follow(self) -> None:
         """The acks of messages say `waiting` until Claude got them, or cannot any more."""
@@ -359,13 +369,21 @@ class Inbox:
     def _now(self) -> datetime:
         return self.hub.now().astimezone()
 
-    def _keep(self, tap_id: str, result: str | None, reason: str | None = None) -> None:
+    def _keep(
+        self, tap_id: str, result: str | None, reason: str | None = None, lane: str | None = None
+    ) -> None:
         now = self._now()
         ack = {"result": result, "reason": reason, "at": now.isoformat(timespec="seconds")}
+        if lane:
+            ack["lane"] = lane
         self.done[tap_id] = ack
         for old in [k for k, a in self.done.items() if now - _at(a) > KEEP]:
             del self.done[old]
         bulk.save(self.path, self.done)
+
+
+def _lane(tap: PlanLane) -> str:
+    return f"{tap.date}/{tap.project}"
 
 
 def _at(ack: dict) -> datetime:

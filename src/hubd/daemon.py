@@ -2274,10 +2274,16 @@ class Hub:
         return transition(entry.step, Event.start if changes else Event.reopen, Actor.daemon)
 
     async def message(
-        self, project: str, step_id: str, text: str, message_id: str | None = None
+        self,
+        project: str,
+        step_id: str,
+        text: str,
+        message_id: str | None = None,
+        written: datetime | None = None,
     ) -> dict:
         """Anis writes to the step's chat: kept until Claude got it (`deliver`, `hook_messages`).
-        `message_id`: the phone's tap; the same one twice is one message."""
+        `message_id`: the phone's tap; the same one twice is one message. `written`: when, if not
+        now."""
         entry = self.entry(project, step_id)
         message_id = message_id or uuid4().hex
         if known := self.messages.get(message_id):
@@ -2297,7 +2303,7 @@ class Hub:
             "project": project,
             "step": step_id,
             "text": text,
-            "at": self.now().isoformat(timespec="seconds"),
+            "at": (written or self.now()).isoformat(timespec="seconds"),
             "state": "waiting",  # then `sending` (a chat is resumed with it), `got` or `refused`
             "reason": None,  # what it waits for, or why not
             "session": None,  # the chat that got it, and when
@@ -2313,12 +2319,13 @@ class Hub:
             self.emit({"type": "step", **self.step_json(entry)})
 
     def _waiting(self, project: str, step_id: str) -> list[dict]:
-        """The step's messages Claude has not got, oldest first."""
-        return [
+        """The step's messages Claude has not got, oldest first: Syncthing can swap two."""
+        found = [
             m
             for m in self.messages.values()
             if m["state"] == "waiting" and (m["project"], m["step"]) == (project, step_id)
         ]
+        return sorted(found, key=lambda m: m["at"])
 
     def _message_waits(self, entry: StepEntry) -> str | None:
         """What the step's messages wait for; None: they can go to its chat now."""

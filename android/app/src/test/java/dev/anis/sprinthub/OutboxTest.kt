@@ -29,6 +29,15 @@ class OutboxTest {
     private fun send(outbox: Outbox = Outbox(own)) = outbox.send(vault, key, "checked", checked, now)
 
     @Test
+    fun `taps in one second keep their order`() {
+        val outbox = Outbox(own)
+        val sent = List(4) { outbox.send(vault, key, "message", mapOf("project" to "demo", "step" to "103", "text" to "$it"), now)!! }
+        assertEquals(sent.map { it.id }.sorted(), sent.map { it.id })
+        assertEquals(4, sent.map { it.id.substringBefore('-') }.toSet().size)
+        assertEquals("20261222T133205Z", sent[0].id.substringBefore('-'))
+    }
+
+    @Test
     fun `the typed code gives the key`() {
         assertEquals(key, keyFromCode(example.getString("typed")))
         assertEquals(key, keyFromCode(example.getString("code")))

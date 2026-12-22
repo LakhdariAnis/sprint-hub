@@ -3,7 +3,7 @@
 import asyncio
 import json
 from collections.abc import Awaitable, Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -90,6 +90,16 @@ def test_a_working_chat_gets_two_in_order_and_once(hub: Hub) -> None:
         assert hub.hook_messages(OPEN, "102")["ids"] == []
         await hub.deliver()
         assert hub.runner.resumed == []
+
+    run(main)
+
+
+def test_two_that_came_in_the_wrong_order(hub: Hub) -> None:
+    async def main() -> None:
+        now = datetime.now()
+        await hub.message("demo", "102", "second", "b", now)
+        await hub.message("demo", "102", "first", "a", now - timedelta(seconds=5))
+        assert hub.hook_messages(OPEN, "102")["ids"] == ["a", "b"]
 
     run(main)
 
