@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inView } from '../scroll'
   import { onMount, tick } from 'svelte'
   import Copy from '../Copy.svelte'
   import Header from '../Header.svelte'
@@ -38,7 +39,7 @@
   const at = $derived(Math.min(sel, rows.length - 1))
   const move = (d: number) => {
     sel = Math.max(0, Math.min(rows.length - 1, at + d))
-    tick().then(() => document.querySelector('.row.f')?.scrollIntoView({ block: 'nearest' }))
+    tick().then(() => inView('.pn .row'))
   }
 
   let editing = $state<Name | null>(null)

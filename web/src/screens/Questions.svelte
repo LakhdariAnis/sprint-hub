@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inView } from '../scroll'
   import Header from '../Header.svelte'
   import NoProjects from '../NoProjects.svelte'
   import { hub } from '../hub.svelte'
@@ -9,6 +10,10 @@
   const at = $derived(Math.min(sel, hub.questions.length - 1))
   const open = (q: { project: string; step: string }) => (location.hash = `#/steps/${encodeURIComponent(q.project)}/${encodeURIComponent(q.step)}`)
   const move = (n: number) => (sel = Math.max(0, Math.min(hub.questions.length - 1, at + n)))
+  $effect(() => {
+    void at
+    inView('.pn .row')
+  })
   useKeys({ j: () => move(1), k: () => move(-1), Enter: () => hub.questions[at] && open(hub.questions[at]) })
 </script>
 

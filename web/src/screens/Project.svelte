@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import { inView } from '../scroll'
   import Header from '../Header.svelte'
   import Workspace from '../Workspace.svelte'
   import Copy from '../Copy.svelte'
@@ -251,7 +252,7 @@
   // The selected rows stay in view, instantly.
   $effect(() => {
     void [gi, si, col]
-    for (const el of document.querySelectorAll('.body .lr.f')) el.scrollIntoView({ block: 'nearest' })
+    inView('.body .lr')
   })
 
   // The task list is the only scroller of the info column: show the current task.
