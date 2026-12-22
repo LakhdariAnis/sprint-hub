@@ -5,7 +5,7 @@ import { demo } from './demo'
 import { loadProjects, type FileError } from './projects'
 import { reportsSeen } from './report.svelte'
 import { loadPushes } from './push'
-import { colorOf } from './project'
+import { colorFor, shortFor, type Look } from './project'
 import { loadNow, now } from './now.svelte'
 import { loadStep, loadSteps, type OpenQuestion, type Step } from './steps'
 import { bulks, etas, explainingOf, internship, keepOnly, key, lists, mark, pushes, put, setExplaining, steps } from './store.svelte'
@@ -25,6 +25,7 @@ export const hub = $state({ live: null as boolean | null, ready: false, vault: '
   questions: [] as OpenQuestion[],
   // Every project's name by id (GET /projects): what project.ts gives colours and short names from.
   names: {} as Record<string, string>,
+  looks: {} as Record<string, Look>,
   // Ids of the archived projects, and whether every project's steps are in the store: the Review page (1107).
   archived: [] as string[],
   allSteps: false,
@@ -64,9 +65,10 @@ async function read() {
     hub.running = today.running.length
     hub.review = today.review.length
     hub.next = today.next.length
-    const projects: { id: string; name: string; archived?: boolean }[] = await p.json()
+    const projects: ({ id: string; name: string; archived?: boolean } & Look)[] = await p.json()
     hub.projects = projects.length
     hub.names = Object.fromEntries(projects.map((x) => [x.id, x.name]))
+    hub.looks = Object.fromEntries(projects.map((x) => [x.id, { color: x.color, short: x.short }]))
     hub.archived = projects.filter((x) => x.archived).map((x) => x.id)
     hub.errors = await e.json()
     hub.conflicts = (await sy.json()).conflicts
@@ -141,7 +143,8 @@ async function loadBulks() {
   } catch {}
 }
 
-export const tintOf = (project: string) => colorOf(project, Object.keys(hub.names))
+export const tintOf = (project: string) => colorFor(project, Object.keys(hub.names), hub.looks[project])
+export const shortName = (project: string) => shortFor(project, Object.keys(hub.names), hub.looks[project])
 
 // The one `/events` stream of the app. `step` and `tasks` carry the whole step; the store takes it as is.
 function connect() {

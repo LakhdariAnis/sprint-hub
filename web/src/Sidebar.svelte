@@ -1,11 +1,10 @@
 <script lang="ts">
-  import { hub, tintOf } from './hub.svelte'
+  import { hub, shortName, tintOf } from './hub.svelte'
   import { keys, toggleRail } from './keys.svelte'
   import { saved } from './chat.svelte'
   import { nav } from './nav.svelte'
   import { now } from './now.svelte'
   import { hashOf, rows } from './open.svelte'
-  import { shortOf } from './project'
   import { toReview } from './review'
   import { router } from './route.svelte'
   import { steps, workspaceOf } from './store.svelte'
@@ -30,7 +29,6 @@
   const active = $derived(r.name === 'project' || r.name === 'archived' ? 'projects' : r.name)
   const here = $derived(r.name === 'step' ? `${r.project}/${r.id}` : r.name === 'chat' ? (r.id ?? '') : '')
   const open = $derived(rows())
-  const short = (project: string) => shortOf(project, Object.keys(hub.names))
   // A step's sprint, named only while its project has two running (1205).
   const sprintOf = (project: string, key: string) => (now.view?.two?.includes(project) ? steps[key]?.sprint : null)
   // The chat on show has no vault entry yet (not sent): its row says `new`.
@@ -74,7 +72,7 @@
       {#if row.kind === 'step'}
         {@const n = sprintOf(row.project, row.key)}
         <a class="tb step" class:on={here === row.key} href={hashOf(row)} aria-label="{row.project}{n ? ` sprint ${n}` : ''} {row.id}" {...tipped([hub.names[row.project] ?? row.project, n && `sprint ${n}`, row.id, steps[row.key]?.title].filter(Boolean).join(' · '))}>
-          <span class="dot s-{steps[row.key]?.state}"></span><span class="pj mono" style="color: {tintOf(row.project)}">{short(row.project)}</span>{#if n}<span class="spr mono">s{n}</span>{/if}<b class="mono">{row.id}</b><span class="lbl">{steps[row.key]?.title ?? row.project}</span>
+          <span class="dot s-{steps[row.key]?.state}"></span><span class="pj mono" style="color: {tintOf(row.project)}">{shortName(row.project)}</span>{#if n}<span class="spr mono">s{n}</span>{/if}<b class="mono">{row.id}</b><span class="lbl">{steps[row.key]?.title ?? row.project}</span>
           <Workspace n={workspaceOf(row.project)} />
           {#if i < 3}<span class="k">{i + 7}</span>{/if}
         </a>
