@@ -12,7 +12,7 @@
   import { nav } from '../nav.svelte'
   import { loadNow, now as day } from '../now.svelte'
   import type { NowView } from '../now'
-  import { ago, approveWith, checkStep, finishStep, goal, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, tickTask } from '../steps'
+  import { ago, approveWith, checkStep, finishStep, goal, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, tickTask, whyParts } from '../steps'
   import { closeRow } from '../open.svelte'
   import { key, put, remoteControlOf, steps, workspaceOf } from '../store.svelte'
 
@@ -25,6 +25,8 @@
   // Only these states have a `start` move in the state table (src/hubd/states.py); hubd never runs `by: me` steps.
   const manual = $derived(s?.by === 'me')
   const canStart = $derived(s && (s.state === 'todo' || s.state === 'changes') && !manual)
+  // A step with a need still open cannot start (1113): the buttons are off and the line below says why.
+  const blocked = $derived(canStart && s?.blocked_by?.length ? (s.blocked_why ?? `needs ${s.blocked_by.join(', ')}`) : '')
   let busy = $state(false)
   // From `changes`, `s` resumes the last chat; `n` opens a new one when that chat cannot be resumed.
   const canFresh = $derived(s?.state === 'changes' && !manual)
@@ -187,7 +189,7 @@
   // First paragraph under `## Goal`, else the first paragraph of the spec.
   const lead = $derived((goal(s?.spec) || s?.spec || '').split(/\n\s*\n/)[0].replace(/^#+\s.*\n?/, '').trim())
 
-  useKeys({ close: leave, j: () => scroll(1) || walk(1), k: () => scroll(-1) || walk(-1), r: swap, x: () => manual && s?.tasks.length && tick(sel), p: () => (chosen = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (chosen = 't'), s: () => canStart && !busy && start(), n: () => (canFresh ? !busy && start(true) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: () => (leaving ? (clearTimeout(leaving), (leaving = undefined)) : approving ? (approving = false) : confirming ? (confirming = false) : back()) })
+  useKeys({ close: leave, j: () => scroll(1) || walk(1), k: () => scroll(-1) || walk(-1), r: swap, x: () => manual && s?.tasks.length && tick(sel), p: () => (chosen = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (chosen = 't'), s: () => canStart && !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start()), n: () => (canFresh ? !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start(true)) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: () => (leaving ? (clearTimeout(leaving), (leaving = undefined)) : approving ? (approving = false) : confirming ? (confirming = false) : back()) })
 
   // Ticked tasks show the clock time, the current one its minutes so far (re-read every 30 s).
   let now = $state(Date.now())
@@ -236,13 +238,13 @@
   {#if s}<Workspace n={workspaceOf(project)} /><span class="chip s-{s.state}">● {label}</span>{#if manual}<span class="chip">manual</span>{/if}{/if}
   <span class="acts">
     {#if canStart}
-      <button class="btn pri" type="button" disabled={busy} onclick={() => start()}>{s?.state === 'changes' ? 'Continue chat' : 'Start'} <span class="kb">s</span></button>
+      <button class="btn pri" type="button" disabled={busy || !!blocked} title={blocked} onclick={() => start()}>{s?.state === 'changes' ? 'Continue chat' : 'Start'} <span class="kb">s</span></button>
       {#if canFresh}
-        <button class="btn" type="button" disabled={busy} onclick={() => start(true)} title="Claude cannot resume the old chat: start a new one with your comment">New chat <span class="kb">n</span></button>
+        <button class="btn" type="button" disabled={busy || !!blocked} onclick={() => start(true)} title={blocked || 'Claude cannot resume the old chat: start a new one with your comment'}>New chat <span class="kb">n</span></button>
       {/if}
     {:else if s?.state === 'doing'}
       <!-- hubd has no stop API yet -->
-      <button class="btn" type="button" disabled title="Stopping a run comes in a later sprint">Stop <span class="kb">s</span></button>
+      <button class="btn stop" type="button" disabled title="Stopping a run comes in a later sprint">Stop <span class="kb">s</span></button>
     {/if}
     {#if canReopen}
       <button class="btn" type="button" disabled={busy} onclick={reopen}><span class="t">Reopen chat</span> <span class="kb">o</span></button>
@@ -268,6 +270,9 @@
   <p class="note ask">The run is gone: no Claude session for it is running, and its end never arrived. <span class="kb">o</span> reopens the chat, <span class="kb">f</span> finishes it, <span class="kb">R</span> resets it.</p>
 {:else if ticked}
   <p class="note">All tasks ticked. Exit Claude (<code>/exit</code>) to send it to review.</p>
+{/if}
+{#if blocked}
+  <p class="note ask" role="note">{id} cannot start: {#each whyParts(blocked, s!.blocked_by!) as part}{#if part.id}<a href="#/steps/{encodeURIComponent(project)}/{encodeURIComponent(part.id)}">{part.text}</a>{:else}{part.text}{/if}{/each}</p>
 {/if}
 <!-- 802: why the run's end did not merge the step into its sprint branch. -->
 {#if said}<p class="note" role="status">{said}</p>{/if}
@@ -407,6 +412,7 @@
   .err { margin: 14px 20px 0; padding: 8px 12px; border: 1px solid var(--r); border-radius: 6px; color: var(--r); }
   .note { flex: none; margin: 14px 20px 0; padding: 8px 12px; border: 1px solid var(--g); border-radius: 6px; color: var(--g); }
   .note.ask { border-color: var(--y); color: var(--y); }
+  .note a { color: inherit; font-weight: 600; text-decoration: underline; }
   .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 12px 20px 0; padding: 10px 14px; border: 1px solid var(--y); border-radius: 8px; background: color-mix(in srgb, var(--y) 8%, transparent); animation: rise 160ms ease-out; }
   .bar .q { color: var(--y); }
   .bar form { display: flex; flex: 1; gap: 8px; min-width: 240px; }
@@ -515,7 +521,7 @@
   @container (max-width: 600px) {
     .btn { white-space: nowrap; padding: 0 8px; gap: 6px; }
     .hd, .acts { gap: 6px; }
-    .btn:disabled { display: none; } /* the dead Stop gives its room to Finish and Close tab */
+    .btn.stop:disabled { display: none; } /* the dead Stop gives its room to Finish and Close tab */
     .body { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); }
     .head { grid-column: 1 / -1; }
     .right { grid-row: 2; }
