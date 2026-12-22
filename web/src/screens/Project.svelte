@@ -16,8 +16,8 @@
   import Runs from './Runs.svelte'
   import CloseSprint from '../CloseSprint.svelte'
   import BulkRun from '../BulkRun.svelte'
-  import BulkLine from '../BulkLine.svelte'
-  import { going, stopBulk } from '../bulk'
+  import BulkLine, { stopQueue } from '../BulkLine.svelte'
+  import { going } from '../bulk'
   import { hub } from '../hub.svelte'
   import { chatAbout, chatNewStep } from '../chat.svelte'
   import { ask, jump, say, useKeys } from '../keys.svelte'
@@ -72,27 +72,12 @@
   }
   // `Close sprint` (palette): the panel for the sprint under the cursor.
   let closing = $state<{ sprint: number | null } | null>(null)
-  // `B`: queue the next steps (a panel), or stop the queue that goes (asks first). `x` forgets a stop.
+  // `B`: queue the next steps (a panel), or stop the queue that goes (asks first). `x` stops a queue or forgets a stop.
   let bulking = $state(false)
   const bulkKey = () => {
     if (lists.projects?.find((p) => p.id === project)?.reviewMode !== 'sprint') return say('bulk needs review: sprint', true)
-    const b = bulks[project]
-    if (!going(b)) return (bulking = true)
-    const next = b.queue.length
-    ask({
-      title: `Stop the queue of ${project}?`,
-      text: `${b.running ? `${b.running} goes on.` : 'Nothing is running.'} ${next ? `${next} queued ${next === 1 ? 'step' : 'steps'} (${b.queue.join(' ')}) will not start.` : 'Nothing else is queued.'}`,
-      yes: 'Stop the queue',
-      run: async () => {
-        const why = await stopBulk(project)
-        say(why ?? 'Queue stopped', !!why)
-      },
-    })
-  }
-  const dismissStop = async () => {
-    if (!bulks[project]?.stopped || going(bulks[project])) return
-    const why = await stopBulk(project)
-    say(why ?? 'Dismissed', !!why)
+    if (!going(bulks[project])) return (bulking = true)
+    stopQueue(project)
   }
   // `ReviewSprint` (palette) and Enter on a sprint row: the sprint's review, when it has steps waiting.
   const reviewable = (sprint: number | null) => sprint !== null && waitingSprints(steps).some((r) => r.sprint === sprint)
@@ -211,7 +196,7 @@
     ReviewSprint: reviewKey,
     B: bulkKey,
     get m() { return internship ? undefined : onSteps(toggleParallel) },
-    x: dismissStop,
+    x: () => stopQueue(project),
     G: graphKey,
     A: toggleAccount,
     X: archiveKey,
