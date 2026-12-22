@@ -18,7 +18,7 @@ test('New chat: a message gets an answer', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'New chat' })).toBeVisible()
   await expect(page.getByText('What are we working on?')).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
-  await expect(box).toBeFocused()
+  await expect(box).not.toBeFocused()
 
   await box.fill('say hi')
   await box.press('Shift+Enter') // a new line, nothing sent
@@ -39,7 +39,7 @@ test('New chat: a message gets an answer', async ({ page }) => {
   await page.keyboard.press('n')
   await expect(page).toHaveURL(/#\/chat$/)
   await expect(page.getByText('What are we working on?')).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused()
+  await expect(page.getByRole('textbox', { name: 'Message' })).not.toBeFocused()
 })
 
 test('a chat that hubd refuses shows the reason in the pane', async ({ page }) => {
@@ -354,7 +354,7 @@ test('two chats under OPEN: 6 and 7 open them, R renames one, x closes one and t
   await page.keyboard.press(await digit(alpha))
   await expect(page).toHaveURL(first)
   await expect(page.locator('.me', { hasText: `alpha ${tag}` })).toBeVisible()
-  await box.press('Escape') // a chat on show takes the cursor
+  await expect(box).not.toBeFocused()
   await page.keyboard.press(await digit(beta))
   await expect(page).toHaveURL(second)
 

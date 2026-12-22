@@ -1,5 +1,6 @@
 import { onMount } from 'svelte'
 import { hashOf, rows } from './open.svelte'
+import { parse } from './route.svelte'
 import { focusProject } from './steps'
 
 // The one key handler of the app. Screens add their own keys with `useKeys`; `g` + letter and `?` live here; a screen that defines `g` (the chat's split) takes the key instead.
@@ -110,6 +111,15 @@ addEventListener('keydown', (e) => {
   if (e.ctrlKey && !e.shiftKey && !e.metaKey && !e.altKey && (e.key.toLowerCase() === 'k' || e.code === 'KeyK')) {
     keys.palette = true
     return e.preventDefault()
+  }
+  // Ctrl+W on a chat or a step closes that row, not the window, also from a box; elsewhere the browser keeps it (leave.ts).
+  // By the letter typed, so AZERTY's Ctrl+Z (on the KeyW key) stays undo; a non-Latin layout goes by the key.
+  const w = e.key.toLowerCase() === 'w' || (e.code === 'KeyW' && /^[^\x00-\x7f]$/.test(e.key))
+  if (w && e.ctrlKey && !e.shiftKey && !e.metaKey && !e.altKey && ['chat', 'step'].includes(parse(location.hash).name)) {
+    e.preventDefault()
+    // A held key closes one row only.
+    if (!e.repeat) location.hash === keys.shown ? current.close?.() : held.push('close')
+    return
   }
   const el = e.target as HTMLElement
   // Off while typing, and on the split's handle (its arrows are its own); Enter on a focused button or link keeps its own click.
