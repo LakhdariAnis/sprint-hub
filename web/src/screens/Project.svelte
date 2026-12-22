@@ -186,7 +186,7 @@
     get 2() { return onMails(() => show('apps')) },
     get 3() { return onMails(() => show('leads')) },
     get 4() { return onMails(() => show('runs')) },
-    r: () => tab === 'runs' && runs?.start(),
+    r: () => (tab === 'runs' ? runs?.start() : internship && tab === 'mails' ? mails?.check() : undefined),
     f: inRows((r) => r.follow()),
     o: inRows((r) => r.open()),
     y: inMails(() => mails?.checked()),
@@ -305,7 +305,7 @@
   <p class="dim pad">Cannot load {project}. Is hubd running?</p>
 {:else}
   {#if tab === 'mails'}
-    <Mails bind:this={mails} onrow={(row) => ((seen.row = row), show('leads'))} />
+    <Mails {project} bind:this={mails} onrow={(row) => ((seen.row = row), show('leads'))} />
   {:else if tab === 'apps'}
     <Tracker kind="apps" bind:this={rows} />
   {:else if tab === 'leads'}

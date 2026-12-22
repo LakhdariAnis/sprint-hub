@@ -118,5 +118,27 @@ export async function answer(r: Pick<Reply, 'id'>, what: 'confirm' | 'skip'): Pr
   }
 }
 
+// `r` on Mails (1115): today's check-replies step, made if needed and started unless it has run or runs already.
+// Gives the step's hash to open, or hubd's reason.
+export async function checkReplies(project: string): Promise<{ hash: string } | { why: string }> {
+  const why = async (r: Response) => {
+    const reply = await r.json().catch(() => null)
+    return { why: typeof reply?.detail === 'string' ? reply.detail : `hubd answered ${r.status}` }
+  }
+  try {
+    const made = await fetch(`/internship/replies/step?day=${dayOf()}`, { method: 'POST' })
+    if (!made.ok) return why(made)
+    const step = await made.json()
+    const at = `${encodeURIComponent(project)}/${encodeURIComponent(step.step)}`
+    if (step.state === 'todo') {
+      const started = await fetch(`/steps/${at}/start`, { method: 'POST' })
+      if (!started.ok) return why(started)
+    }
+    return { hash: `#/steps/${at}` }
+  } catch {
+    return { why: 'Cannot reach hubd' }
+  }
+}
+
 // The local day, YYYY-MM-DD, as hubd writes it in `- done:`.
 export const dayOf = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`

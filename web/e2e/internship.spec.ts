@@ -97,6 +97,22 @@ test('a draft to sent, a reply into Leads, a chance, a search run, the @ item on
   const formwerk = rows.find((r: { cells: Record<string, string> }) => r.cells.company === 'Formwerk Institute').cells
   expect({ status: formwerk.status, chance: formwerk.chance, follow: formwerk.follow_up_date }).toEqual({ status: 'processing', chance: 'low-med', follow: '2027-01-15' })
 
+  // r on Mails: today's check-replies step, made and started; pressed again it opens the same one.
+  const replySteps = async () => ((await (await request.get('/projects/internship/steps')).json()) as { title: string; step: string }[]).filter((s) => /^Check replies/.test(s.title))
+  await page.keyboard.press('1')
+  await expect(tab(page, 'Mails')).toHaveAttribute('aria-selected', 'true')
+  await shoot(page, '5-mails-check-key')
+  await page.keyboard.press('r')
+  await expect(page).toHaveURL(/#\/steps\/internship\//)
+  const url = page.url()
+  await shoot(page, '5-check-replies-step')
+  await page.goto('/#/projects/internship')
+  await expect(tab(page, 'Mails')).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('r')
+  await expect(page).toHaveURL(url)
+  expect(await replySteps()).toHaveLength(1)
+  await page.goto('/#/projects/internship')
+
   // Search runs: r copies the search prompt and opens claude.ai (stubbed: never loaded).
   await page.context().route('https://claude.ai/**', (r) => r.fulfill({ contentType: 'text/html', body: 'stub' }))
   await page.keyboard.press('4')
