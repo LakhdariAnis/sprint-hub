@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { say } from './keys.svelte'
   import { going, lines, plan, queueBulk, sprintsWithTodo, startable } from './bulk'
   import { bulks } from './store.svelte'
@@ -9,7 +9,7 @@
   let { project, steps, parallel, done, cancel }: { project: string; steps: Step[]; parallel: number[]; done: () => void; cancel: () => void } = $props()
   // With a queue going only the sprints that can run beside it are offered. The queues as they were when the panel
   // opened: our own start must not change it under the eyes (hubd refuses what is out of date).
-  const at = bulks[project]
+  const at = untrack(() => bulks[project])
   const running = lines(at).filter((l) => going(l.b))
   const sprints = $derived(running.length ? startable(at, steps, parallel) : sprintsWithTodo(steps))
   const oldest = $derived(sprintsWithTodo(steps).find((n) => !parallel.includes(n)))
