@@ -132,6 +132,21 @@ def test_a_stop_of_hubd_during_the_setup_keeps_the_queue(hub: Hub, repo: Path) -
     asyncio.run(main())
 
 
+def test_an_old_chat_of_a_removed_folder_makes_it_again(hub: Hub, repo: Path) -> None:
+    script(repo, 'echo ran >> "$MAIN_REPO/sprint/ran.txt"\n')
+
+    async def main() -> None:
+        await hub.start("demo", "301")
+        await ended(hub, "301")
+        assert worktree.remove(repo, tree_of(hub)) is None and not tree_of(hub).exists()
+        await hub.reopen("demo", "301")
+        await ended(hub, "301")
+
+    asyncio.run(main())
+    assert hub.runner.cwds == [tree_of(hub)] * 2
+    assert (repo / "sprint" / "ran.txt").read_text() == "ran\nran\n"
+
+
 def approve(hub: Hub, repo: Path, dirty: str | None = None) -> dict[str, bytes]:
     """Run 301 and 302, approve sprint 3; the main repo's `sprint/` files as they were before."""
     (repo / "sprint" / "README.md").write_text(README)
