@@ -30,13 +30,29 @@
   const short = (project: string) => shortOf(project, Object.keys(hub.names))
   // The chat on show has no vault entry yet (not sent): its row says `new`.
   const unsaved = $derived(r.name === 'chat' && (!r.id || (saved.list !== null && !saved.list.some((c) => c.id === r.id))))
+
+  // The rail's tooltip: the full name of the row under the pointer or the keyboard focus. Fixed, so the scrolling list does not clip it.
+  let tip = $state<{ text: string; top: number } | null>(null)
+  function show(e: Event, text: string) {
+    const el = e.currentTarget as HTMLElement
+    if (!keys.rail || (e.type === 'focus' && !el.matches(':focus-visible'))) return
+    const box = el.getBoundingClientRect()
+    tip = { text, top: box.top + box.height / 2 }
+  }
+  const hide = () => (tip = null)
+  // A row that opens, closes or moves leaves no pointerleave behind.
+  $effect(() => {
+    void [open, unsaved, keys.rail]
+    hide()
+  })
+  const tipped = (text: string) => ({ onmouseenter: (e: Event) => show(e, text), onfocus: (e: Event) => show(e, text), onmouseleave: hide, onblur: hide })
 </script>
 
 {#snippet icon(path: string)}<svg viewBox="0 0 20 20" aria-hidden="true">{@html path}</svg>{/snippet}
 
 <nav class="sb" class:rail={keys.rail} aria-label="Tabs">
   <div class="brand"><span class="wm">{#if !keys.rail}sprint{/if}<i>hub</i></span><span class="lbl ver">{hub.version}</span></div>
-  <div class="sl">
+  <div class="sl" onscroll={hide}>
   <div class="sg">TABS</div>
   {#each tabs as t}
     <a class="tb" class:on={active === t.id} href="#/{t.id}" aria-label={t.label}>
@@ -50,23 +66,24 @@
     <div class="sg">OPEN</div>
     {#each open as row, i}
       {#if row.kind === 'step'}
-        <a class="tb step" class:on={here === row.key} href={hashOf(row)} aria-label="{row.project} {row.id}">
+        <a class="tb step" class:on={here === row.key} href={hashOf(row)} aria-label="{row.project} {row.id}" {...tipped([hub.names[row.project] ?? row.project, row.id, steps[row.key]?.title].filter(Boolean).join(' · '))}>
           <span class="dot s-{steps[row.key]?.state}"></span><span class="pj mono" style="color: {tintOf(row.project)}">{short(row.project)}</span><b class="mono">{row.id}</b><span class="lbl">{steps[row.key]?.title ?? row.project}</span>
           <Workspace n={workspaceOf(row.project)} />
           {#if i < 3}<span class="k">{i + 7}</span>{/if}
         </a>
       {:else}
-        <a class="tb chat" class:on={here === row.id} href={hashOf(row)} aria-label="Chat: {row.title}" title={keys.rail ? undefined : row.title}>
+        <a class="tb chat" class:on={here === row.id} href={hashOf(row)} aria-label="Chat: {row.title}" title={keys.rail ? undefined : row.title} {...tipped(row.title)}>
           <span class="dot x-m"></span>{#if keys.rail}{@render icon(CHAT)}<span class="ini mono">{[...row.title].slice(0, 4).join('')}</span>{/if}<span class="lbl">{row.title}</span>
           {#if i < 3}<span class="k">{i + 7}</span>{/if}
         </a>
       {/if}
     {/each}
     {#if unsaved}
-      <a class="tb chat on" href="#/chat" aria-label="New chat, unsaved" aria-current="page"><span class="dot x-ac"></span>{#if keys.rail}{@render icon(PLUS)}{/if}<span class="lbl">New chat</span><span class="k">new</span></a>
+      <a class="tb chat on" href="#/chat" aria-label="New chat, unsaved" aria-current="page" {...tipped('New chat, unsaved')}><span class="dot x-ac"></span>{#if keys.rail}{@render icon(PLUS)}{/if}<span class="lbl">New chat</span><span class="k">new</span></a>
     {/if}
   {/if}
   </div>
+  {#if tip}<div class="tip" role="tooltip" style="top: {tip.top}px">{tip.text}</div>{/if}
   <div class="sbf">
     <span class="lbl"><span class="dot" class:x-g={hub.live} class:x-r={hub.live === false}></span> hubd {hub.live === false ? 'down' : 'live'}</span>
     <button class="hide" type="button" onclick={toggleRail} title={keys.rail ? 'Expand sidebar (b)' : 'Hide sidebar (b)'} aria-label={keys.rail ? 'Expand sidebar' : 'Hide sidebar'}>
@@ -97,6 +114,11 @@
   .tb svg { width: 17px; height: 17px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .tb b { font-size: 12px; font-weight: 400; }
   .tb .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tip {
+    position: fixed; left: 62px; translate: 0 -50%; z-index: 40; max-width: min(360px, calc(100vw - 80px));
+    background: var(--lt); color: var(--fg); border: 1px solid var(--mu); border-radius: 6px; padding: 5px 9px;
+    font-size: 12.5px; white-space: normal; overflow-wrap: anywhere; pointer-events: none;
+  }
   .pj { font-size: 12px; font-weight: 700; flex: none; }
   .k { margin-left: auto; font: 11px var(--mono); color: var(--fgm); }
   .bd { background: var(--y); color: var(--bg); border-radius: 8px; padding: 0 6px; font: 700 10.5px/16px var(--mono); }
