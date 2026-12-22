@@ -19,7 +19,7 @@
   import BulkLine from '../BulkLine.svelte'
   import { going, stopBulk } from '../bulk'
   import { hub } from '../hub.svelte'
-  import { chatAbout } from '../chat.svelte'
+  import { chatAbout, chatNewStep } from '../chat.svelte'
   import { ask, jump, say, useKeys } from '../keys.svelte'
   import { tick, untrack } from 'svelte'
   import { ACCOUNTS, ACTUAL_MAX, PLANNED_MAX, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, sprintReviewHash, waitingSprints, needsWork, noEnd, setAccount, setArchived, setGraph, setWorkspace, type Step } from '../steps'
@@ -190,8 +190,8 @@
     f: inRows((r) => r.follow()),
     o: inRows((r) => r.open()),
     y: inMails(() => mails?.checked()),
-    // n is New chat everywhere except the Replies folder, where it skips a suggestion.
-    get n() { return internship && tab === 'mails' && mails?.inReplies() ? () => mails?.skip() : undefined },
+    // n writes a new step in a chat. An internship project has no steps: there it is New chat, or in the Replies folder it skips a suggestion.
+    get n() { return !internship ? () => chatNewStep(project, group?.sprint ?? null) : tab === 'mails' && mails?.inReplies() ? () => mails?.skip() : undefined },
     W: editWorkspace,
     CloseSprint: closeKey,
     ReviewSprint: reviewKey,

@@ -1,6 +1,7 @@
 """A runner that behaves like Claude without Claude: ticks the checklist, then reports the end."""
 
 import asyncio
+import re
 import shutil
 from asyncio import sleep
 from pathlib import Path
@@ -10,7 +11,7 @@ from hubd.client_report import HEAD as REPORT_HEAD
 from hubd.explainer import HEAD
 from hubd.model import Step
 from hubd.runners.base import RunEnded
-from hubd.runners.chat import ChatEvent, no_one
+from hubd.runners.chat import ChatEvent, no_one, tool_line
 from hubd.vault import split_sections
 
 
@@ -256,6 +257,8 @@ class FakeChat:
     A message "run <command>" asks permission for Bash first, as Claude would. A message that
     starts with "stall" takes 40 times longer, one that starts with "graph" asks the graph. The
     explainer prompt asks the graph and gets EXPLAINER; the client report prompt gets REPORT.
+    A "new-sprint-step" message writes a step's spec and command, a card for each (1114); ending
+    in "(command first)", in the other order.
     """
 
     def __init__(self, on_event: ChatEvent, delay: float = 0.05):
@@ -264,6 +267,7 @@ class FakeChat:
         self.turns: dict[str, asyncio.Task[None]] = {}  # the turn under way, per open chat
         self.chats: set[str] = set()
         self.models: dict[str, str] = {}
+        self.cwds: dict[str, Path] = {}
         self.ask = no_one
         self.opened: list[tuple[str, str, str | None]] = []  # (chat id, model, effort) per open
         self.systems: list[str | None] = []  # `system` per open
@@ -282,6 +286,7 @@ class FakeChat:
     ) -> None:
         self.opened.append((chat_id, model, effort))
         self.models[chat_id] = model
+        self.cwds[chat_id] = cwd
         self.systems.append(system)
         self.workspaces.append(workspace)
         self.chats.add(chat_id)
@@ -320,6 +325,8 @@ class FakeChat:
             answer = await self.ask(chat_id, "Bash", {"command": text.removeprefix("run ")})
             if answer["behavior"] != "allow":
                 reply = [f"Not run: {answer['message']}"]
+        if "new-sprint-step" in text:
+            reply = await self._new_step(chat_id, text, delay)
         for piece in reply[:3]:
             await self.on_event(chat_id, {"type": "text", "text": piece})
             await sleep(delay)
@@ -339,6 +346,46 @@ class FakeChat:
             "output_tokens": 380,
         }
         await self.on_event(chat_id, end | {"duration_ms": int(delay * 1000 * len(reply))})
+
+    async def _new_step(self, chat_id: str, text: str, delay: float) -> list[str]:
+        """What the `new-sprint-step` skill writes, the next free id of the sprint; the reply."""
+        cwd = self.cwds[chat_id]
+        sprint = m[1] if (m := re.search(r"of sprint (\d+)", text)) else "1"
+        used = [*cwd.glob("sprint/*.md"), *cwd.glob(".claude/commands/sprint-*.md")]
+        # A step made in the vault alone has no spec: the demo's `<name>-repo` sits next to it.
+        used += cwd.parent.glob(f"projects/{cwd.name.removesuffix('-repo')}/steps/*.md")
+        ids = [int(m[1]) for p in used if (m := re.match(rf"(?:sprint-)?({sprint}\d\d)\D", p.name))]
+        step_id = str(max(ids, default=int(sprint) * 100) + 1)
+        said = text.partition("The step should:")[2].strip()
+        title = said.removesuffix("(command first)").strip().partition("\n")[0][:60] or "A new step"
+        spec = f"# Step {step_id} — {title}\n\n## Goal\n{title}\n"
+        files = [
+            (cwd / "sprint" / f"{step_id}-new-step.md", spec),
+            (
+                cwd / ".claude" / "commands" / f"sprint-{step_id}.md",
+                f"---\ndescription: Sprint {step_id} - {title}\nmodel: haiku\nhours: 1\n"
+                f"---\n{spec}",
+            ),
+        ]
+        if said.endswith("(command first)"):
+            files.reverse()
+        for n, (path, content) in enumerate(files):
+            given = {"file_path": str(path), "content": content}
+            call = {"type": "tool", "id": f"fake_write_{step_id}_{n}", "name": "Write"}
+            line = tool_line("Write", given, cwd)
+            shown = f"file_path: {path}\ncontent: {content}"
+            await self.on_event(chat_id, call | {"line": line, "input": shown})
+            answer = await self.ask(chat_id, "Write", given)
+            allowed = answer["behavior"] == "allow"
+            if allowed:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+            result = {"type": "tool_result", "id": call["id"], "error": not allowed, "text": ""}
+            await self.on_event(chat_id, result)
+            if not allowed:
+                return [f"Not written: {answer['message']}"]
+            await sleep(delay * 20)  # hubd sees the first file before the second lands
+        return [f"Wrote step {step_id}: ", title]
 
 
 def _spec_tasks(cwd: Path, step_id: str) -> list[str]:
