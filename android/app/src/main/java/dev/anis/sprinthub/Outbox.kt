@@ -88,23 +88,42 @@ data class Tap(
     val result: String? = null,
     val reason: String? = null,
     val resolvedAt: OffsetDateTime? = null,
-    /** What a `message` says. */
+    /** What a `message` or an `answer` says, or the text of a ticked deadline. */
     val text: String? = null,
     /** When the laptop said [result]. */
     val ackAt: OffsetDateTime? = null,
+    /** The question an `answer` answers. */
+    val question: String? = null,
+    /** Of a `plan` or a `deadline`, as sent. */
+    val date: String? = null,
+    val mode: String? = null,
+    val goal: String? = null,
 ) {
+    /** It decides about a step or a sprint. */
+    val decides get() = action in DECISIONS
+
+    /** What it is about: a new tap replaces what was said about an older one. */
+    val target get() = when (action) {
+        "answer" -> "answer/$project/$step/$question"
+        "deadline" -> "deadline/$date/$text"
+        "plan" -> "plan/$date/$project"
+        else -> "step/$project/$step/$sprint"
+    }
+
     val isMessage get() = action == "message"
     val waiting get() = result == null || result == "waiting"
 }
 
 class Ack(val result: String, val reason: String?, val at: OffsetDateTime? = null)
 
+private val DECISIONS = setOf("checked", "changes", "approve_step", "approve_sprint")
+
 /**
- * A tap that is on its way for this step, or for its whole sprint: a second one must not be sent.
- * A message is not such a tap: several can wait, and they decide nothing.
+ * A decision that is on its way for this step, or for its whole sprint: a second one must not be sent.
+ * The other taps decide nothing about a step.
  */
 fun List<Tap>.waitingFor(project: String, step: String?, sprint: Int?): Tap? = find {
-    it.waiting && !it.isMessage && it.project == project &&
+    it.waiting && it.decides && it.project == project &&
         ((step != null && it.step == step) || (it.action == "approve_sprint" && it.sprint == sprint))
 }
 
@@ -128,13 +147,16 @@ class Outbox(private val own: File) {
         fields: Map<String, Any?>,
         now: OffsetDateTime,
     ): Tap? {
-        val project = fields["project"] as String
-        val step = fields["step"] as String?
-        val sprint = fields["sprint"] as Int?
-        val message = action == "message"
-        if (!message && all().waitingFor(project, step, sprint) != null) return null
         val id = tapId(now)
         val text = payload(id, now.truncatedTo(ChronoUnit.SECONDS).format(MOMENT), action, fields)
+        val tap = tapOf(JSONObject(text))
+        // A plan is not refused: the newest of several wins. Nor is a message.
+        val twice = when {
+            tap.decides -> all().waitingFor(tap.project, tap.step, tap.sprint) != null
+            action == "answer" || action == "deadline" -> all().any { it.waiting && it.target == tap.target }
+            else -> false
+        }
+        if (twice) return null
         val file = inboxText(text, sign(key, text))
         val unsent = File(own, "$id.new")
         try {
@@ -146,10 +168,26 @@ class Outbox(private val own: File) {
         }
         unsent.renameTo(File(own, "$id.json"))
         // What was said about an earlier try is old now.
-        all().filter { !message && !it.isMessage && !it.waiting }
-            .filter { it.project == project && it.step == step && it.sprint == sprint }
-            .forEach { drop(it.id) }
-        return Tap(id, action, project, step, sprint, now, text = fields["text"] as String?)
+        if (!tap.isMessage) all().filter { !it.waiting && it.target == tap.target }.forEach { drop(it.id) }
+        return tap.copy(madeAt = now)
+    }
+
+    private fun tapOf(body: JSONObject): Tap {
+        fun text(key: String) = if (body.has(key)) body.getString(key) else null
+        val action = body.getString("action")
+        return Tap(
+            id = body.getString("id"),
+            action = action,
+            project = text("project").orEmpty(), // a deadline has none
+            step = text("step"),
+            sprint = if (body.has("sprint")) body.getInt("sprint") else null,
+            madeAt = OffsetDateTime.parse(body.getString("made_at")),
+            text = text(if (action == "answer") "answer" else "text"),
+            question = text("question"),
+            date = text("date"),
+            mode = text("mode"),
+            goal = text("goal"),
+        )
     }
 
     /** Takes in the acks, sends what a kill cut off, drops what is old; the taps that are left, oldest first. */
@@ -226,17 +264,8 @@ class Outbox(private val own: File) {
     }
 
     private fun read(file: File): Tap? = try {
-        val body = JSONObject(JSONObject(file.readText()).getString("payload"))
-        val id = body.getString("id")
-        val tap = Tap(
-            id = id,
-            action = body.getString("action"),
-            project = body.getString("project"),
-            step = if (body.has("step")) body.getString("step") else null,
-            sprint = if (body.has("sprint")) body.getInt("sprint") else null,
-            madeAt = OffsetDateTime.parse(body.getString("made_at")),
-            text = if (body.has("text") && body.getString("action") == "message") body.getString("text") else null,
-        )
+        val tap = tapOf(JSONObject(JSONObject(file.readText()).getString("payload")))
+        val id = tap.id
         val result = File(own, "$id.result").takeIf { it.isFile }?.let { JSONObject(it.readText()) }
         if (result == null) {
             tap

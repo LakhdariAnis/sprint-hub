@@ -7,4 +7,5 @@ Shows `phone/state.json` from the vault that Syncthing copies to the phone (`doc
 - Try it without a phone: `./emulator.sh start`, `app`, `files`, `stop`. No window opens.
 - Only Compose and `activity-compose`: the app has to start fast. No internet permission.
 - The app opens on Now: what needs Anis, then what runs.
+- A question is answered on its card. Plan sets tomorrow's goals; a deadline is sent 5 seconds after its tick.
 - A step with a report opens it from its card. `Markdown.kt` reads only what reports use; other markdown stays text.
