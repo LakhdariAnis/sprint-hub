@@ -84,6 +84,7 @@ from hubd.vault import (
     save_workspace,
     step_tasks,
     synced,
+    tick_deadline,
     tick_task,
     time_line,
     worktrees,
@@ -525,10 +526,7 @@ class Hub:
             elif len(parts) == 2 and parts[0] == "days":
                 self._reload_day(path)
             elif parts == ("deadlines.md",):
-                deadlines, errors = load_deadlines(path)
-                kept = [e for e in self.index.errors if e.path != path]
-                self.index.deadlines, self.index.errors = deadlines, kept + errors
-                self.emit({"type": "reload"})
+                self._reload_deadlines(path)
             elif path == self.projects_file:
                 await self._sync_projects()
             elif path.parent.parts[-2:] == COMMANDS.parts:
@@ -702,6 +700,22 @@ class Hub:
                 raise InvalidTransition(str(exc)) from None
             entry.questions = parse_questions(path.read_text())
             self.emit({"type": "tasks", **self.step_json(entry)})
+
+    async def tick_deadline(self, when: date, text: str) -> None:
+        """Tick one line of `deadlines.md` (409: it is not there as sent)."""
+        path = self.vault / "deadlines.md"
+        async with self.lock:
+            try:
+                await asyncio.to_thread(tick_deadline, path, when, text)
+            except ValueError as exc:
+                raise InvalidTransition(str(exc)) from None
+            self._reload_deadlines(path)
+
+    def _reload_deadlines(self, path: Path) -> None:
+        deadlines, errors = load_deadlines(path)
+        kept = [e for e in self.index.errors if e.path != path]
+        self.index.deadlines, self.index.errors = deadlines, kept + errors
+        self.emit({"type": "reload"})
 
     async def save_day(self, plan: DayPlan) -> dict:
         """Check each lane's goal (409 with the reason), write `days/<date>.md`, emit `day`."""
