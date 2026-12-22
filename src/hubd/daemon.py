@@ -1569,7 +1569,9 @@ class Hub:
                         f"step {step_id}: step {stuck.step.step} is not merged into {sprint}"
                         f"{why}; merge it by hand or request changes on it"
                     )
-                await asyncio.to_thread(_branch_off, repo, settings.base, sprint, new.branch)
+                await asyncio.to_thread(
+                    _branch_off, repo, settings.base, sprint, new.branch, settings.parallel
+                )
                 note = (
                     f"Work on branch {new.branch}, made from {sprint}: switch to it, do not "
                     f"branch from {settings.base}. "
@@ -2464,14 +2466,19 @@ def _git(repo: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-def _stack_on(repo: Path, base: str, sprint: str) -> str:
+def _stack_on(repo: Path, base: str, sprint: str, parallel: Collection[int] = ()) -> str:
     """Where a new `sprint` starts: the newest lower `sprint/<m>` ahead of `base`, else `base`.
 
     A sprint begun while an older one is not approved holds the older one's commits, so approving
-    them one after the other does not conflict.
+    them one after the other does not conflict. A `parallel` sprint has nothing to do with the
+    others: it starts from `base`, and no other sprint starts from it (1201).
     """
     n = int(sprint.rsplit("/", 1)[1])
+    if n in parallel:
+        return base
     for m in range(n - 1, 0, -1):
+        if m in parallel:
+            continue
         older = f"sprint/{m}"
         if git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{older}") and git(
             repo, "rev-list", "--count", f"{base}..{older}"
@@ -2480,9 +2487,11 @@ def _stack_on(repo: Path, base: str, sprint: str) -> str:
     return base
 
 
-def _branch_off(repo: Path, base: str, sprint: str, branch: str) -> None:
+def _branch_off(
+    repo: Path, base: str, sprint: str, branch: str, parallel: Collection[int] = ()
+) -> None:
     """`sprint` from `base` or an older unapproved sprint, then `branch` from it: never moved."""
-    for name, start in ((sprint, _stack_on(repo, base, sprint)), (branch, sprint)):
+    for name, start in ((sprint, _stack_on(repo, base, sprint, parallel)), (branch, sprint)):
         if not git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
             _git(repo, "branch", name, start)
 
