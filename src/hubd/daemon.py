@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import shlex
 import subprocess
 import tempfile
 import time
@@ -1410,10 +1411,14 @@ class Hub:
             try:
                 commit = await asyncio.to_thread(_merge, repo, base, branch)
             except MergeConflict as exc:
-                self.notifier.notify(
-                    "Merge conflict", f"{project} {branch}: {', '.join(exc.files)}"
+                where = shlex.quote(str(folder if folder.is_dir() else repo))
+                why = (
+                    f"{branch} into {base}: conflict in {', '.join(exc.files)}; nothing merged. "
+                    f"Fix: cd {where} && git switch {branch} && git merge {base}, resolve, "
+                    "git commit, then approve again"
                 )
-                raise
+                self.notifier.notify("Merge conflict", f"{project}: {why}")
+                raise MergeConflict(why, exc.files) from exc
             for entry in entries:
                 new = transition(entry.step, Event.approve, Actor.me)
                 save_step(entry.path, new)
@@ -1564,7 +1569,14 @@ class Hub:
             "bulk_no": bulk.bulk_no(spec_text(entry)),
             "blocked_by": self.blocked_by(entry),
             "blocked_why": self.blocked_why(entry),
+            "folder": self._own_folder(entry),
         }
+
+    def _own_folder(self, entry: StepEntry) -> str | None:
+        """The parallel sprint's folder when it is on disk: a conflict is fixed there."""
+        where = self.run_dir(entry)
+        own = where and where.is_relative_to(self.folders) and where.is_dir()
+        return str(where) if own else None
 
     def blocked_by(self, entry: StepEntry, ahead: Collection[str] = ()) -> list[str]:
         """The `needs` still open (1112), computed, never stored; none once the step has started.
@@ -1926,6 +1938,8 @@ class Hub:
             project = key.partition("/")[0]
             if project not in self.index.projects:
                 continue  # removed while its queue ran: nothing of it can start or end
+            if self.bulks.get(key) is not q:
+                continue  # approved or replaced while an earlier queue was waited for
             if (at := q.get("retry_at")) and now >= datetime.fromisoformat(at):
                 del q["retry_at"]
                 await self._bulk_next(key)
@@ -2501,10 +2515,10 @@ class Hub:
                 raise InvalidTransition("no repo or no branch")
             commit = await asyncio.to_thread(_into_sprint, repo, sprint, branch)
         except MergeConflict as exc:
-            files = ", ".join(exc.files)
+            files, tree = ", ".join(exc.files), shlex.quote(str(self._tree(entry)))
             self.notifier.notify(
                 "Merge conflict",
-                f"{where}: {files}; {sprint} unchanged. Fix: cd {self._tree(entry)} "
+                f"{where}: {files}; {sprint} unchanged. Fix: cd {tree} "
                 f"&& git switch {sprint} && git merge {branch}, resolve, git commit",
             )
             return kept, f"merge conflict in {files}"
