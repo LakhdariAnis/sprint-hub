@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { sprintProject } from './sprint-project'
 
-// Step 1113: a step that cannot start says which step it waits for. 9852 needs 9851.
+// Step 1113: a step that cannot start says which step it waits for. 9852 needs 9851;
+// from the bulk test on it needs 9861 of sprint 2, which no run of sprint 1 brings in.
 test.describe.configure({ mode: 'serial' })
 const shots = '../sprint/shots/1113'
 const sizes = [[1440, 900], [743, 730]]
@@ -13,12 +14,15 @@ let p: Awaited<ReturnType<typeof sprintProject>>
 async function needs(request: APIRequestContext, id: string, list: string) {
   const vault: string = (await (await request.get('/health')).json()).vault
   const file = join(vault, 'projects', NAME, 'steps', `${id}.md`)
-  await writeFile(file, (await readFile(file, 'utf8')).replace('by: claude\n', `by: claude\nneeds: [${list}]\n`))
+  await writeFile(file, (await readFile(file, 'utf8')).replace(/^needs:.*\n/m, '').replace('by: claude\n', `by: claude\nneeds: [${list}]\n`))
   await expect.poll(async () => (await p.step(request, id)).blocked_by).toEqual([list])
 }
 
 test.beforeAll(async ({ request }) => {
-  p = await sprintProject(request, NAME, [{ id: '9851', title: 'Read the sensor' }, { id: '9852', title: 'Stop at the wall' }])
+  p = await sprintProject(request, NAME, [{ id: '9851', title: 'Read the sensor' }, { id: '9852', title: 'Stop at the wall' }, { id: '9861', title: 'Buy the motor' }])
+  const vault: string = (await (await request.get('/health')).json()).vault
+  const other = join(vault, 'projects', NAME, 'steps', '9861.md')
+  await writeFile(other, (await readFile(other, 'utf8')).replace('sprint: 1', 'sprint: 2'))
   await needs(request, '9852', '9851')
 })
 test.afterAll(async () => p.cleanup())
@@ -50,4 +54,24 @@ test('Step page: Start is off and says why, the id is a link', async ({ page }) 
     await expect(page.getByRole('note')).toHaveCount(0)
   }
   expect((await p.step(page.request, '9852')).state).toBe('todo')
+})
+
+test('B: a need queued before runs, one outside the list ends it', async ({ page }) => {
+  const panel = page.getByRole('dialog', { name: 'Bulk run' })
+  const run = panel.getByRole('list', { name: 'Steps it will run' }).getByRole('listitem')
+  await page.goto(`/#/projects/${NAME}`)
+  await expect(page.locator('.lr.grid').nth(1).locator('.wait')).toBeVisible()
+  await page.keyboard.press('B')
+  await expect(run).toHaveText([/9851/, /9852/])
+  await page.keyboard.press('Escape')
+  await needs(page.request, '9852', '9861')
+  await expect(page.locator('.lr.grid').nth(1).locator('.wait')).toHaveText('needs 9861')
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height })
+    await page.keyboard.press('B')
+    await expect(run).toHaveText([/9851/])
+    await expect(panel).toContainText('9852 ends the list: needs 9861 (todo)')
+    await page.screenshot({ path: `${shots}/bulk-${width}.png` })
+    await page.keyboard.press('Escape')
+  }
 })

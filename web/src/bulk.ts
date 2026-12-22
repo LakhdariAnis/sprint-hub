@@ -10,8 +10,8 @@ export const going = (b: Bulk | undefined) => !!b && (!!b.running || b.queue.len
 const order = (id: string): [number, string] => [Number(/^\d+/.exec(id)?.[0] ?? 2 ** 30), id]
 const byId = (a: Step, b: Step) => order(a.step)[0] - order(b.step)[0] || (a.step < b.step ? -1 : a.step > b.step ? 1 : 0)
 
-// What a queue would run: the todo steps of the lowest sprint in id order, up to the first `Bulk: no` or `by: me` step (hubd's `bulk()`).
-export type Plan = { run: Step[]; ender: { step: Step; reason: string } | null }
+// What a queue would run: the todo steps of the lowest sprint in id order, up to the first `Bulk: no`, `by: me` or blocked step (hubd's `_bulk_list`).
+export type Plan = { run: Step[]; ender: { step: Step; reason: string; blocked?: boolean } | null }
 // The sprints with a todo step, lowest first: the first is the default.
 export const sprintsWithTodo = (steps: Step[]): number[] =>
   [...new Set(steps.filter((s) => s.state === 'todo' && s.sprint !== null).map((s) => s.sprint!))].sort((a, b) => a - b)
@@ -24,6 +24,11 @@ export function plan(steps: Step[], pick?: number): Plan {
   for (const s of todo.filter((x) => x.sprint === sprint).sort(byId)) {
     const reason = s.by === 'me' ? 'by: me, Anis ticks it' : s.bulk_no
     if (reason) return { run, ender: { step: s, reason } }
+    // A need queued before it is merged by then; its part of `blocked_why` no longer counts.
+    if (s.blocked_by?.some((n) => !run.some((r) => r.step === n))) {
+      const why = (s.blocked_why ?? `needs ${s.blocked_by.join(', ')}`).split('; ').filter((part) => !run.some((r) => part.startsWith(`needs ${r.step} `)))
+      return { run, ender: { step: s, reason: why.join('; '), blocked: true } }
+    }
     run.push(s)
   }
   return { run, ender: null }
