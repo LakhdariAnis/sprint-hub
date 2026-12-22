@@ -83,7 +83,15 @@ class MainActivity : ComponentActivity() {
                 pickProblem = pickProblem,
                 onAllow = ::askAccess,
                 onPick = { picker.launch(null) },
-                phone = Phone(link(key, seen), taps, sendProblem, ::send, ::dismiss),
+                phone = Phone(
+                    link(key, seen),
+                    taps,
+                    sendProblem,
+                    ::send,
+                    ::dismiss,
+                    draft = { prefs.getString("draft:$it", null).orEmpty() },
+                    saveDraft = { step, text -> prefs.edit { putString("draft:$step", text) } },
+                ),
                 onPair = ::pair,
             )
         }
@@ -138,6 +146,12 @@ class MainActivity : ComponentActivity() {
         main.post {
             if (from !== vault) return@post // another folder was picked meanwhile
             seen = new
+            // The laptop has the changes now: their text is not needed any more.
+            val waited = taps.filter { it.waiting && it.action == "changes" }.map { it.id }.toSet()
+            prefs.edit {
+                sent.filter { it.id in waited && it.result == "done" }
+                    .forEach { remove("draft:${it.project}/${it.step}") }
+            }
             taps = sent
             now = OffsetDateTime.now()
         }

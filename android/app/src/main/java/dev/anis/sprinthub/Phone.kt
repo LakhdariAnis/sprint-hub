@@ -72,7 +72,12 @@ class Phone(
     val send: (action: String, fields: Map<String, Any?>) -> Unit = { _, _ -> },
     val dismiss: (id: String) -> Unit = {},
     val openPairing: () -> Unit = {},
-)
+    /** The text of *Ask changes*, kept until the laptop has it: per step key. */
+    val draft: (step: String) -> String = { "" },
+    val saveDraft: (step: String, text: String) -> Unit = { _, _ -> },
+) {
+    fun with(openPairing: () -> Unit) = Phone(link, taps, problem, send, dismiss, openPairing, draft, saveDraft)
+}
 
 val LocalPhone = compositionLocalOf { Phone(Link.NOTHING_TO_ANSWER) }
 
