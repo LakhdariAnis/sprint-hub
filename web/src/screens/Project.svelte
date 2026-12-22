@@ -514,8 +514,8 @@
     .grid.row { min-height: 34px; }
     .desc { height: calc(2 * 1.55em); -webkit-line-clamp: 2; line-clamp: 2; }
   }
-  /* Both narrow and short: Step info drops its header, the branch line and the GOAL label. */
-  @container (max-width: 600px) and (max-height: 640px) {
+  /* Both narrow and short (743x730 too, where the hours line wraps): Step info drops its header, the branch line and the GOAL label. */
+  @container (max-width: 600px) and (max-height: 700px) {
     .body > .pn:last-child > .ph, .br, .gl { display: none; }
     .pn .pv { padding: 6px 12px; gap: 4px; }
   }
