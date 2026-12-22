@@ -10,7 +10,13 @@ import java.time.OffsetDateTime
 
 /** One project: what needs Anis, then its open sprints and steps. */
 @Composable
-fun ProjectPage(seen: Seen, project: Project?, now: OffsetDateTime, folder: String) = Screen(seen, folder) {
+fun ProjectPage(
+    seen: Seen,
+    project: Project?,
+    now: OffsetDateTime,
+    folder: String,
+    onReport: (String) -> Unit,
+) = Screen(seen, folder) {
     if (project == null) {
         item(key = "gone") { Words("This project is not there any more.", color = Ink.soft) }
         return@Screen
@@ -23,11 +29,11 @@ fun ProjectPage(seen: Seen, project: Project?, now: OffsetDateTime, folder: Stri
     }
     if (project.needs.isNotEmpty()) {
         heading("Needs you")
-        items(project.needs, key = { "need:${it.key}" }) { NeedCard(it, project, now) }
+        items(project.needs, key = { "need:${it.key}" }) { NeedCard(it, project, now, onReport) }
     }
     for (group in project.groups) {
         heading(groupTitle(group), groupText(group))
-        items(group.steps, key = { "step:${it.key}" }) { StepCard(it, project) }
+        items(group.steps, key = { "step:${it.key}" }) { StepCard(it, project, onReport) }
     }
     if (project.groups.isEmpty()) {
         item(key = "no steps") { Words("No open step to show.", color = Ink.soft) }
@@ -35,10 +41,13 @@ fun ProjectPage(seen: Seen, project: Project?, now: OffsetDateTime, folder: Stri
 }
 
 @Composable
-private fun StepCard(step: Step, project: Project) = Card(Modifier.semantics(mergeDescendants = true) {}) {
+private fun StepCard(step: Step, project: Project, onReport: (String) -> Unit) = Card(
+    Modifier.opens(step.report?.let { { onReport(step.key) } }),
+) {
     Column {
         Words("${step.step} ${step.title}", bold = true)
         Words(stepText(step), color = Ink.soft, size = 14.sp)
     }
     if (step.run != null && step.tasks > 0) Bar(step.tasksDone.toFloat() / step.tasks, projectColor(project.color))
+    if (step.report != null) ReadIt()
 }
