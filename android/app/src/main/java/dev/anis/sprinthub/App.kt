@@ -112,7 +112,7 @@ fun App(
         saved.SaveableStateProvider(place) {
             val open = { key: String -> go("report:$key") }
             val screen = phone.with { go(PAIR) }
-            CompositionLocalProvider(LocalPhone provides screen) {
+            CompositionLocalProvider(LocalPhone provides screen, LocalOpenChat provides { go("chat:$it") }) {
             when {
                 // Paired: back to where Anis was.
                 pairing -> PairPage { typed -> onPair(typed).also { if (it == null) places = places - PAIR } }
@@ -125,6 +125,7 @@ fun App(
                     Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
                 )
                 report != null -> Column(Modifier.fillMaxSize()) {
+                    if (step?.chat != null) ChatButton(step.key, Modifier.padding(12.dp, 8.dp))
                     Box(Modifier.weight(1f)) {
                         ReportPage(
                             reportFolder(File(folder), report.substringBefore('/'), report.substringAfter('/')),
