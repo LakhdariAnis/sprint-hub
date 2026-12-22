@@ -641,7 +641,18 @@ class Hub:
         return self.day_strip(day)
 
     def day_candidates(self, day: date) -> list[dict]:
-        return days.candidates(self.index, day)
+        """Each open step also says why a run up to it stops there (`blocked`, else None)."""
+        out = days.candidates(self.index, day)
+        for c in out:
+            # `review: sprint`: a step the lane runs first is merged by then, so it is no wait.
+            merges = self.index.projects[c["project"]].review == "sprint"
+            ahead: list[str] = []
+            for s in c["steps"]:
+                entry = self.entry(c["project"], s["step"])
+                s["blocked"] = self.blocked_why(entry, ahead)
+                if merges and entry.step.state != State.done:
+                    ahead.append(s["step"])
+        return out
 
     async def start_day(self, day: date) -> dict:
         """Start today's lanes: an alone lane's bulk queue holds its steps up to the goal, a
