@@ -15,7 +15,7 @@ export type Lane = {
 }
 // The @ lane (1010): what waits in the Internship project. `folder` is where Enter opens Mails; `command` is the first mail in To send (the hub never sends: `c` copies it).
 export type MailLane = { project: string; check: number; send: number; reply: number; why: string; folder: 'to-check' | 'to-send' | 'replies'; command: string | null; file: string | null }
-export type Need = { kind: 'check' | 'question' | 'permission' | 'needs you' | 'stopped' | 'mail'; lane: string | null; project: string; step: string | null; title: string | null; why: string; action: 'check' | 'answer' | 'open' | 'start'; since: string; mail?: MailLane }
+export type Need = { kind: 'check' | 'question' | 'permission' | 'needs you' | 'stopped' | 'mail'; lane: string | null; project: string; step: string | null; title: string | null; why: string; action: 'check' | 'answer' | 'open' | 'start'; since: string; mail?: MailLane; sprint?: number | null }
 export type SquareItem = { lane: string; project: string; step: string; state: string; checked: boolean }
 export type NowView = {
   version: number
@@ -89,6 +89,10 @@ export function startWhy(l: Lane): string | null {
 // The Needs-you action's label and the key that does it.
 export const actLabel = (n: Need) => n.mail ? { 'to-check': 'Check mails', 'to-send': 'Send mails', replies: 'Read replies' }[n.mail.folder] : (n.action === 'check' ? 'Check' : n.action === 'answer' ? 'Answer' : 'Open') + ` ${n.step}`
 export const stepHash = (p: string, id: string) => `#/steps/${encodeURIComponent(p)}/${encodeURIComponent(id)}`
+
+// Who a need is from and what happened; the sprint only when the project has two running (1205).
+const DID: Partial<Record<Need['kind'], string>> = { question: 'asks', check: 'finished', stopped: 'stopped' }
+export const needName = (n: Need) => `${n.project} · ${n.sprint ? `sprint ${n.sprint} · ` : ''}${n.step} ${DID[n.kind] ?? 'needs you'}`
 
 // The strip of the day: each span as wide as it lasted, in the order they happened.
 export function stripBars(v: NowView): { lane: string; project: string; w: number }[] {
