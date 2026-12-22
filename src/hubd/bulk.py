@@ -32,11 +32,17 @@ the last line of sprint/bulk/{step}-decisions.md (`STOPPED: <reason>`) and end t
 the turn.
 """
 
+# One more rule when another sprint of the repo runs in its own folder (1203).
+BESIDE = """\
+- Another sprint of this repo runs at the same time, in another folder: a fixed port may be taken, \
+use another one, and never stop a program you did not start.
+"""
+
 _BULK_NO = re.compile(r"^Bulk:\s*no\b[\s—–:-]*(.*)$", re.M | re.I)
 
 
-def rules(step_id: str, repo: Path) -> str:
-    return RULES.format(step=step_id, repo=repo)
+def rules(step_id: str, repo: Path, beside: bool = False) -> str:
+    return RULES.format(step=step_id, repo=repo) + (BESIDE if beside else "")
 
 
 def bulk_no(spec: str | None) -> str | None:

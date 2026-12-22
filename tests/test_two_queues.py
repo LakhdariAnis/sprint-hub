@@ -11,7 +11,7 @@ from conftest import Recorder
 from fastapi.testclient import TestClient
 from test_parallel import Where, git
 
-from hubd import days
+from hubd import bulk, days
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.model import DayPlan, DayProject, State
@@ -218,3 +218,18 @@ def test_the_api_reads_and_stops_each_queue(vault: Path, repo: Path, trees: Path
         assert event == {"type": "bulk", "project": "demo", "changed": 3} | got
         got = client.delete(url).json()  # no sprint: the normal one
         assert (got["queue"], got["running"]) == ([], "201")
+
+
+def test_a_bulk_run_knows_that_another_sprint_runs(both: Hub, repo: Path) -> None:
+    rules = both.runner.rules
+    assert bulk.BESIDE not in rules[session(both, "201")]  # it started alone
+    assert bulk.BESIDE in rules[session(both, "301")]
+    work(both, repo, "201")
+    asyncio.run(turn_ends(both, "201"))
+    assert bulk.BESIDE in rules[session(both, "202")]
+    asyncio.run(both.bulk_cancel("demo", 2))
+    work(both, repo, "202")
+    work(both, repo, "301")
+    asyncio.run(turn_ends(both, "202"))
+    asyncio.run(turn_ends(both, "301"))
+    assert bulk.BESIDE not in rules[session(both, "302")]  # sprint 2 is done
