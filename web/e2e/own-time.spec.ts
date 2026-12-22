@@ -28,6 +28,7 @@ const row = (page: Page, name: string) => page.getByRole('group', { name: `Your 
 const status = (page: Page) => page.locator('.keys .msg')
 
 test('Tab, arrows and digits set the pills and the day file has them', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(new Date().setHours(12, 0, 0, 0)))
   await page.goto('/#/tomorrow')
   await expect(row(page, 'own-a')).toBeVisible()
   await expect(row(page, 'own-a').locator('.tag')).toHaveText('–') // ran by hand: no lane
@@ -64,6 +65,7 @@ test('Tab, arrows and digits set the pills and the day file has them', async ({ 
 })
 
 test('a pill click saves too, and a reload shows it', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(new Date().setHours(12, 0, 0, 0)))
   await page.goto('/#/tomorrow')
   await row(page, 'own-b').getByRole('button', { name: /own-b 1 h$/ }).click()
   await expect.poll(async () => (await own(page))['own-b']).toBe(1)
