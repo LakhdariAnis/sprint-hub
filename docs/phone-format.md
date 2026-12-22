@@ -1,0 +1,230 @@
+# Phone format: what laptop and phone say to each other
+
+Version **1**. hubd on the laptop and the Android app talk only through files in `phone/` in the vault (`~/Hub`).
+Syncthing copies them. There is no server. The example files in `tests/fixtures/phone/` are part of this format: the
+tests of hubd and of the app read the same ones.
+
+## The files
+
+| File | Written by | Removed by | What |
+|---|---|---|---|
+| `phone/state.json` | hubd | nobody | everything the app's lists show |
+| `phone/chats/<project>/<step>.json` | hubd | hubd, when the step is approved | the last messages of a step chat |
+| `phone/inbox/<id>.json` | the app | hubd, after its ack is in `state.json` | one tap |
+
+- **One writer per file**, so Syncthing never makes a conflict copy. The app never changes a file that exists: not these,
+  not a step file, not `deadlines.md`.
+- Both sides write to a name ending in `.tmp` in the same folder and rename it, so nobody reads half a file.
+- Everybody reads only the names in the table. `.tmp` files, Syncthing's own files and `*.sync-conflict-*` are not read.
+- Reports stay the md files they are: `projects/<project>/reports/<step>/report.md`, with pictures and videos beside it.
+  The app reads them there.
+
+## Rules for every file
+
+- UTF-8 JSON, one object.
+- **Every field in the tables below is always there.** Nothing to say is `null`, `[]` or `{}`, never a missing field.
+- A moment is ISO 8601 with its offset, in seconds: `2026-12-22T14:32:05+01:00` (`Z` is fine too). A day is `2026-12-22`.
+- **No value that changes by itself**, such as "12 min" or "in 3 days": there is a moment or a day, and the app counts.
+  Otherwise the file would be written and synced every minute.
+- A step id is a string (`"301"`, `"01a"`), a sprint number is a number. `project` is the id: the folder name in
+  `projects/`.
+- No secrets, mails, contacts or applications in any of these files. The internship project shows counts only.
+
+## `state.json`
+
+| Field | What |
+|---|---|
+| `version` | `1` |
+| `written_at` | when hubd wrote it. With no change hubd writes it again every 5 minutes, so this is "laptop seen" |
+| `key_check` | which key the laptop holds (→ Key), `null`: not paired, no tap is accepted |
+| `projects` | every project that is not archived |
+| `sprints` | every sprint with a step that is not approved |
+| `steps` | every step that is not approved |
+| `needs` | what waits for Anis, oldest first |
+| `questions` | every open question |
+| `deadlines` | every open deadline: all late ones, and up to 30 days ahead; by day |
+| `plan` | two days, today and tomorrow as the laptop saw them |
+| `acks` | what happened to each tap |
+
+The lists of the app are filters on `steps`. Running: `run` is not `null`. To review: `state` is `done`.
+
+**`projects[]`**
+
+| Field | What |
+|---|---|
+| `id`, `name` | the id and the name to show |
+| `short` | 1 to 3 letters or digits, no two projects have the same |
+| `color` | a name: `ac`, `r`, `y`, `o`, `g`, `m`, `b` or `c`. The app has its own table from name to colour |
+| `lane` | the letter in today's plan (`"A"`), `"@"` for the internship project, else `null` |
+| `sprint` | the current sprint, or `null` |
+| `hours_left` | planned hours still to do, or `null` when the project has no sprint table |
+| `state` | `needs you`, `running` or `quiet` |
+| `mails` | only the internship project: `{"check": 3, "send": 2, "reply": 2}`, else `null` |
+
+**`sprints[]`**
+
+| Field | What |
+|---|---|
+| `project`, `sprint` | which one |
+| `parallel` | `true`: it runs beside the current one |
+| `review` | `sprint`: approved as a whole with `approve_sprint`. `step`: each step with `approve_step` |
+| `total`, `done`, `checked` | how many steps it has, how many are finished, how many Anis checked. An approved step counts in all three |
+| `branch`, `base` | approve merges `branch` into `base`. `branch` is `null` with `review: step` |
+| `why_not` | why it cannot be approved now; `null`: it can. Always a text with `review: step` |
+
+**`steps[]`**
+
+| Field | What |
+|---|---|
+| `project`, `step`, `title`, `sprint` | `sprint` can be `null` |
+| `state` | `todo`, `doing`, `done` or `changes` |
+| `by` | `claude` or `me` |
+| `run` | `running`, `asks` (a question or a permission is open), `gone` (its terminal was closed), or `null`: no run now |
+| `started_at` | when the run that goes on now started, else `null` |
+| `done_at` | when its last run ended, else `null`. The app sends it back with a tap (→ Taps on something old) |
+| `minutes` | all its finished runs together, `null`: not recorded |
+| `checked` | `true`: Anis looked at it |
+| `tasks` | the checklist: `{"text", "state"}` with state `todo`, `doing` or `done`. Always `[]` for a `todo` step |
+| `blocked` | why it cannot start yet, or `null` |
+| `report` | `{"path", "pictures", "videos"}`: the path from the vault's root and how many of each, or `null`: no report in the vault |
+| `chat` | the path of its chat file, or `null` |
+
+**`needs[]`**: `kind`, `project`, `step`, `sprint`, `text`, `since`. `step` and `sprint` can be `null`. Kinds: `check` (a
+finished step), `question`, `permission` (only the laptop can answer it), `stopped` (a queue stopped, `text` says why),
+`needs you` (any other thing that waits in a lane), `mail`.
+
+**`questions[]`**: `project`, `step`, `text`, `options`, `recommended`. `options` are the short answers to show as buttons,
+`[]` when the question names none. `recommended` is one of them or `null`.
+
+**`deadlines[]`**: `date`, `text`, `tags`, `link`, `tick`. `link` is `project/step` or `null`. `tick: false`: it comes from
+a step's `due:` and goes when the step is approved, it cannot be ticked.
+
+**`plan[]`**: `date`, `started`, `lanes`, `goals`.
+- `lanes`: the projects of that day in order, each `{"project", "mode", "goal", "title"}`. `mode` is `with-me` or `alone`,
+  `goal` is a step id and `title` that step's title.
+- `goals`: per project id the steps that can be its goal, in order. Every one is in `steps`. It has the projects that are
+  not in the plan of the day too.
+- The app finds a day by its `date`, never by its place: after midnight a laptop that sleeps still says yesterday.
+
+**`acks`**: an object, action id → `{"result", "reason", "at"}`, kept 7 days.
+
+| `result` | Means |
+|---|---|
+| `waiting` | only for `message`: the laptop has it, Claude has not. `reason` can say what it waits for |
+| `done` | it happened. For `message`: Claude got it |
+| `refused` | nothing happened, `reason` says why in plain words. It is always there |
+
+`waiting` becomes `done` or `refused`, with a new `at`. `done` and `refused` never change.
+
+## `chats/<project>/<step>.json`
+
+| Field | What |
+|---|---|
+| `version`, `project`, `step` | `1`, and which chat |
+| `written_at` | when hubd wrote it |
+| `readable` | `false`: hubd could not read Claude's session file; `messages` is `[]`. Writing to the step still works |
+| `cut` | `true`: older messages were left out |
+| `messages` | the last 50 at most, oldest first |
+
+**`messages[]`**: `from`, `at`, `text`, `action`.
+- `from`: `claude`, `me` (Anis), or `work`: one line for what Claude did in between, such as `4 commands, 2 files changed`.
+- `at` can be `null`.
+- `action`: the id of the inbox file when Anis sent it from the phone, else `null`. The app then drops its own waiting copy.
+
+The file is at most 100 KB. The title, the state and the checklist of the step are in `state.json`.
+
+## `inbox/<id>.json`: one tap
+
+The file has two fields and no others:
+
+```json
+{
+  "payload": "{\"version\":1,\"id\":\"20261222T133205Z-5b0c77e1\",\"made_at\":\"2026-12-22T14:32:05+01:00\",\"action\":\"checked\",\"project\":\"demo\",\"step\":\"103\",\"done_at\":\"2026-12-22T13:02:00+01:00\"}",
+  "sig": "<64 hex digits>"
+}
+```
+
+`payload` is a string that holds JSON. It is signed as it is, so the two sides do not have to write JSON the same way
+(Android writes `/` as `\/`, Python does not).
+
+- `id`: `<time>-<random>`, the time in UTC as `YYYYMMDDTHHMMSSZ` and 8 random hex digits, small letters. It is the file
+  name without `.json`. A file whose name and `id` differ is refused.
+- `made_at`: the moment of the tap.
+- `action`: one of the eight below. Nothing else is accepted.
+
+| `action` | Its fields | What it does |
+|---|---|---|
+| `checked` | `project`, `step`, `done_at` | Anis looked at a finished step, it is OK |
+| `changes` | `project`, `step`, `done_at`, `comment` | asks for changes; `comment` is not empty |
+| `approve_step` | `project`, `step`, `done_at` | approves one step of a project with `review: step` |
+| `approve_sprint` | `project`, `sprint`, `steps` | approves the sprint and merges it, never pushes. `steps`: step id → its `done_at`, for every step of the sprint in `state.json` |
+| `answer` | `project`, `step`, `question`, `answer` | answers an open question; `question` is its `text` |
+| `deadline` | `date`, `text` | ticks a deadline |
+| `plan` | `date`, `project`, `mode`, `goal` | sets one project's lane of today or tomorrow, or adds it at the end |
+| `message` | `project`, `step`, `text` | writes to the step's chat; `text` is not empty |
+
+### Taps on something old
+
+The phone can show a state that is hours old. So a tap says what Anis was looking at, and hubd refuses it when that is gone:
+- `done_at` is not the same as now: the step ran again and he has not seen that result.
+- `question`, or `date` with `text`, is not there any more exactly as sent: someone changed or answered it.
+
+### Key
+
+- `hubd phone pair` makes the key and shows it as a code of 20 characters in groups of 4: `K7QM-2XRD-…`. The characters are
+  `0123456789ABCDEFGHJKMNPQRSTVWXYZ` (no I, L, O, U), each picked by a secure random generator: 100 bits, too many to guess
+  from a signed file.
+- When Anis types it, small letters count as capitals, `O` as `0`, `I` and `L` as `1`; spaces and `-` are dropped.
+- **The key is the 20 ASCII characters of the code**, without `-`. Nothing is decoded.
+- It is never in the vault, a log or a report. Laptop: `~/.config/sprint-hub/phone.key`. Phone: the app's private storage.
+- `key_check` in `state.json` is the first 8 hex digits of HMAC-SHA256(key, `key`). When it is not the app's own, the app
+  says that it must be paired again, and writes nothing.
+
+### Signature
+
+`sig` = HMAC-SHA256(key, the UTF-8 bytes of the `payload` string after the file's JSON is read), as 64 small hex digits.
+The reader checks it over that same string, in constant time, **before** it reads the JSON inside.
+
+Why: on Android every app with storage access can write in this folder, and a message to a step chat makes Claude work on
+the laptop.
+
+What the signature does not do:
+- `state.json` and the chats are not signed: such an app could show Anis a false state. hubd's next write puts it right, and
+  a tap on something that is not so is refused.
+- The rest of the vault is synced too and is not signed. A `verdict:` in a step file (`docs/phone.md`) is still acted on,
+  and `hub.toml` holds the command that opens a terminal.
+
+### What hubd does with a file
+
+In this order. "Dropped" is: logged, removed, no ack, because hubd cannot know that it came from Anis.
+
+1. Not a normal file (a link, a folder), or over 32 KB: dropped.
+2. No key on the laptop, not the two fields, or a wrong `sig`: dropped.
+3. The `id` was done before: removed, the ack stays as it is. hubd remembers ids for longer than 7 days, because
+   Syncthing can bring a file back.
+4. Refused with a reason: a newer `version`, a name that is not its `id`, an unknown `action`, a field missing, unknown or
+   of the wrong type, `made_at` older than 7 days or more than 1 hour ahead.
+5. The same method as in the web app, with the same rules. What that refuses is refused here, with its reason.
+6. The ack is written first, then the file is removed.
+
+Files are read in the order of their names, so in the order of the taps.
+
+### What the app does
+
+- It keeps a copy of each tap until the ack says `done` or `refused`, and shows "waiting for the laptop" until then.
+- After 7 days with no ack it says that the tap never arrived, and drops it.
+
+## Versions
+
+`version` is a whole number and goes up only when an old reader would get it wrong: a field goes away or means something
+else. A new field, a new `kind` or a new `action` does not change it.
+
+| | The app reads | hubd reads a tap |
+|---|---|---|
+| Unknown field | skips it | refuses: better nothing than half of what Anis asked |
+| Unknown word (a `kind`, `state`, `color`…) | shows it plainly, with no button | refuses |
+| Newer `version` | keeps showing the last state it understood, says "update the app", writes nothing | refuses: "the app is newer than hubd" |
+| Older `version` | reads it as long as it knows it, else says "update hubd" | the same, else refuses |
+| Broken JSON | keeps showing the last state it understood | drops it |
+
+So for a new field in a tap hubd learns it first, then the app sends it.
