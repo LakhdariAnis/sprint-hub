@@ -32,6 +32,8 @@ export type Step = {
   sprint_branch?: string | null
   // Why the run's end did not merge it into `sprint_branch`, e.g. `merge conflict in a.txt`.
   sprint_note?: string | null
+  // The folder of its parallel sprint while it is on disk (1208); an older hubd does not send it.
+  folder?: string | null
   // When Anis checked the done step (903); null = not yet.
   checked?: string | null
   // `Bulk: no — <why>` in the step's spec: a bulk run stops before it. Null = it may run in bulk.

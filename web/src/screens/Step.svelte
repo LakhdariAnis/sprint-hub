@@ -12,7 +12,7 @@
   import { nav } from '../nav.svelte'
   import { loadNow, now as day } from '../now.svelte'
   import type { NowView } from '../now'
-  import { ago, approveWith, checkStep, finishStep, goal, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, tickTask, whyParts } from '../steps'
+  import { ago, approveWith, checkStep, finishStep, goal, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, tickTask, whyParts, type Step } from '../steps'
   import { closeRow } from '../open.svelte'
   import { key, put, remoteControlOf, steps, workspaceOf } from '../store.svelte'
 
@@ -85,6 +85,7 @@
   // (a `review: sprint` step waits in its sprint's review), `c` request changes.
   const lane = $derived(day.view?.lanes.find((l) => l.project === project && l.mode === 'with-me' && l.state === 'waits' && l.current?.step === id))
   const canCheck = $derived(s?.state === 'done' && !s.checked && !!lane)
+  const fix = (s: Step) => `${s.folder ? `cd '${s.folder}' && ` : ''}git switch ${s.sprint_branch} && git merge ${s.branch}`
   const canApprove = $derived(s?.state === 'done' && !s.sprint_branch)
   const bar = $derived(!!s && (canCheck || canApprove) && s.state === 'done')
   const upNext = $derived(lane?.next[0]?.step)
@@ -295,7 +296,7 @@
 {#if s?.sprint_note && s.state === 'done'}
   {@const stuck = s.sprint_note !== 'nothing to merge'}
   <!-- One box with the fix command: two did not fit a half-screen tile. -->
-  <p class="note" class:ask={stuck}>{s.sprint_branch}: {s.sprint_note}.{#if stuck}{' '}The next step of the sprint waits: merge it by hand, or request changes.{/if}{#if stuck && s.branch && s.sprint_note.startsWith('merge conflict')}<br />Fix by hand in the repo: <code>git switch {s.sprint_branch} && git merge {s.branch}</code>, resolve the files, <code>git commit</code>. <Copy text="git switch {s.sprint_branch} && git merge {s.branch}" label="command" />{/if}</p>
+  <p class="note" class:ask={stuck}>{s.sprint_branch}: {s.sprint_note}.{#if stuck}{' '}The next step of the sprint waits: merge it by hand, or request changes.{/if}{#if stuck && s.branch && s.sprint_note.startsWith('merge conflict')}<br />Fix by hand in {s.folder ? 'the folder of the sprint' : 'the repo'}: <code>{fix(s)}</code>, resolve the files, <code>git commit</code>. <Copy text={fix(s)} label="command" />{/if}</p>
 {/if}
 {#if s}
   <div class="body" class:finished>
