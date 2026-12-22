@@ -1,10 +1,10 @@
 # sprint-hub v2 — Roadmap
 
-Status: 2026-10-16. This file sets the **scope and order** of v2. It overrides the `MVP` / `v2` / `later` tags in
+Status: 2026-12-22. This file sets the **scope and order** of v2. It overrides the `MVP` / `v2` / `later` tags in
 `docs/HUB-DESIGN.md`. HUB-DESIGN stays the long-term picture. This file says what gets built, and when.
 
-A version takes one or more sprints. Sprint sizes and weeks follow the time rules of the `new-sprint` skill (≤ 15 h planned of an 18 h budget, one ISO week each); the sprint table with weeks and ETA is in `sprint/README.md`. Each version ends with something that runs, tests that pass in CI and a short demo.
-Only the next sprint has step files (one step = one run of about 1 h). The sprint after it gets its steps when the current one closes, so the plan can use
+A version takes one or more sprints. Sprint sizes follow the `new-sprint` skill (≤ 15 h planned of an 18 h budget). Sprints have an order, not a calendar week (Anis, 2026-12-22); the sprint table is in `sprint/README.md`. Each version ends with something that runs, tests that pass in CI and a short demo.
+Only the next sprint has step files (one step = one run of at most 1 h). The sprint after it gets its steps when the current one closes, so the plan can use
 what the last sprint taught.
 
 ---
@@ -170,12 +170,41 @@ No new tool.
   `POST /internship/replies/step`, no screen or Tomorrow rule calls it yet (questions in `sprint/questions/1008.md`,
   open); a search run starts as a chat because steps cannot be created from the app before 1.0.0.
 
-### 1.0.0 — Insight (Sprints 11–13)
-`needs:` dependencies, create a step from the app, tokens per step, chat history.
-Sprint 13 (added 2026-10-19): the Chats and Planning chat screens from the mockups (New chat moved to 0.4.0).
+### 0.7.0 — Reports and review (Sprint 11)
+Added 2026-12-22 (Anis), ahead of 1.0.0. Anis runs steps in bulk, then checks them one by one. This version makes the
+checking fast and fixes what annoys him every day.
+- **A report per step, in every project**: `~/Hub/projects/<p>/reports/<id>/report.md` with pictures and short videos next
+  to it. Md, not HTML: the hub draws it now, the phone app reads the same files in 0.8.0. Videos are made small, and leave
+  the vault when the sprint closes.
+- **One Review page**: every finished step that waits, its report, `y` checked, `c` changes, `d` code.
+- **Fixes**: selected rows never hide under a list's header, a readable collapsed sidebar, a chat does not take the
+  keyboard when it opens, today can be planned (also after midnight), a step with no code no longer blocks its sprint.
+- **Dependencies** (`needs:`) and **a new step from the app** (`n`, written in a chat), both moved here from 1.0.0.
+- **Internship**: searching happens on claude.ai with a prompt the hub prepares; Claude Code checks and records.
+- **Removed**: calendar weeks (week view, finish week, overdue flags). Remote Control is off by default.
+- Not built: step runs inside the hub's own chat (the terminal does the job, the gain would mostly be looks).
+- No new tool. ffmpeg is already on the machine and optional: without it, videos stay as they are.
+
+### 0.8.0 — Phone app (Sprint 12)
+Moved up from Parked on 2026-12-22 (Anis): the rule "only after the internship applications are sent" is dropped for it.
+A native Android app, reusing the IDC app (`~/Projects/IDC`) where it fits. It only reads and writes the md files of the
+vault `~/Hub`; Syncthing copies them between phone and laptop, and hubd acts on a changed file, as it already does for
+approve (705). No server, no Tailscale, no Remote Control.
+- First version: projects and steps, plan today and tomorrow, read a report with its pictures and videos, approve or ask
+  for changes, answer questions, tick deadlines.
+- Limits, by design: a change arrives with the next sync, not at once; the laptop must be on for anything to run; live
+  permission prompts cannot be answered from the phone; the app never starts a run by itself.
+- To settle first: what happens when phone and laptop change the same file (Syncthing makes a `sync-conflict` copy), how
+  far questions in the repo's `sprint/questions/` reach the vault, and which file edits hubd must learn to act on.
+- **Before its first step (rule 2)**: an ADR for the app, and ADR 0002 (Syncthing) still lacks its Decision. TODO(Anis): Decision and Why
+  of both. Syncthing is not installed on the laptop yet.
+- Steps get written when Sprint 11 closes.
+
+### 1.0.0 — Insight (Sprints 13–14)
+Tokens per step, chat history (Sprint 13); the Chats and Planning chat screens from the mockups (Sprint 14).
 Tokens and chats read the undocumented Claude logs through `UsageSource` (rule 4).
 
 ### Parked (not planned)
-Phone app from IDC, Agent screen (skills, usage, setup), stats, weekly summary, `.ics` feed, skill health,
+Agent screen (skills, usage, setup), stats, weekly summary, `.ics` feed, skill health,
 phone push over ntfy + Tailscale (707–709, ADR 0003).
 Unpark only with an ADR, and only after the internship applications are sent.
