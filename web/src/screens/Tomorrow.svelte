@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tintOf } from '../hub.svelte'
   import { inView } from '../scroll'
   import { tick } from 'svelte'
   import Header from '../Header.svelte'
@@ -12,10 +13,6 @@
   const dateLabel = (iso: string) => new Date(`${iso}T12:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '')
   const days = [...new Set([tomorrow, after, date])].sort()
   const word = date === tomorrow ? 'tomorrow' : date === after ? 'the day after' : dateLabel(date)
-
-  // Colours by position in the list, from the theme.
-  const tints = ['--b', '--g', '--m', '--y', '--o', '--c']
-  const tint = (project: string) => `var(${tints[dayData.cands.findIndex((c) => c.project === project) % tints.length]})`
 
   let day = $state<Day>(build(dayData.cands, dayData.saved))
   // A shift left out of the saved plan is off; a day with neither is a day off.
@@ -159,7 +156,7 @@
       <div class="shead"><h2>Your time today</h2><span class="sub">{dateLabel(today)} · one tap per project, saved at once</span>{#if zone === 'strip'}<span class="kb">Tab</span>{/if}</div>
       <div class="srows">
         {#each strip as r, i (r.project)}
-          <div class="srow" class:focus={zone === 'strip' && sat === i} style="--x: {tint(r.project)}" role="group" aria-label="Your time on {r.name}">
+          <div class="srow" class:focus={zone === 'strip' && sat === i} style="--x: {tintOf(r.project)}" role="group" aria-label="Your time on {r.name}">
             <span class="tag">{r.letter ?? '–'}</span>
             <div class="who"><div class="nm" title={r.name}>{r.name}</div><div class="sub mono">{r.letter ? `${r.done} of ${r.planned} steps` : `${r.done} step${r.done === 1 ? '' : 's'} by hand`}</div></div>
             <div class="sq" aria-hidden="true">{#each { length: r.planned } as _, j}<span class:fill={j < r.done}></span>{/each}</div>
@@ -189,7 +186,7 @@
       <div class="grid">
         {#each day.cards as c, i (c.project)}
           {@const s = sum(c)}
-          {@const x = tint(c.project)}
+          {@const x = tintOf(c.project)}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
           <article class="card" class:in={c.goal > 0} class:out={!c.goal} class:focus={zone === 'plan' && at === i} style="--x: {x}" aria-label={c.name} onclick={() => (at = i)}>
             <div class="top">

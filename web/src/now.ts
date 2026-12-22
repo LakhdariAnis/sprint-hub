@@ -27,10 +27,6 @@ export type NowView = {
   mail: MailLane | null
 }
 
-// Colours by lane position, from the theme tokens.
-const tints = ['--b', '--g', '--m', '--y', '--o', '--c']
-export const tint = (i: number) => `var(${tints[i % tints.length]})`
-
 // Colour and words of a lane's state; `min` is the minutes its step has run.
 export function stateOf(l: Lane): { text: string; color: string; live: boolean } {
   const min = l.current?.minutes ?? 0
@@ -80,7 +76,7 @@ export const actLabel = (n: Need) => n.mail ? { 'to-check': 'Check mails', 'to-s
 export const stepHash = (p: string, id: string) => `#/steps/${encodeURIComponent(p)}/${encodeURIComponent(id)}`
 
 // The strip of the day: each span as wide as it lasted, in the order they happened.
-export function stripBars(v: NowView): { lane: string; w: number }[] {
+export function stripBars(v: NowView): { lane: string; project: string; w: number }[] {
   const mins = (t: string) => new Date(t).getTime() / 60000
-  return v.strip.map((s) => ({ lane: s.lane, w: Math.max(mins(s.to) - mins(s.from), 1) }))
+  return v.strip.map((s) => ({ lane: s.lane, project: s.project, w: Math.max(mins(s.to) - mins(s.from), 1) }))
 }
