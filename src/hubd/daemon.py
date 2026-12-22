@@ -807,10 +807,38 @@ class Hub:
             if go:
                 goal = DayProject(project=project, mode="with-me", goal=lane["goal"])
                 lane |= self._lane_at(goal)
+                lane["from"] = {"step": step_id, "next": lane["at"], "runs": 0}
+                if lane["at"]:  # what `unchecked` compares: a new run = it started
+                    lane["from"]["runs"] = len(self.entry(project, lane["at"]).step.runs)
                 self._day_changed()
         if go:
             await self._lane_go(project)
         return new
+
+    async def unchecked(self, project: str, step_id: str) -> Step:
+        """Undo `checked` (the Review page's `u`); refused once the lane started its next step."""
+        async with self.lock:
+            entry = self.entry(project, step_id)
+            if entry.step.state != State.done or not entry.step.checked:
+                raise InvalidTransition(f"step {step_id} is not a checked step: nothing to undo")
+            lane = self.day_run.get("lanes", {}).get(project)
+            moved = lane.get("from") if lane else None
+            if moved and moved["step"] == step_id:
+                if moved["next"]:
+                    after = self.entry(project, moved["next"]).step
+                    if after.state == State.doing or len(after.runs) > moved["runs"]:
+                        raise InvalidTransition(
+                            f"step {step_id}: {after.step} has started, too late to undo"
+                        )
+                lane |= {"at": step_id, "next": None}
+                del lane["from"]
+            new = entry.step.model_copy(update={"checked": None})
+            await asyncio.to_thread(save_step, entry.path, new)
+            entry.step = new
+            self.emit({"type": "step", **self.step_json(entry)})
+            if moved:
+                self._day_changed()
+            return new
 
     def look(self, project: str) -> None:
         """Anis looked at or acted on a step of a lane of the started day: a mark on Now's strip."""

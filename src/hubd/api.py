@@ -691,6 +691,10 @@ def create_app(
     async def checked(project: str, step_id: str) -> dict:
         return (await hub.checked(project, step_id)).model_dump(mode="json")
 
+    @app.delete("/steps/{project}/{step_id}/checked")
+    async def unchecked(project: str, step_id: str) -> dict:
+        return (await hub.unchecked(project, step_id)).model_dump(mode="json")
+
     @app.post("/steps/{project}/{step_id}/finish")
     async def finish(project: str, step_id: str) -> dict:
         return (await hub.finish(project, step_id)).model_dump(mode="json")
