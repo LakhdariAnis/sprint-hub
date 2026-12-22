@@ -5,7 +5,8 @@
   import Markdown from '../Markdown.svelte'
   import { answer, answerOf, prefill, asksOf, toolsOf, change, chats, edit, saved, chip, contextOf, loadChat, pills, send, stop, type Ask, type Context } from '../chat.svelte'
   import { costLine } from '../cost'
-  import { keys, useKeys } from '../keys.svelte'
+  import { ask as popup, keys, useKeys } from '../keys.svelte'
+  import { closeRow } from '../open.svelte'
   import { loadProject } from '../nav.svelte'
   import { loadProjects } from '../projects'
   import { filter, options, slashQuery, split, type Opt } from '../slash'
@@ -62,6 +63,18 @@
     failed = ''
     await edit(cid, { open: false }).then(() => (location.hash = '#/chat'), (e: Error) => (failed = e.message))
   }
+  // `Ctrl+W`: like `x`, then the next open row. A text not sent is asked about first.
+  function leave() {
+    const gone = () => {
+      text = ''
+      failed = ''
+      // A chat that hubd no longer has cannot be closed there: only move on.
+      closeRow(cid ?? '').catch((e: Error) => (failed = e.message))
+    }
+    if (!text.trim() || sending) return gone()
+    box?.blur() // or Enter would send it instead of answering the popup
+    popup({ title: 'Close this chat?', text: 'What you typed is not sent and will be lost.', yes: 'Close', run: gone })
+  }
   // The saved chat's name (the vault's, `R` changes it); a chat that was not sent has none.
   const title = $derived(saved.list?.find((c) => c.id === cid)?.title ?? '')
   // No turns and no saved name: the greeting and the box sit in the middle, until the first send.
@@ -93,7 +106,7 @@
   // Send, Stop and the card's buttons: a click leaves the focus where it was, in the box or not.
   const stay = (e: MouseEvent) => e.preventDefault()
   const choices: Record<string, 'allow' | 'deny' | 'chat'> = { a: 'allow', d: 'deny', A: 'chat' }
-  useKeys({ get g() { return graphOn ? () => (open = !open) : undefined }, x: close, R: rename, c: focusBox, i: focusBox, Escape: esc, j: () => pick(1), k: () => pick(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
+  useKeys({ get g() { return graphOn ? () => (open = !open) : undefined }, x: close, close: leave, R: rename, c: focusBox, i: focusBox, Escape: esc, j: () => pick(1), k: () => pick(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
   const verb = (a: Ask) => (a.tool === 'Bash' || a.tool === 'PowerShell' ? 'run' : a.diff !== null || /Edit|Write/.test(a.tool) ? 'change' : 'use')
   const outcome: Record<string, string> = {
     allow: 'Allowed',
