@@ -476,6 +476,10 @@ def create_app(
     async def diffstat(project: str, step_id: str) -> dict:
         return {"stat": await hub.diffstat(project, step_id)}
 
+    @app.get("/steps/{project}/{step_id}/diff")
+    async def step_diff(project: str, step_id: str) -> dict:
+        return await hub.step_diff(project, step_id)
+
     @app.get("/steps/{project}/{step_id}/report")
     async def step_report(project: str, step_id: str) -> dict:
         """Its text, `source` (which file it is), `at`, and the media by name (1105)."""

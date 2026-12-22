@@ -309,3 +309,16 @@ def test_two_rounds_of_changes_then_approve(vault: Path, hub: Hub, repo: Path) -
     assert len(saved.runs) == 3
     assert saved.runs[0].session == saved.runs[1].session != saved.runs[2].session
     assert path.read_text().count("## Review") == 1
+
+
+def test_step_diff_is_the_branch_against_base_and_a_gone_branch_says_so(
+    hub: Hub, repo: Path
+) -> None:
+    client = TestClient(create_app(hub))
+    body = client.get("/steps/demo/103/diff").json()
+    assert "+ui" in body["diff"] and body["cmd"] == "git diff main...step/103-ui"
+    assert body["truncated"] is False
+    git(repo, "branch", "-q", "-D", "step/103-ui")
+    assert client.get("/steps/demo/103/diff").status_code == 409
+    hub.entry("demo", "103").step.sprint_commit = ["main"]  # a sprint step: its merges
+    assert "git diff main^1 main" == client.get("/steps/demo/103/diff").json()["cmd"]

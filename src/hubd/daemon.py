@@ -2250,6 +2250,20 @@ class Hub:
         base = self.index.projects[project].base
         return await asyncio.to_thread(_git, repo, "diff", "--stat", f"{base}...{branch}")
 
+    async def step_diff(self, project: str, step_id: str) -> dict:
+        """The step's code changes: its merges into the sprint, else `base...branch`."""
+        entry = self.entry(project, step_id)
+        repo, s = self.repo(project), entry.step
+        if not repo or not (s.sprint_commit or s.branch):
+            return {"diff": "", "stat": "", "truncated": False, "cmd": "git diff"}
+        if commits := s.sprint_commit:
+            cmd = " && ".join(f"git diff {c}^1 {c}" for c in commits)
+            return await asyncio.to_thread(review.merges, repo, commits) | {"cmd": cmd}
+        refs = f"{self.index.projects[project].base}...{s.branch}"
+        # A branch that is gone must say so, not show "No changes".
+        await asyncio.to_thread(_git, repo, "rev-parse", "--verify", s.branch)
+        return await asyncio.to_thread(review.diff, repo, refs) | {"cmd": f"git diff {refs}"}
+
     async def sprint_review(self, project: str, number: int) -> dict:
         """What one sprint review shows (805): the whole diff, each step's report and own diff."""
         settings, repo = self.index.projects.get(project), self.repo(project)
