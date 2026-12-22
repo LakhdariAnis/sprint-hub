@@ -11,8 +11,9 @@ from collections import defaultdict
 from collections.abc import Callable
 from contextlib import suppress
 from datetime import datetime, timedelta
+from pathlib import Path
 
-from hubd import close, days, review, sprint_table, step_report
+from hubd import close, days, phone_inbox, review, sprint_table, step_report
 from hubd.daemon import Hub
 from hubd.model import Run, State, TaskState, looks
 from hubd.sprint_table import Sprint
@@ -37,7 +38,7 @@ _YES_NO = re.compile(
 
 
 def state(hub: Hub) -> dict:
-    """The whole file but `written_at`."""
+    """The whole file but `written_at`; `Writer` fills in `key_check`."""
     now = hub.now_view()
     index = hub.index
     # The internship project shows counts only: its steps and questions can name companies.
@@ -279,8 +280,9 @@ def _plan(hub: Hub, now: dict, full: set[str]) -> list[dict]:
 class Writer:
     """Keeps `phone/state.json` up to date while `on()`."""
 
-    def __init__(self, hub: Hub, on: Callable[[], bool]):
-        self.hub, self.on = hub, on
+    def __init__(self, hub: Hub, on: Callable[[], bool], key: Path | None = None):
+        """`key`: the file `hubd phone pair` writes (None, demo and tests: never paired)."""
+        self.hub, self.on, self.key = hub, on, key
         self.path = hub.vault / FOLDER / "state.json"
         self.last: dict | None = None  # what the file says; None: not written since the start
         self.at = -REFRESH  # `hub.clock` of the last build, and of the last write
@@ -295,7 +297,9 @@ class Writer:
             return
         now = self.hub.clock()
         refresh = self.last is None or now - self.wrote >= REFRESH
-        changed, was = self.hub.changes != self.seen, self.pending
+        check = phone_inbox.key_check(phone_inbox.load_key(self.key))
+        paired = self.last is not None and self.last["key_check"] != check
+        changed, was = paired or self.hub.changes != self.seen, self.pending
         self.pending = changed
         if not refresh and not (changed and was):
             return
@@ -303,7 +307,8 @@ class Writer:
             return
         self.at, seen = now, self.hub.changes
         try:
-            new = await asyncio.to_thread(state, self.hub)  # reads files: hubd goes on meanwhile
+            # reads files: hubd goes on meanwhile
+            new = await asyncio.to_thread(state, self.hub) | {"key_check": check}
             if refresh or new != self.last:
                 await asyncio.to_thread(self._write, new)
                 self.last, self.wrote = new, now
