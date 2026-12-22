@@ -12,8 +12,12 @@ test('a new spec appears in the open Project screen, a deleted one is marked mis
   await expect(page.getByRole('button', { name: /Sprint 3/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /Sprint 9/ })).toHaveCount(0)
 
+  // It comes above Sprint 2: the cursor stays on Sprint 2, not on its place (1117).
+  const sprint2 = page.getByRole('button', { name: 'Sprint 2' })
+  await sprint2.click()
   await writeFile(spec, '# Step 999 — Live test\n\n## Goal\nSee it appear.\n')
   await expect(page.getByRole('button', { name: /Sprint 9/ })).toBeVisible({ timeout: 5000 })
+  await expect(sprint2).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: /Sprint 9/ }).click()
   await expect(page.locator('.pn', { hasText: /^Steps/ }).getByText('Live test')).toBeVisible()
 

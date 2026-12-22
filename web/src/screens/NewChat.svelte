@@ -439,7 +439,7 @@
               {/each}
             </div>
             <div class="cmds" role="listbox" aria-label="Options of /{cmd?.name}">
-              {#each opts as o, i}
+              {#each opts as o, i (o.value)}
                 <button type="button" tabindex="-1" role="option" aria-selected={col === 1 && i === opt} class:on={col === 1 && i === opt} class:foc={col === 1 && i === opt} onmousedown={(e) => e.preventDefault()} onclick={() => choose(o)}>
                   <span class="cn">{#if i < 9}<span class="dim num">{i + 1}</span>{/if}{o.label}</span><span class="dim xs">{o.value === current(cmd.name) ? 'current' : (o.desc ?? '')}</span>
                 </button>
