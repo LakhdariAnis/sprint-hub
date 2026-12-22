@@ -69,6 +69,7 @@ test('c copies the send command of the @ item; without picking it, c is lane C',
 
 test('Tomorrow: the Internship card can be switched on and lists its check-replies step', async ({ page }) => {
   await page.setViewportSize(sizes[0])
+  await page.clock.setFixedTime(new Date(new Date().setHours(12, 0, 0, 0)))
   await page.goto('/#/tomorrow')
   const card = page.getByRole('button', { name: /^Internship tomorrow/ })
   await expect(card).toBeEnabled()
