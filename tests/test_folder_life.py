@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 import test_parallel
-from test_parallel import ended, git
+from test_parallel import commit, ended, git
 
 from hubd import worktree
 from hubd.daemon import Hub
@@ -130,6 +130,85 @@ def test_a_stop_of_hubd_during_the_setup_keeps_the_queue(hub: Hub, repo: Path) -
         assert hub.bulk_status("demo")["running"] == "301"
 
     asyncio.run(main())
+
+
+def approve(hub: Hub, repo: Path, dirty: str | None = None) -> dict[str, bytes]:
+    """Run 301 and 302, approve sprint 3; the main repo's `sprint/` files as they were before."""
+    (repo / "sprint" / "README.md").write_text(README)
+
+    async def main() -> dict[str, bytes]:
+        for step_id in ("301", "302"):
+            await hub.start("demo", step_id)
+            git(tree_of(hub), "switch", "-q", f"step/{step_id}-x")  # as Claude is told to
+            commit(tree_of(hub), f"{step_id} work")
+            await ended(hub, step_id)
+        if dirty:
+            (tree_of(hub) / dirty).write_text("half done\n")
+        files = {str(p): p.read_bytes() for p in (repo / "sprint").rglob("*") if p.is_file()}
+        await hub.approve_sprint("demo", 3, write=True)
+        return files
+
+    return asyncio.run(main())
+
+
+def test_approve_removes_the_folder_and_no_link_target(
+    hub: Hub, repo: Path, tmp_path: Path
+) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "big.csv").write_text("1,2\n")
+    (repo / ".claude" / "commands").mkdir(parents=True)
+    (repo / ".claude" / "commands" / "keep.md").write_text("mine\n")
+    (repo / ".gitignore").write_text("sprint/\n.claude/commands/\nnode_modules\n")
+    git(repo, "commit", "-qam", "ignore")
+    script(repo, f"ln -s '{data}' node_modules\n")
+    before = approve(hub, repo)
+    assert hub.entry("demo", "302").step.state == State.approved
+    assert not tree_of(hub).exists()
+    assert "sprint-3" not in git(repo, "worktree", "list")
+    assert (data / "big.csv").read_text() == "1,2\n"
+    assert (repo / ".claude" / "commands" / "keep.md").read_text() == "mine\n"
+    written = {str(repo / "sprint" / n) for n in ("README.md", "PROGRESS.md")}  # the close itself
+    after = {p: Path(p).read_bytes() for p in before if p not in written}
+    assert after == {p: b for p, b in before.items() if p not in written}
+    assert "302 work" in git(repo, "log", "--format=%s", "main")
+    assert git(repo, "branch", "--list", "step/30*").count("step/") == 2
+
+
+@pytest.mark.parametrize("name", ["new.txt", ".gitignore"])
+def test_approve_keeps_a_folder_with_changes(hub: Hub, repo: Path, name: str) -> None:
+    approve(hub, repo, dirty=name)
+    assert hub.entry("demo", "302").step.state == State.approved
+    assert (tree_of(hub) / name).read_text() == "half done\n"
+    assert (tree_of(hub) / "sprint").is_symlink()  # as it was
+    [body] = [b for title, b in hub.notifier.sent if title == "Folder kept"]
+    assert str(tree_of(hub)) in body and f"uncommitted changes in {name}" in body
+
+
+def test_approve_waits_for_a_setup(hub: Hub, repo: Path) -> None:
+    hub.setups.add(tree_of(hub))
+    before = git(repo, "rev-parse", "main")
+    with pytest.raises(InvalidTransition, match="still being set up"):
+        approve_done(hub, repo)
+    assert git(repo, "rev-parse", "main") == before
+
+
+def approve_done(hub: Hub, repo: Path) -> None:
+    (repo / "sprint" / "README.md").write_text(README)
+    git(repo, "branch", "sprint/3")
+    for step_id in ("301", "302"):
+        hub.entry("demo", step_id).step.state = State.done
+        hub.entry("demo", step_id).step.sprint_note = "nothing to merge"
+    asyncio.run(hub.approve_sprint("demo", 3, write=True))
+
+
+def test_remove_leaves_what_is_not_the_repos(ignoring: Path, tmp_path: Path) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "notes.md").write_text("mine\n")
+    assert worktree.remove(ignoring, other) is None
+    assert worktree.remove(ignoring, tmp_path / "none") is None
+    assert (other / "notes.md").is_file()
 
 
 def test_claude_may_write_in_the_linked_sprint(ignoring: Path, tmp_path: Path) -> None:
