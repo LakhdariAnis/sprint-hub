@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from test_live import drain
+from test_live_sync import until, watching
 
 from hubd import step_report
 from hubd.api import create_app
@@ -131,3 +133,40 @@ def test_media_never_leaves_the_folder(hub: Hub) -> None:
     where = step_report.folder(hub.vault, "demo", "104")
     for name in ("../../../../secret.png", str(secret), "..", ""):  # the check itself, no URL
         assert step_report.media_file(where, name) is None
+
+
+def test_a_change_in_a_report_folder_sends_an_event(hub: Hub) -> None:
+    folder = step_report.folder(hub.vault, "demo", "104")
+    event = {"type": "step_report", "project": "demo", "step": "104"}
+
+    async def main() -> None:
+        with hub.subscribe() as queue:
+
+            async def seen() -> None:
+                """The report's event, and nothing else: the vault is not read again for it."""
+                await until(lambda: not queue.empty())
+                await asyncio.sleep(0.2)  # a second write of the same save
+                assert {tuple(e.items()) for e in drain(queue)} == {tuple(event.items())}
+
+            async def body() -> None:
+                await asyncio.sleep(0.3)
+                # What `watch` sends when it starts, before the first report.
+                (hub.vault / "deadlines.md").touch()
+                await until(lambda: not queue.empty())
+                await asyncio.sleep(0.2)
+                drain(queue)
+                folder.mkdir(parents=True)  # `reports/` is new too
+                (folder / "report.md").write_text("one")
+                await seen()
+                (folder / "1.png").write_bytes(b"x")
+                await seen()
+                (folder / "1.png").unlink()
+                await seen()
+                (folder.parent / "sprint-1.md").write_text("client")  # the client report's own
+                (folder / "x.tmp").write_text("half a file")
+                await asyncio.sleep(0.4)
+                assert drain(queue) == []
+
+            await watching(hub, body)
+
+    asyncio.run(main())
