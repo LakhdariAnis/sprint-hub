@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 import frontmatter
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, ValidationError
 
@@ -39,6 +39,7 @@ from hubd.settings import (
     save_settings,
 )
 from hubd.states import InvalidTransition
+from hubd.step_report import MEDIA
 from hubd.theme import FakeTheme, OmarchyTheme, ThemeSource
 from hubd.theme import read as read_theme
 from hubd.theme import watch as watch_theme
@@ -478,6 +479,14 @@ def create_app(
     async def step_report(project: str, step_id: str) -> dict:
         """Its text, `source` (which file it is), `at`, and the media by name (1105)."""
         return await hub.report(project, step_id)
+
+    @app.get("/steps/{project}/{step_id}/media/{name}")
+    def step_media(project: str, step_id: str, name: str) -> FileResponse:
+        """A picture or video of its report folder; FileResponse answers range requests (seek)."""
+        path = hub.report_media(project, step_id, name)
+        # A rerun writes the same names again: the browser asks each time.
+        headers = {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
+        return FileResponse(path, media_type=MEDIA[Path(name).suffix.lower()], headers=headers)
 
     @app.get("/today")
     def today() -> dict[str, list[dict]]:

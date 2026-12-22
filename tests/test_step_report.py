@@ -91,3 +91,43 @@ def test_the_report_lists_its_media(hub: Hub) -> None:
         {"name": "demo.webm", "note": None},
         {"name": "old.mp4", "note": "on the laptop only"},
     ]
+
+
+def test_media_seeks_and_has_its_type(hub: Hub) -> None:
+    video = (finished(hub) / "demo.webm").read_bytes()
+    with TestClient(create_app(hub)) as client:
+        whole = client.get("/steps/demo/104/media/demo.webm")
+        part = client.get("/steps/demo/104/media/demo.webm", headers={"Range": "bytes=100-199"})
+        beyond = client.get("/steps/demo/104/media/demo.webm", headers={"Range": "bytes=9999999-"})
+        picture = client.get("/steps/demo/104/media/1.png")
+    assert (whole.status_code, whole.content) == (200, video)
+    assert whole.headers["accept-ranges"] == "bytes"
+    assert whole.headers["content-type"] == "video/webm"
+    assert (part.status_code, part.content) == (206, video[100:200])
+    assert part.headers["content-range"] == f"bytes 100-199/{len(video)}"
+    assert beyond.status_code == 416
+    assert (picture.status_code, picture.headers["content-type"]) == (200, "image/png")
+
+
+def test_media_never_leaves_the_folder(hub: Hub) -> None:
+    folder = finished(hub)
+    secret = hub.vault / "secret.png"
+    secret.write_bytes(b"secret")
+    (folder / "link.png").symlink_to(secret)
+    (folder / "page.html").write_text("<script>")
+    (folder / "sub").mkdir()
+    (folder / "sub" / "2.png").write_bytes(b"x")
+    (folder / "same.png").symlink_to(folder / "1.png")  # a link inside the folder is fine
+    names = ["link.png", "page.html", "report.md", "sub", "sub/2.png", "none.png"]
+    names += ["../../../../secret.png", "..%2F..%2F..%2F..%2Fsecret.png", "%2Fetc%2Fpasswd.png"]
+    with TestClient(create_app(hub)) as client:
+        got = {n: client.get(f"/steps/demo/104/media/{n}") for n in names}
+        assert client.get("/steps/demo/104/media/same.png").status_code == 200
+        assert client.get("/steps/demo/999/media/1.png").status_code == 404
+        media = [m["name"] for m in client.get("/steps/demo/104/report").json()["media"]]
+    assert {r.status_code for r in got.values()} == {404}
+    assert not any(b"secret" == r.content for r in got.values())
+    assert media == ["1.png", "demo.webm", "same.png"]  # never lists what it would refuse
+    where = step_report.folder(hub.vault, "demo", "104")
+    for name in ("../../../../secret.png", str(secret), "..", ""):  # the check itself, no URL
+        assert step_report.media_file(where, name) is None
