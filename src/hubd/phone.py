@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 
 from hubd import close, days, review, sprint_table, step_report
 from hubd.daemon import Hub
-from hubd.model import Run, State, looks
+from hubd.model import Run, State, TaskState, looks
 from hubd.sprint_table import Sprint
 from hubd.states import InvalidTransition
 from hubd.vault import StepEntry, _write_atomic
@@ -190,13 +190,20 @@ def _step(hub: Hub, entry: StepEntry) -> dict:
         "done_at": _ended(step.runs[-1]) if step.runs and not run else None,
         "minutes": sum(minutes) if minutes else None,
         "checked": step.checked is not None,
-        "tasks": []
-        if step.state == State.todo
-        else [{"text": t.text, "state": t.state.name} for t in entry.tasks],
+        "tasks": _tasks(entry),
         "blocked": hub.blocked_why(entry),
         "report": _report(hub, entry),
         "chat": chat if (hub.vault / chat).is_file() else None,
     }
+
+
+def _tasks(entry: StepEntry) -> list[dict]:
+    """Not of a finished step with all of it ticked: that says nothing, and hundreds of them can
+    wait for a review."""
+    ticked = all(t.state == TaskState.done for t in entry.tasks)
+    if entry.step.state == State.todo or (entry.step.state == State.done and ticked):
+        return []
+    return [{"text": t.text, "state": t.state.name} for t in entry.tasks]
 
 
 def _report(hub: Hub, entry: StepEntry) -> dict | None:
@@ -296,7 +303,7 @@ class Writer:
             return
         self.at, seen = now, self.hub.changes
         try:
-            new = state(self.hub)
+            new = await asyncio.to_thread(state, self.hub)  # reads files: hubd goes on meanwhile
             if refresh or new != self.last:
                 await asyncio.to_thread(self._write, new)
                 self.last, self.wrote = new, now

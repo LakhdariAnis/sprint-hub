@@ -16,7 +16,7 @@ from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.demo import demo_app
 from hubd.internship import FakeInternship
-from hubd.model import State
+from hubd.model import State, TaskState
 from hubd.phone import Writer, answers
 from hubd.runners.fake import FakeRunner
 from hubd.settings import Current, Settings
@@ -132,6 +132,15 @@ def test_steps(hub: Hub) -> None:
     assert [t["state"] for t in doing["tasks"]] == ["done", "doing"]
     assert (todo["tasks"], todo["blocked"]) == ([], hub.blocked_why(hub.entry("notes", "303")))
     assert todo["blocked"].startswith("needs 302")
+
+
+def test_a_finished_step_lists_its_tasks_only_when_one_is_open(hub: Hub) -> None:
+    entry = hub.entry("notes", "302")
+    entry.step.state = State.done
+    assert len(by(phone.state(hub)["steps"], step="302")["tasks"]) == 2
+    for task in entry.tasks:
+        task.state = TaskState.done
+    assert by(phone.state(hub)["steps"], step="302")["tasks"] == []
 
 
 def test_run_running_and_gone(hub: Hub) -> None:
@@ -374,7 +383,7 @@ def test_under_100_kb_with_15_projects_and_40_open_steps(tmp_path: Path) -> None
         )
         sprint = tmp_path / f"repo-{p}/sprint"
         (sprint / f"progress/{step}.md").write_text(
-            "".join(f"- [x] {'A long line of the checklist ' * 4}{i}\n" for i in range(10))
+            "".join(f"- [ ] {'A long line of the checklist ' * 4}{i}\n" for i in range(10))
         )
         (sprint / f"questions/{step}.md").write_text(
             "".join(f"- [ ] {'A long question that Anis has to answer ' * 5}{i}?\n" for i in "ab")
