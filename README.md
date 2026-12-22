@@ -192,10 +192,19 @@ When Claude ends a turn while a command still runs in the background, the step i
 wakes up and ends it. Open tasks with nothing in the background: the queue stops after 15 minutes without a sign of Claude, or
 when its process is gone. All tasks ticked but something still runs, a dev server say: the step ends after 15 quiet minutes.
 
-### A sprint in its own folder
+### Two sprints at once
 
-On the Project page `m` marks the sprint under the cursor parallel, until one of its steps starts. `B` then starts it
-beside a running queue, each queue has its own line, and `x` stops one of them.
+For two sprints of one project that have nothing to do with each other. The project needs `review: sprint`. On its Project page:
+
+1. `h` goes to the sprints, `j` / `k` pick one, `m` marks it **parallel**. This works until one of its steps starts.
+2. `B`, `Enter` starts the bulk run of the current sprint. `B`, `Enter` again starts the parallel one beside it. Each queue has
+   its own line, and its own card on Now; `x` stops one of them (it asks which).
+3. When they are done, check the steps on Review (`0`) and approve each sprint, in any order.
+
+If both changed the same lines, the second approve is refused: it names the files, merges nothing, and shows the commands that
+fix it (merge the base branch into that sprint, by hand). Then approve again.
+
+#### The folder of a parallel sprint
 
 `parallel: [16]` in `project.md` (with `review: sprint`) is for a sprint that has nothing to do with the current one. Its
 branch starts from the base branch, never from an older sprint, and its steps run in their own git worktree,
@@ -296,4 +305,4 @@ CI (`.github/workflows/ci.yml`) runs all of the above on every push and pull req
 
 Versions and scope: [docs/ROADMAP.md](docs/ROADMAP.md). Long-term design: [docs/HUB-DESIGN.md](docs/HUB-DESIGN.md).
 In the works: 0.7.0 (reports and review: a report per step, the Review page, dependencies, a new step from the app). Released:
-0.6.0 (focus: the sprint review, the day flow and the internship project). Next: 0.8.0, a phone app. The v1 Textual app is on `main` (tag `v0.1.0`).
+0.6.0 (focus: the sprint review, the day flow and the internship project). Next: 0.8.0, two sprints at once and a phone app. The v1 Textual app is on `main` (tag `v0.1.0`).
