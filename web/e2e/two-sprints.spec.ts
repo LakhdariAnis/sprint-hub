@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { sprintProject, type StepDef } from './sprint-project'
 
 // Step 1208, by keyboard: two sprints of one project run in bulk together, each in its own folder, then both are
-// approved.
+// approved. In the second case both changed the same line: the second approve names the file and loses nothing.
 // A new name each run: hubd keeps a parallel sprint's folder and queue by name.
 const shots = '../sprint/shots/1208'
 let p: Awaited<ReturnType<typeof sprintProject>> | undefined
@@ -104,4 +104,37 @@ test('two sprints run together; the parallel one is approved first, then the oth
   for (const id of [...one, ...two]) expect(await readFile(join(repo, `${id}.txt`), 'utf8')).toBe(`from ${id}\n`)
   expect(await states(page, [...one, ...two])).toEqual(Array(4).fill('approved'))
   expect((await readFile(join(repo, 'sprint', 'README.md'), 'utf8')).match(/\| closed \|/g)).toHaveLength(2)
+})
+
+test('both change the same line: the second approve names the file, and nothing is lost', async ({ page }) => {
+  const change = (text: string) => ({ file: 'base.txt', text })
+  const { git } = await project(page, [{ id: '9301', work: change('from sprint 1\n') }, { id: '9401', sprint: 2, work: change('from sprint 2\n') }])
+  await startBoth(page, /9301/, /9401/)
+  await approve(page, 1, ['9301'])
+  await expect(page).toHaveURL(new RegExp(`#/projects/${name}$`))
+  const refs = () => ['main', 'sprint/1', 'sprint/2', 'step/9401-s'].map((b) => git('rev-parse', b))
+  const before = refs()
+
+  const panel = await approve(page, 2, ['9401'])
+  const why = panel.getByRole('alert')
+  await expect(why).toContainText('sprint/2 into main: conflict in base.txt; nothing merged.')
+  await expect(why).toContainText(`cd ${folder} && git switch sprint/2 && git merge main`)
+  await shoot(page, 'conflict')
+  expect(await page.evaluate(() => [...document.querySelectorAll('.box, .box .err')].every((e) => e.scrollWidth <= e.clientWidth + 1))).toBe(true)
+  expect(refs()).toEqual(before)
+  expect(git('status', '--porcelain')).toBe('')
+  expect(git('show', 'main:base.txt')).toBe('from sprint 1')
+  expect(git('show', 'sprint/2:base.txt')).toBe('from sprint 2')
+  expect(await states(page, ['9301', '9401'])).toEqual(['approved', 'done'])
+
+  // What it says to do, then the same panel approves.
+  git('-C', folder, 'switch', '-q', 'sprint/2')
+  expect(() => git('-C', folder, 'merge', '-q', 'main')).toThrow()
+  await writeFile(join(folder, 'base.txt'), 'from sprint 1\nfrom sprint 2\n')
+  git('-C', folder, 'commit', '-q', '-a', '-m', 'both lines')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`#/projects/${name}$`))
+  expect(git('show', 'main:base.txt')).toBe('from sprint 1\nfrom sprint 2')
+  expect(await states(page, ['9301', '9401'])).toEqual(['approved', 'approved'])
+  expect(existsSync(folder)).toBe(false)
 })
