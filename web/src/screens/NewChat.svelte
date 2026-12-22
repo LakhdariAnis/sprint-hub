@@ -22,6 +22,7 @@
   let failed = $state('')
   let sending = $state(false)
   let box = $state<HTMLTextAreaElement>()
+  let typing = $state(false) // the box has the focus
   let log = $state<HTMLElement>()
 
   const turns = $derived(cid ? (chats[cid]?.turns ?? []) : [])
@@ -430,7 +431,7 @@
           {/if}
           <div class="in">
           <label class="sr" for="msg">Message</label>
-          <textarea id="msg" rows="1" placeholder="Message Claude…" bind:this={box} bind:value={text} {onkeydown} oninput={typed}></textarea>
+          <textarea id="msg" rows="1" placeholder={typing ? 'Message Claude…' : 'i to type'} onfocus={() => (typing = true)} onblur={() => (typing = false)} bind:this={box} bind:value={text} {onkeydown} oninput={typed}></textarea>
           {#if cid}<span class="meta" title="This chat's model and project">{view.model} · {projectName(view.project)}</span>{/if}
           {#if busy}
             <button type="button" class="go" aria-label="Stop (Esc Esc)" title="Stop (Esc Esc)" onmousedown={stay} onclick={halt}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
