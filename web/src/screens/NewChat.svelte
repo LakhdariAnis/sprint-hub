@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inView } from '../scroll'
   import { setContext, tick, untrack } from 'svelte'
   import Header from '../Header.svelte'
   import Markdown from '../Markdown.svelte'
@@ -46,7 +47,7 @@
   function pick(step: number) {
     if (!turns.length) return
     sel = Math.max(0, Math.min(turns.length - 1, (sel ?? (step > 0 ? -1 : turns.length)) + step))
-    tick().then(() => log?.querySelectorAll('.turn')[sel!]?.scrollIntoView({ block: 'nearest' }))
+    tick().then(() => inView('.log .turn', '.foc'))
   }
   function fold() {
     const turn = sel === null ? undefined : turns[sel]
@@ -223,6 +224,11 @@
   const opts = $derived(cmd ? options(cmd.name, ctx) : [])
   const nothing = $derived(cmd && !opts.length && cmd.name !== 'clear')
 
+  // The / menu follows its cursor.
+  $effect(() => {
+    void [at, opt, col]
+    tick().then(() => inView('.menu [role=option]', '.foc'))
+  })
   // The project list and the project's steps come when a menu needs them.
   $effect(() => {
     if (!cmds.length) return

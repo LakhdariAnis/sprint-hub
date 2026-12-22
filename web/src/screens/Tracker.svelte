@@ -1,5 +1,7 @@
 <script lang="ts">
   // The Applications and Leads tabs of the Internship project (1006): rows of tracker.csv. Applications: forms and portals by deadline. Leads: every open row on a fit × chance grid. Both edit through PATCH /internship/tracker/<row>.
+  import { tick } from 'svelte'
+  import { inView } from '../scroll'
   import { say } from '../keys.svelte'
   import { CHANCES, applications, chanceOf, chanceStep, daysTo, edit, fitOf, leads, loadTracker, statuses, type Entry, type Tracker } from '../internship'
   import { internship } from '../store.svelte'
@@ -116,7 +118,11 @@
   // The selected rows stay in view.
   $effect(() => {
     void [idx, list.length]
-    for (const el of document.querySelectorAll('.trk .lr.f')) el.scrollIntoView({ block: 'nearest' })
+    inView('.trk .lr')
+  })
+
+  $effect(() => {
+    if (menu !== null) tick().then(() => inView('.menu .opt'))
   })
 
   const STATUS: Record<string, string> = { new: 'var(--fg2)', drafted: 'var(--y)', planned: 'var(--b)', sent: 'var(--c)', processing: 'var(--g)', rejected: 'var(--r)', dropped: 'var(--fgm)', closed: 'var(--fgm)' }

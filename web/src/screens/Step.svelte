@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inView } from '../scroll'
   import Approve from '../Approve.svelte'
   import Copy from '../Copy.svelte'
   import Inline from '../Inline.svelte'
@@ -195,7 +196,7 @@
   // Instant, no smooth scroll: the task is in view when the step opens.
   $effect(() => {
     void [sel, s?.tasks.length]
-    document.querySelector('.task.sel')?.scrollIntoView({ block: 'nearest' })
+    inView('.rows .task', '.sel')
   })
 
   // Loaded before the screen shows (nav.svelte.ts); `nav.failed` says why when that load did not work.

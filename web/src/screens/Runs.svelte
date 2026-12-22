@@ -1,5 +1,6 @@
 <script lang="ts">
   // The Search runs tab of the Internship project (1007): the rows of search-log.md, newest first. `r` starts a run.
+  import { inView } from '../scroll'
   import { say } from '../keys.svelte'
   import { RUN_PROMPT, loadSearches, newLine, runDate, type Search } from '../internship'
   import { chatWith } from '../chat.svelte'
@@ -38,7 +39,7 @@
 
   $effect(() => {
     void [idx, list.length]
-    for (const el of document.querySelectorAll('.runs .lr.f')) el.scrollIntoView({ block: 'nearest' })
+    inView('.runs .lr')
   })
   const empty = $derived(failed ?? (runs ? 'No run in search-log.md yet. r starts one.' : '…'))
 </script>
