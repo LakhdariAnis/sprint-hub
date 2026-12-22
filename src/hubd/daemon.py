@@ -679,13 +679,13 @@ class Hub:
                     # A rerun resumes its chat without the bulk rules: it waits for Anis.
                     if fix := next((e for e in steps if e.step.state == State.changes), None):
                         steps = steps[: steps.index(fix)]
-                    queued, ended = _bulk_list(steps)
+                    old = self.bulks.get(p) or {}
+                    running = old.get("running") if paused else None
+                    queued, ended = self._bulk_list(steps, running)
                     if fix and ended is None:
                         ended = {"step": fix.step.step, "reason": "changes: rerun it with Anis"}
                     if queued:
                         await asyncio.to_thread(bulk.prepare, self._run_repo(p))
-                    old = self.bulks.get(p) or {}
-                    running = old.get("running") if paused else None
                     self.bulks[p] = {
                         "sprint": days.current_sprint(self.index, p),
                         "queue": queued,
@@ -1072,7 +1072,7 @@ class Hub:
     def _now_lane(self, letter: str, lane: DayProject, started: bool, now: datetime) -> dict:
         """A lane on Now: its state, its step now with the ring's minutes, and how the next ones
         start: `after <id>`, `after you check`, `auto` or `needs you`."""
-        p = lane.project
+        p, settings = lane.project, self.index.projects[lane.project]
         state = self.lane_state(p) if started else {"state": "idle"}
         steps = days.lane_steps(self.index, lane)
         doing = [e for e in steps if e.step.state == State.doing]  # one may run by hand
@@ -1097,6 +1097,8 @@ class Hub:
                 "median": round(days.step_minutes(self.index, p)),
             }
         nxt, prev, stop = [], at, None
+        # `review: sprint`: a step before this one in the lane is merged by then, so it is no wait.
+        ahead = [at] if at and settings.review == "sprint" else []
         for e in steps:
             if e.step.step == at:
                 continue
@@ -1104,12 +1106,15 @@ class Hub:
                 lane.mode == "alone"
                 and (e.step.state == State.changes or bulk.bulk_no(spec_text(e)))
             )
+            blocked = self.blocked_by(e, ahead)
             if e.step.state == State.doing:
                 how = "running"  # started by hand, outside the lane
             elif waits:
                 how = "needs you"
             elif stop:
                 how = f"after {stop}"
+            elif blocked:
+                how = f"after {blocked[0]}"
             elif lane.mode == "alone":
                 how = "auto"
             elif prev == at and current and current["state"] == State.done:
@@ -1117,9 +1122,10 @@ class Hub:
             else:
                 how = f"after {prev}"
             nxt.append({"step": e.step.step, "title": e.step.title, "how": how})
-            stop = stop or (e.step.step if waits else None)
+            stop = stop or (e.step.step if waits or blocked else None)
             prev = e.step.step
-        settings = self.index.projects[p]
+            if settings.review == "sprint":
+                ahead.append(prev)
         return {
             "lane": letter,
             "project": p,
@@ -1599,7 +1605,8 @@ class Hub:
     async def bulk(self, project: str, count: int, sprint: int | None = None) -> dict:
         """Queue the next `count` todo steps of `sprint` (default: the lowest); start the first.
 
-        A `Bulk: no` step (or a `by: me` one) ends the list before it: later steps may need it.
+        A `Bulk: no` step, a `by: me` one or one that waits on a step outside the queue ends the
+        list before it: later steps may need it.
         """
         async with self.lock:
             if (settings := self.index.projects.get(project)) is None:
@@ -1621,7 +1628,7 @@ class Hub:
             elif not any(e.step.sprint == sprint for e in todo):
                 raise InvalidTransition(f"{project}: sprint {sprint} has no todo step")
             todo.sort(key=lambda e: bulk.id_order(e.step.step))
-            queued, ended = _bulk_list([e for e in todo if e.step.sprint == sprint][:count])
+            queued, ended = self._bulk_list([e for e in todo if e.step.sprint == sprint][:count])
             if queued:
                 await asyncio.to_thread(bulk.prepare, repo)
                 self.bulks[project] = {"sprint": sprint, "queue": list(queued), "done": 0}
@@ -1630,6 +1637,20 @@ class Hub:
             if stopped := self.bulks[project].get("stopped"):
                 raise InvalidTransition(stopped["reason"])
         return {"queued": queued, "ended_by": ended, "sprint": sprint}
+
+    def _bulk_list(
+        self, entries: list[StepEntry], running: str | None = None
+    ) -> tuple[list[str], dict | None]:
+        """The steps a bulk queue takes, in order, and the step that ended the list before it, with
+        its reason (`Bulk: no`, `by: me`, or a need not in the queue before it): later steps may
+        need it. `running`: the queue's step that runs already."""
+        queued: list[str] = []
+        for e in entries:
+            why = "by: me, Anis ticks it" if e.step.by == "me" else bulk.bulk_no(spec_text(e))
+            if why := why or self.blocked_why(e, [*queued, running or ""]):
+                return queued, {"step": e.step.step, "reason": why}
+            queued.append(e.step.step)
+        return queued, None
 
     async def bulk_cancel(self, project: str) -> dict:
         """Empty the bulk queue; the step running goes on. None running: forget the stop."""
@@ -1705,8 +1726,9 @@ class Hub:
         self.notifier.notify(f"Bulk stopped: {project}", f"Bulk stopped at {step_id}: {reason}")
 
     def _bulk_skip(self, entry: StepEntry, why: str) -> None:
-        """A bulk run cut off by an API error: the step goes back to todo and last in the queue,
-        once; cut off again it stays as it is. The queue goes on after `RETRY_MINUTES`."""
+        """A bulk run cut off by an API error: the step goes back to todo and last in the queue (but
+        before the steps that need it), once; cut off again it stays as it is.
+        The queue goes on after `RETRY_MINUTES`."""
         q, step_id = self.bulks[entry.project], entry.step.step
         tries = q.setdefault("tries", {})
         tries[step_id] = tries.get(step_id, 0) + 1
@@ -1714,7 +1736,13 @@ class Hub:
             new = transition(entry.step, Event.reset, Actor.me)
             save_step(entry.path, new)
             entry.step, entry.run_gone = new, False
-            q["queue"].append(step_id)
+            behind = {
+                e.step.step
+                for e in self.index.steps
+                if e.project == entry.project and step_id in e.step.needs
+            }
+            at = next((i for i, s in enumerate(q["queue"]) if s in behind), len(q["queue"]))
+            q["queue"].insert(at, step_id)
             self.rebuild(entry.project)
         else:
             q.setdefault("skipped", []).append(step_id)
@@ -2356,18 +2384,6 @@ class Hub:
             return None
         project_md = self.vault / "projects" / project / "project.md"
         return graph_block(path, graph, settings.graph_docs, project_md)
-
-
-def _bulk_list(entries: list[StepEntry]) -> tuple[list[str], dict | None]:
-    """The steps a bulk queue takes, in order, and the `Bulk: no` (or `by: me`) step that ended
-    the list before it, with its reason: later steps may need it."""
-    queued: list[str] = []
-    for e in entries:
-        why = "by: me, Anis ticks it" if e.step.by == "me" else bulk.bulk_no(spec_text(e))
-        if why:
-            return queued, {"step": e.step.step, "reason": why}
-        queued.append(e.step.step)
-    return queued, None
 
 
 def _circle(steps: dict[str, StepEntry], step_id: str, need: str) -> list[str] | None:
