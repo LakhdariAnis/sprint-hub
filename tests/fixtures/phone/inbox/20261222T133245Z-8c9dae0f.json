@@ -1,0 +1,4 @@
+{
+  "payload": "{\"version\":1,\"id\":\"20261222T133245Z-8c9dae0f\",\"made_at\":\"2026-12-22T14:32:45+01:00\",\"action\":\"answer\",\"project\":\"notes\",\"step\":\"302\",\"question\":\"Which folders are left out: `drafts\\/` or `old\\/`? (recommended: `drafts\\/`)\",\"answer\":\"`drafts\\/` → but keep \\\"old\\/\\\"\"}",
+  "sig": "ea1c31f0e77666b16142a2e2e6670c5af8a0aa63f4cfa5a78eeddd23a5a00f90"
+}
