@@ -28,6 +28,7 @@ test('new and saved chats open unfocused; i types, Esc leaves; a filled-in text 
   const box = boxOf(page)
   await expect(box).toBeVisible()
   await expect(box).not.toBeFocused()
+  await expect(box).toHaveAttribute('placeholder', 'i to type')
   await page.keyboard.press('2')
   await expect(page).toHaveURL(/#\/now$/)
   await page.keyboard.press('1')
@@ -35,6 +36,7 @@ test('new and saved chats open unfocused; i types, Esc leaves; a filled-in text 
   await expect(box).toBeVisible()
   await page.keyboard.press('i')
   await expect(box).toBeFocused()
+  await expect(box).toHaveAttribute('placeholder', 'Message Claude…')
   await page.keyboard.type('2')
   await expect(box).toHaveValue('2')
   await box.press('Escape')
@@ -47,6 +49,7 @@ test('new and saved chats open unfocused; i types, Esc leaves; a filled-in text 
   // Only this chat in OPEN: specs running beside this one add theirs.
   await page.route('**/chats', async (r) => (r.request().method() === 'GET' ? r.fulfill({ json: ((await (await r.fetch()).json()) as { id: string }[]).filter((c) => c.id === id) }) : r.continue()))
   await page.goto('/#/now')
+  await page.reload()
   await expect(page.getByRole('link', { name: `Chat: ${tag}` })).toBeVisible()
   await page.keyboard.press('7') // newest first: this chat
   await expect(page).toHaveURL(new RegExp(id))

@@ -57,7 +57,7 @@
     ['← →  h l', 'Tomorrow: the project; ↑ ↓ j k move its goal (the last step wanted), e puts it at the end of the sprint, Space turns it on / off (it keeps its goal), m with me / alone, t tomorrow / the day after, d n the day and night shift, Enter saves; leaving with changes asks first'],
     ['Tab  0 . 1 2 3', 'Tomorrow: Tab moves between the cards and the strip of today\'s time; in the strip ← → pick the project, 0 . 1 2 3 set your time (. is ½, 3 is 3+), saved at once'],
     ['e', 'list the broken files: file, line, message (also click the count in the status line); on Project it is the Explainer tab'],
-    ['c  i', 'New chat: put the cursor in the message box; Enter sends, Shift+Enter is a new line, Esc leaves the box'],
+    ['c  i', 'Chat (it opens with the box unfocused): put the cursor in the message box; Enter sends, Shift+Enter is a new line, Esc leaves the box'],
     ['x  R', 'New chat: x closes the chat (out of OPEN, kept in the vault); R renames it'],
     ['a  d  A', 'New chat: answer the permission card: Allow, Deny, Allow for this chat (Esc leaves the box first)'],
     ['g', 'New chat of a project with the code graph on: show / hide the graph beside the chat (the sidebar folds meanwhile; ← → on the handle between them resize). `g` + letter is off there'],
