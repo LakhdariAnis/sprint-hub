@@ -89,6 +89,13 @@ fun runningText(step: Step, now: OffsetDateTime): String = listOfNotNull(
     if (step.tasks > 0) "checklist ${step.tasksDone} of ${step.tasks}" else null,
 ).joinToString(", ")
 
+/** Under the title of a report: "demo, sprint 1, took 24 min". */
+fun reportLine(step: Step, project: String?): String = listOfNotNull(
+    project ?: step.project,
+    step.sprint?.let { "sprint $it" },
+    step.minutes?.let { "took $it min" },
+).joinToString(", ")
+
 /** The line under a step in its project. */
 fun stepText(step: Step): String {
     step.run?.let { run ->

@@ -1,0 +1,181 @@
+package dev.anis.sprinthub
+
+import java.io.File
+import java.io.IOException
+import java.time.OffsetDateTime
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** The same example files as hubd's tests. */
+private val fixtures = File(System.getProperty("fixtures")!!)
+private val example = JSONObject(File(fixtures, "key.json").readText())
+private val key = example.getString("key")
+private val now = OffsetDateTime.parse("2026-12-22T14:32:05+01:00")
+private val checked = linkedMapOf<String, Any?>("project" to "demo", "step" to "103", "done_at" to "2026-12-22T13:02:00+01:00")
+
+class OutboxTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private val vault by lazy { temp.newFolder("Hub") }
+    private val own by lazy { temp.newFolder("outbox") }
+    private val inbox get() = File(vault, "phone/inbox").listFiles().orEmpty().toList()
+
+    private fun send(outbox: Outbox = Outbox(own)) = outbox.send(vault, key, "checked", checked, now)
+
+    @Test
+    fun `the typed code gives the key`() {
+        assertEquals(key, keyFromCode(example.getString("typed")))
+        assertEquals(key, keyFromCode(example.getString("code")))
+        assertEquals(example.getString("key_check"), keyCheck(key))
+        assertNull(keyFromCode("DEM0"))
+        assertNull(keyFromCode("UEM0-DEM0-DEM0-DEM0-DEM0"))
+    }
+
+    @Test
+    fun `every example tap is written byte for byte`() {
+        val files = File(fixtures, "inbox").listFiles()!!.sorted()
+        assertEquals(8, files.size)
+        for (file in files) {
+            val text = file.readText()
+            val body = JSONObject(JSONObject(text).getString("payload"))
+            val action = body.getString("action")
+            val order = when (action) {
+                "checked", "approve_step" -> listOf("project", "step", "done_at")
+                "changes" -> listOf("project", "step", "done_at", "comment")
+                "approve_sprint" -> listOf("project", "sprint", "steps")
+                "answer" -> listOf("project", "step", "question", "answer")
+                "deadline" -> listOf("date", "text")
+                "plan" -> listOf("date", "project", "mode", "goal")
+                else -> listOf("project", "step", "text")
+            }
+            val fields = order.associateWith { name ->
+                when (val value = body.get(name)) {
+                    // Android's JSONObject keeps no order to rely on here.
+                    is JSONObject -> value.keys().asSequence().sorted()
+                        .associateWith { if (value.isNull(it)) null else value.getString(it) }
+                    JSONObject.NULL -> null
+                    else -> value
+                }
+            }
+            val payload = payload(body.getString("id"), body.getString("made_at"), action, fields)
+            assertEquals(file.name, text, inboxText(payload, sign(key, payload)))
+        }
+    }
+
+    @Test
+    fun `a tap is written whole and waits`() {
+        val outbox = Outbox(own)
+        val tap = send(outbox)!!
+        assertEquals(listOf("${tap.id}.json"), inbox.map { it.name }) // no .tmp left
+        assertEquals(inbox.single().readText(), File(own, "${tap.id}.json").readText())
+        assertEquals("2026-12-22T14:32:05+01:00", JSONObject(JSONObject(inbox.single().readText()).getString("payload")).getString("made_at"))
+        assertTrue(tap.id.matches(Regex("20261222T133205Z-[0-9a-f]{8}")))
+        assertTrue(outbox.update(vault, emptyMap(), now).single().waiting)
+    }
+
+    @Test
+    fun `the same step cannot be sent twice while it waits`() {
+        val outbox = Outbox(own)
+        send(outbox)
+        assertNull(send(outbox))
+        assertNull(outbox.send(vault, key, "changes", checked + ("comment" to "no"), now))
+        assertEquals(1, inbox.size)
+    }
+
+    @Test
+    fun `an approval holds back the steps of its sprint`() {
+        val outbox = Outbox(own)
+        outbox.send(vault, key, "approve_sprint", linkedMapOf("project" to "demo", "sprint" to 1, "steps" to emptyMap<String, String>()), now)
+        assertEquals("approve_sprint", outbox.all().waitingFor("demo", "103", 1)?.action)
+        assertNull(outbox.all().waitingFor("demo", "203", 2))
+        assertNull(outbox.all().waitingFor("notes", "103", 1))
+    }
+
+    @Test
+    fun `done shows for a while, then goes`() {
+        val outbox = Outbox(own)
+        val tap = send(outbox)!!
+        val done = outbox.update(vault, mapOf(tap.id to Ack("done", null)), now).single()
+        assertEquals("done", done.result)
+        assertEquals(emptyList<Tap>(), outbox.update(vault, emptyMap(), now.plusMinutes(11)))
+        assertEquals(emptyList<File>(), own.listFiles()!!.toList())
+    }
+
+    @Test
+    fun `refused stays with its reason until Anis drops it`() {
+        val outbox = Outbox(own)
+        val tap = send(outbox)!!
+        outbox.update(vault, mapOf(tap.id to Ack("refused", "103 ran again")), now)
+        val kept = outbox.update(vault, emptyMap(), now.plusDays(30)).single()
+        assertEquals("refused" to "103 ran again", kept.result to kept.reason)
+        val again = send(outbox)!! // it can be sent again, and the old refusal goes
+        assertEquals(listOf(again.id), outbox.all().map { it.id })
+        outbox.drop(again.id)
+        assertEquals(emptyList<Tap>(), outbox.all())
+    }
+
+    @Test
+    fun `an app killed before the ack still waits`() {
+        val tap = send()!!
+        val again = Outbox(own)
+        assertEquals(listOf(tap.id), again.update(vault, emptyMap(), now).map { it.id })
+        assertNull(send(again))
+        assertEquals("done", again.update(vault, mapOf(tap.id to Ack("done", null)), now).single().result)
+    }
+
+    @Test
+    fun `a tap cut off before it reached the vault is written again`() {
+        val tap = send()!!
+        inbox.single().delete()
+        File(own, "${tap.id}.json").renameTo(File(own, "${tap.id}.new"))
+        assertTrue(Outbox(own).update(vault, emptyMap(), now).single().waiting)
+        assertEquals(listOf("${tap.id}.json"), inbox.map { it.name })
+    }
+
+    @Test
+    fun `with no vault nothing is kept`() {
+        assertThrows(IOException::class.java) {
+            Outbox(own).send(File(temp.root, "gone"), key, "checked", checked, now)
+        }
+        assertEquals(emptyList<Tap>(), Outbox(own).all())
+    }
+
+    @Test
+    fun `after 7 days with no ack it never arrived`() {
+        send()
+        val tap = Outbox(own).update(vault, emptyMap(), now.plusDays(7)).single()
+        assertEquals("refused", tap.result)
+        assertEquals("It never arrived at the laptop.", tap.reason)
+    }
+}
+
+class LinkTest {
+    private val state = File(fixtures, "state.json").readText()
+
+    private fun paired(check: Any?) = Seen(parseState(JSONObject(state).put("key_check", check ?: JSONObject.NULL).toString()), null)
+
+    @Test
+    fun `the phone sends only with the laptop's key`() {
+        val mine = paired(keyCheck(key))
+        assertEquals(Link.READY, link(key, mine))
+        assertEquals(Link.UNPAIRED, link(null, mine))
+        assertEquals(Link.LAPTOP_UNPAIRED, link(key, paired(null)))
+        assertEquals(Link.OTHER_KEY, link(key, paired("00000000")))
+        assertEquals(Link.NOTHING_TO_ANSWER, link(key, Seen(mine.state, Trouble.NEWER)))
+        assertEquals(Link.NOTHING_TO_ANSWER, link(key, Seen(null, Trouble.NO_FILE)))
+    }
+
+    @Test
+    fun `a code is taken when it is the laptop's`() {
+        assertNull(codeProblem(example.getString("typed"), keyCheck(key)))
+        assertNull(codeProblem(example.getString("code"), null))
+        assertTrue(codeProblem("DEM1-DEM0-DEM0-DEM0-DEM0", keyCheck(key))!!.startsWith("The laptop"))
+        assertTrue(codeProblem("hello", null)!!.startsWith("A code"))
+    }
+}

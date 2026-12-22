@@ -33,15 +33,20 @@ import java.time.OffsetDateTime
 
 /** The frame of every list: what is wrong with the file comes first. */
 @Composable
-fun Screen(seen: Seen, folder: String, content: LazyListScope.() -> Unit) = LazyColumn(
-    Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(14.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-) {
-    seen.trouble?.let {
-        item(key = "trouble") { Card { Words(troubleText(it, folder), color = Ink.yellow, size = 15.sp) } }
+fun Screen(seen: Seen, folder: String, content: LazyListScope.() -> Unit) {
+    val linked = linkText(LocalPhone.current.link) != null
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        seen.trouble?.let {
+            item(key = "trouble") { Card { Words(troubleText(it, folder), color = Ink.yellow, size = 15.sp) } }
+        }
+        // No item at all when there is nothing to say: an empty one still takes its space.
+        if (linked) item(key = "pair") { PairCard() }
+        content()
     }
-    content()
 }
 
 @Composable
@@ -116,6 +121,8 @@ fun NeedCard(need: Need, project: Project?, now: OffsetDateTime, onReport: (Stri
     Card(Modifier.opens(open)) {
         Head(project, needTitle(need, project?.name ?: need.project), agoText(need.since, now))
         Words(needText(need), size = 15.sp)
+        val waits = LocalPhone.current.taps.waitingFor(need.project, need.step, need.sprint)
+        if (waits != null) Words(tapText(waits)!!, color = Ink.yellow, size = 14.sp)
         if (open != null) ReadIt()
     }
 }

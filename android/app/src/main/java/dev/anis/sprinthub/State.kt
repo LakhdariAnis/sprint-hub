@@ -12,6 +12,10 @@ class State(
     val needs: List<Need>,
     /** One per step that has a run now. */
     val running: List<Step>,
+    /** Which key the laptop holds, null: it is not paired. */
+    val keyCheck: String?,
+    /** What happened to each tap, by its id. */
+    val acks: Map<String, Ack>,
 )
 
 class Need(
@@ -41,6 +45,10 @@ class Step(
     val tasks: Int,
     val blocked: String?,
     val report: Report?,
+    /** Sent back with a tap, so the laptop knows what Anis looked at. */
+    val doneAt: String?,
+    /** All its finished runs together. */
+    val minutes: Int?,
 ) {
     val key = "$project/$step"
 }
@@ -48,7 +56,18 @@ class Step(
 class Report(val pictures: Int, val videos: Int)
 
 /** A sprint of a project and its open steps. Without a row in `sprints` the counts are null. */
-class Group(val sprint: Int?, val parallel: Boolean, val total: Int?, val done: Int, val checked: Int, val steps: List<Step>)
+class Group(
+    val sprint: Int?,
+    val parallel: Boolean,
+    val total: Int?,
+    val done: Int,
+    val checked: Int,
+    val steps: List<Step>,
+    /** `sprint`: approved as a whole. `step`: each step alone. Null: no row in `sprints`. */
+    val review: String?,
+    val base: String?,
+    val whyNot: String?,
+)
 
 class Project(
     val id: String,
@@ -99,6 +118,13 @@ fun parseState(text: String): State = try {
         writtenAt = OffsetDateTime.parse(root.getString("written_at")),
         needs = needs,
         running = steps.filter { it.run != null },
+        keyCheck = root.orNull("key_check") { key -> getString(key) },
+        acks = root.getJSONObject("acks").let { all ->
+            all.keys().asSequence().associateWith { id ->
+                val ack = all.getJSONObject(id)
+                Ack(ack.getString("result"), ack.orNull("reason") { key -> getString(key) })
+            }
+        },
         projects = root.objects("projects").map {
             val id = it.getString("id")
             val sprint = it.orNull("sprint") { key -> getInt(key) }
@@ -144,6 +170,8 @@ private fun step(it: JSONObject): Step {
         blocked = it.orNull("blocked") { key -> getString(key) },
         report = it.orNull("report") { key -> getJSONObject(key) }
             ?.let { r -> Report(r.getInt("pictures"), r.getInt("videos")) },
+        doneAt = it.orNull("done_at") { key -> getString(key) },
+        minutes = it.orNull("minutes") { key -> getInt(key) },
     )
 }
 
@@ -171,6 +199,9 @@ private fun groups(
                 done = row?.getInt("done") ?: 0,
                 checked = row?.getInt("checked") ?: 0,
                 steps = of,
+                review = row?.getString("review"),
+                base = row?.getString("base"),
+                whyNot = row?.orNull("why_not") { key -> getString(key) },
             )
         }
 }

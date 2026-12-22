@@ -1,0 +1,100 @@
+package dev.anis.sprinthub
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** The longest text a tap can carry and stay under the 32 KB of an inbox file. */
+private const val MOST_TEXT = 8000
+
+/** What the bar under a report offers. */
+data class Choices(val checked: Boolean, val changes: Boolean)
+
+/** Only a finished step that has nothing on its way can be decided. */
+fun choices(step: Step, link: Link, taps: List<Tap>): Choices {
+    val open = step.state == "done" && link == Link.READY &&
+        taps.waitingFor(step.project, step.step, step.sprint) == null
+    return Choices(checked = open && !step.checked, changes = open)
+}
+
+fun stepFields(step: Step): Map<String, Any?> =
+    linkedMapOf("project" to step.project, "step" to step.step, "done_at" to step.doneAt)
+
+/** *Checked* and *Ask changes*, at the bottom of a report. */
+@Composable
+fun DecideBar(step: Step, eachStep: Boolean = false) {
+    val phone = LocalPhone.current
+    val tap = phone.taps.lastFor(step)
+    val offer = choices(step, phone.link, phone.taps)
+    val unpaired = if (step.state == "done") linkText(phone.link) else null
+    val problem = phone.problem
+    // Nothing to say and nothing to do: the whole screen is the report.
+    if (step.state != "done" && tap == null) return
+    var draft by remember(step.key) { mutableStateOf(phone.draft(step.key)) }
+    var asking by rememberSaveable(step.key) { mutableStateOf(draft.isNotEmpty()) }
+    var empty by remember(step.key) { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().background(Ink.dark).padding(12.dp, 10.dp),
+        Arrangement.spacedBy(8.dp),
+    ) {
+        val status = tapText(tap) ?: if (step.checked) "Checked" else null
+        if (status != null) {
+            val color = when {
+                tap?.waiting == true -> Ink.yellow
+                tap?.result == "refused" -> Ink.orange
+                else -> projectColor("g")
+            }
+            Words(status, color = color, size = 15.sp, bold = true)
+        }
+        if (problem != null) Words(problem, color = Ink.orange, size = 14.sp)
+        if (unpaired != null) {
+            Words(unpaired, color = Ink.yellow, size = 14.sp)
+            Button("Pair this phone", onClick = phone.openPairing)
+        }
+        if (offer.changes && asking) {
+            TextBox(draft, "What to change", {
+                draft = it.take(MOST_TEXT)
+                empty = false
+                phone.saveDraft(step.key, draft)
+            })
+            if (empty) Words("Write what to change first.", color = Ink.orange, size = 14.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button("Send changes", Modifier.weight(1f), main = true) {
+                    if (draft.isBlank()) {
+                        empty = true
+                    } else {
+                        phone.send("changes", stepFields(step) + ("comment" to draft.trim()))
+                    }
+                }
+                Button("Cancel", Modifier.weight(1f)) { asking = false }
+            }
+        } else if (offer.changes) {
+            if (eachStep && step.checked) {
+                AskOnce(
+                    button = "Approve step ${step.step}",
+                    title = "Approve ${step.project} ${step.step}?",
+                    text = "This project approves each step alone. The laptop does it and does not push.",
+                    main = true,
+                ) { phone.send("approve_step", stepFields(step)) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (offer.checked) {
+                    Button("Checked", Modifier.weight(1f), main = true) { phone.send("checked", stepFields(step)) }
+                }
+                Button("Ask changes", Modifier.weight(1f)) { asking = true }
+            }
+        }
+    }
+}

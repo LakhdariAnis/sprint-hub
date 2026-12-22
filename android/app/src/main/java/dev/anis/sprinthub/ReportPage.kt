@@ -59,7 +59,7 @@ private const val MOST = 100_000
 
 /** The report of one step, from the vault. It follows the files as Syncthing brings them. */
 @Composable
-fun ReportPage(folder: File?) {
+fun ReportPage(folder: File?, none: Boolean = false) {
     var change by remember { mutableIntStateOf(0) }
     var read by remember(folder) { mutableStateOf<Read?>(null) }
     // Events are lost while the app is away.
@@ -76,7 +76,11 @@ fun ReportPage(folder: File?) {
         Arrangement.spacedBy(10.dp),
     ) {
         if (now.blocks == null) {
-            Words("This report is not on this phone yet. It appears when Syncthing brings it.", color = Ink.yellow)
+            if (none) {
+                Words("This step has no report.", color = Ink.soft)
+            } else {
+                Words("This report is not on this phone yet. It appears when Syncthing brings it.", color = Ink.yellow)
+            }
         } else {
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
