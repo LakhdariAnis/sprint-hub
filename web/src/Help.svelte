@@ -39,7 +39,7 @@
     ['X', 'archive / unarchive this project (Project): a popup asks, y or Enter confirms, n or Esc cancels'],
     ['a', 'Projects: open the archived projects; Esc goes back'],
     ['W', 'set the Hyprland workspace of this project (Project): ↵ saves, empty clears, Esc leaves'],
-    ['n', 'New chat; on a Step in changes: a fresh run with your comment in its prompt, when the old chat cannot be resumed'],
+    ['n', 'New step of the sprint under the cursor, written in a chat (Project): type what it does, ↵ sends; New chat elsewhere; on a Step in changes: a fresh run with your comment in its prompt, when the old chat cannot be resumed'],
     ['f', 'finish a doing run; press f or y again to send it to review, for a run whose end never arrived (Step)'],
     ['D', 'mark a step done that you did outside the hub: to review after a confirm, merged into its sprint (Step)'],
     ['R', 'reset a stuck step to todo after a confirm; s then starts a new chat, its runs and branch stay (Step)'],
