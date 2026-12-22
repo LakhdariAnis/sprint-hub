@@ -194,6 +194,15 @@ branch starts from the base branch, never from an older sprint, and its steps ru
 `sprint/`, `.claude/commands/` and `.claude/settings.local.json` are linked into that folder when git ignores them, so
 checklists, questions and decisions stay in one place. The links are listed in the repo's `.git/info/exclude`.
 
+`sprint/setup.sh`, if the repo has one, runs once in a new folder before its first chat opens: install the dependencies,
+copy `.env` (`$MAIN_REPO` is your own folder). It has 10 minutes. When it fails, the start is refused with its last line and
+the next start tries again. Keep it in the repo, not in the vault: the vault is synced, a synced file must not be a command.
+
+Approving the sprint removes the folder, with everything git ignores in it, but never what a link points at. With uncommitted
+changes it stays, and a popup says where. The branches stay too. `o` on a step makes a missing folder again, at the same path.
+
+Claude asks "Trust this repository?" once per repository, not per folder: a repo you already use with Claude does not ask.
+
 ### Dependencies
 
 `needs: [1105, 1106]` in the frontmatter of a step's command file (`.claude/commands/sprint-<id>.md`): the step cannot start
