@@ -78,7 +78,8 @@
   const show = (i: number) => (tab = tabs[Math.max(0, Math.min(tabs.length - 1, i))].id)
 
   // Not merged into the sprint: a conflict, or not run yet.
-  const problem = (s: RStep) => (s.note && s.note !== 'nothing to merge' ? s.note : s.state === 'changes' ? 'changes requested, not rerun yet' : s.state === 'doing' && s.sprint_commit.length ? 'rerun in progress' : s.state === 'todo' || s.state === 'doing' ? `not run yet (${s.state})` : !s.sprint_commit.length ? 'not merged into the sprint' : '')
+  const noCode = (s: RStep) => s.note === 'nothing to merge' && !s.sprint_commit.length
+  const problem = (s: RStep) => (s.note && s.note !== 'nothing to merge' ? s.note : s.state === 'changes' ? 'changes requested, not rerun yet' : s.state === 'doing' && s.sprint_commit.length ? 'rerun in progress' : s.state === 'todo' || s.state === 'doing' ? `not run yet (${s.state})` : !s.sprint_commit.length && !noCode(s) ? 'not merged into the sprint' : '')
   const stuck = $derived(list.filter((s) => problem(s)))
   const merged = $derived(list.filter((s) => !problem(s)).length)
   const needs = (s: RStep) => store[key(project, s.step)]?.bulk_no

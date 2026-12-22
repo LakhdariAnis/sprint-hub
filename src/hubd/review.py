@@ -88,10 +88,11 @@ def not_ready(entries: list[StepEntry]) -> str | None:
 
 
 def _merged(entry: StepEntry) -> bool:
-    """`done`, merged into the sprint, and no later run left a conflict (or another failure)."""
+    """`done`, merged into the sprint or with no code to merge (1109), no conflict or failure."""
     s = entry.step
-    ok = s.sprint_note in (None, "nothing to merge")
-    return s.state == "done" and bool(s.sprint_commit) and ok
+    if s.sprint_note == "nothing to merge":
+        return s.state == "done"
+    return s.state == "done" and bool(s.sprint_commit) and s.sprint_note is None
 
 
 def _decisions(repo: Path, step_id: str) -> list[str]:
