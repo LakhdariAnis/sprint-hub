@@ -132,6 +132,14 @@ a step's `due:` and goes when the step is approved, it cannot be ticked.
 - `at` can be `null`.
 - `action`: the id of the inbox file when Anis sent it from the phone, else `null`. The app then drops its own waiting copy.
 
+- Only what Claude and Anis wrote, never tool output. The rules and the command a run starts with are left out; a review
+  comment in it is a message of `me`. One text over 16000 characters ends in `…`.
+
+**Which steps have one**: every step with a run that is not approved, except those of the internship project. It is the
+chat of the last run, so a run in a new chat starts the list anew. hubd looks every 5 seconds and writes only when a
+message changed, so `written_at` is not "laptop seen": that is in `state.json`. The last message can still change: `work`
+counts on.
+
 The file is at most 100 KB. The title, the state and the checklist of the step are in `state.json`.
 
 ## `inbox/<id>.json`: one tap
