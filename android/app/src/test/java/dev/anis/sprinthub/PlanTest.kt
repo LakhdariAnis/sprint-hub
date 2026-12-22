@@ -42,4 +42,30 @@ class PlanTest {
         assertEquals("303", rows[1].lane?.goal) // that tap was for today
         assertEquals(listOf(false, false, true), rows.map { it.waiting })
     }
+
+    @Test
+    fun `late, today and ahead`() {
+        val today = java.time.LocalDate.parse("2026-12-22")
+        assertEquals(
+            listOf("2 days late", "1 day late", "today", "tomorrow", "in 3 days"),
+            listOf(-2L, -1L, 0L, 1L, 3L).map { dueText(today.plusDays(it), today) },
+        )
+    }
+
+    @Test
+    fun `undo sends nothing, the others go after the wait or when the app is left`() {
+        val later = mutableListOf<Runnable>()
+        val sent = mutableListOf<String>()
+        var waiting = emptySet<String>()
+        val held = Held({ run, _ -> later += run }, { later -= it }) { waiting = it }
+        for (key in listOf("a", "b", "c")) held.hold(key, 5_000) { sent += key }
+        held.hold("a", 5_000) { sent += "twice" }
+        held.undo("a")
+        assertEquals(setOf("b", "c"), waiting)
+        later.removeAt(0).run() // the wait of b is over
+        held.flush()
+        assertEquals(listOf("b", "c"), sent)
+        assertEquals(emptySet<String>(), waiting)
+        assertEquals(emptyList<Runnable>(), later)
+    }
 }

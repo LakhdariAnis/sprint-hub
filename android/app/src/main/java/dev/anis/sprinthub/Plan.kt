@@ -81,6 +81,9 @@ fun PlanPage(seen: Seen, now: OffsetDateTime, folder: String) {
             item(key = "no rows") { Words("No project has a step to plan.", color = Ink.soft) }
         }
         items(rows, key = { "plan:$date/${it.project.id}" }) { LaneCard(state, date.toString(), it) }
+        heading("Deadlines")
+        if (state.deadlines.isEmpty()) item(key = "no deadlines") { Words("No deadline is open.", color = Ink.soft) }
+        items(state.deadlines, key = { "deadline:${deadlineKey(it)}" }) { DeadlineCard(it, now.toLocalDate()) }
     }
 }
 

@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -46,8 +47,10 @@ class MainActivity : ComponentActivity() {
     private var key by mutableStateOf<String?>(null)
     private var taps by mutableStateOf(emptyList<Tap>())
     private var sendProblem by mutableStateOf<String?>(null)
+    private var ticked by mutableStateOf(emptySet<String>())
+    private val held = Held({ run, millis -> main.postDelayed(run, millis) }, main::removeCallbacks) { ticked = it }
 
-    private val tick = object : Runnable {
+    private val clock = object : Runnable {
         override fun run() {
             now = OffsetDateTime.now()
             main.postDelayed(this, 30_000)
@@ -92,6 +95,9 @@ class MainActivity : ComponentActivity() {
                     draft = { prefs.getString("draft:$it", null).orEmpty() },
                     saveDraft = { step, text -> prefs.edit { putString("draft:$step", text) } },
                     say = ::say,
+                    held = ticked,
+                    tick = ::tick,
+                    undo = held::undo,
                 ),
                 onPair = ::pair,
             )
@@ -101,14 +107,15 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         started = true
-        tick.run()
+        clock.run()
         allowed = mayRead()
         watch()
     }
 
     override fun onStop() {
+        held.flush()
         started = false
-        main.removeCallbacks(tick)
+        main.removeCallbacks(clock)
         disk.execute {
             observer?.stopWatching()
             observer = null
@@ -171,6 +178,7 @@ class MainActivity : ComponentActivity() {
         pickProblem = path == null
         if (path == null || path == vault.folder) return
         prefs.edit { putString("folder", path.path) }
+        held.clear()
         val old = vault
         open(path)
         seen = Seen(null, null)
@@ -209,6 +217,13 @@ class MainActivity : ComponentActivity() {
                 after(problem == null)
             }
         }
+    }
+
+    /** Sent only after a few seconds, longer for someone who needs longer to reach Undo. */
+    private fun tick(deadline: Deadline) {
+        val wait = getSystemService(AccessibilityManager::class.java)
+            .getRecommendedTimeoutMillis(UNDO_MILLIS, AccessibilityManager.FLAG_CONTENT_CONTROLS)
+        held.hold(deadlineKey(deadline), wait.toLong()) { send("deadline", deadlineFields(deadline)) }
     }
 
     private fun dismiss(id: String) = disk.execute {
@@ -255,4 +270,5 @@ class MainActivity : ComponentActivity() {
 
 /** One thread for the whole app, so reads never overtake each other. */
 private val disk = Executors.newSingleThreadExecutor()
+private const val UNDO_MILLIS = 5_000
 private const val PHONE_STORAGE = "com.android.externalstorage.documents"
