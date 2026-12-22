@@ -10,9 +10,9 @@ from pathlib import Path
 
 from hubd.importer import git
 from hubd.model import DayPlan, State
+from hubd.sprint_table import Sprint, _cells, calibration
 from hubd.states import InvalidTransition
 from hubd.vault import StepEntry, _write_atomic, add_on_top
-from hubd.weeks import Sprint, _cells, calibration
 
 _ENTRY = re.compile(r"^## .*— Step (\w+)")
 _TIME = re.compile(r"^Time: (\d+(?:\.\d+)?) h")

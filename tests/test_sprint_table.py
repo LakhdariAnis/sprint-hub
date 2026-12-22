@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from hubd.weeks import Sprint, calibration, eta, parse_sprints
+from hubd.sprint_table import Sprint, calibration, eta, parse_sprints
 
 README = (Path(__file__).parent / "fixtures" / "sprints" / "README.md").read_text()
 
