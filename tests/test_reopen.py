@@ -76,10 +76,10 @@ def test_reopen_refusals(closed: Hub, monkeypatch: pytest.MonkeyPatch) -> None:
         step_id: str, cwd: Path, fresh: bool, running: str | None, account: str
     ) -> str | None:
         asked.append((fresh, running))
-        return running and f"step {running} is running in this repo, wait for it to end"
+        return running and f"step {running} is running in this folder, wait for it to end"
 
     monkeypatch.setattr(closed.runner, "refusal", refusal)
-    refused("103", "step 102 is running in this repo")
+    refused("103", "step 102 is running in this folder")
     assert asked == [(False, "102")]
 
     entry = closed.entry("demo", "103")

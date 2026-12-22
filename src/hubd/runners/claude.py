@@ -54,7 +54,10 @@ class ClaudeCodeRunner:
     ) -> str | None:
         # Two sessions in one work tree would switch branches under each other.
         if running:
-            return f"step {running} is running in this repo, wait for it to end"
+            return (
+                f"step {running} is running in this folder: wait for it to end, or mark the sprint "
+                "parallel (`parallel: [<n>]` in project.md) to run it in a folder of its own"
+            )
         # A resumed chat gets the review comment as its prompt, not the command.
         command = cwd / ".claude" / "commands" / f"sprint-{step_id}.md"
         if fresh and not command.is_file():
