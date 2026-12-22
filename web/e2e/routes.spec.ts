@@ -33,6 +33,16 @@ test('1…6, 0 and ? : the nav, the keys and Help agree', async ({ page }) => {
   await expect(help).toContainText('Chat, Now, Tomorrow, Projects, Questions, Settings')
   await expect(help).not.toContainText('go to Today')
   await expect(help).not.toContainText('go to Review')
+  // Longer than the window: it stays inside and j / k scroll it (1118).
+  await page.setViewportSize({ width: 743, height: 730 })
+  const box = (await help.boundingBox())!
+  expect(box.y).toBeGreaterThanOrEqual(0)
+  expect(box.y + box.height).toBeLessThanOrEqual(730)
+  for (let i = 0; i < 80; i++) await page.keyboard.press('j')
+  await expect(help.getByText('scroll this list')).toBeInViewport()
+  await page.keyboard.press('k')
+  await expect(help.getByText('scroll this list')).not.toBeInViewport()
+  await page.setViewportSize({ width: 1280, height: 720 })
   await page.keyboard.press('Escape')
   for (const [g, url] of [['n', /#\/now$/], ['m', /#\/tomorrow$/], ['p', /#\/projects$/], ['q', /#\/questions$/], ['s', /#\/settings$/], ['c', /#\/chat$/]] as const) {
     await page.keyboard.press('g')

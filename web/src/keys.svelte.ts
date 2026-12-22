@@ -141,6 +141,7 @@ addEventListener('keydown', (e) => {
   let run: (() => void) | undefined
   if (keys.help || keys.errors) {
     if (k === 'Escape' || k === (keys.help ? '?' : 'e')) keys.help = keys.errors = false
+    else if (k === 'j' || k === 'k') document.querySelector('.back > .box')?.scrollBy({ top: k === 'j' ? 80 : -80 })
   } else if (keys.pending) {
     run = go[k]
   } else if (k === 'g' && !current.g) {
