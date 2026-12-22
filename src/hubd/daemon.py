@@ -24,9 +24,9 @@ from hubd import (
     night,
     review,
     session,
+    sprint_table,
     step_report,
     video,
-    weeks,
 )
 from hubd.close import Closed
 from hubd.context import Context, build, graph_block
@@ -49,6 +49,7 @@ from hubd.model import (
 )
 from hubd.notify import Click, Notifier
 from hubd.runners.base import AgentRunner, RunEnded
+from hubd.sprint_table import Sprint, parse_sprints
 from hubd.states import Actor, Event, InvalidTransition, transition
 from hubd.vault import (
     FileError,
@@ -81,7 +82,6 @@ from hubd.vault import (
     time_line,
     worktrees,
 )
-from hubd.weeks import Sprint, parse_sprints
 
 log = logging.getLogger(__name__)
 
@@ -1143,7 +1143,7 @@ class Hub:
         if project not in self.index.projects:
             raise NotFound(f"no project {project}")
         tables, _ = self.sprint_tables()
-        return weeks.eta(project, tables, self.index.steps)
+        return sprint_table.eta(project, tables, self.index.steps)
 
     async def close_sprint(
         self, project: str, number: int, own_hours: float | None = None, write: bool = False
