@@ -53,8 +53,8 @@ class Project(BaseModel):
     model: str
     merge: Merge
     archived: bool = False  # hidden from the Projects list until "show archived"
-    # `remote_control: false`: its runs do not show in the Claude phone app (a step can override).
-    remote_control: bool = True
+    # `remote_control: true`: its runs show in the Claude phone app (a step can override).
+    remote_control: bool = False
     graph: bool = False  # `graph: on`: hubd keeps a graphify code graph of the repo
     # Docs and URLs Anis had added to the graph in a chat (they cost tokens): a rebuild keeps them.
     graph_docs: list[str] = []
