@@ -62,6 +62,7 @@ from hubd.vault import (
     _load_project,
     _load_step,
     _write_atomic,
+    answer_question,
     clear_verdict,
     live_file,
     load_day,
@@ -83,6 +84,7 @@ from hubd.vault import (
     save_workspace,
     step_tasks,
     synced,
+    tick_deadline,
     tick_task,
     time_line,
     worktrees,
@@ -524,10 +526,7 @@ class Hub:
             elif len(parts) == 2 and parts[0] == "days":
                 self._reload_day(path)
             elif parts == ("deadlines.md",):
-                deadlines, errors = load_deadlines(path)
-                kept = [e for e in self.index.errors if e.path != path]
-                self.index.deadlines, self.index.errors = deadlines, kept + errors
-                self.emit({"type": "reload"})
+                self._reload_deadlines(path)
             elif path == self.projects_file:
                 await self._sync_projects()
             elif path.parent.parts[-2:] == COMMANDS.parts:
@@ -685,15 +684,76 @@ class Hub:
             out["error"] = error.message
         return out
 
+    async def answer_question(self, project: str, step_id: str, question: str, answer: str) -> None:
+        """Answer an open question in the step's `sprint/questions` file (409: not open)."""
+        if not (answer := one_line(answer)):
+            raise InvalidTransition("the answer is empty")
+        async with self.lock:
+            entry = self.entry(project, step_id)
+            repo = self.repo(project)
+            path = live_file(repo, "questions", step_id) if repo else None
+            if path is None:
+                raise NotFound(f"step {step_id} has no questions file")
+            try:
+                await asyncio.to_thread(answer_question, path, question, answer)
+            except ValueError as exc:
+                raise InvalidTransition(str(exc)) from None
+            entry.questions = parse_questions(path.read_text())
+            self.emit({"type": "tasks", **self.step_json(entry)})
+
+    async def tick_deadline(self, when: date, text: str) -> None:
+        """Tick one line of `deadlines.md` (409: it is not there as sent)."""
+        path = self.vault / "deadlines.md"
+        async with self.lock:
+            try:
+                await asyncio.to_thread(tick_deadline, path, when, text)
+            except ValueError as exc:
+                raise InvalidTransition(str(exc)) from None
+            self._reload_deadlines(path)
+
+    def _reload_deadlines(self, path: Path) -> None:
+        deadlines, errors = load_deadlines(path)
+        kept = [e for e in self.index.errors if e.path != path]
+        self.index.deadlines, self.index.errors = deadlines, kept + errors
+        self.emit({"type": "reload"})
+
     async def save_day(self, plan: DayPlan) -> dict:
         """Check each lane's goal (409 with the reason), write `days/<date>.md`, emit `day`."""
         async with self.lock:
-            days.check(self.index, plan, date.today())
-            path = await asyncio.to_thread(save_day, self.vault, plan)
-            self.index.days[plan.date] = plan
-            self.index.errors = [e for e in self.index.errors if e.path != path]
-            self.emit({"type": "day", "date": plan.date.isoformat()})
+            await self._save_day(plan)
         return self.day(plan.date)
+
+    async def _save_day(self, plan: DayPlan) -> None:
+        days.check(self.index, plan, date.today())
+        path = await asyncio.to_thread(save_day, self.vault, plan)
+        self.index.days[plan.date] = plan
+        self.index.errors = [e for e in self.index.errors if e.path != path]
+        self.emit({"type": "day", "date": plan.date.isoformat()})
+
+    async def plan_lane(self, day: date, lane: DayProject) -> None:
+        """Set one project's lane of today or tomorrow, or add it at the end (the phone, 1212).
+
+        As Save on the plan page: a lane whose goal is not listed any more is left out.
+        """
+        async with self.lock:
+            if (day - self.now().date()).days not in (0, 1):
+                raise InvalidTransition(f"{day} is not today or tomorrow")
+            path = self.vault / "days" / f"{day}.md"
+            if any(e.path == path for e in self.index.errors):
+                raise InvalidTransition(f"the day file of {day} is broken: fix it on the laptop")
+            plan = self.index.days.get(day) or DayPlan(date=day)
+            listed = {
+                c["project"]: [s["step"] for s in c["steps"]]
+                for c in days.candidates(self.index, day)
+            }
+            lanes = [
+                lane if x.project == lane.project else x
+                for x in plan.projects
+                if x.project == lane.project or x.goal in listed.get(x.project, [])
+            ]
+            if lane not in lanes:
+                lanes.append(lane)
+            await self._save_day(plan.model_copy(update={"projects": lanes}))
 
     def day_strip(self, day: date) -> list[dict]:
         return days.strip(self.index, self.index.days.get(day) or DayPlan(date=day))
