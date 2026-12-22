@@ -11,6 +11,7 @@
   import { jump, keys, openPush, say, toggleRail, useKeys } from '../keys.svelte'
   import { internship, pushes } from '../store.svelte'
   import { todayLine } from '../push'
+  import { showOnReview } from './Review.svelte'
   import { actLabel, agoOf, fmtMin, ringOf, startWhy, stateOf, stepHash, stepOf, stripBars, type Lane } from '../now'
   import { loadNow, now, panel, togglePanel } from '../now.svelte'
   import { startStep } from '../steps'
@@ -90,9 +91,10 @@
   }
 
   // Opening a step from here counts as a look at its lane (the strip).
-  function open(project: string, id: string) {
+  // `hash`: where to, when not the Step page.
+  function open(project: string, id: string, hash = stepHash(project, id)) {
     fetch(`/steps/${encodeURIComponent(project)}/${encodeURIComponent(id)}/looked`, { method: 'POST' }).catch(() => {})
-    location.hash = stepHash(project, id)
+    location.hash = hash
   }
   function openStep() {
     const id = cur && stepOf(cur)
@@ -139,6 +141,7 @@
   function doNeed(i = sel) {
     const n = needs[i]
     if (!n) return say_('nothing waits')
+    if (n.kind === 'check') return (showOnReview(n.project, n.step!), open(n.project, n.step!, '#/review'))
     if (!n.mail) return open(n.project, n.step!)
     internship.tab = 'mails'
     internship.go = n.mail.folder
