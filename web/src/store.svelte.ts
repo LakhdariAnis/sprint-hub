@@ -22,6 +22,11 @@ export function put(project: string, s: Partial<Step> & { step: string }, since?
   steps[k] = { ...steps[k], ...s, project } as Step
 }
 
+// A project's full list read at `since`: what it no longer has (and no event brought since) is gone.
+export function keepOnly(project: string, ids: string[], since: number) {
+  for (const [k, s] of Object.entries(steps)) if (s.project === project && !ids.includes(s.step) && (newest[k] ?? 0) <= since) delete steps[k]
+}
+
 // Lists a screen opens with, so a switch shows them at once (step 406): the project rows, and each project's step keys in API order.
 export const lists = $state({ projects: null as Row[] | null, steps: {} as Record<string, string[]> })
 
