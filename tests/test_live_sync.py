@@ -129,6 +129,15 @@ def test_spec_that_comes_back_for_a_kept_step(vault: Path, hub: Hub) -> None:
     assert event["spec"] == text
 
 
+def test_spec_deleted_without_an_event_is_gone_on_the_next_full_read(vault: Path, hub: Hub) -> None:
+    """1117: deleted while the watch restarts; the open Step page has to hear it."""
+    (hub.vault / SPECS / "102-api.md").unlink()
+    with hub.subscribe() as queue:
+        hub._reload_all()
+        events = drain(queue)
+    assert [(e["step"], e["spec"]) for e in events if e["type"] == "step"] == [("102", None)]
+
+
 async def until(check: Callable[[], bool], seconds: float = 8) -> None:
     for _ in range(int(seconds * 20)):
         if check():
