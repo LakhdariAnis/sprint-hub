@@ -1,4 +1,6 @@
 import json
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -289,3 +291,50 @@ def test_doctor_fix_writes_stignore_once(
 
 def test_fix_for_stignore() -> None:
     assert doctor.fix_for("no x: run hubd doctor --fix") == "uv run hubd doctor --fix"
+
+
+def phone_vault(vault: Path, tmp_path: Path, on: str = "true") -> Path:
+    """The vault with `phone` set, and where the key would be (never the real one)."""
+    (vault / "hub.toml").write_text(f"phone = {on}\n")
+    (vault / "phone" / "inbox").mkdir(parents=True)
+    return tmp_path / "phone.key"
+
+
+def test_phone_off_says_nothing(vault: Path, tmp_path: Path) -> None:
+    key = phone_vault(vault, tmp_path, on="false")
+    assert doctor._phone(vault, key) == []
+
+
+def test_phone_without_a_key(vault: Path, tmp_path: Path) -> None:
+    key = phone_vault(vault, tmp_path)
+    [(ok, text)] = doctor._phone(vault, key)
+    assert not ok and doctor.fix_for(text) == "uv run hubd phone pair"
+
+
+def test_phone_paired(vault: Path, tmp_path: Path) -> None:
+    key = phone_vault(vault, tmp_path)
+    doctor.phone_inbox.pair(key)
+    assert [ok for ok, _ in doctor._phone(vault, key)] == [True]
+
+
+@pytest.mark.parametrize("name", ["phone.key", "apk.p12", "apk.pass"])
+def test_a_key_others_can_read(vault: Path, tmp_path: Path, name: str) -> None:
+    key = phone_vault(vault, tmp_path)
+    doctor.phone_inbox.pair(key)
+    (tmp_path / name).touch()
+    (tmp_path / name).chmod(0o644)
+    assert [text for ok, text in doctor._phone(vault, key) if not ok] == [
+        f"others can read {tmp_path / name}: chmod 600 {tmp_path / name}"
+    ]
+
+
+def test_old_inbox_files(vault: Path, tmp_path: Path) -> None:
+    key = phone_vault(vault, tmp_path)
+    doctor.phone_inbox.pair(key)
+    inbox = vault / "phone" / "inbox"
+    for name, age in (("old.json", 7200), ("new.json", 60), (".hidden.json", 7200)):
+        (inbox / name).write_text("{}")
+        then = time.time() - age
+        os.utime(inbox / name, (then, then))
+    [(ok, text)] = [r for r in doctor._phone(vault, key) if not r[0]]
+    assert not ok and text.startswith("1 file(s) in phone/inbox older than an hour")
