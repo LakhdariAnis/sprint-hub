@@ -366,6 +366,7 @@ class Hub:
         known = self._repo_dirs()
         loaded = self.vault.is_dir()
         fresh = True  # read at start, before any watch: what came since has no event
+        since: float | None = None  # the last watch's last round: later changes had no event
         while not stop.is_set():
             if not loaded and self.vault.is_dir():
                 # `hubd init` made the vault: read it. Nothing is imported, `hubd import` does that.
@@ -393,6 +394,10 @@ class Hub:
                             async with self.lock:
                                 self._reload_all()
                             await self._act_on_verdicts()
+                            if since is not None:  # the vault alone does not hold the repos' files
+                                for path in await asyncio.to_thread(_changed, known, since):
+                                    await self.reload(path)
+                        since = time.time()
                         for path in sorted({p for _, p in changes}):
                             await self.reload(Path(path))
                         if (now := self._repo_dirs()) != known:
@@ -2427,6 +2432,16 @@ def _circle(steps: dict[str, StepEntry], step_id: str, need: str) -> list[str] |
 def _hours(step: Step) -> float:
     """The hours a single approve writes on the step's `Time:` line."""
     return float(time_line(step).split()[1])
+
+
+def _changed(folders: Collection[Path], since: float) -> list[Path]:
+    """The `.md` files in `folders` written after `since`, a second earlier to be safe."""
+    found = []
+    for path in sorted(p for f in folders for p in f.rglob("*.md")):
+        with suppress(OSError):  # gone since the listing
+            if path.stat().st_mtime >= since - 1:
+                found.append(path)
+    return found
 
 
 def _new_verdict(old: Review | None, new: Review | None) -> bool:

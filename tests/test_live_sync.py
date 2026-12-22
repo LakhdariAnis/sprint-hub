@@ -260,6 +260,34 @@ def test_project_written_while_watching_restarts(
     asyncio.run(watching(hub, body))
 
 
+def test_spec_written_in_a_repo_while_watching_restarts(
+    vault: Path, hub: Hub, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1117: another repo's new `sprint/` restarts the watch; a spec written in that gap shows."""
+    spec = hub.vault / SPECS / "199-live.md"
+    seen = hub._import_projects
+
+    async def slow(sprints: set[Path]) -> None:  # the old watch is over, the next not there yet
+        await seen(sprints)
+        spec.write_text("# Step 199 — Live test\n")
+        await asyncio.sleep(0.2)  # its event is dropped with the old watch
+
+    monkeypatch.setattr(hub, "_import_projects", slow)
+    other = tmp_path / "late"
+    folder = hub.vault / "projects" / "late"
+
+    async def body() -> None:
+        (other / "sprint").mkdir(parents=True)
+        (folder / "steps").mkdir(parents=True)
+        (folder / "project.md").write_text(
+            f"---\nname: late\nrepo: {other}\nmodel: sonnet\nmerge: manual\n---\n"
+        )
+        await until(lambda: any(e.step.step == "199" for e in hub.index.steps))
+
+    asyncio.run(watching(hub, body))
+    assert (hub.vault / STEP / "199.md").is_file()
+
+
 def test_project_written_before_watching_starts(vault: Path, hub: Hub, tmp_path: Path) -> None:
     """Step 611a: hubd read the vault at start; a project written before the watch has no event."""
     folder = vault / "projects" / "early"
