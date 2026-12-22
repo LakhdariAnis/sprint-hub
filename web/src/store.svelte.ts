@@ -2,7 +2,7 @@ import type { Bulk } from './bulk'
 import type { PushRow } from './push'
 import type { Row } from './projects'
 import type { Step } from './steps'
-import type { Eta } from './week'
+import type { Eta } from './sprints'
 
 // Every step a screen has loaded, by `project/id`. Screens read it; Start and SSE events (step 207) write it.
 export const steps = $state<Record<string, Step>>({})
