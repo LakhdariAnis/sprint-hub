@@ -1,0 +1,207 @@
+"""The example files of `docs/phone-format.md`: they load, their signatures hold, and they say
+what the document says. The app's tests read the same files."""
+
+import hashlib
+import hmac
+import json
+import re
+from datetime import date, datetime
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parent
+PHONE = ROOT / "fixtures" / "phone"
+DOC = (ROOT.parent / "docs" / "phone-format.md").read_text()
+KEY = json.loads((PHONE / "key.json").read_text())
+INBOX = sorted((PHONE / "inbox").glob("*.json"))
+BAD = sorted((PHONE / "bad").glob("*.json"))
+STATES = ["state.json", "state-empty.json"]
+
+FIELDS = {
+    "projects": "id name short color lane sprint hours_left state mails",
+    "sprints": "project sprint parallel review total done checked branch base why_not",
+    "steps": "project step title sprint state by run started_at done_at minutes checked tasks "
+    "blocked report chat",
+    "needs": "kind project step sprint text since",
+    "questions": "project step text options recommended",
+    "deadlines": "date text tags link tick",
+    "plan": "date started lanes goals",
+}
+ACTIONS = {
+    "checked": "project step done_at",
+    "changes": "project step done_at comment",
+    "approve_step": "project step done_at",
+    "approve_sprint": "project sprint steps",
+    "answer": "project step question answer",
+    "deadline": "date text",
+    "plan": "date project mode goal",
+    "message": "project step text",
+}
+WORDS = {
+    ("projects", "color"): {"ac", "r", "y", "o", "g", "m", "b", "c"},
+    ("projects", "state"): {"needs you", "running", "quiet"},
+    ("sprints", "review"): {"sprint", "step"},
+    ("steps", "state"): {"todo", "doing", "done", "changes"},
+    ("steps", "by"): {"claude", "me"},
+    ("steps", "run"): {"running", "asks", "gone", None},
+    ("needs", "kind"): {"check", "question", "permission", "stopped", "needs you", "mail"},
+}
+
+
+def load(name: str) -> dict:
+    return json.loads((PHONE / name).read_text())
+
+
+def mac(data: bytes) -> str:
+    return hmac.new(KEY["key"].encode("ascii"), data, hashlib.sha256).hexdigest()
+
+
+def is_moment(text: str) -> bool:
+    return datetime.fromisoformat(text).tzinfo is not None
+
+
+def test_every_example_file_is_known() -> None:
+    names = {str(p.relative_to(PHONE)) for p in PHONE.rglob("*") if p.is_file()}
+    taps = {str(p.relative_to(PHONE)) for p in INBOX + BAD}
+    assert names == {*STATES, "key.json", "chats/notes/301.json"} | taps
+    assert len(BAD) == 1
+
+
+def test_key() -> None:
+    typed = re.sub(r"[ -]", "", KEY["typed"]).upper().translate(str.maketrans("OIL", "011"))
+    assert typed == KEY["code"].replace("-", "") == KEY["key"]
+    assert re.fullmatch(r"[0-9A-HJKMNP-TV-Z]{20}", KEY["key"])
+    assert KEY["key_check"] == mac(b"key")[:8] == load("state.json")["key_check"]
+
+
+@pytest.mark.parametrize("path", INBOX, ids=lambda p: p.stem)
+def test_tap(path: Path) -> None:
+    file = json.loads(path.read_text())
+    assert set(file) == {"payload", "sig"}
+    assert file["sig"] == mac(file["payload"].encode())
+    tap = json.loads(file["payload"])
+    assert set(tap) == {"version", "id", "made_at", "action", *ACTIONS[tap["action"]].split()}
+    assert tap["version"] == 1
+    assert tap["id"] == path.stem
+    assert re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{8}", tap["id"])
+    assert is_moment(tap["made_at"])
+    assert path.stat().st_size <= 32 * 1024
+
+
+def test_every_action_has_an_example() -> None:
+    taps = [json.loads(json.loads(p.read_text())["payload"]) for p in INBOX]
+    assert sorted(t["action"] for t in taps) == sorted(ACTIONS)
+
+
+def test_examples_need_the_exact_bytes() -> None:
+    """Reading and writing a payload again changes it: `\\/`, as Android does."""
+    payloads = [json.loads(p.read_text())["payload"] for p in INBOX]
+    assert any("\\/" in p for p in payloads)
+    assert any(not p.isascii() for p in payloads)
+
+
+def test_bad_signature() -> None:
+    file = json.loads(BAD[0].read_text())
+    assert set(file) == {"payload", "sig"}
+    assert re.fullmatch(r"[0-9a-f]{64}", file["sig"])
+    assert file["sig"] != mac(file["payload"].encode())
+    assert json.loads(file["payload"])["action"] == "message"  # only the signature is wrong
+
+
+@pytest.mark.parametrize("name", STATES)
+def test_state_has_every_field(name: str) -> None:
+    state = load(name)
+    assert set(state) == {"version", "written_at", "key_check", "acks", *FIELDS}
+    assert state["version"] == 1
+    assert is_moment(state["written_at"])
+    for part, fields in FIELDS.items():
+        for item in state[part]:
+            assert set(item) == set(fields.split()), part
+    for (part, field), words in WORDS.items():
+        assert {item[field] for item in state[part]} <= words, field
+    assert len(state["plan"]) == 2
+    for ack in state["acks"].values():
+        assert set(ack) == {"result", "reason", "at"}
+        assert ack["result"] in ("waiting", "done", "refused")
+        assert ack["reason"] or ack["result"] != "refused"
+        assert is_moment(ack["at"])
+
+
+def test_state_fits_together() -> None:
+    state = load("state.json")
+    projects = {p["id"] for p in state["projects"]}
+    steps = {(s["project"], s["step"]): s for s in state["steps"]}
+    sprints = {(s["project"], s["sprint"]) for s in state["sprints"]}
+    assert len({p["short"] for p in state["projects"]}) == len(projects)
+    for s in state["steps"]:
+        assert s["project"] in projects
+        assert (s["project"], s["sprint"]) in sprints
+        assert bool(s["started_at"]) == (s["run"] is not None)
+        assert all(is_moment(s[k]) for k in ("started_at", "done_at") if s[k])
+        assert all(set(t) == {"text", "state"} for t in s["tasks"])
+        if s["report"]:
+            assert set(s["report"]) == {"path", "pictures", "videos"}
+            assert s["report"]["path"] == f"projects/{s['project']}/reports/{s['step']}/report.md"
+        if s["chat"]:
+            assert s["chat"] == f"phone/chats/{s['project']}/{s['step']}.json"
+    for need in state["needs"]:
+        assert is_moment(need["since"])
+        assert need["step"] is None or (need["project"], need["step"]) in steps
+    assert [n["since"] for n in state["needs"]] == sorted(n["since"] for n in state["needs"])
+    for q in state["questions"]:
+        assert (q["project"], q["step"]) in steps
+        assert q["recommended"] is None or q["recommended"] in q["options"]
+    for d in state["deadlines"]:
+        assert date.fromisoformat(d["date"])
+    for day in state["plan"]:
+        assert date.fromisoformat(day["date"])
+        for lane in day["lanes"]:
+            assert set(lane) == {"project", "mode", "goal", "title"}
+            assert lane["mode"] in ("with-me", "alone")
+        assert all((p, g) in steps for p, goals in day["goals"].items() for g in goals)
+
+
+def test_taps_match_the_state() -> None:
+    """Every example tap is one hubd would do with the example state in front of it."""
+    state = load("state.json")
+    steps = {(s["project"], s["step"]): s for s in state["steps"]}
+    for path in INBOX:
+        tap = json.loads(json.loads(path.read_text())["payload"])
+        if "done_at" in tap:
+            step = steps[tap["project"], tap["step"]]
+            assert step["state"] == "done"
+            assert step["done_at"] == tap["done_at"]
+        if tap["action"] == "approve_sprint":
+            of = (tap["project"], tap["sprint"])
+            sprint = next(s for s in state["sprints"] if (s["project"], s["sprint"]) == of)
+            assert sprint["why_not"] is None
+            seen = {k[1]: s["done_at"] for k, s in steps.items() if (k[0], s["sprint"]) == of}
+            assert tap["steps"] == seen
+        if tap["action"] == "answer":
+            assert tap["question"] in [q["text"] for q in state["questions"]]
+        if tap["action"] == "deadline":
+            due = {(d["date"], d["text"]) for d in state["deadlines"] if d["tick"]}
+            assert (tap["date"], tap["text"]) in due
+        if tap["action"] == "plan":
+            day = next(d for d in state["plan"] if d["date"] == tap["date"])
+            assert tap["goal"] in day["goals"][tap["project"]]
+
+
+def test_chat() -> None:
+    chat = load("chats/notes/301.json")
+    top = {"version", "project", "step", "written_at", "readable", "cut", "messages"}
+    assert set(chat) == top
+    assert is_moment(chat["written_at"])
+    assert {m["from"] for m in chat["messages"]} == {"claude", "me", "work"}
+    acks = load("state.json")["acks"]
+    for m in chat["messages"]:
+        assert set(m) == {"from", "at", "text", "action"}
+        assert m["at"] is None or is_moment(m["at"])
+        assert m["action"] is None or acks[m["action"]]["result"] == "done"
+
+
+def test_the_document_names_every_field_and_action() -> None:
+    words = set(re.findall(r"[a-z_]+", " ".join(re.findall(r"`[^`\n]+`", DOC))))
+    named = " ".join([*FIELDS, *FIELDS.values(), *ACTIONS, *ACTIONS.values()]).split()
+    assert not {n for n in named if n not in words}
