@@ -55,16 +55,12 @@ fun refusedWhat(tap: Tap): String = when (tap.action) {
 fun AnswerBox(question: Question) {
     val phone = LocalPhone.current
     val tap = phone.taps.answerTo(question)
-    if (tap != null && tap.result != "refused") {
-        val said = plain(tap.text.orEmpty())
-        if (tap.waiting) {
-            Words("Waiting for the laptop: $said", color = Ink.yellow, size = 14.sp)
-        } else {
-            Words("Answered on the laptop: $said", color = projectColor("g"), size = 14.sp)
-        }
+    // Done and still open: the same question was asked again.
+    if (tap?.waiting == true) {
+        Words("Waiting for the laptop: ${plain(tap.text.orEmpty())}", color = Ink.yellow, size = 14.sp)
         return
     }
-    tap?.let { Words("Refused: ${it.reason}", color = Ink.orange, size = 14.sp) }
+    if (tap?.result == "refused") Words("Refused: ${tap.reason}", color = Ink.orange, size = 14.sp)
     if (phone.link != Link.READY) return
     val kept = answerDraft(question.project, question.step, question.text)
     var draft by remember(kept) { mutableStateOf(phone.draft(kept)) }
