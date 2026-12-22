@@ -41,6 +41,7 @@ fun Screen(seen: Seen, folder: String, content: LazyListScope.() -> Unit) = Lazy
     seen.trouble?.let {
         item(key = "trouble") { Card { Words(troubleText(it, folder), color = Ink.yellow, size = 15.sp) } }
     }
+    item(key = "pair") { PairCard() }
     content()
 }
 

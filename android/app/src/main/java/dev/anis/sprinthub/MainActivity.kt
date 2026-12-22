@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import java.io.File
+import java.io.IOException
 import java.time.OffsetDateTime
 import java.util.concurrent.Executors
 
@@ -40,6 +41,11 @@ class MainActivity : ComponentActivity() {
     private var allowed by mutableStateOf(false)
     private var now by mutableStateOf(OffsetDateTime.now())
     private var pickProblem by mutableStateOf(false)
+    private val secret by lazy { Secret(File(filesDir, "phone.key")) }
+    private val outbox by lazy { Outbox(File(filesDir, "outbox")) }
+    private var key by mutableStateOf<String?>(null)
+    private var taps by mutableStateOf(emptyList<Tap>())
+    private var sendProblem by mutableStateOf<String?>(null)
 
     private val tick = object : Runnable {
         override fun run() {
@@ -66,6 +72,8 @@ class MainActivity : ComponentActivity() {
         open(File(prefs.getString("folder", null) ?: defaultFolder()))
         seen = vault.last()
         allowed = mayRead()
+        key = secret.load()
+        taps = outbox.all()
         setContent {
             App(
                 allowed = allowed,
@@ -75,6 +83,8 @@ class MainActivity : ComponentActivity() {
                 pickProblem = pickProblem,
                 onAllow = ::askAccess,
                 onPick = { picker.launch(null) },
+                phone = Phone(link(key, seen), taps, sendProblem, ::send, ::dismiss),
+                onPair = ::pair,
             )
         }
     }
@@ -124,9 +134,11 @@ class MainActivity : ComponentActivity() {
     private fun read() {
         val from = vault
         val new = from.read()
+        val sent = outbox.update(from.folder, new.state?.acks.orEmpty(), OffsetDateTime.now())
         main.post {
             if (from !== vault) return@post // another folder was picked meanwhile
             seen = new
+            taps = sent
             now = OffsetDateTime.now()
         }
     }
@@ -145,8 +157,53 @@ class MainActivity : ComponentActivity() {
         val old = vault
         open(path)
         seen = Seen(null, null)
-        disk.execute { old.forget() }
+        taps = emptyList()
+        disk.execute {
+            old.forget()
+            outbox.forget()
+        }
         watch()
+    }
+
+    private fun send(action: String, fields: Map<String, Any?>) {
+        val code = key ?: return
+        val to = vault.folder
+        sendProblem = null
+        // On the disk thread one after the other: the second of two quick taps finds the first one waiting.
+        disk.execute {
+            val problem = try {
+                outbox.send(to, code, action, fields, OffsetDateTime.now())
+                null
+            } catch (_: IOException) {
+                "Not sent: the app cannot write in $to."
+            }
+            val sent = outbox.all()
+            main.post {
+                taps = sent
+                sendProblem = problem
+            }
+        }
+    }
+
+    private fun dismiss(id: String) = disk.execute {
+        outbox.drop(id)
+        val sent = outbox.all()
+        main.post { taps = sent }
+    }
+
+    /** Why the code is not taken, or null: the phone is paired. */
+    private fun pair(typed: String): String? {
+        codeProblem(typed, seen.state?.keyCheck)?.let { return it }
+        val new = keyFromCode(typed)!!
+        val other = new != key
+        if (!secret.save(new)) return "The code could not be kept on this phone."
+        key = new
+        // What was signed with another key never gets an answer.
+        if (other) {
+            taps = emptyList()
+            disk.execute { outbox.forget() }
+        }
+        return null
     }
 
     private fun mayRead(): Boolean = if (Build.VERSION.SDK_INT >= 30) {

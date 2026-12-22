@@ -154,3 +154,28 @@ class OutboxTest {
         assertEquals("It never arrived at the laptop.", tap.reason)
     }
 }
+
+class LinkTest {
+    private val state = File(fixtures, "state.json").readText()
+
+    private fun paired(check: Any?) = Seen(parseState(JSONObject(state).put("key_check", check ?: JSONObject.NULL).toString()), null)
+
+    @Test
+    fun `the phone sends only with the laptop's key`() {
+        val mine = paired(keyCheck(key))
+        assertEquals(Link.READY, link(key, mine))
+        assertEquals(Link.UNPAIRED, link(null, mine))
+        assertEquals(Link.LAPTOP_UNPAIRED, link(key, paired(null)))
+        assertEquals(Link.OTHER_KEY, link(key, paired("00000000")))
+        assertEquals(Link.NOTHING_TO_ANSWER, link(key, Seen(mine.state, Trouble.NEWER)))
+        assertEquals(Link.NOTHING_TO_ANSWER, link(key, Seen(null, Trouble.NO_FILE)))
+    }
+
+    @Test
+    fun `a code is taken when it is the laptop's`() {
+        assertNull(codeProblem(example.getString("typed"), keyCheck(key)))
+        assertNull(codeProblem(example.getString("code"), null))
+        assertTrue(codeProblem("DEM1-DEM0-DEM0-DEM0-DEM0", keyCheck(key))!!.startsWith("The laptop"))
+        assertTrue(codeProblem("hello", null)!!.startsWith("A code"))
+    }
+}
