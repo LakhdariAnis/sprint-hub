@@ -24,7 +24,7 @@ from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
 from hubd.importer import git
 from hubd.init import PROJECTS
 from hubd.internship import FakeInternship, FolderInternship, InternshipSource, Mail
-from hubd.model import DayPlan, Project, one_line
+from hubd.model import DayPlan, Project, looks, one_line
 from hubd.notify import Click, NotifySend
 from hubd.runners.base import Unavailable
 from hubd.runners.chat import ChatEvent, ChatRunner, ClaudeChat
@@ -261,10 +261,16 @@ def create_app(
 
     @app.get("/projects")
     def projects() -> list[dict]:
+        shown = looks(hub.index.projects)
         return [
             {
                 "id": k,
                 **p.model_dump(mode="json"),
+                # The result every client shows; `*_set` is what project.md says.
+                "color": shown[k][0],
+                "short": shown[k][1],
+                "color_set": p.color,
+                "short_set": p.short,
                 "repo_missing": hub.repo_missing(k),
                 "graph_status": hub.graphs.get(k) if p.graph else None,
             }
