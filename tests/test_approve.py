@@ -283,6 +283,7 @@ def test_base_other_than_main(vault: Path, hub: Hub, repo: Path) -> None:
 
 
 def test_two_rounds_of_changes_then_approve(vault: Path, hub: Hub, repo: Path) -> None:
+    hub.entry("demo", "103").step.needs = []  # 102 is not approved: it would block the rerun
     (repo / "sprint" / "103-ui.md").write_text("# Step 103\n\n## Tasks\n- Sort\n")
 
     async def main() -> None:
