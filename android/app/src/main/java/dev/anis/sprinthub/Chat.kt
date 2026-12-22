@@ -50,7 +50,7 @@ fun ownMessages(chat: Chat?, taps: List<Tap>, step: String): List<Tap> {
 /** The line under a message of this phone. */
 fun messageState(tap: Tap, now: OffsetDateTime, zone: ZoneId): String = when (tap.result) {
     null -> "Waiting for the laptop"
-    "waiting" -> listOfNotNull("The laptop has it", tap.reason).joinToString(". ")
+    "waiting" -> listOfNotNull("The laptop has it", tap.reason?.replaceFirstChar { it.uppercase() }).joinToString(". ")
     "done" -> gotText(tap.ackAt, now, zone)
     else -> "Not sent: ${tap.reason}"
 }

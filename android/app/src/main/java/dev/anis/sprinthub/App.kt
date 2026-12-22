@@ -122,7 +122,8 @@ fun App(
                     step,
                     now,
                     // With the keyboard open this is its height: the field stays above it.
-                    Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+                    // Dark down to the edge, as the tabs are.
+                    Modifier.background(Ink.dark).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
                 )
                 report != null -> Column(Modifier.fillMaxSize()) {
                     if (step?.chat != null) ChatButton(step.key, Modifier.padding(12.dp, 8.dp))
