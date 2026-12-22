@@ -65,7 +65,7 @@
 {#snippet mark()}<span class="mark" role="img" aria-label="needs something from you" title="Needs from you">?</span>{/snippet}
 
 <div class="page">
-  <Header>Review{#if hub.allSteps && list.length}<span class="count"> · {list.length} to check</span>{/if}</Header>
+  <Header>Review{#if hub.allSteps && list.length}<span class="count">{` · ${list.length} to check`}</span>{/if}</Header>
 
   {#if !hub.allSteps}
     <p class="calm">Loading…</p>
