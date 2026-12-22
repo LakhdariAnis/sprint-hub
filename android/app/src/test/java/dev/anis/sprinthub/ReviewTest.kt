@@ -48,6 +48,15 @@ class DecideTest {
     private val done = toReview(state).flatMap { it.done }
 
     @Test
+    fun `what was done about an earlier result is not said about the new one`() {
+        val step = done.first { !it.checked }
+        assertEquals(null, listOf(tap(step, "done")).lastFor(step))
+        assertEquals("Refused: it ran again", tapText(listOf(tap(step, "refused", "it ran again")).lastFor(step)))
+        assertEquals("Waiting for the laptop", tapText(listOf(tap(step)).lastFor(step)))
+        done.find { it.checked }?.let { assertEquals("Done on the laptop", tapText(listOf(tap(it, "done")).lastFor(it))) }
+    }
+
+    @Test
     fun `a finished step offers both, a checked one only changes`() {
         val step = done.first { !it.checked }
         assertEquals(Choices(checked = true, changes = true), choices(step, Link.READY, emptyList()))
