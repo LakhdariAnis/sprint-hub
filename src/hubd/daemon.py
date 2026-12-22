@@ -27,6 +27,7 @@ from hubd import (
     sprint_table,
     step_report,
     video,
+    worktree,
 )
 from hubd.close import Closed
 from hubd.context import Context, build, graph_block
@@ -149,9 +150,14 @@ class Hub:
         graph: GraphSource | None = None,
         state: Path | None = None,
         internship: InternshipSource | None = None,
+        folders: Path | None = None,
     ):
-        """`state`: the file the bulk queues are kept in (None: memory only)."""
+        """`state`: the file the bulk queues are kept in (None: memory only).
+
+        `folders`: where parallel sprints get their folder (None, demo and tests: in the vault).
+        """
         self.vault = vault = vault.resolve()  # watchfiles reports absolute paths
+        self.folders = folders or vault / "worktrees"
         self.projects_file = projects.resolve() if projects else None  # `projects.toml`
         self.index = load_vault(vault)
         self.queues: set[asyncio.Queue[dict]] = set()
@@ -343,9 +349,12 @@ class Hub:
         return repo is not None and not repo.is_dir()
 
     def _repo_dirs(self) -> set[Path]:
-        """Every repo folder to watch: `sprint/` of each repo and worktree, each repo's commands."""
+        """Every repo folder to watch: `sprint/` of each repo and worktree, each repo's commands.
+
+        Not a worktree's link to its repo's `sprint/` (1201): each change would come twice.
+        """
         repos = [r for p in self.index.projects if (r := self.repo(p))]
-        trees = [t for r in repos for t in (r, *worktrees(r))]
+        trees = repos + [t for r in repos for t in worktrees(r) if not (t / "sprint").is_symlink()]
         sprints = {s for t in trees if (s := t / "sprint").is_dir()}
         return sprints | {c for r in repos if (c := r / COMMANDS).is_dir()}
 
@@ -1555,7 +1564,7 @@ class Hub:
                 raise InvalidTransition(f"step {step_id}: {reason}")
             if not new.branch and entry.spec:
                 new.branch = f"step/{entry.spec.stem}"
-            note = ""
+            note, cwd = "", repo
             if settings.review == "sprint":
                 if (sprint := self.sprint_branch(entry)) is None:
                     raise InvalidTransition(
@@ -1569,7 +1578,16 @@ class Hub:
                         f"step {step_id}: step {stuck.step.step} is not merged into {sprint}"
                         f"{why}; merge it by hand or request changes on it"
                     )
-                await asyncio.to_thread(_branch_off, repo, settings.base, sprint, new.branch)
+                await asyncio.to_thread(
+                    _branch_off, repo, settings.base, sprint, new.branch, settings.parallel
+                )
+                cwd = await self._run_folder(entry, repo, new.branch)
+                if cwd != repo and (
+                    reason := self.runner.refusal(  # commands the project commits: on this branch?
+                        step_id, cwd, resume is None, running, settings.account
+                    )
+                ):
+                    raise InvalidTransition(f"step {step_id}: {reason}")
                 note = (
                     f"Work on branch {new.branch}, made from {sprint}: switch to it, do not "
                     f"branch from {settings.base}. "
@@ -1594,7 +1612,7 @@ class Hub:
             try:
                 if resume:
                     await self.runner.resume(
-                        new, session, repo, comment, workspace, account, remote, rules
+                        new, session, cwd, comment, workspace, account, remote, rules
                     )
                 else:
                     # The command file gets note and comment as its arguments (`ARGUMENTS: ...`).
@@ -1604,7 +1622,7 @@ class Hub:
                         new,
                         session,
                         model,
-                        repo,
+                        cwd,
                         prompt,
                         workspace,
                         account,
@@ -1824,6 +1842,31 @@ class Hub:
             raise InvalidTransition(f"project {project}: the repo {repo} does not exist")
         return repo
 
+    def run_dir(self, entry: StepEntry) -> Path | None:
+        """The folder the step runs in: its sprint's own (1201), else the project's; may not exist.
+
+        Git reads and merges stay on `repo`, except a merge into the branch open in this folder.
+        """
+        settings, sprint = self.index.projects.get(entry.project), entry.step.sprint
+        if settings and sprint in settings.parallel:
+            return worktree.path(self.folders, entry.project, sprint)
+        return self.chat_dir(entry.project)
+
+    async def _run_folder(self, entry: StepEntry, repo: Path, branch: str | None) -> Path:
+        """`run_dir`, made when it is a parallel sprint's and not there yet."""
+        where = self.run_dir(entry)
+        if where is None or where == repo:
+            return repo
+        if not branch:
+            raise InvalidTransition(f"step {entry.step.step}: no branch; add `branch:` to it")
+        await asyncio.to_thread(worktree.make, repo, where, branch)
+        return where
+
+    def _tree(self, entry: StepEntry) -> Path | None:
+        """`run_dir` when it is on disk, else the repo: the step's branch may be open in it."""
+        where = self.run_dir(entry)
+        return where if where and where.is_dir() else self.repo(entry.project)
+
     def _running_in(self, repo: Path, step_id: str) -> str | None:
         """Another `by: claude` step `doing` in this repo, if any."""
         return next(
@@ -1865,6 +1908,7 @@ class Hub:
                 step_id, repo, False, running, self.index.projects[project].account
             ):
                 raise InvalidTransition(f"step {step_id}: {reason}")
+            cwd = await self._run_folder(entry, repo, new.branch)
             started = datetime.now().replace(second=0, microsecond=0)
             new.runs = [*new.runs, Run(started=started, model=last.model, session=last.session)]
             before = entry.path.read_bytes()
@@ -1875,7 +1919,7 @@ class Hub:
                 await self.runner.resume(
                     new,
                     last.session,
-                    repo,
+                    cwd,
                     "",
                     self.index.projects[project].workspace,
                     self.index.projects[project].account,
@@ -2203,8 +2247,8 @@ class Hub:
             files = ", ".join(exc.files)
             self.notifier.notify(
                 "Merge conflict",
-                f"{where}: {files}; {sprint} unchanged. Fix: cd {repo} && git switch {sprint} "
-                f"&& git merge {branch}, resolve, git commit",
+                f"{where}: {files}; {sprint} unchanged. Fix: cd {self._tree(entry)} "
+                f"&& git switch {sprint} && git merge {branch}, resolve, git commit",
             )
             return kept, f"merge conflict in {files}"
         except InvalidTransition as exc:
@@ -2338,7 +2382,8 @@ class Hub:
         try:
             if not repo or not branch:
                 raise InvalidTransition("no repo or no branch")
-            await asyncio.to_thread(_merge, repo, branch, sprint)
+            # A worktree's branch only moves in that worktree.
+            await asyncio.to_thread(_merge, self._tree(entry) or repo, branch, sprint)
         except MergeConflict as exc:
             self.notifier.notify(
                 "Merge conflict",
@@ -2464,14 +2509,19 @@ def _git(repo: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-def _stack_on(repo: Path, base: str, sprint: str) -> str:
+def _stack_on(repo: Path, base: str, sprint: str, parallel: Collection[int] = ()) -> str:
     """Where a new `sprint` starts: the newest lower `sprint/<m>` ahead of `base`, else `base`.
 
     A sprint begun while an older one is not approved holds the older one's commits, so approving
-    them one after the other does not conflict.
+    them one after the other does not conflict. A `parallel` sprint has nothing to do with the
+    others: it starts from `base`, and no other sprint starts from it (1201).
     """
     n = int(sprint.rsplit("/", 1)[1])
+    if n in parallel:
+        return base
     for m in range(n - 1, 0, -1):
+        if m in parallel:
+            continue
         older = f"sprint/{m}"
         if git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{older}") and git(
             repo, "rev-list", "--count", f"{base}..{older}"
@@ -2480,9 +2530,11 @@ def _stack_on(repo: Path, base: str, sprint: str) -> str:
     return base
 
 
-def _branch_off(repo: Path, base: str, sprint: str, branch: str) -> None:
+def _branch_off(
+    repo: Path, base: str, sprint: str, branch: str, parallel: Collection[int] = ()
+) -> None:
     """`sprint` from `base` or an older unapproved sprint, then `branch` from it: never moved."""
-    for name, start in ((sprint, _stack_on(repo, base, sprint)), (branch, sprint)):
+    for name, start in ((sprint, _stack_on(repo, base, sprint, parallel)), (branch, sprint)):
         if not git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
             _git(repo, "branch", name, start)
 

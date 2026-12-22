@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Str
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, ValidationError
 
-from hubd import client_report, doctor, reminders, service, syncthing, windows
+from hubd import client_report, doctor, reminders, service, syncthing, windows, worktree
 from hubd.chats import Chats, Full
 from hubd.daemon import Hub, MergeConflict, NotFound, spec_text
 from hubd.explainer import FILE as EXPLAINER_FILE
@@ -960,6 +960,7 @@ def serve_app() -> FastAPI:
         projects=PROJECTS,
         graph=GraphifyGraph(),
         state=reminders.state_path().parent / "bulk.json",
+        folders=worktree.ROOT,
     )
     return create_app(
         hub,
