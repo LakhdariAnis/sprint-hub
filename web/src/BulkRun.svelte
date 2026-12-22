@@ -7,9 +7,11 @@
 
   // `B` on a `review: sprint` project: how many of the next steps to run with nobody there.
   let { project, steps, parallel, done, cancel }: { project: string; steps: Step[]; parallel: number[]; done: () => void; cancel: () => void } = $props()
-  // With a queue going only the sprints that can run beside it are offered.
-  const running = $derived(lines(bulks[project]).filter((l) => going(l.b)))
-  const sprints = $derived(running.length ? startable(bulks[project], steps, parallel) : sprintsWithTodo(steps))
+  // With a queue going only the sprints that can run beside it are offered. The queues as they were when the panel
+  // opened: our own start must not change it under the eyes (hubd refuses what is out of date).
+  const at = bulks[project]
+  const running = lines(at).filter((l) => going(l.b))
+  const sprints = $derived(running.length ? startable(at, steps, parallel) : sprintsWithTodo(steps))
   const oldest = $derived(sprintsWithTodo(steps).find((n) => !parallel.includes(n)))
   let picked = $state<number | null>(null) // null = the oldest sprint that is not parallel, else the lowest offered
   const sprint = $derived(picked ?? sprints.find((n) => !parallel.includes(n)) ?? sprints[0])

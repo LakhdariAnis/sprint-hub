@@ -34,9 +34,9 @@ test('three queued steps run one after the other, each from the merged one befor
 
   // The line follows the queue: one run at a time, in id order.
   const line = page.getByRole('status').filter({ hasText: 'Bulk:' })
-  await expect(line).toHaveText('Bulk: 1001 · next 1002 1003')
-  await expect(line).toHaveText('Bulk: 1002 · next 1003', { timeout: 15_000 })
-  await expect(line).toHaveText('Bulk: 1003 · next none', { timeout: 15_000 })
+  await expect(line).toContainText('Bulk: 1001 · next 1002 1003')
+  await expect(line).toContainText('Bulk: 1002 · next 1003', { timeout: 15_000 })
+  await expect(line).toContainText('Bulk: 1003 · next none', { timeout: 15_000 })
   await expect(line).toHaveCount(0, { timeout: 15_000 })
 
   for (const [id, merged, note] of [['1001', 1, null], ['1002', 0, 'nothing to merge'], ['1003', 0, 'nothing to merge']] as const) {

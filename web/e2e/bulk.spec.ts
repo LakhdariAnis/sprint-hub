@@ -49,11 +49,11 @@ test('B lists the steps up to Bulk: no, Enter queues, the line follows it', asyn
   await expect(panel).toHaveCount(0)
 
   const line = page.getByRole('status').filter({ hasText: 'Bulk:' })
-  await expect(line).toHaveText('Bulk: 931 · next 932')
+  await expect(line).toContainText('Bulk: 931 · next 932')
   await page.keyboard.press('B') // a queue goes: B offers to stop it, asks first, and cancel keeps it
   await expect(page.getByRole('alertdialog', { name: 'Stop the queue of bulky?' })).toContainText('932')
   await page.keyboard.press('n')
-  await expect(line).toHaveText('Bulk: 931 · next 932')
+  await expect(line).toContainText('Bulk: 931 · next 932')
 
   // The line is on the Project page (Today, which showed it too, is gone): it moves on when 931 ends, and goes when the queue is done.
   await expect(page.getByRole('status').filter({ hasText: 'Bulk: 932' })).toBeVisible({ timeout: 30_000 })

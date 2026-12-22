@@ -103,7 +103,7 @@
     if (why) return say(why, true)
     const now = lists.projects?.find((p) => p.id === project)
     if (now?.parallel) now.parallel = on ? [...now.parallel.filter((x) => x !== n), n] : now.parallel.filter((x) => x !== n)
-    say(on ? `Sprint ${n} is parallel: B runs it beside the others, in its own folder` : `Sprint ${n} is not parallel`)
+    say(on ? `Sprint ${n} is parallel: B starts it beside the others` : `Sprint ${n} is not parallel`)
   }
   const clamp = (n: number, len: number) => Math.max(0, Math.min(n, len - 1))
   const href = (s: Step) => `#/steps/${encodeURIComponent(project)}/${encodeURIComponent(s.step)}`
@@ -327,7 +327,7 @@
         <div class="lr gh row" class:f={i === gi} role="button" tabindex="0" aria-label={g.sprint === null ? "Steps" : `Sprint ${g.sprint}`} aria-pressed={i === gi} onclick={() => pick(i)} onfocus={() => pick(i)}>
           <span class="nb g-{closed(g) ? 'done' : g.state}">{g.sprint ?? '–'}{#if g === work}<span class="mark" title="Holds the step that needs work">●</span>{/if}{#if isParallel(g.sprint)}<span class="pmark short" title="parallel">∥</span>{/if}</span>
           <span class="gt full">
-            <b>{g.sprint === null ? 'Steps' : `Sprint ${g.sprint}`}{#if isParallel(g.sprint)} <span class="par">parallel</span>{/if}</b>
+            <b>{g.sprint === null ? 'Steps' : `Sprint ${g.sprint}`}{#if isParallel(g.sprint)}<span class="par">parallel</span>{/if}</b>
             <span class="gs">{g.done}/{g.steps.length} steps · {closed(g) ? 'closed' : g.state}</span>
           </span>
         </div>
@@ -461,6 +461,7 @@
   .tt { min-width: 0; display: flex; align-items: center; gap: 8px; }
   .tt .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .par { font: 11px var(--mono); color: var(--ac); border: 1px solid var(--ac); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+  .gt .par { margin-left: 6px; }
   .pmark { position: absolute; bottom: -5px; right: -5px; font: 600 10px var(--mono); line-height: 1; color: var(--ac); background: var(--dk); border-radius: 3px; padding: 1px 2px; }
   /* A step a bulk run stops before: it needs Anis. */
   .need { flex: none; font: 11px var(--mono); color: var(--y); border: 1px solid var(--y); border-radius: 4px; padding: 0 5px; }
