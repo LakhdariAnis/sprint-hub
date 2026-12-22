@@ -34,7 +34,7 @@ def test_a_project_without_a_readme_has_no_data(hub: Hub) -> None:
 def test_bad_rows_are_warnings_in_errors(hub: Hub) -> None:
     path = put_readme(hub)
     warnings = [e for e in TestClient(create_app(hub)).get("/errors").json() if e.get("level")]
-    assert len(warnings) == 6
+    assert len(warnings) == 5
     assert {w["level"] for w in warnings} == {"warning"}
     assert (warnings[0]["path"], warnings[0]["line"]) == (str(path), 21)
     assert "sprint row skipped" in warnings[0]["message"]
@@ -56,6 +56,6 @@ def test_saving_the_readme_emits_sprints(hub: Hub) -> None:
             return [queue.get_nowait()["type"] for _ in range(queue.qsize())]
 
     assert asyncio.run(main()) == ["sprints"]
-    assert hub.eta("demo")["sprints"] == 3  # sprints 4, 5 and 6 are open
+    assert hub.eta("demo")["sprints"] == 4  # sprints 4, 5, 6 and 8 are open
     path.write_text(path.read_text().replace("~14 h", "~24 h"))
-    assert hub.eta("demo")["raw_hours"] == 34.0  # +10 h at once, no restart
+    assert hub.eta("demo")["raw_hours"] == 39.0  # +10 h at once, no restart
