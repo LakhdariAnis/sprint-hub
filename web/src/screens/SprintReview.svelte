@@ -78,7 +78,8 @@
   const show = (i: number) => (tab = tabs[Math.max(0, Math.min(tabs.length - 1, i))].id)
 
   // Not merged into the sprint: a conflict, or not run yet.
-  const problem = (s: RStep) => (s.note && s.note !== 'nothing to merge' ? s.note : s.state === 'changes' ? 'changes requested, not rerun yet' : s.state === 'doing' && s.sprint_commit.length ? 'rerun in progress' : s.state === 'todo' || s.state === 'doing' ? `not run yet (${s.state})` : !s.sprint_commit.length ? 'not merged into the sprint' : '')
+  const noCode = (s: RStep) => s.note === 'nothing to merge' && !s.sprint_commit.length
+  const problem = (s: RStep) => (s.note && s.note !== 'nothing to merge' ? s.note : s.state === 'changes' ? 'changes requested, not rerun yet' : s.state === 'doing' && s.sprint_commit.length ? 'rerun in progress' : s.state === 'todo' || s.state === 'doing' ? `not run yet (${s.state})` : !s.sprint_commit.length && !noCode(s) ? 'not merged into the sprint' : '')
   const stuck = $derived(list.filter((s) => problem(s)))
   const merged = $derived(list.filter((s) => !problem(s)).length)
   const needs = (s: RStep) => store[key(project, s.step)]?.bulk_no
@@ -256,7 +257,8 @@
 
       <section class="pn">
         <div class="ph">Diff <span class="n">only {sel.step}</span></div>
-        {#if sel.diff === null}<p class="dim pad">No diff: {sel.step} is not merged into {data.branch}.</p>
+        {#if noCode(sel)}<p class="dim pad">No code changes.</p>
+        {:else if sel.diff === null}<p class="dim pad">No diff: {sel.step} is not merged into {data.branch}.</p>
         {:else}<div class="pad"><DiffView bind:this={view} own={false} text={sel.diff} truncated={sel.truncated} cmd={sel.sprint_commit.map((c) => `git diff ${c}^1 ${c}`).join(' && ')} /></div>{/if}
       </section>
     {:else}

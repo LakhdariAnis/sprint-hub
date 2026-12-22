@@ -109,7 +109,7 @@ export async function loadDiffstat(project: string, id: string): Promise<string>
   return body.stat
 }
 
-export type StepDiff = { diff: string; truncated: boolean; cmd: string }
+export type StepDiff = { diff: string; truncated: boolean; cmd: string; no_code?: boolean }
 export async function loadDiff(project: string, id: string): Promise<StepDiff> {
   const r = await fetch(`/steps/${encodeURIComponent(project)}/${encodeURIComponent(id)}/diff`)
   const body = await r.json().catch(() => null)
