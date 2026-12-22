@@ -33,6 +33,7 @@
     ['← →  s  f', 'Leads: ← → set the chance (best to worst; none yet → medium); on Applications and Leads `s` picks the status from those the file uses, `f` types the follow-up date (YYYY-MM-DD, empty clears); each writes tracker.csv'],
     ['4  r  c  ↵', 'Internship project, Search runs tab (`4`): j k pick a run, `↵` shows its full text, `r` copies the search prompt and opens claude.ai, `c` opens a New chat that checks the results you paste'],
     ['y  n  ↵', 'Internship, Mails, Replies folder: one card per suggestion of the check-replies step; `y` confirms it (the tracker row changes), `n` skips it (nothing changes), `↵` opens its row on Leads; answered cards move to Done today'],
+    ['r', 'Internship, Mails: makes today\'s check-replies step if needed and starts it; once started, opens it'],
     ['s', 'mark sent: after you ran the command, the mail moves to Sent once sent-log.csv has it; if not, the message says so (Internship, To send)'],
     ['s  e  g', 'Project tabs: Steps, Explainer, Graph (the graph while it is on)'],
     ['R', 'Refresh the explainer (Project, Explainer tab): a popup shows the cost and asks; the page keeps its text until the new one is written'],
