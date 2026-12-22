@@ -13,7 +13,7 @@
   import { internship, pushes } from '../store.svelte'
   import { todayLine } from '../push'
   import { showOnReview } from './Review.svelte'
-  import { actLabel, agoOf, cardKey, cardsOf, fmtMin, ringOf, startWhy, stateOf, stepHash, stepOf, stripBars, waitsOnNeed, type Lane } from '../now'
+  import { actLabel, agoOf, cardKey, cardsOf, fmtMin, needName, ringOf, startWhy, stateOf, stepHash, stepOf, stripBars, waitsOnNeed, type Lane } from '../now'
   import { loadNow, now, panel, togglePanel } from '../now.svelte'
   import { startStep } from '../steps'
 
@@ -146,7 +146,7 @@
     sel = Math.min(Math.max(sel + by, 0), needs.length - 1)
     onNeed = true
     togglePanel(true)
-    say_(`${sel + 1} of ${needs.length}: ${needs[sel].project} ${needs[sel].step}`)
+    say_(`${sel + 1} of ${needs.length}: ${needName(needs[sel])}`)
   }
   // The @ item opens the Internship project's Mails on the folder that waits; `c` copies its send command, the hub never sends.
   let onNeed = $state(false)
@@ -394,7 +394,7 @@
             <div class="ni" class:first={i === 0} class:focus={i === sel} style="--x: {colorOf(n.lane)}" role="group" aria-label="{n.project} {n.step ?? 'mails'}: {n.action}" in:fly={slide(24)} out:fly={slide(24)} animate:flip={{ duration: dur(160), easing: cubicOut }} onclick={() => ((sel = i), (onNeed = true))}>
               <div class="nt">
                 <span class="tag sm">{n.lane ?? '·'}</span>
-                <div class="who"><div class="nm" title={n.mail ? `${n.project} · mails` : `${n.project} · ${n.step}`}>{#if n.mail}Internship · mails{:else}{n.project} · {n.step} {n.kind === 'question' ? 'asks' : n.kind === 'check' ? 'finished' : n.kind === 'stopped' ? 'stopped' : 'needs you'}{/if}</div><div class="mono sub" data-tick={tickAt}>{agoOf(n.since, tickAt)}</div></div>
+                <div class="who"><div class="nm" title={n.mail ? `${n.project} · mails` : needName(n)}>{n.mail ? 'Internship · mails' : needName(n)}</div><div class="mono sub" data-tick={tickAt}>{agoOf(n.since, tickAt)}</div></div>
               </div>
               <div class="why">{n.why}</div>
               <div><button type="button" class="btn" class:pri={i === sel} onclick={click(() => ((sel = i), doNeed(i)))}>{#if i === sel}<span class="kb">Enter</span>{/if} {actLabel(n)}</button></div>
@@ -517,6 +517,7 @@
   .ni.focus { outline-color: var(--fg); }
   .nt { display: flex; align-items: center; gap: 10px; }
   .ni .nm { font-size: 14px; }
+  .ni .nm { white-space: normal; overflow-wrap: anywhere; }
   .why { font-size: 12.5px; color: var(--fg2); overflow-wrap: anywhere; }
   .why.none { font-size: 13px; padding: 12px 0; }
   .tab { width: 44px; flex: none; border: 0; border-left: 1px solid var(--sel); background: var(--dk); display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 18px; cursor: pointer; color: var(--fg2); font: inherit; }
