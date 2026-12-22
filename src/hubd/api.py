@@ -113,6 +113,11 @@ class ChatChange(BaseModel):
     effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
 
 
+class ParallelSprint(BaseModel):
+    sprint: int = Field(ge=1)
+    on: bool
+
+
 class ProjectChange(BaseModel):
     workspace: int | None = Field(None, ge=2, le=9)  # None: its runs open anywhere
     account: Literal["claude", "personal", "backup"] | None = (
@@ -121,6 +126,7 @@ class ProjectChange(BaseModel):
     archived: bool | None = None
     graph: bool | None = None
     type: Literal["ml", "app", "robotics", "report"] | None = None
+    parallel: ParallelSprint | None = None  # one sprint's `parallel` mark on or off (1204)
 
 
 class Bulk(BaseModel):
@@ -279,6 +285,8 @@ def create_app(
             await hub.set_graph(project, body.graph)
         if body.type:
             await hub.set_type(project, body.type)
+        if body.parallel:
+            await hub.set_parallel(project, body.parallel.sprint, body.parallel.on)
         p = hub.index.projects[project]
         return {
             "workspace": p.workspace,
@@ -286,7 +294,7 @@ def create_app(
             "archived": p.archived,
             "graph": p.graph,
             "type": p.type,
-        }
+        } | ({"parallel": p.parallel} if body.parallel else {})
 
     def node_json(n: Node) -> dict:
         return {"id": n.id, "label": n.label, "file": n.file, "line": n.line,
