@@ -68,7 +68,7 @@ def test_all_good(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> No
     assert "✔ version 9.9.9 (Claude Code)" in out
     assert f"✔ graphify 0.9.120 at {graphify}" in out
     assert f"✔ ffmpeg at {ffmpeg}" in out
-    assert len(out) == 13  # path, version, 4 flags, 3 hooks, theme, graphify, ffmpeg, terminal
+    assert len(out) == 15  # path, version, 4 flags, 5 hooks, theme, graphify, ffmpeg, terminal
 
 
 def test_missing_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
@@ -87,6 +87,8 @@ def test_no_claude_and_no_hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
         "✘ SessionEnd hook missing: run hubd install-hook",
         "✘ Stop hook missing: run hubd install-hook",
         "✘ Notification hook missing: run hubd install-hook",
+        "✘ SessionStart hook missing: run hubd install-hook",
+        "✘ PostToolBatch hook missing: run hubd install-hook",
         f"✘ theme {tmp_path / 'colors.toml'} not found: the app uses its default colours",
         "⚠ warning: graphify not on PATH: project graphs cannot be built",
         "⚠ warning: ffmpeg not on PATH: videos in step reports are not made smaller",
@@ -117,19 +119,23 @@ def test_hook_from_other_venv_and_broken_settings(tmp_path: Path) -> None:
         (False, "SessionEnd hook points to another python: run hubd install-hook"),
         (False, "Stop hook missing: run hubd install-hook"),
         (False, "Notification hook missing: run hubd install-hook"),
+        (False, "SessionStart hook missing: run hubd install-hook"),
+        (False, "PostToolBatch hook missing: run hubd install-hook"),
     ]
     path.write_text("{")
     [(ok, text)] = doctor._hook(path)
     assert not ok and text.startswith("cannot read")
 
 
-def test_each_of_the_three_hooks(tmp_path: Path) -> None:
+def test_each_of_the_hooks(tmp_path: Path) -> None:
     only_end = install.with_hook({})
     del only_end["hooks"]["Stop"]
     assert doctor._hook(settings(tmp_path, only_end)) == [
         (True, "SessionEnd hook installed"),
         (False, "Stop hook missing: run hubd install-hook"),
         (True, "Notification hook installed"),
+        (True, "SessionStart hook installed"),
+        (True, "PostToolBatch hook installed"),
     ]
 
 
@@ -175,7 +181,7 @@ def test_report_has_a_fix_for_the_hook(
             "text": f"{event} hook missing: run hubd install-hook",
             "fix": "uv run hubd install-hook",
         }
-        for event in ("SessionEnd", "Stop", "Notification")
+        for event in install.EVENTS
     ]
     assert all(r["fix"] is None for r in rows if r["ok"])
 

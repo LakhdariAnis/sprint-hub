@@ -158,6 +158,26 @@ def test_an_idle_chat_of_a_finished_step_wakes_up(vault: Path, hub: Hub) -> None
     run(main)
 
 
+def test_a_listener_gives_nothing_to_a_chat_that_works(hub: Hub) -> None:
+    """Else a bulk run's turn end finds no message, and ends the step Claude wakes up in."""
+
+    async def main() -> None:
+        hub.hook_messages(OPEN, "102", working=True)
+        ids = await write(hub, "102", "hi")
+        assert hub.hook_messages(OPEN, "102", since=1.0)["ids"] == []
+        await hub.run_stopped(OPEN, "102")  # the turn end gives it, not the listener
+        assert hub.hook_messages(OPEN, "102", since=1.0)["ids"] == []
+        assert hub.hook_messages(OPEN, "102")["ids"] == ids
+        hub.run_waiting(OPEN, "102", "idle")  # that hook failed: quiet for a minute
+        assert hub.hook_messages(OPEN, "102", since=1.0)["ids"] == ids
+        assert hub.hook_took(OPEN, "102", ids)
+        assert OPEN in hub.working
+        await hub.run_stopped(OPEN, "102")
+        assert OPEN not in hub.working
+
+    run(main)
+
+
 def test_the_newest_listener_stays(hub: Hub) -> None:
     assert hub.hook_messages(OPEN, "102", since=5.0)["listen"]
     assert hub.hook_messages(OPEN, "102", since=9.0)["listen"]
