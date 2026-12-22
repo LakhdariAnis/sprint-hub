@@ -1,15 +1,16 @@
 <script lang="ts">
   // The Mails tab of the Internship project (1005): the folders of outreach/, a list, and the mail. The hub never sends: `c` copies the command, Anis runs it, `s` says he did.
   // The Replies folder (1009) also lists the check-replies suggestions as cards: `y` confirms one (the tracker row changes), `n` skips it, `enter` opens its row.
+  // `r` starts today's check-replies step, or opens it when it has started (1115).
   import { inView } from '../scroll'
   import Markdown from '../Markdown.svelte'
   import Copy from '../Copy.svelte'
   import { say } from '../keys.svelte'
-  import { FOLDERS, answer, companyOf, dayOf, loadMail, loadMails, loadReplies, loadTracker, mark, readable, type Mail, type Replies, type Reply, type Tracker } from '../internship'
+  import { FOLDERS, answer, checkReplies, companyOf, dayOf, loadMail, loadMails, loadReplies, loadTracker, mark, readable, type Mail, type Replies, type Reply, type Tracker } from '../internship'
   import { fade } from 'svelte/transition'
   import { internship } from '../store.svelte'
 
-  let { onrow }: { onrow: (row: number) => void } = $props()
+  let { project, onrow }: { project: string; onrow: (row: number) => void } = $props()
   let mails = $state.raw<Mail[] | null>(null)
   let replies = $state.raw<Replies | null>(null)
   let tracker = $state.raw<Tracker | null>(null)
@@ -82,6 +83,15 @@
     load()
   }
   export const skip = () => reply_('skip')
+  let checking = false // a second `r` while the first is on its way does nothing
+  export async function check() {
+    if (checking) return
+    checking = true
+    const got = await checkReplies(project)
+    checking = false
+    if ('why' in got) return say(`Check replies: ${got.why}`, true)
+    location.hash = got.hash
+  }
   export const inReplies = () => folder.id === 'replies'
   // `enter` on a suggestion opens its tracker row (Leads).
   export function enter() {
@@ -127,6 +137,7 @@
         </div>
       {/each}
     </div>
+    <button class="btn chk" type="button" onclick={check}><span class="kb">r</span> Check replies</button>
   </section>
 
   <section class="pn list f" aria-label={folder.name}>
@@ -257,6 +268,7 @@
   .btn { height: 34px; padding: 0 12px; border-radius: 7px; display: inline-flex; align-items: center; gap: 8px; font: inherit; font-size: 13px; color: var(--fg); border: 1px solid var(--mu); background: var(--lt); cursor: pointer; }
   .btn.pri { background: var(--ac); border-color: var(--ac); color: var(--bg); font-weight: 500; }
   .btn.pri .kb { background: var(--bg); color: var(--ac); }
+  .chk { margin: 10px; }
   .note { margin: 0; font-size: 12.5px; color: var(--fg2); }
   .note:empty { display: none; }
   /* Half screen: the folders become one row of four above the list and the mail. */
@@ -264,6 +276,7 @@
     .mails { grid-template-columns: minmax(0, 250px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 12px; padding: 8px 16px 14px; }
     .fold { grid-column: 1 / -1; }
     .fold .ph { display: none; }
+    .chk { margin: 6px; }
     .fl { display: flex; }
     .fl .row { flex: 1; border-right: 1px solid var(--sel); border-bottom: 0; min-height: 40px; }
     .fl .row .s { display: none; }

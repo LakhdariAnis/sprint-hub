@@ -186,7 +186,7 @@
     get 2() { return onMails(() => show('apps')) },
     get 3() { return onMails(() => show('leads')) },
     get 4() { return onMails(() => show('runs')) },
-    r: () => tab === 'runs' && runs?.start(),
+    r: () => (tab === 'runs' ? runs?.start() : internship && tab === 'mails' ? mails?.check() : undefined),
     f: inRows((r) => r.follow()),
     o: inRows((r) => r.open()),
     y: inMails(() => mails?.checked()),
@@ -212,7 +212,7 @@
     ArrowRight: () => (tab === 'mails' ? mails?.step(1) : onRows ? rows?.chance(1) : onSteps(right)()),
     Enter: () => (tab === 'mails' ? mails?.enter() : tab === 'runs' ? runs?.enter() : onRows ? rows?.enter() : onSteps(() => (col === 's' ? (group && reviewable(group.sprint) ? reviewKey() : right()) : cur && open(cur)))()),
     Escape: () => !(onRows ? rows?.escape() : tab === 'runs' && runs?.escape()) && (location.hash = archivedOf(project) ? '#/archived' : '#/projects'),
-    c: () => (internship ? inMails(() => mails?.copy())() : chatAbout(project)),
+    c: () => (internship ? (tab === 'runs' ? runs?.check() : inMails(() => mails?.copy())()) : chatAbout(project)),
     w: () => jump(project),
   })
   // The list has no spec text, so the preview loads the selected step once; the store keeps it.
@@ -305,7 +305,7 @@
   <p class="dim pad">Cannot load {project}. Is hubd running?</p>
 {:else}
   {#if tab === 'mails'}
-    <Mails bind:this={mails} onrow={(row) => ((seen.row = row), show('leads'))} />
+    <Mails {project} bind:this={mails} onrow={(row) => ((seen.row = row), show('leads'))} />
   {:else if tab === 'apps'}
     <Tracker kind="apps" bind:this={rows} />
   {:else if tab === 'leads'}
