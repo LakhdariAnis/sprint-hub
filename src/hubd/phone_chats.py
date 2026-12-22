@@ -4,10 +4,12 @@
 import asyncio
 import json
 import logging
+import re
 from contextlib import suppress
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
+from hubd import phone_inbox
 from hubd.daemon import Hub
 from hubd.model import State
 from hubd.runners.chat import transcript_roots
@@ -33,6 +35,7 @@ class ChatFiles:
         self.hub, self.sessions = hub, sessions
         self.folder = hub.vault / "phone" / "chats"
         self.said: dict[Key, Said] = {}
+        self.sent: dict[str, list[dict]] = {}  # session -> what Anis sent it through hubd
         self.wrote: dict[Key, dict] = {}  # what each file says, but `written_at`
         self.at = -EVERY  # `hub.clock` of the last look
         self.error = ""
@@ -44,6 +47,7 @@ class ChatFiles:
             return False
         self.at = now
         wanted = self._wanted()
+        self.sent = self._sent()
         try:
             changed = await asyncio.to_thread(self._sync, wanted)  # hubd goes on meanwhile
         except Exception as exc:  # the phone's files never stop hubd; tried again in `EVERY`
@@ -73,6 +77,17 @@ class ChatFiles:
             and e.step.runs
             and Path(e.step.step).name == e.step.step  # it becomes a file name
         }
+
+    def _sent(self) -> dict[str, list[dict]]:
+        """The messages each session got from hubd (1214), as messages of the file."""
+        sent: dict[str, list[dict]] = {}
+        for m in self.hub.messages.values():
+            if m["state"] == "got":
+                at = datetime.fromisoformat(m["ended"]).astimezone().isoformat(timespec="seconds")
+                tap = m["id"] if re.fullmatch(phone_inbox.ID, m["id"]) else None
+                message = {"from": "me", "at": at, "text": m["text"], "action": tap}
+                sent.setdefault(m["session"], []).append(message)
+        return sent
 
     def _sync(self, wanted: dict[Key, tuple[str, bool]]) -> bool:
         there = {
@@ -129,13 +144,18 @@ class ChatFiles:
                 self.said.pop(key)
                 said = None
         readable = said is not None and said.known
-        messages = list(said.messages) if readable else []
+        messages, cut = [], readable and said.cut
+        if readable:
+            mine = self.sent.get(path.stem, [])
+            messages = _merged(list(said.messages), mine, cut)
+            cut |= len(messages) > KEEP
+            messages = messages[-KEEP:]
         chat = {
             "version": VERSION,
             "project": key[0],
             "step": key[1],
             "readable": readable,
-            "cut": readable and said.cut,
+            "cut": cut,
             "messages": messages,
         }
         room = MAX_BYTES - 1000  # for the fields around the messages
@@ -152,6 +172,22 @@ class ChatFiles:
         path.parent.mkdir(parents=True, exist_ok=True)
         at = self.hub.now().astimezone().isoformat(timespec="seconds")
         _write_atomic(path, _bytes(chat | {"written_at": at}))
+
+
+def _merged(said: list[dict], mine: list[dict], cut: bool) -> list[dict]:
+    """`mine` put between what was said, by time; with `cut` not what is older."""
+    out, rest = [], list(mine)
+    for m in said:
+        while m["at"] and rest and _at(rest[0]) < _at(m):
+            first = rest.pop(0)
+            if out or not cut:
+                out.append(first)
+        out.append(m)
+    return out + rest
+
+
+def _at(message: dict) -> datetime:
+    return datetime.fromisoformat(message["at"])
 
 
 def _own(folder: Path) -> bool:

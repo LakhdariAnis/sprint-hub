@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from hubd.messages import MARK
 from hubd.runners.base import CHANGES
 from hubd.runners.chat import PROJECTS, _result_text, _tool_input, tool_line, transcript_roots
 
@@ -162,7 +163,7 @@ class Said:
             return  # a background command that ended, another agent
         if asked := _ASKED.search(text):
             text = asked[1]  # the review comment, in the command of a new chat
-        elif _NOT_SAID.match(text):
+        elif _NOT_SAID.match(text) or text.startswith(MARK):  # hubd has its messages itself
             return
         self._add("me", _REMINDER.sub("", text), at)
 
