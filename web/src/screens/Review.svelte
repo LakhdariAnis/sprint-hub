@@ -1,17 +1,21 @@
 <script module lang="ts">
   // The step on show, by key, and its place: kept while Anis is on another page.
   let kept = $state({ sel: '', at: 0 })
+  // What Anis typed for a step and did not send yet.
+  let drafts = $state<Record<string, string>>({})
 </script>
 
 <script lang="ts">
+  import Approve from '../Approve.svelte'
   import Header from '../Header.svelte'
   import Report from '../Report.svelte'
-  import { useKeys } from '../keys.svelte'
+  import { say, useKeys } from '../keys.svelte'
   import { hub, tintOf } from '../hub.svelte'
   import { reportOf, reportsSeen } from '../report.svelte'
   import { splitNeeds, toReview } from '../review'
   import { inView } from '../scroll'
-  import { key, steps } from '../store.svelte'
+  import { approveWith, checkStep, loadStep, requestChanges, uncheckStep, type Step } from '../steps'
+  import { key, put, steps } from '../store.svelte'
   import { tick } from 'svelte'
 
   const groups = $derived(toReview(Object.values(steps), hub.archived))
@@ -50,10 +54,97 @@
   let pane = $state<HTMLElement>()
   const scroll = (d: number) => pane?.scrollBy({ top: d * pane.clientHeight * 0.85, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   const hashOf = (project: string, id: string) => `#/steps/${encodeURIComponent(project)}/${encodeURIComponent(id)}`
+  const keepFocus = (e: MouseEvent) => e.preventDefault()
   const nameOf = (project: string) => hub.names[project] ?? project
   const sprintOf = (n: number | null) => (n === null ? 'no sprint' : `Sprint ${n}`)
 
+  // `y` `c` `a` `u` act on the step on show; it then leaves the list and the next one takes its place.
+  let busy = $state(false)
+  let undo = $state<Step | null>(null) // the last `y` since the page opened
+  let writing = $state('') // the step whose comment box is open
+  let approving = $state<{ k: string; base: string } | null>(null)
+  let own = $state('')
+  let box = $state<HTMLInputElement>()
+  const here = $derived(cur ? keys[at] : '')
+  const commenting = $derived(!!here && writing === here)
+  const confirming = $derived(approving && approving.k === here ? approving : null)
+  $effect(() => box?.focus())
+
+  async function act(what: string, run: () => Promise<void>) {
+    if (busy) return
+    busy = true
+    try {
+      await run()
+    } catch (e) {
+      say(`${what}: ${(e as Error).message}`, true)
+    } finally {
+      busy = false
+    }
+  }
+  const check = () => {
+    const s = cur
+    if (s)
+      act('Check failed', async () => {
+        const d = await checkStep(s.project, s.step)
+        undo = s
+        put(s.project, d)
+        say(`${s.step} checked, u undoes`)
+      })
+  }
+  const uncheck = () => {
+    const s = undo
+    if (!s) return say('Nothing to undo')
+    act('Undo failed', async () => {
+      const d = await uncheckStep(s.project, s.step)
+      undo = null
+      kept.sel = key(s.project, s.step)
+      put(s.project, d)
+      say(`${s.step} is not checked`)
+    })
+  }
+  const comment = () => cur && ((writing = here), (approving = null), box?.focus())
+  const send = () => {
+    const s = cur
+    const k = here
+    const text = drafts[k]?.trim()
+    if (!s) return
+    if (!text) return say('Write what should change first.', true)
+    act('Request changes failed', async () => {
+      const d = await requestChanges(s.project, s.step, text)
+      delete drafts[k]
+      writing = ''
+      put(s.project, d)
+      say(`${s.step}: changes asked`)
+    })
+  }
+  // Only a `review: step` project approves one step; a sprint's steps wait for the sprint.
+  const canApprove = $derived(!!cur && !cur.sprint_branch)
+  const approve = () => {
+    const s = cur
+    const k = here
+    if (!s || !canApprove) return
+    if (!confirming)
+      return void act('Approve failed', async () => {
+        const { base } = await loadStep(s.project, s.step)
+        writing = ''
+        approving = { k, base: base ?? 'base' }
+      })
+    const { base } = confirming
+    act('Approve failed', async () => {
+      const { step, said } = await approveWith(s, base, own)
+      approving = null
+      own = ''
+      put(s.project, step)
+      say(said)
+    })
+  }
+
   useKeys({
+    y: () => (confirming ? approve() : check()),
+    u: uncheck,
+    c: comment,
+    a: approve,
+    Escape: () => (confirming ? (approving = null) : (writing = '')),
     j: () => show(at + 1),
     k: () => show(at - 1),
     ' ': () => scroll(1),
@@ -70,7 +161,7 @@
   {#if !hub.allSteps}
     <p class="calm">Loading…</p>
   {:else if !cur}
-    <p class="calm">Nothing to check. <a href="#/now">Go to Now</a></p>
+    <p class="calm">Nothing to check. <a href="#/now">Go to Now</a>{#if undo}{' · '}<span class="kb">u</span> undoes {undo.step}{/if}</p>
   {:else}
     <!-- Half screen: the list is this one line. -->
     <p class="one">
@@ -100,6 +191,21 @@
         {#key key(cur.project, cur.step)}
           <div class="rep" bind:this={pane}><Report project={cur.project} id={cur.step} /></div>
         {/key}
+        <div class="bar" role="group" aria-label="Check this step">
+          {#if confirming}
+            <Approve step={cur} base={confirming.base} {busy} bind:own onyes={approve} oncancel={() => (approving = null)} />
+          {:else if commenting}
+            <form onsubmit={(e) => (e.preventDefault(), send())}>
+              <input bind:this={box} bind:value={drafts[here]} onkeydown={(e) => e.key === 'Escape' && ((writing = ''), box?.blur())} placeholder="What should change in {cur.step}?" aria-label="Review comment" />
+              <button class="btn" type="submit" disabled={busy}>Request changes <span class="kb">↵</span></button>
+            </form>
+          {:else}
+            <button class="btn pri" type="button" disabled={busy} onmousedown={keepFocus} onclick={check}>Checked <span class="kb">y</span></button>
+            <button class="btn" type="button" onmousedown={keepFocus} onclick={comment}>Changes <span class="kb">c</span></button>
+            {#if canApprove}<button class="btn" type="button" disabled={busy} onmousedown={keepFocus} onclick={approve}>Approve <span class="kb">a</span></button>{/if}
+            {#if undo}<button class="btn" type="button" disabled={busy} onmousedown={keepFocus} onclick={uncheck}>Undo {undo.step} <span class="kb">u</span></button>{/if}
+          {/if}
+        </div>
       </article>
     </div>
   {/if}
@@ -124,6 +230,15 @@
   .pn h2 { display: flex; align-items: baseline; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--sel); font: inherit; color: var(--fg); }
   .open { margin-left: auto; flex: none; font-size: 13px; color: var(--fg2); text-decoration: none; }
   .rep { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 18px; border-top: 1px solid var(--sel); }
+  .bar form { display: flex; flex: 1; gap: 8px; min-width: 0; }
+  .bar input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--mu); border-radius: 7px; background: var(--bg); color: var(--fg); }
+  /* Approve.svelte's own buttons keep their green: these are only the bar's. */
+  .bar > .btn, .bar form .btn { height: 34px; padding: 0 14px; display: inline-flex; align-items: center; gap: 8px; flex: none; border-radius: 7px; border: 1px solid var(--mu); background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
+  .bar > .btn.pri { border-color: var(--ac); background: var(--ac); color: var(--bg); font-weight: 500; }
+  .bar > .btn.pri .kb { background: var(--bg); color: var(--ac); }
+  .bar .btn:disabled { opacity: 0.5; cursor: default; }
+  .bar input:focus-visible, .bar .btn:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
   .one { display: none; }
   @container (max-width: 800px) {
     .list { display: none; }
