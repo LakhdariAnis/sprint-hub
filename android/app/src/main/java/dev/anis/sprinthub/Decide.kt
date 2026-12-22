@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** The longest text a tap can carry and stay under the 32 KB of an inbox file. */
-private const val MOST_TEXT = 8000
+const val MOST_TEXT = 8000
 
 /** What the bar under a report offers. */
 data class Choices(val checked: Boolean, val changes: Boolean)
