@@ -5,7 +5,50 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** What the app shows of `phone/state.json`. The format is in docs/phone-format.md. */
-class State(val writtenAt: OffsetDateTime, val projects: List<Project>)
+class State(
+    val writtenAt: OffsetDateTime,
+    val projects: List<Project>,
+    /** Oldest first. */
+    val needs: List<Need>,
+    /** One per step that has a run now. */
+    val running: List<Step>,
+)
+
+class Need(
+    val kind: String,
+    val project: String,
+    val step: String?,
+    val sprint: Int?,
+    val text: String,
+    val since: OffsetDateTime,
+    /** The report of its step, if it has one. */
+    val report: Report?,
+) {
+    /** Unique in [State.needs]: a list with two equal keys crashes. */
+    val key = "$kind/$project/$step/$sprint/$since/$text"
+}
+
+class Step(
+    val project: String,
+    val step: String,
+    val title: String,
+    val sprint: Int?,
+    val state: String,
+    val run: String?,
+    val startedAt: OffsetDateTime?,
+    val checked: Boolean,
+    val tasksDone: Int,
+    val tasks: Int,
+    val blocked: String?,
+    val report: Report?,
+) {
+    val key = "$project/$step"
+}
+
+class Report(val pictures: Int, val videos: Int)
+
+/** A sprint of a project and its open steps. Without a row in `sprints` the counts are null. */
+class Group(val sprint: Int?, val parallel: Boolean, val total: Int?, val done: Int, val checked: Int, val steps: List<Step>)
 
 class Project(
     val id: String,
@@ -18,6 +61,9 @@ class Project(
     val mails: Mails?,
     /** How much of the current sprint is finished, 0 to 1. Null: it has no step left, or there is no sprint. */
     val done: Float?,
+    val needs: List<Need>,
+    /** What needs Anis comes first: the sprints, and the steps in each. */
+    val groups: List<Group>,
 )
 
 class Mails(val check: Int, val send: Int, val reply: Int)
@@ -33,16 +79,30 @@ fun parseState(text: String): State = try {
     val root = JSONObject(text)
     // First, because in a newer version every other field can be different.
     if (root.getInt("version") > VERSION) throw TroubleException(Trouble.NEWER)
-    val done = root.objects("sprints").associate {
-        val total = it.getInt("total")
-        (it.getString("project") to it.getInt("sprint")) to
-            (if (total > 0) it.getInt("done").toFloat() / total else null)
-    }
+    val sprints = root.objects("sprints").associateBy { it.getString("project") to it.getInt("sprint") }
+    val steps = root.objects("steps").map(::step).distinctBy { it.key }
+    val byKey = steps.associateBy { it.key }
+    val needs = root.objects("needs").map {
+        val project = it.getString("project")
+        val step = it.orNull("step") { key -> getString(key) }
+        Need(
+            kind = it.getString("kind"),
+            project = project,
+            step = step,
+            sprint = it.orNull("sprint") { key -> getInt(key) },
+            text = it.getString("text"),
+            since = OffsetDateTime.parse(it.getString("since")),
+            report = step?.let { id -> byKey["$project/$id"]?.report },
+        )
+    }.sortedBy { it.since.toInstant() }.distinctBy { it.key }
     State(
         writtenAt = OffsetDateTime.parse(root.getString("written_at")),
+        needs = needs,
+        running = steps.filter { it.run != null },
         projects = root.objects("projects").map {
             val id = it.getString("id")
             val sprint = it.orNull("sprint") { key -> getInt(key) }
+            val own = needs.filter { need -> need.project == id }
             Project(
                 id = id,
                 name = it.getString("name"),
@@ -53,14 +113,66 @@ fun parseState(text: String): State = try {
                 hoursLeft = it.orNull("hours_left") { key -> getDouble(key) },
                 mails = it.orNull("mails") { key -> getJSONObject(key) }
                     ?.let { m -> Mails(m.getInt("check"), m.getInt("send"), m.getInt("reply")) },
-                done = sprint?.let { number -> done[id to number] },
+                done = sprint?.let { number -> sprints[id to number] }?.let { row ->
+                    val total = row.getInt("total")
+                    if (total > 0) row.getInt("done").toFloat() / total else null
+                },
+                needs = own,
+                groups = groups(id, steps.filter { step -> step.project == id }, own, sprints),
             )
-        },
+        }.distinctBy { it.id },
     )
 } catch (e: JSONException) {
     throw TroubleException(Trouble.BROKEN)
 } catch (e: java.time.format.DateTimeParseException) {
     throw TroubleException(Trouble.BROKEN)
+}
+
+private fun step(it: JSONObject): Step {
+    val tasks = it.objects("tasks")
+    return Step(
+        project = it.getString("project"),
+        step = it.getString("step"),
+        title = it.getString("title"),
+        sprint = it.orNull("sprint") { key -> getInt(key) },
+        state = it.getString("state"),
+        run = it.orNull("run") { key -> getString(key) },
+        startedAt = it.orNull("started_at") { key -> OffsetDateTime.parse(getString(key)) },
+        checked = it.getBoolean("checked"),
+        tasksDone = tasks.count { task -> task.getString("state") == "done" },
+        tasks = tasks.size,
+        blocked = it.orNull("blocked") { key -> getString(key) },
+        report = it.orNull("report") { key -> getJSONObject(key) }
+            ?.let { r -> Report(r.getInt("pictures"), r.getInt("videos")) },
+    )
+}
+
+private fun groups(
+    project: String,
+    steps: List<Step>,
+    needs: List<Need>,
+    sprints: Map<Pair<String, Int>, JSONObject>,
+): List<Group> {
+    // The place of the oldest need that fits, so it sorts first; what nothing waits for keeps its order.
+    fun rank(fits: (Need) -> Boolean) = needs.indexOfFirst(fits).let { if (it < 0) needs.size else it }
+    val inOrder = steps.sortedBy { step -> rank { it.step == step.step } }
+    return inOrder.groupBy { it.sprint }.entries
+        .sortedWith(
+            compareBy<Map.Entry<Int?, List<Step>>> { (sprint, of) ->
+                rank { need -> need.sprint == sprint && sprint != null || of.any { it.step == need.step } }
+            }.thenBy { it.key ?: Int.MAX_VALUE },
+        )
+        .map { (sprint, of) ->
+            val row = sprint?.let { sprints[project to it] }
+            Group(
+                sprint = sprint,
+                parallel = row?.getBoolean("parallel") == true,
+                total = row?.getInt("total"),
+                done = row?.getInt("done") ?: 0,
+                checked = row?.getInt("checked") ?: 0,
+                steps = of,
+            )
+        }
 }
 
 private fun JSONObject.objects(key: String): List<JSONObject> =

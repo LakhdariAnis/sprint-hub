@@ -45,3 +45,73 @@ fun troubleText(trouble: Trouble, folder: String): String = when (trouble) {
     Trouble.BROKEN -> "The file from the laptop cannot be read. The next one the laptop writes will replace it."
     Trouble.NEWER -> "The laptop has a newer Sprint Hub than this phone. Update this app."
 }
+
+fun agoText(since: OffsetDateTime, now: OffsetDateTime): String {
+    val ago = Duration.between(since, now)
+    return if (ago.toMinutes() < 1) "just now" else "${span(ago)} ago"
+}
+
+fun needTitle(need: Need, name: String): String {
+    val what = need.step ?: need.sprint?.let { "sprint $it" }
+    val who = listOfNotNull(name, what).joinToString(" ")
+    return when (need.kind) {
+        "question" -> "$who asks"
+        "check" -> "$who is done"
+        "permission" -> "$who waits for a permission"
+        "stopped" -> "$who stopped"
+        "mail" -> "$name mails"
+        else -> who
+    }
+}
+
+fun needText(need: Need): String = when (need.kind) {
+    "check" -> need.report?.let(::reportText) ?: "No report"
+    "permission" -> "${need.text}. It waits at the laptop: answer it there."
+    // Questions are written in markdown.
+    else -> need.text.replace("`", "")
+}
+
+private fun reportText(report: Report): String = listOfNotNull(
+    "Report ready",
+    report.pictures.takeIf { it > 0 }?.let { count(it, "picture") },
+    report.videos.takeIf { it > 0 }?.let { count(it, "video") },
+).joinToString(", ")
+
+fun runChip(run: String): String = when (run) {
+    "gone" -> "terminal closed"
+    else -> run
+}
+
+/** The line of a step that runs: "12 min, checklist 2 of 3". */
+fun runningText(step: Step, now: OffsetDateTime): String = listOfNotNull(
+    step.startedAt?.let { span(Duration.between(it, now).coerceAtLeast(Duration.ZERO)) },
+    step.sprint?.let { "sprint $it" },
+    if (step.tasks > 0) "checklist ${step.tasksDone} of ${step.tasks}" else null,
+).joinToString(", ")
+
+/** The line under a step in its project. */
+fun stepText(step: Step): String {
+    step.run?.let { run ->
+        val tasks = if (step.tasks > 0) ", checklist ${step.tasksDone} of ${step.tasks}" else ""
+        return runChip(run) + tasks
+    }
+    return when (step.state) {
+        "done" -> when {
+            step.checked -> "done, checked"
+            step.report != null -> "done, to read"
+            else -> "done"
+        }
+        "changes" -> "changes asked"
+        "todo" -> step.blocked?.let { "to do, $it" } ?: "to do"
+        else -> step.state
+    }
+}
+
+fun groupTitle(group: Group): String = when {
+    group.sprint == null -> "No sprint"
+    group.parallel -> "Sprint ${group.sprint}, parallel"
+    else -> "Sprint ${group.sprint}"
+}
+
+fun groupText(group: Group): String? =
+    group.total?.let { "${group.done} of ${count(it, "step")} done, ${group.checked} checked" }
