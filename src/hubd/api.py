@@ -37,6 +37,7 @@ from hubd.internship import FakeInternship, FolderInternship, InternshipSource, 
 from hubd.model import COLORS, DayPlan, Project, looks, one_line
 from hubd.notify import Click, NotifySend
 from hubd.runners.base import Unavailable
+from hubd.runners.chat import PROJECTS as SESSIONS
 from hubd.runners.chat import ChatEvent, ChatRunner, ClaudeChat
 from hubd.runners.claude import ClaudeCodeRunner
 from hubd.runners.fake import FakeChat
@@ -178,12 +179,14 @@ def create_app(
     chat: Callable[[ChatEvent], ChatRunner] = FakeChat,
     transcript: Transcript = no_transcript,
     phone_key: Path | None = None,
+    sessions: Path | None = None,
 ) -> FastAPI:
     """`reminder_hour` set: send deadline reminders (only `hubd serve`, never tests or demo).
 
     `chat` makes the chat runner: FakeChat unless `hubd serve` passes ClaudeChat. `transcript`
     reads a restarted chat's turns back: `hubd serve` passes `read_claude`. `phone_key`: the file
-    of `hubd phone pair`; None accepts no tap.
+    of `hubd phone pair`; None accepts no tap. `sessions`: Claude's session files, for the step
+    chats on the phone; None writes none.
     """
     theme = theme or FakeTheme()
     # hub.toml as hubd runs with it; `hour` is the live reminder hour, read by the reminder loop.
@@ -221,7 +224,7 @@ def create_app(
         tasks = [asyncio.create_task(hub.watch(stop)), asyncio.create_task(chats.loop(stop))]
         tasks.append(asyncio.create_task(hub.bulk_loop(stop)))
         done = hub.bulk_path.with_name("phone.json") if hub.bulk_path else None
-        writer = phone.Writer(hub, lambda: current.settings.phone, phone_key, done)
+        writer = phone.Writer(hub, lambda: current.settings.phone, phone_key, done, sessions)
         tasks.append(asyncio.create_task(writer.loop(stop)))
         if isinstance(theme, OmarchyTheme):  # FakeTheme (demo, tests) never changes
             tasks.append(asyncio.create_task(watch_theme(theme, hub.emit, stop)))
@@ -1013,4 +1016,5 @@ def serve_app() -> FastAPI:
         chat=ClaudeChat,
         transcript=read_claude,
         phone_key=phone_inbox.KEY,
+        sessions=SESSIONS,
     )
