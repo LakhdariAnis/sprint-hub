@@ -16,13 +16,13 @@
   import Runs from './Runs.svelte'
   import CloseSprint from '../CloseSprint.svelte'
   import BulkRun from '../BulkRun.svelte'
-  import BulkLine from '../BulkLine.svelte'
-  import { going, stopBulk } from '../bulk'
+  import BulkLine, { stopQueue } from '../BulkLine.svelte'
+  import { besideHint, going, lines, startable } from '../bulk'
   import { hub } from '../hub.svelte'
   import { chatAbout, chatNewStep } from '../chat.svelte'
   import { ask, jump, say, useKeys } from '../keys.svelte'
   import { tick, untrack } from 'svelte'
-  import { ACCOUNTS, ACTUAL_MAX, PLANNED_MAX, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, sprintReviewHash, waitingSprints, needsWork, noEnd, setAccount, setArchived, setGraph, setWorkspace, type Step } from '../steps'
+  import { ACCOUNTS, ACTUAL_MAX, PLANNED_MAX, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, sprintReviewHash, waitingSprints, needsWork, noEnd, setAccount, setArchived, setGraph, setParallel, setWorkspace, type Step } from '../steps'
   import { accountOf, archivedOf, etas, graphOf, graphStatusOf, internship as seen, key, lists, put, bulks, steps as store, typeOf, workspaceOf } from '../store.svelte'
   import { watchEta } from '../hub.svelte'
   import { etaLine, factorNote } from '../sprints'
@@ -72,27 +72,14 @@
   }
   // `Close sprint` (palette): the panel for the sprint under the cursor.
   let closing = $state<{ sprint: number | null } | null>(null)
-  // `B`: queue the next steps (a panel), or stop the queue that goes (asks first). `x` forgets a stop.
+  // `B`: queue the next steps (a panel; beside a queue that goes, the parallel sprints), or stop a queue (asks first). `x` stops a queue or forgets a stop.
   let bulking = $state(false)
   const bulkKey = () => {
     if (lists.projects?.find((p) => p.id === project)?.reviewMode !== 'sprint') return say('bulk needs review: sprint', true)
     const b = bulks[project]
-    if (!going(b)) return (bulking = true)
-    const next = b.queue.length
-    ask({
-      title: `Stop the queue of ${project}?`,
-      text: `${b.running ? `${b.running} goes on.` : 'Nothing is running.'} ${next ? `${next} queued ${next === 1 ? 'step' : 'steps'} (${b.queue.join(' ')}) will not start.` : 'Nothing else is queued.'}`,
-      yes: 'Stop the queue',
-      run: async () => {
-        const why = await stopBulk(project)
-        say(why ?? 'Queue stopped', !!why)
-      },
-    })
-  }
-  const dismissStop = async () => {
-    if (!bulks[project]?.stopped || going(bulks[project])) return
-    const why = await stopBulk(project)
-    say(why ?? 'Dismissed', !!why)
+    const busy = lines(b).some((l) => going(l.b))
+    if (!busy || startable(b, steps, parallel ?? []).length) return (bulking = true)
+    stopQueue(project, parallel ? besideHint(b, steps, parallel) : '')
   }
   // `ReviewSprint` (palette) and Enter on a sprint row: the sprint's review, when it has steps waiting.
   const reviewable = (sprint: number | null) => sprint !== null && waitingSprints(steps).some((r) => r.sprint === sprint)
@@ -102,6 +89,22 @@
   }
   const closeKey = () => group && (closing = { sprint: group.sprint })
   const closed = (g: { sprint: number | null }) => g.sprint !== null && eta?.status[g.sprint] === 'closed'
+  // null: the running hubd is older and has no `parallel` field, so the mark is not offered.
+  const parallel = $derived(lists.projects?.find((p) => p.id === project)?.parallel ?? null)
+  const isParallel = (sprint: number | null) => sprint !== null && !!parallel?.includes(sprint)
+  async function toggleParallel() {
+    const row = lists.projects?.find((p) => p.id === project)
+    if (!row?.parallel) return say('This hubd cannot mark a sprint parallel: update it and restart', true)
+    if (row.reviewMode !== 'sprint') return say('A parallel sprint needs review: sprint', true)
+    const n = group?.sprint
+    if (n == null) return say('This group is no sprint', true)
+    const on = !row.parallel.includes(n)
+    const why = await setParallel(project, n, on)
+    if (why) return say(why, true)
+    const now = lists.projects?.find((p) => p.id === project)
+    if (now?.parallel) now.parallel = on ? [...now.parallel.filter((x) => x !== n), n] : now.parallel.filter((x) => x !== n)
+    say(on ? `Sprint ${n} is parallel: B starts it beside the others` : `Sprint ${n} is not parallel`)
+  }
   const clamp = (n: number, len: number) => Math.max(0, Math.min(n, len - 1))
   const href = (s: Step) => `#/steps/${encodeURIComponent(project)}/${encodeURIComponent(s.step)}`
   const open = (s: Step) => {
@@ -194,7 +197,8 @@
     CloseSprint: closeKey,
     ReviewSprint: reviewKey,
     B: bulkKey,
-    x: dismissStop,
+    get m() { return internship ? undefined : onSteps(toggleParallel) },
+    x: () => stopQueue(project),
     G: graphKey,
     A: toggleAccount,
     X: archiveKey,
@@ -321,9 +325,9 @@
       {#each groups as g, i (g.key)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div class="lr gh row" class:f={i === gi} role="button" tabindex="0" aria-label={g.sprint === null ? "Steps" : `Sprint ${g.sprint}`} aria-pressed={i === gi} onclick={() => pick(i)} onfocus={() => pick(i)}>
-          <span class="nb g-{closed(g) ? 'done' : g.state}">{g.sprint ?? '–'}{#if g === work}<span class="mark" title="Holds the step that needs work">●</span>{/if}</span>
+          <span class="nb g-{closed(g) ? 'done' : g.state}">{g.sprint ?? '–'}{#if g === work}<span class="mark" title="Holds the step that needs work">●</span>{/if}{#if isParallel(g.sprint)}<span class="pmark short" title="parallel">∥</span>{/if}</span>
           <span class="gt full">
-            <b>{g.sprint === null ? 'Steps' : `Sprint ${g.sprint}`}</b>
+            <b>{g.sprint === null ? 'Steps' : `Sprint ${g.sprint}`}{#if isParallel(g.sprint)}<span class="par">parallel</span>{/if}</b>
             <span class="gs">{g.done}/{g.steps.length} steps · {closed(g) ? 'closed' : g.state}</span>
           </span>
         </div>
@@ -334,7 +338,7 @@
     </section>
 
     <section class="pn list" class:f={col === 't'}>
-        <div class="ph">Steps<span class="n">{group?.steps.length ?? 0}</span><span class="r"><span class="kb">↵</span> open</span></div>
+        <div class="ph">Steps<span class="n">{group?.steps.length ?? 0}</span>{#if isParallel(group?.sprint ?? null)}<span class="par">parallel</span>{/if}<span class="r"><span class="kb">↵</span> open</span></div>
         {#if group && group.sprint !== null}
           <div class="budget" aria-label="Sprint {group.sprint} hours">
             {@render meter('planned', group.planned, PLANNED_MAX)}
@@ -400,7 +404,7 @@
   {/if}
 {/if}
 {#if bulking}
-  <BulkRun {project} {steps} cancel={() => (bulking = false)} done={() => (bulking = false)} />
+  <BulkRun {project} {steps} parallel={parallel ?? []} cancel={() => (bulking = false)} done={() => (bulking = false)} />
 {/if}
 {#if closing}
   <CloseSprint {project} sprint={closing.sprint} status={closing.sprint === null ? undefined : eta?.status[closing.sprint]}
@@ -456,6 +460,9 @@
   .id { font: 12.5px var(--mono); color: var(--fg2); }
   .tt { min-width: 0; display: flex; align-items: center; gap: 8px; }
   .tt .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .par { font: 11px var(--mono); color: var(--ac); border: 1px solid var(--ac); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+  .gt .par { margin-left: 6px; }
+  .pmark { position: absolute; bottom: -5px; right: -5px; font: 600 10px var(--mono); line-height: 1; color: var(--ac); background: var(--dk); border-radius: 3px; padding: 1px 2px; }
   /* A step a bulk run stops before: it needs Anis. */
   .need { flex: none; font: 11px var(--mono); color: var(--y); border: 1px solid var(--y); border-radius: 4px; padding: 0 5px; }
   /* Blocked (1113): dimmed, still readable. */

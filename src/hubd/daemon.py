@@ -72,6 +72,7 @@ from hubd.vault import (
     save_archived,
     save_day,
     save_graph,
+    save_parallel,
     save_sprint,
     save_step,
     save_time,
@@ -240,6 +241,35 @@ class Hub:
         path = self.vault / "projects" / project / "project.md"
         async with self.lock:
             await asyncio.to_thread(save_type, path, kind)
+            self._reload_all()
+
+    async def set_parallel(self, project: str, sprint: int, on: bool) -> None:
+        """Mark a sprint parallel in its project.md, or not: only before any of it started."""
+        async with self.lock:
+            if (settings := self.index.projects.get(project)) is None:
+                raise NotFound(f"no project {project}")
+            if on == (sprint in settings.parallel):
+                return
+            if on and settings.review != "sprint":
+                raise InvalidTransition("a parallel sprint needs `review: sprint`")
+            steps = [e for e in self.index.steps if (e.project, e.step.sprint) == (project, sprint)]
+            if not steps:
+                raise NotFound(f"{project} has no sprint {sprint}")
+            for e in steps:  # its branch is made and stacked (or not) when its first step starts
+                if e.step.state != State.todo or e.step.runs:
+                    how = e.step.state.value if e.step.state != State.todo else "run before"
+                    raise InvalidTransition(
+                        f"sprint {sprint} has started (step {e.step.step} is {how}): "
+                        "parallel cannot change"
+                    )
+            if any(
+                q.get("sprint") == sprint and (q.get("running") or q.get("queue"))
+                for q in (self.bulks[k] for k in self._queues(project))
+            ):
+                raise InvalidTransition(f"sprint {sprint} has a bulk run going: empty it first")
+            path = self.vault / "projects" / project / "project.md"
+            marked = set(settings.parallel) ^ {sprint}
+            await asyncio.to_thread(save_parallel, path, list(marked))
             self._reload_all()
 
     async def set_graph(self, project: str, on: bool) -> None:
