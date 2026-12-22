@@ -25,7 +25,11 @@ def request(event: dict, step: str) -> tuple[str, dict] | None:
     if name == "SessionEnd":
         return "/runs/ended", body
     if name == "Stop" and not event.get("stop_hook_active"):  # a hook made Claude go on
-        return "/runs/waiting", {**body, "kind": "turn"}
+        # Work that will wake Claude up again: hubd must not take this turn for the end (1206).
+        background = bool(event.get("background_tasks") or event.get("session_crons"))
+        transcript = event.get("transcript_path")
+        turn = {"kind": "turn", "background": background, "transcript": transcript}
+        return "/runs/waiting", {**body, **turn}
     if name == "Notification" and (kind := NOTIFICATIONS.get(event.get("notification_type"))):
         return "/runs/waiting", {**body, "kind": kind}
     return None
