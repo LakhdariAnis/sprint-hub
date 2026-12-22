@@ -95,3 +95,14 @@ class MarkdownTest {
         assertNull(reportFolder(File("/v"), "demo", "../../x"))
     }
 }
+
+class PicturesTest {
+    @Test
+    fun decoded_at_screen_size() {
+        assertEquals(1080 to 607, fitted(1920, 1080, 1080, 4_000_000))
+        assertEquals(400 to 300, fitted(400, 300, 1080, 4_000_000))
+        val (w, h) = fitted(1000, 100_000, 1080, 4_000_000)
+        assert(w * h <= 4_000_000 && w > 0)
+        assertEquals(1 to 3_999_999, fitted(1, 3_999_999, 1080, 4_000_000))
+    }
+}

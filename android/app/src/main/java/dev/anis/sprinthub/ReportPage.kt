@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
@@ -68,6 +69,8 @@ fun ReportPage(folder: File?) {
         read = Read(withContext(Dispatchers.IO) { folder?.let(::load) }, change)
     }
     val now = read ?: return
+    var zoomed by rememberSaveable(folder) { mutableStateOf<String?>(null) }
+    zoomed?.let { name -> folder?.let { FullScreen(it, name, change) { zoomed = null } } }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         Arrangement.spacedBy(10.dp),
@@ -77,7 +80,7 @@ fun ReportPage(folder: File?) {
         } else {
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (block in now.blocks) Part(block)
+                    for (block in now.blocks) Part(block, folder!!, now.change) { zoomed = it }
                 }
             }
         }
@@ -125,7 +128,7 @@ private fun Watch(folder: File, change: Int, onChange: () -> Unit) = DisposableE
 }
 
 @Composable
-private fun Part(block: Block) {
+private fun Part(block: Block, folder: File, change: Int, onZoom: (String) -> Unit) {
     when (block) {
         is Block.Heading -> Rich(
             block.text,
@@ -153,7 +156,7 @@ private fun Part(block: Block) {
                 .padding(10.dp),
             TextStyle(color = Ink.text, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
         )
-        is Block.Picture -> Words("Picture: ${block.name}", color = Ink.soft)
+        is Block.Picture -> Picture(folder, block, change) { onZoom(block.name) }
         is Block.Video -> Words("Video: ${block.name}", color = Ink.soft)
     }
 }
