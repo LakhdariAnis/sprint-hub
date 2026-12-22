@@ -22,6 +22,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,7 +45,7 @@ import java.time.OffsetDateTime
 
 enum class Tab(val title: String, val comes: String) {
     NOW("Now", ""),
-    REVIEW("Review", "The finished steps and their reports will be here."),
+    REVIEW("Review", ""),
     PLAN("Plan", "The plan of today and tomorrow and the deadlines will be here."),
     PROJECTS("Projects", ""),
 }
@@ -58,6 +59,8 @@ fun App(
     pickProblem: Boolean,
     onAllow: () -> Unit,
     onPick: () -> Unit,
+    phone: Phone,
+    onPair: (String) -> String?,
 ) = Column(Modifier.fillMaxSize().background(Ink.bg)) {
     if (!allowed) {
         Top("Sprint Hub", "One step before it can start")
@@ -74,31 +77,65 @@ fun App(
     val id = place.substringAfter("project:", "").ifEmpty { null }
     // "report:<project>/<step>": the tab it was opened from stays lit.
     val report = place.substringAfter("report:", "").ifEmpty { null }
-    val under = places.last { !it.startsWith("report:") }
+    val under = places.last { !it.startsWith("report:") && it != PAIR }
+    val pairing = place == PAIR
     val tab = if (under.startsWith("project:")) Tab.PROJECTS else Tab.valueOf(under)
     val state = seen.state
-    val project = remember(state, id) { state?.projects?.find { it.id == id } }
+    val of = id ?: report?.substringBefore('/')
+    val project = remember(state, of) { state?.projects?.find { it.id == of } }
+    // Null: no report is open, or its step is approved.
+    val step = remember(state, report) {
+        state?.projects?.flatMap { it.groups }?.flatMap { it.steps }?.find { it.key == report }
+    }
     // Each place keeps its own scroll position.
     val saved = rememberSaveableStateHolder()
     Top(
-        report?.let { "Report ${it.substringAfter('/')}, ${it.substringBefore('/')}" } ?: project?.name ?: tab.title,
-        if (state == null) "Nothing from the laptop yet" else seenText(state.writtenAt, now),
+        when {
+            pairing -> "Pair this phone"
+            step != null -> "${step.step} ${step.title}"
+            else -> report?.let { "Report ${it.substringAfter('/')}, ${it.substringBefore('/')}" } ?: project?.name?.takeIf { id != null } ?: tab.title
+        },
+        when {
+            state == null -> "Nothing from the laptop yet"
+            step != null && state != null && !isOld(state.writtenAt, now) -> reportLine(step, project?.name)
+            // An old list is said before what is in it.
+            place == Tab.REVIEW.name && !isOld(state.writtenAt, now) -> reviewLine(toReview(state))
+            else -> seenText(state.writtenAt, now)
+        },
         warn = state != null && isOld(state.writtenAt, now),
     )
     Box(Modifier.weight(1f).windowInsetsPadding(sides)) {
         saved.SaveableStateProvider(place) {
             val open = { key: String -> go("report:$key") }
+            val screen = phone.with { go(PAIR) }
+            CompositionLocalProvider(LocalPhone provides screen) {
             when {
-                report != null -> ReportPage(reportFolder(File(folder), report.substringBefore('/'), report.substringAfter('/')))
+                // Paired: back to where Anis was.
+                pairing -> PairPage { typed -> onPair(typed).also { if (it == null) places = places - PAIR } }
+                report != null -> Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f)) {
+                        ReportPage(
+                            reportFolder(File(folder), report.substringBefore('/'), report.substringAfter('/')),
+                            none = step != null && step.report == null,
+                        )
+                    }
+                    step?.let { of ->
+                        DecideBar(of, eachStep = project?.groups?.find { it.sprint == of.sprint }?.review == "step")
+                    }
+                }
                 id != null -> ProjectPage(seen, project, now, folder, open)
                 tab == Tab.NOW -> Now(seen, now, folder, pickProblem, onPick, open)
+                tab == Tab.REVIEW -> Review(seen, folder, open)
                 tab == Tab.PROJECTS -> Projects(seen, folder, pickProblem, onPick) { go("project:$it") }
                 else -> Words(tab.comes, Modifier.padding(16.dp), Ink.soft)
+            }
             }
         }
     }
     Tabs(tab) { go(it.name) }
 }
+
+private const val PAIR = "pair"
 
 private val sides @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
 
@@ -177,6 +214,17 @@ private fun Projects(
         item { Words("The laptop has no projects yet.", color = Ink.soft) }
     }
     item(key = "folder") { Folder(folder, pickProblem, onPick) }
+    item(key = "paired") { Paired() }
+}
+
+@Composable
+private fun Paired() {
+    val phone = LocalPhone.current
+    if (phone.link != Link.READY) return
+    Card {
+        Words("Paired with the laptop", bold = true)
+        Button("Pair again", onClick = phone.openPairing)
+    }
 }
 
 @Composable
