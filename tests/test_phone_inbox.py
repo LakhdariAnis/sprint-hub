@@ -5,7 +5,7 @@ import json
 import re
 import sys
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -27,6 +27,7 @@ from hubd.phone import Writer
 from hubd.phone_inbox import Dropped, Refused
 from hubd.runners.fake import FakeRunner
 from hubd.settings import Current, Settings
+from hubd.vault import load_day
 
 phone_hub = test_phone.hub
 step_repo = test_approve.repo
@@ -663,3 +664,206 @@ def test_off_leaves_the_inbox_alone(app: Phone) -> None:
         time.sleep(1.5)
     assert len(app.waiting()) == 1
     assert app.hub.entry("demo", "103").step.checked is None
+
+
+# Answers, deadlines and the plan (1212), in the vault of `test_phone.py`
+
+
+@pytest.fixture
+def notes(phone_hub: Hub, tmp_path: Path) -> Phone:
+    return Phone(phone_hub, tmp_path)
+
+
+def send(notes: Phone, action: str, **fields: object) -> tuple[str, str | None]:
+    """A tap made on the fixture's day, and its ack. Not `Phone.tap`: these carry no `done_at`."""
+    notes.n += 1
+    now = test_phone.NOW.astimezone()
+    tap_id = f"{now.astimezone(UTC):%Y%m%dT%H%M%SZ}-{notes.n:08x}"
+    tap = {"version": 1, "id": tap_id, "made_at": now.isoformat(), "action": action}
+    write(notes.folder, tap | fields, tap_id)
+    notes.hub.tapped = True
+    notes.writer.at = -100  # written at once
+    notes.tick()
+    assert notes.waiting() == []
+    return notes.ack(tap_id)
+
+
+ASKED = "Should the search ignore case?"
+
+
+def answer(notes: Phone, text: str, question: str = ASKED) -> tuple[str, str | None]:
+    return send(notes, "answer", project="notes", step="302", question=question, answer=text)
+
+
+def test_answer(notes: Phone) -> None:
+    path = notes.hub.vault / test_phone.REPO / "questions" / "302.md"
+    before = path.read_text()
+    assert answer(notes, "`yes` → but\n\nnot for é,\r\nsee `a|b`") == ("done", None)
+    line = f"- [x] {ASKED} → `yes` → but not for é, see `a|b`"
+    assert path.read_text() == before.replace(f"- [ ] {ASKED}", line)
+    questions = notes.hub.entry("notes", "302").questions
+    assert [q.answered for q in questions] == [True, True]
+    assert written(notes.hub)["questions"] == []
+
+
+def test_an_answered_question_is_never_changed(notes: Phone) -> None:
+    path = notes.hub.vault / test_phone.REPO / "questions" / "302.md"
+    before = path.read_text()
+    result, why = answer(notes, "yes", question="Regex?")
+    assert (result, why) == ("refused", "this question is answered already")
+    assert answer(notes, "yes", question="Gone?")[1].startswith("this question is not there")
+    assert answer(notes, " \n ") == ("refused", "the answer is empty")
+    assert send(notes, "answer", project="notes", step="999", question="x", answer="y")[0] == (
+        "refused"
+    )
+    assert send(notes, "answer", project="notes", step="303", question="x", answer="y") == (
+        "refused",
+        "step 303 has no questions file",
+    )
+    assert path.read_text() == before
+
+
+def test_a_question_with_an_arrow(notes: Phone) -> None:
+    path = notes.hub.vault / test_phone.REPO / "questions" / "302.md"
+    question = "Rename `a` → `b`?"
+    path.write_bytes(f"# Step 302\r\n- [ ] {question}\r\n- [ ] Two?\r\n".encode())
+    asyncio.run(notes.hub.reload(path))
+    assert written_questions(notes) == [question, "Two?"]
+    assert answer(notes, "yes", question=question) == ("done", None)
+    assert path.read_bytes() == (f"# Step 302\r\n- [x] {question} → yes\r\n- [ ] Two?\r\n".encode())
+    assert answer(notes, "no", question=question)[1] == "this question is answered already"
+
+
+def written_questions(notes: Phone) -> list[str]:
+    return [q.text for q in notes.hub.entry("notes", "302").questions]
+
+
+def fails_after(notes: Phone, monkeypatch: pytest.MonkeyPatch, method: str) -> None:
+    """The method does its work and then fails: hubd looks if the thing happened."""
+    real = getattr(notes.hub, method)
+
+    async def broken(*args: object, **kwargs: object) -> None:
+        await real(*args, **kwargs)
+        raise RuntimeError("after the write")
+
+    monkeypatch.setattr(notes.hub, method, broken)
+
+
+def test_an_answer_that_is_written_is_done(notes: Phone, monkeypatch) -> None:
+    fails_after(notes, monkeypatch, "answer_question")
+    assert answer(notes, "no,\nnever") == ("done", None)
+
+
+def ticks(notes: Phone, day: str, text: str) -> tuple[str, str | None]:
+    return send(notes, "deadline", date=day, text=text)
+
+
+def test_deadline(notes: Phone) -> None:
+    path = notes.hub.vault / "deadlines.md"
+    path.write_bytes(
+        b"# D\r\n- [ ] 2026-12-20 TP `a` \xe2\x86\x92 b #school [[notes/302]]\r\n"
+        b"- 2026-12-25 Bare\r\n"
+    )
+    asyncio.run(notes.hub.reload(path))
+    assert ticks(notes, "2026-12-20", "TP `a` → b") == ("done", None)
+    assert ticks(notes, "2026-12-25", "Bare") == ("done", None)
+    assert path.read_bytes() == (
+        b"# D\r\n- [x] 2026-12-20 TP `a` \xe2\x86\x92 b #school [[notes/302]]\r\n"
+        b"- [x] 2026-12-25 Bare\r\n"
+    )
+    assert not any(d["tick"] for d in written(notes.hub)["deadlines"])
+    assert ticks(notes, "2026-12-25", "Bare") == ("refused", "this deadline is ticked already")
+
+
+@pytest.mark.parametrize(
+    "day,text",
+    [("2026-12-21", "TP report"), ("2026-12-20", "TP report!"), ("2026-12-23", "Search")],
+)
+def test_a_deadline_that_changed_is_refused(notes: Phone, day: str, text: str) -> None:
+    """The last one is a step's `due:`: not a line of the file."""
+    path = notes.hub.vault / "deadlines.md"
+    before = path.read_bytes()
+    result, why = ticks(notes, day, text)
+    assert result == "refused" and "not in deadlines.md" in why
+    assert path.read_bytes() == before
+
+
+def test_a_ticked_line_that_is_written_is_done(notes: Phone, monkeypatch) -> None:
+    fails_after(notes, monkeypatch, "tick_deadline")
+    assert ticks(notes, "2026-12-20", "TP report") == ("done", None)
+
+
+def test_a_date_that_is_none_is_refused(notes: Phone) -> None:
+    assert ticks(notes, "soon", "TP report") == ("refused", "`date` has a wrong value")
+
+
+TODAY, TOMORROW = "2026-12-22", "2026-12-23"
+
+
+def plans(
+    notes: Phone, day: str = TODAY, goal: str = "303", mode: str = "alone", project: str = "notes"
+) -> tuple[str, str | None]:
+    return send(notes, "plan", date=day, project=project, mode=mode, goal=goal)
+
+
+def lanes(notes: Phone, day: str) -> list[tuple[str, str, str]]:
+    plan = load_day(notes.hub.vault / "days" / f"{day}.md")
+    return [(x.project, x.mode, x.goal) for x in plan.projects]
+
+
+def test_plan_changes_one_lane_in_its_place(notes: Phone) -> None:
+    path = notes.hub.vault / "days" / f"{TODAY}.md"
+    path.write_text(path.read_text() + "my `notes` → stay\n")
+    notes.hub.day_run = {"date": TODAY, "lanes": {}}  # started: saved as the web app does
+    assert plans(notes) == ("done", None)
+    assert lanes(notes, TODAY) == [("jobs", "with-me", "101"), ("notes", "alone", "303")]
+    assert "my `notes` → stay" in path.read_text()
+
+
+def test_plan_tomorrow_the_last_tap_wins(notes: Phone) -> None:
+    assert plans(notes, TOMORROW, "302", "with-me") == ("done", None)
+    assert plans(notes, TOMORROW) == ("done", None)
+    assert lanes(notes, TOMORROW) == [("notes", "alone", "303")]
+    assert written(notes.hub)["plan"][1]["lanes"][0]["goal"] == "303"
+
+
+def test_plan_leaves_out_a_lane_that_cannot_be_saved(notes: Phone) -> None:
+    """300 is approved: the whole day would be refused with it."""
+    notes.hub.index.days[date.fromisoformat(TODAY)] = DayPlan(
+        date=TODAY, projects=[DayProject(project="notes", mode="alone", goal="300")]
+    )
+    assert plans(notes, project="jobs", goal="101", mode="with-me") == ("done", None)
+    assert lanes(notes, TODAY) == [("jobs", "with-me", "101")]
+
+
+@pytest.mark.parametrize(
+    "change,why",
+    [
+        ({"day": "2026-12-21"}, "not today or tomorrow"),
+        ({"day": "2026-12-24"}, "not today or tomorrow"),
+        ({"goal": "300"}, "a goal is todo"),
+        ({"goal": "999"}, "no step 999"),
+        ({"goal": "401"}, "parallel sprint"),
+        ({"project": "nope"}, "no project nope"),
+        ({"mode": "later"}, "`mode` has a wrong value"),
+    ],
+)
+def test_plan_refused(notes: Phone, change: dict, why: str) -> None:
+    path = notes.hub.vault / "days" / f"{TODAY}.md"
+    before = path.read_text()
+    result, reason = plans(notes, **change)
+    assert result == "refused" and why in reason
+    assert path.read_text() == before
+
+
+def test_plan_leaves_a_broken_day_file_alone(notes: Phone) -> None:
+    path = notes.hub.vault / "days" / f"{TODAY}.md"
+    path.write_text("---\nprojects: [\n---\n")
+    asyncio.run(notes.hub.reload(path))
+    assert "is broken" in plans(notes)[1]
+    assert path.read_text() == "---\nprojects: [\n---\n"
+
+
+def test_a_plan_that_is_saved_is_done(notes: Phone, monkeypatch) -> None:
+    fails_after(notes, monkeypatch, "plan_lane")
+    assert plans(notes) == ("done", None)
