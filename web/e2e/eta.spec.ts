@@ -93,3 +93,13 @@ test('Project reads in full at 743 px, 960 px and 1920 px', async ({ page }) => 
     expect(body!.height, label).toBeGreaterThan(200) // the columns keep room
   }
 })
+
+test('half screen: under a wrapped hours line the Open button of Step info is whole (1118)', async ({ page }) => {
+  await page.setViewportSize({ width: 743, height: 730 })
+  await page.goto('/#/projects/demo')
+  await expect(page.locator('.eta .line')).toContainText('h left')
+  const pane = page.locator('.body > .pn').last()
+  const open = (await pane.getByRole('link', { name: /Open/ }).boundingBox())!
+  const box = (await pane.boundingBox())!
+  expect(open.y + open.height).toBeLessThanOrEqual(box.y + box.height)
+})

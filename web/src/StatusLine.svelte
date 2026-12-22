@@ -30,7 +30,7 @@
     settings: [['j k', 'move'], ['↵', 'edit / copy']],
   })
   // Last = first to drop when the line is full: tab keys go before b and ?.
-  const common: [string, string][] = [['b', 'sidebar'], ['?', 'help'], ['1 … 6', 'tab']]
+  const common: [string, string][] = [['b', 'sidebar'], ['?', 'help'], ['0 … 6', 'tab']]
   // Sidebar open and the content narrower than ~800 px: say what gives room.
   let width = $state(1920)
   const tight = $derived(width < 1036 && !keys.rail)
