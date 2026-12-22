@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inView } from '../scroll'
   import Header from '../Header.svelte'
   import NoProjects from '../NoProjects.svelte'
   import { hub } from '../hub.svelte'
@@ -9,6 +10,10 @@
   const at = $derived(Math.min(sel, hub.questions.length - 1))
   const open = (q: { project: string; step: string }) => (location.hash = `#/steps/${encodeURIComponent(q.project)}/${encodeURIComponent(q.step)}`)
   const move = (n: number) => (sel = Math.max(0, Math.min(hub.questions.length - 1, at + n)))
+  $effect(() => {
+    void at
+    inView('.pn .row')
+  })
   useKeys({ j: () => move(1), k: () => move(-1), Enter: () => hub.questions[at] && open(hub.questions[at]) })
 </script>
 
@@ -22,6 +27,7 @@
 <div class="body">
   <section class="pn">
     <div class="ph">Open<span class="n">{hub.questions.length} across projects</span><span class="r"><span class="kb">↵</span> open step</span></div>
+    <div class="scroll">
     {#each hub.questions as q, i (id(q) + q.text)}
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <div class="row" class:f={i === at} role="link" tabindex="0" onclick={() => open(q)} onfocus={() => (sel = i)}>
@@ -33,6 +39,7 @@
     {:else}
       <p class="dim pad">No open questions.</p>
     {/each}
+    </div>
   </section>
 </div>
 </div>
@@ -41,9 +48,6 @@
   /* Fills the window: no page scroll, the list scrolls inside its pane. */
   .page { height: 100%; display: flex; flex-direction: column; container-type: size; }
   .body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 28px 22px; }
-  .pn { overflow-y: auto; }
-  .pn > :global(*) { flex-shrink: 0; }
-  .ph { position: sticky; top: 0; background: var(--dk); z-index: 1; }
   .dim { color: var(--fgd); }
   .pad { padding: 12px 16px; margin: 0; }
   .id { font: 12.5px var(--mono); color: var(--fg2); }

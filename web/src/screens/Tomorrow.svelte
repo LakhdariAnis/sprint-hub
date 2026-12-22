@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inView } from '../scroll'
   import { tick } from 'svelte'
   import Header from '../Header.svelte'
   import { dateOf, dayData } from '../day.svelte'
@@ -69,7 +70,12 @@
   function focusOn(i: number) {
     at = (i + day.cards.length) % day.cards.length
     say_(day.cards[at].name)
-    tick().then(() => document.querySelector('.card.focus')?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }))
+    tick().then(() => {
+      // The sticky footer covers the bottom of the page: a card stops above it.
+      const under = document.querySelector<HTMLElement>('.foot')?.offsetHeight ?? 0
+      for (const c of document.querySelectorAll<HTMLElement>('.card')) c.style.scrollMarginBottom = `${under}px`
+      inView('.card', '.focus', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
+    })
   }
   function goal(project: string, f: (d: Day) => Day) {
     const before = card(project)

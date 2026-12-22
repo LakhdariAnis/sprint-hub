@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inView } from '../scroll'
   import { onMount, tick } from 'svelte'
   import Copy from '../Copy.svelte'
   import Header from '../Header.svelte'
@@ -38,7 +39,7 @@
   const at = $derived(Math.min(sel, rows.length - 1))
   const move = (d: number) => {
     sel = Math.max(0, Math.min(rows.length - 1, at + d))
-    tick().then(() => document.querySelector('.row.f')?.scrollIntoView({ block: 'nearest' }))
+    tick().then(() => inView('.pn .row'))
   }
 
   let editing = $state<Name | null>(null)
@@ -108,6 +109,7 @@
   <div class="body">
     <section class="pn f">
       <div class="ph">Health and settings<span class="n">{doctor.checks.filter((c) => !c.ok).length} to fix</span><span class="r"><span class="kb">↵</span> edit / copy</span></div>
+      <div class="scroll">
       {#each rows as r, i}
         {#if i === 0 || rows[i - 1].group !== r.group}
           <div class="gr">{r.group.toUpperCase()}</div>
@@ -145,6 +147,7 @@
           {/if}
         </div>
       {/each}
+      </div>
     </section>
   </div>
 </div>
@@ -153,10 +156,6 @@
   /* Fills the window: no page scroll, the list scrolls inside its pane. */
   .page { height: 100%; display: flex; flex-direction: column; container-type: size; }
   .body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 28px 22px; }
-  .pn { overflow-y: auto; }
-  .pn > :global(*) { flex-shrink: 0; }
-  .ph { position: sticky; top: 0; background: var(--dk); z-index: 1; }
-  .gr { background: var(--dk); }
   .dim { color: var(--fgd); }
   .pad { padding: 8px 16px; }
   .warn { padding: 10px 16px; color: var(--y); background: color-mix(in srgb, var(--y) 10%, var(--dk)); border-bottom: 1px solid var(--sel); overflow-wrap: anywhere; }
