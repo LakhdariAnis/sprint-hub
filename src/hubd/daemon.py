@@ -2415,7 +2415,7 @@ class Hub:
         given = self._to_give(entry) if now else []
         return {
             "ids": [m["id"] for m in given],
-            "text": self._message_text(entry, given) if given else "",
+            "text": f"{self._message_text(entry, given)} {messages.QUOTE}" if given else "",
             "listen": listen,
         }
 
