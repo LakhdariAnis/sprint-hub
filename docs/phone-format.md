@@ -214,6 +214,34 @@ Files are read in the order of their names, so in the order of the taps.
 - It keeps a copy of each tap until the ack says `done` or `refused`, and shows "waiting for the laptop" until then.
 - After 7 days with no ack it says that the tap never arrived, and drops it.
 
+## Where the values on the screens come from
+
+The screens of the first draft, and the field behind each value that is not fixed text.
+
+| Screen | Value | From |
+|---|---|---|
+| Now, Projects | Laptop seen 1 min ago | `written_at` |
+| all | the coloured letter | `lane` (`short` when it is `null`), `color` |
+| Now | notes 302 asks, 4 min ago, the question | `needs`: `project`, `step`, `kind`, `since`, `text` |
+| Now | Yes, No | `questions`: `options` |
+| Now | demo 101 is done; Report ready, 2 pictures | `needs` with `check`; the step's `report` |
+| Now | 12 min, running | the step's `started_at`, `run` |
+| Now, Step chat | checklist 2 of 3, and the bar | the step's `tasks` |
+| Step chat | the messages | the chat file |
+| Step chat | Claude got it, 14:32 | `acks`: `done` and `at`; "Waiting for the laptop" is a tap with no ack |
+| Report | 101 Set up the repo; demo, sprint 1, took 24 min | the step's `step`, `title`, `project`, `sprint`, `minutes` |
+| Report | the text and pictures | the md file at `report` |
+| Review | 3 steps wait for you | `steps` that are `done` and not `checked` |
+| Review | 2 of 3 checked, and the bar | `sprints`: `checked`, `total` |
+| Review | 24 min, checked, to read | the step's `minutes`, `checked` |
+| Plan | the project, with me, Goal: 104 Release notes | `plan`: `project`, `mode`, `goal`, `title` |
+| Plan | Change goal | `plan`: `goals` |
+| Plan | Saved here, waiting for the laptop | a `plan` tap with no ack |
+| Plan | the deadlines, 2 days late, in 3 days | `deadlines`: `text`, `date` |
+| Projects | sprint 1, 3 h left; needs you, running, quiet | `projects`: `sprint`, `hours_left`, `state` |
+| Projects | the bar | `sprints`: `done`, `total` of the current sprint |
+| Projects | 3 mails to check | `projects`: `mails` |
+
 ## Versions
 
 `version` is a whole number and goes up only when an old reader would get it wrong: a field goes away or means something
