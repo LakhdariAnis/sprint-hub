@@ -175,6 +175,8 @@ class Hub:
         # shortcut: memory only, a restart dates them all anew; keep them in day.json if it matters
         self.since: dict[tuple[str, ...], str] = {}
         self.changes = 0  # one more per event: `phone.Writer` looks at it
+        # Files may wait in `phone/inbox/`: `phone.Writer` reads them. At start they always may.
+        self.tapped = True
         self.now_version = 0  # the `now` event's number, one more per change
         self.lock = asyncio.Lock()
         self.blocks: dict[Path, str | None] = {}  # why each step was blocked when last sent
@@ -406,8 +408,10 @@ class Hub:
         return sprints | {c for r in repos if (c := r / COMMANDS).is_dir()}
 
     def _watchable(self, _: object, path: str) -> bool:
-        if Path(path).is_relative_to(self.vault / "phone"):
-            return False  # hubd's own files for the app
+        if Path(path).is_relative_to(self.vault / "phone"):  # the rest are hubd's own files
+            inbox = self.vault / "phone" / "inbox"
+            tap = Path(path).parent == inbox and path.endswith(".json") and synced(Path(path))
+            return tap or Path(path) == inbox
         if not synced(Path(path)):
             return ".sync-conflict-" in path  # never loaded, but Today counts them
         if Path(path).is_dir():  # a new project or steps folder: reload reads the vault again
@@ -449,6 +453,7 @@ class Hub:
                     async for changes in watching:
                         if fresh:  # a file written while watching (re)started had no event
                             fresh = False
+                            self.tapped = True
                             async with self.lock:
                                 self._reload_all()
                             await self._act_on_verdicts()
@@ -491,6 +496,9 @@ class Hub:
 
     async def reload(self, path: Path) -> None:
         """Bring one changed file into the index and tell subscribers what changed."""
+        if path.is_relative_to(self.vault / "phone"):
+            self.tapped = True  # `phone.Writer` acts on it
+            return
         if ".sync-conflict-" in path.name:
             self.emit({"type": "reload"})  # a copy appeared or went: Today recounts them
             return

@@ -15,7 +15,17 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Str
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, ValidationError
 
-from hubd import client_report, doctor, phone, reminders, service, syncthing, windows, worktree
+from hubd import (
+    client_report,
+    doctor,
+    phone,
+    phone_inbox,
+    reminders,
+    service,
+    syncthing,
+    windows,
+    worktree,
+)
 from hubd.chats import Chats, Full
 from hubd.daemon import Hub, MergeConflict, NotFound, spec_text
 from hubd.explainer import FILE as EXPLAINER_FILE
@@ -167,11 +177,13 @@ def create_app(
     current: Current | None = None,
     chat: Callable[[ChatEvent], ChatRunner] = FakeChat,
     transcript: Transcript = no_transcript,
+    phone_key: Path | None = None,
 ) -> FastAPI:
     """`reminder_hour` set: send deadline reminders (only `hubd serve`, never tests or demo).
 
     `chat` makes the chat runner: FakeChat unless `hubd serve` passes ClaudeChat. `transcript`
-    reads a restarted chat's turns back: `hubd serve` passes `read_claude`.
+    reads a restarted chat's turns back: `hubd serve` passes `read_claude`. `phone_key`: the file
+    of `hubd phone pair`; None accepts no tap.
     """
     theme = theme or FakeTheme()
     # hub.toml as hubd runs with it; `hour` is the live reminder hour, read by the reminder loop.
@@ -208,7 +220,8 @@ def create_app(
         stop = asyncio.Event()
         tasks = [asyncio.create_task(hub.watch(stop)), asyncio.create_task(chats.loop(stop))]
         tasks.append(asyncio.create_task(hub.bulk_loop(stop)))
-        writer = phone.Writer(hub, lambda: current.settings.phone)
+        done = hub.bulk_path.with_name("phone.json") if hub.bulk_path else None
+        writer = phone.Writer(hub, lambda: current.settings.phone, phone_key, done)
         tasks.append(asyncio.create_task(writer.loop(stop)))
         if isinstance(theme, OmarchyTheme):  # FakeTheme (demo, tests) never changes
             tasks.append(asyncio.create_task(watch_theme(theme, hub.emit, stop)))
@@ -999,4 +1012,5 @@ def serve_app() -> FastAPI:
         current=current,
         chat=ClaudeChat,
         transcript=read_claude,
+        phone_key=phone_inbox.KEY,
     )
