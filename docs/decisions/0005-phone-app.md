@@ -52,5 +52,5 @@ TODO(Anis)
 ## Why
 TODO(Anis)
 - Why does an app beat Obsidian, which already works for approve?
-- Why Kotlin and not Flutter, which you already know from the IDC app?
+- Why Kotlin and not Flutter, which your IDC app uses?
 - What does it cost you in upkeep, and what would make you drop it?
