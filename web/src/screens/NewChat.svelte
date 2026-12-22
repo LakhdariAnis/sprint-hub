@@ -10,7 +10,8 @@
   import { loadProject } from '../nav.svelte'
   import { loadProjects } from '../projects'
   import { filter, options, slashQuery, split, type Opt } from '../slash'
-  import { graphOf, graphStatusOf, lists, steps } from '../store.svelte'
+  import { graphOf, graphStatusOf, key, lists, steps } from '../store.svelte'
+  import { specsWritten } from '../newstep'
   import GraphPane from '../graph/GraphPane.svelte'
   import { MAX, MIN, clamp, read, write } from '../split'
   import { litNote, matcher, type Chips } from '../links'
@@ -326,12 +327,19 @@
     } else if (e.key === 'Escape') box?.blur()
   }
 
+  // The steps each turn wrote (1114), once hubd has them: one line with a link per step, under the turn that wrote its spec first.
+  const made = $derived.by(() => {
+    const seen = new Set<string>()
+    return turns.map((t) => specsWritten(toolsOf(t)).filter((s) => !seen.has(s) && seen.add(s)).flatMap((s) => (view.project && steps[key(view.project, s)]) || []))
+  })
+
   // Follow the answer down, unless Anis scrolled up to read.
   let stick = true
   const onscroll = () => log && (stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80)
   $effect(() => {
     turns.map((t) => t.me.length + t.blocks.length + answerOf(t).length + (t.end ? 1 : 0)) // re-run on every delta, tool line and card
     failed
+    made.flat().length
     if (stick) tick().then(() => log && (log.scrollTop = log.scrollHeight))
   })
 
@@ -405,6 +413,9 @@
                   {/if}
                 </div>
               {/if}
+            {/each}
+            {#each made[i] as s (s.step)}
+              <div class="made" role="status">New step: <a href="#/steps/{encodeURIComponent(s.project)}/{encodeURIComponent(s.step)}">{s.step} · {s.title}</a></div>
             {/each}
             {#if !t.blocks.length && !t.done}<div class="think">thinking…</div>{/if}
             {#if t.error}<div class="err" role="alert">{t.error}</div>{/if}
@@ -526,6 +537,8 @@
   .think { color: var(--fgd); font-size: 13px; }
   .turn { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-left: 10px; margin-left: -10px; }
   .turn.foc { box-shadow: inset 3px 0 0 var(--ac); }
+  .made { overflow-wrap: anywhere; color: var(--fg2); }
+  .made a { color: var(--ac); }
   .cost { overflow-wrap: anywhere; font-size: 12px; color: var(--fgm); }
   .name { font: inherit; color: inherit; background: var(--dk); border: 1px solid var(--ac); border-radius: 5px; padding: 0 6px; height: 30px; width: min(420px, 100%); outline: none; }
   .stopped { align-self: flex-start; padding: 0 8px; border: 1px solid var(--sel); border-radius: 999px; font-size: 11px; color: var(--fgd); }
