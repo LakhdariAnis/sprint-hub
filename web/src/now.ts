@@ -11,6 +11,7 @@ export type Lane = {
   reason?: string
   current: { step: string; title: string; state: string; tasks: [number, number]; minutes: number; median: number; needs?: string | null } | null
   next: { step: string; title: string; how: string }[]
+  sprint?: number // set: the card of a parallel sprint's own queue (1205), beside the day plan
 }
 // The @ lane (1010): what waits in the Internship project. `folder` is where Enter opens Mails; `command` is the first mail in To send (the hub never sends: `c` copies it).
 export type MailLane = { project: string; check: number; send: number; reply: number; why: string; folder: 'to-check' | 'to-send' | 'replies'; command: string | null; file: string | null }
@@ -23,9 +24,19 @@ export type NowView = {
   steps: { done: number; planned: number; items: SquareItem[] }
   strip: { lane: string; project: string; from: string; to: string }[]
   lanes: Lane[]
+  parallel?: (Omit<Lane, 'lane'> & { lane: string | null; sprint: number })[] // absent from an older hubd, as `two`
+  two?: string[] // the projects with two sprints running
   needs: Need[]
   mail: MailLane | null
 }
+
+// The cards of Now in order: each lane of the started day, then its parallel sprints; those of a project with no lane last.
+export function cardsOf(v: NowView): Lane[] {
+  const lanes = v.day.started ? v.lanes : []
+  const par: Lane[] = (v.parallel ?? []).map((p) => ({ ...p, lane: p.lane ?? '·' }))
+  return [...lanes.flatMap((l) => [l, ...par.filter((p) => p.project === l.project)]), ...par.filter((p) => !lanes.some((l) => l.project === p.project))]
+}
+export const cardKey = (l: Lane) => `${l.project}/${l.sprint ?? ''}`
 
 // The lane would go on, but its step has a need still open (1113).
 export const waitsOnNeed = (l: Lane) => !!l.current?.needs && (l.state === 'idle' || l.state === 'outside shift')
