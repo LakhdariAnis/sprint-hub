@@ -20,6 +20,7 @@ from hubd.internship import FakeInternship
 from hubd.model import DayPlan
 from hubd.notify import Click, NullNotifier
 from hubd.runners.fake import EXPLAINER, FakeRunner
+from hubd.settings import Current, Settings
 from hubd.vault import save_day, save_graph, save_type
 
 # shortcut: the demo data is the test fixture, so it only runs from a source checkout.
@@ -302,7 +303,7 @@ def demo_app() -> FastAPI:
     vault = demo_vault()
     internship = FakeInternship(vault / "internship")
     hub = Hub(vault, lambda ended: FakeRunner(ended), RecordingNotifier(), internship=internship)
-    app = create_app(hub, demo=True)
+    app = create_app(hub, demo=True, current=Current(Settings(phone=True)))
     serve = app.router.lifespan_context
 
     @asynccontextmanager

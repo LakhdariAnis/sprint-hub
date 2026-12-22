@@ -21,6 +21,7 @@ def test_get_defaults(hub: Hub) -> None:
         "terminal": ["xdg-terminal-exec", "--dir={cwd}"],
         "reminder_hour": 9,
         "notify_waiting": True,
+        "phone": False,
         "error": None,
         "comments": False,
         "restart": [],
@@ -115,3 +116,10 @@ def test_a_projects_colour_and_short_name_save_and_clear(hub: Hub) -> None:
     client.patch("/projects/demo", json={"color": None, "short": None})
     assert (demo()["color"], demo()["short"]) == default
     assert file.read_text() == before
+
+
+def test_a_save_without_phone_keeps_it(hub: Hub) -> None:
+    toml(hub).write_text("phone = true\n")
+    client = TestClient(create_app(hub))
+    assert client.put("/settings", json=GOOD).json()["phone"] is True
+    assert load_settings(toml(hub)).phone is True
