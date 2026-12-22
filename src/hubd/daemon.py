@@ -5,6 +5,7 @@ import logging
 import subprocess
 import tempfile
 import time
+from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Iterator
 from contextlib import aclosing, contextmanager, suppress
 from dataclasses import asdict
@@ -1036,6 +1037,8 @@ class Hub:
                 | {"state": e.step.state, "checked": e.step.checked is not None}
                 for e in today + days.lane_steps(self.index, p)
             ]
+        letters = {x["project"]: x["lane"] for x in lanes}
+        parallel, two = self._parallel_cards(letters), self._two_sprints()
         return {
             "version": self.now_version,
             "day": {
@@ -1063,7 +1066,9 @@ class Hub:
             },
             "strip": self._strip({x["project"]: x["lane"] for x in lanes}, now) if started else [],
             "lanes": lanes,
-            "needs": self._needs(lanes, mail := self._mail()),
+            "parallel": parallel,
+            "two": sorted(two),
+            "needs": self._needs(lanes, mail := self._mail(), parallel, two),
             "mail": mail,
         }
 
@@ -1098,16 +1103,24 @@ class Hub:
             "file": send[0].file if send else None,
         }
 
-    def _needs(self, lanes: list[dict], mail: dict | None = None) -> list[dict]:
+    def _needs(
+        self,
+        lanes: list[dict],
+        mail: dict | None = None,
+        parallel: list[dict] = [],  # noqa: B006 (only read)
+        two: set[str] = set(),  # noqa: B006
+    ) -> list[dict]:
         """What waits for Anis, oldest first: a with-me step done (check it), an open question
         or permission prompt of a running step, a lane that needs him or stopped, the @ mails."""
         letters = {x["project"]: x["lane"] for x in lanes}
         found: list[tuple[tuple[str, ...], dict]] = []
 
         def need(kind: str, project: str, step: str | None, why: str, action: str) -> None:
-            title = self.entry(project, step).step.title if step else None
+            entry = self.entry(project, step) if step else None
+            title = entry.step.title if entry else None
+            sprint = entry.step.sprint if entry and project in two else None
             item = {"kind": kind, "lane": letters.get(project), "project": project}
-            item |= {"step": step, "title": title, "why": why, "action": action}
+            item |= {"step": step, "title": title, "why": why, "action": action, "sprint": sprint}
             found.append(((kind, project, step or "", why), item))
 
         for x in lanes:
@@ -1118,6 +1131,9 @@ class Hub:
                 need("needs you", p, step, x.get("reason") or "waits for you", "open")
             elif x["state"] == "stopped":
                 need("stopped", p, step, x.get("reason") or "stopped", "start")
+        for x in parallel:
+            if x["state"] == "stopped" and x["current"]:
+                need("stopped", x["project"], x["step"], x["reason"], "open")
         for e in self.index.steps:
             if e.step.state != State.doing:
                 continue
@@ -1145,24 +1161,7 @@ class Hub:
         at = state.get("step") or next((e.step.step for e in doing + steps), None)
         if state["state"] == "at goal":
             at = None
-        current = None
-        if at:
-            entry = self.entry(p, at)
-            step, runs = entry.step, entry.step.runs
-            running = step.state == State.doing and runs
-            current = {
-                "step": at,
-                "title": step.title,
-                "state": step.state,
-                "tasks": [sum(t.state == TaskState.done for t in entry.tasks), len(entry.tasks)],
-                # running: minutes since the run started (runs keep the wall clock, not `now`);
-                # else the last run's minutes
-                "minutes": int((datetime.now() - runs[-1].started).total_seconds() // 60)
-                if running
-                else (runs[-1].minutes if runs else None),
-                "median": round(days.step_minutes(self.index, p)),
-                "needs": self.blocked_why(entry),  # None: nothing keeps it from starting
-            }
+        current = self._current(p, at) if at else None
         nxt, prev, stop = [], at, None
         # `review: sprint`: a step before this one in the lane is merged by then, so it is no wait.
         ahead = [at] if at and settings.review == "sprint" else []
@@ -1204,6 +1203,73 @@ class Hub:
             "current": current,
             "next": nxt,
         }
+
+    def _current(self, project: str, step_id: str) -> dict:
+        """The step a card on Now is on, with the ring's minutes."""
+        entry = self.entry(project, step_id)
+        step, runs = entry.step, entry.step.runs
+        running = step.state == State.doing and runs
+        return {
+            "step": step_id,
+            "title": step.title,
+            "state": step.state,
+            "tasks": [sum(t.state == TaskState.done for t in entry.tasks), len(entry.tasks)],
+            # running: minutes since the run started (runs keep the wall clock, not `now`);
+            # else the last run's minutes
+            "minutes": int((datetime.now() - runs[-1].started).total_seconds() // 60)
+            if running
+            else (runs[-1].minutes if runs else None),
+            "median": round(days.step_minutes(self.index, project)),
+            "needs": self.blocked_why(entry),  # None: nothing keeps it from starting
+        }
+
+    def _parallel_cards(self, letters: dict[str, str]) -> list[dict]:
+        """A card per parallel sprint whose own queue goes or stopped (1205), shaped like a lane.
+        Not part of the day plan: no goal; its letter is None when the project has no lane.
+        """
+        cards = []
+        for key, q in self.bulks.items():
+            project, _, number = key.partition("/")
+            settings = self.index.projects.get(project)
+            running, queue = q.get("running"), q.get("queue", [])
+            stopped = q.get("stopped")
+            if not (number and settings and (running or queue or stopped or q.get("retry_at"))):
+                continue
+            known = {e.step.step: e for e in self.index.steps if e.project == project}
+            reason = None
+            if running:
+                asks = running in known and self._asks(project, running)
+                state, at = "asks" if asks else "running", running
+            elif stopped:
+                state, at, reason = "stopped", stopped["step"], stopped["reason"]
+            else:
+                state, at = "idle", queue[0] if queue else None
+                reason = "goes on in a moment" if q.get("retry_at") else None
+            card = {"lane": letters.get(project), "project": project, "name": settings.name}
+            card |= {"sprint": int(number), "mode": "alone", "goal": ""}
+            card |= {"workspace": settings.workspace, "state": state}
+            card |= {"step": at} if at else {}
+            card |= {"reason": reason} if reason else {}
+            card["current"] = self._current(project, at) if at in known else None
+            card["next"] = [
+                {"step": n, "title": known[n].step.title, "how": "auto"}
+                for n in queue
+                if n != at and n in known
+            ]
+            cards.append(card)
+        return sorted(cards, key=lambda c: (c["project"], c["sprint"]))
+
+    def _two_sprints(self) -> set[str]:
+        """The projects with two sprints running (or with a queue) at once: Now names the sprint."""
+        found = {
+            (e.project, e.step.sprint)
+            for e in self.index.steps
+            if e.step.state == State.doing and e.step.sprint
+        }
+        for key, q in self.bulks.items():
+            if q.get("sprint") and (q.get("running") or q.get("queue") or q.get("stopped")):
+                found.add((key.partition("/")[0], q["sprint"]))
+        return {p for p, n in Counter(p for p, _ in found).items() if n > 1}
 
     def _day_changed(self) -> None:
         self._day_check()

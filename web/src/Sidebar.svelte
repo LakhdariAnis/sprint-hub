@@ -31,6 +31,8 @@
   const here = $derived(r.name === 'step' ? `${r.project}/${r.id}` : r.name === 'chat' ? (r.id ?? '') : '')
   const open = $derived(rows())
   const short = (project: string) => shortOf(project, Object.keys(hub.names))
+  // A step's sprint, named only while its project has two running (1205).
+  const sprintOf = (project: string, key: string) => (now.view?.two?.includes(project) ? steps[key]?.sprint : null)
   // The chat on show has no vault entry yet (not sent): its row says `new`.
   const unsaved = $derived(r.name === 'chat' && (!r.id || (saved.list !== null && !saved.list.some((c) => c.id === r.id))))
 
@@ -70,8 +72,9 @@
     <div class="sg">OPEN</div>
     {#each open as row, i}
       {#if row.kind === 'step'}
-        <a class="tb step" class:on={here === row.key} href={hashOf(row)} aria-label="{row.project} {row.id}" {...tipped([hub.names[row.project] ?? row.project, row.id, steps[row.key]?.title].filter(Boolean).join(' · '))}>
-          <span class="dot s-{steps[row.key]?.state}"></span><span class="pj mono" style="color: {tintOf(row.project)}">{short(row.project)}</span><b class="mono">{row.id}</b><span class="lbl">{steps[row.key]?.title ?? row.project}</span>
+        {@const n = sprintOf(row.project, row.key)}
+        <a class="tb step" class:on={here === row.key} href={hashOf(row)} aria-label="{row.project}{n ? ` sprint ${n}` : ''} {row.id}" {...tipped([hub.names[row.project] ?? row.project, n && `sprint ${n}`, row.id, steps[row.key]?.title].filter(Boolean).join(' · '))}>
+          <span class="dot s-{steps[row.key]?.state}"></span><span class="pj mono" style="color: {tintOf(row.project)}">{short(row.project)}</span>{#if n}<span class="spr mono">s{n}</span>{/if}<b class="mono">{row.id}</b><span class="lbl">{steps[row.key]?.title ?? row.project}</span>
           <Workspace n={workspaceOf(row.project)} />
           {#if i < 3}<span class="k">{i + 7}</span>{/if}
         </a>
@@ -124,6 +127,7 @@
     font-size: 12.5px; white-space: normal; overflow-wrap: anywhere; pointer-events: none;
   }
   .pj { font-size: 12px; font-weight: 700; flex: none; }
+  .spr { font-size: 11px; color: var(--fgm); flex: none; }
   .k { margin-left: auto; font: 11px var(--mono); color: var(--fgm); }
   .bd { background: var(--y); color: var(--bg); border-radius: 8px; padding: 0 6px; font: 700 10.5px/16px var(--mono); }
   .bd + .k { margin-left: 8px; }
@@ -135,7 +139,7 @@
   .sb { transition: width 0.16s ease; white-space: nowrap; }
   @media (prefers-reduced-motion: reduce) { .sb { transition: none; } }
   .rail { width: 56px; }
-  .rail .lbl, .rail .k, .rail :global(.ws) { display: none; }
+  .rail .lbl, .rail .k, .rail .spr, .rail :global(.ws) { display: none; }
   .rail .sl { margin: 0 -10px; }
   .rail .sg { font-size: 0; height: 1px; padding: 0; margin: 10px 8px; background: var(--sel); }
   .rail .brand { padding-left: 0; padding-right: 0; justify-content: center; }
