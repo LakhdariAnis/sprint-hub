@@ -16,6 +16,7 @@
     ['j k  ↵', 'Review: pick a step; Space and Shift+Space scroll its report, ↵ opens the step'],
     ['y u', 'Review: checked (the next step shows), and undo of the last y while the page is open and the lane has not started its next step'],
     ['c a', 'Review: c asks for changes with a comment (Enter sends); a approves a step of a `review: step` project'],
+    ['d', 'Review: the step’s code changes in place of its report, and back; [ ] pick a file, z opens or closes it'],
     ['0', 'Review: the finished steps to check, with their reports (on the Internship project and in Tomorrow’s strip, 0 keeps its own meaning)'],
     ['7 … 9', 'the steps and chats under OPEN in the sidebar, newest first'],
     ['b', 'hide / show the sidebar labels'],
