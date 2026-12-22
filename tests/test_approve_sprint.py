@@ -92,6 +92,9 @@ def test_approve_sprint_with_a_no_code_step(
         end(sprint_hub, step_id)
     step = saved(vault, "202")
     assert (step.sprint_note, step.sprint_commit) == ("nothing to merge", [])
+    # Its branch is behind sprint/2 now: `base...branch` would show step 201's file as its own.
+    got = asyncio.run(sprint_hub.step_diff("demo", "202"))
+    assert got["no_code"] and got["diff"] == ""
     assert asyncio.run(sprint_hub.approve_sprint("demo", 2))["ready"]
     approve(sprint_hub)
     assert [saved(vault, i).state for i in STEPS] == [State.approved] * 3

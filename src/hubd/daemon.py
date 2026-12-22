@@ -2254,6 +2254,9 @@ class Hub:
         """The step's code changes: its merges into the sprint, else `base...branch`."""
         entry = self.entry(project, step_id)
         repo, s = self.repo(project), entry.step
+        if s.sprint_note == "nothing to merge" and not s.sprint_commit:
+            # `base...branch` would show the sprint's earlier steps as this one's.
+            return {"diff": "", "stat": "", "truncated": False, "cmd": "git diff", "no_code": True}
         if not repo or not (s.sprint_commit or s.branch):
             return {"diff": "", "stat": "", "truncated": False, "cmd": "git diff"}
         if commits := s.sprint_commit:
