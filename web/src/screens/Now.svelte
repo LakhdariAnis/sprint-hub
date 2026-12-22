@@ -288,7 +288,7 @@
           <article class="lane" class:me={l.mode === 'with-me'} class:par={!!l.sprint} class:focus={cur === l} style="--x: {x}; --s: {st.color}" aria-label="Lane {l.lane}{l.sprint ? `, sprint ${l.sprint}` : ''}: {l.name}" onclick={() => pick(i)}>
             <div class="lt">
               <span class="tag">{l.lane}</span>
-              <div class="who"><div class="nm row" title={l.sprint ? `${l.name} · sprint ${l.sprint}` : l.name}><span>{l.name}</span>{#if l.sprint}<b>· sprint {l.sprint}</b>{/if}</div><div class="sub">{l.sprint ? 'parallel · not in the day plan' : l.mode === 'alone' ? 'alone · runs to its goal' : 'with me · you check each step'}</div></div>
+              <div class="who">{#if l.sprint}<div class="nm row" title="{l.name} · sprint {l.sprint}"><span>{l.name}</span><b>· sprint {l.sprint}</b></div>{:else}<div class="nm" title={l.name}>{l.name}</div>{/if}<div class="sub">{l.sprint ? 'parallel · not in the day plan' : l.mode === 'alone' ? 'alone · runs to its goal' : 'with me · you check each step'}</div></div>
               {#if !l.sprint}<span class="mono done">{done}/{mine(l.lane).length} today</span>{/if}
             </div>
             <span class="state"><span class="pulse" class:live={st.live}></span>{st.text}</span>
