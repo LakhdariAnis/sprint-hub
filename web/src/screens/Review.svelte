@@ -187,7 +187,7 @@
 {#snippet mark()}<span class="mark" role="img" aria-label="needs something from you" title="Needs from you">?</span>{/snippet}
 
 <div class="page">
-  <Header>Review{#if hub.allSteps && list.length}<span class="count">{` · ${list.length} to check`}</span>{/if}</Header>
+  <Header>Review{#if hub.allSteps && keys.length}<span class="count">{#if list.length}{` · ${list.length} to check`}{/if}{#if keys.length > list.length}{` · ${keys.length - list.length} to approve`}{/if}</span>{/if}</Header>
 
   {#if !hub.allSteps}
     <p class="calm">Loading…</p>
@@ -308,5 +308,7 @@
     .one b { color: var(--fg); }
     .one .t { margin-left: 6px; }
     .calm { padding: 8px 16px; }
+    .bar { gap: 6px; padding: 10px 12px; }
+    .bar > .btn { padding: 0 9px; gap: 6px; }
   }
 </style>
