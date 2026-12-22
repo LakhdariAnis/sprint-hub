@@ -1,10 +1,17 @@
 import type { Step } from './steps'
 
 // hubd's `GET /projects/<p>/bulk`, also the `bulk` event.
-export type Bulk = { queue: string[]; running: string | null; sprint: number | null; stopped: { step: string; reason: string } | null }
+// The top fields are the project's normal queue; `parallel`: each parallel sprint's own (1204), absent from an older hubd.
+export type Bulk = { queue: string[]; running: string | null; sprint: number | null; stopped: { step: string; reason: string } | null; parallel?: Record<string, Bulk> }
 
 // A queue is going while a step runs from it or steps wait.
 export const going = (b: Bulk | undefined) => !!b && (!!b.running || b.queue.length > 0)
+
+// The queues with something to show (going or stopped), the normal one first. `parallel`: the sprint whose own queue it is.
+export type Line = { parallel: number | null; b: Bulk }
+export const lines = (b: Bulk | undefined): Line[] =>
+  [...(b ? [{ parallel: null, b }] : []), ...Object.entries(b?.parallel ?? {}).map(([n, q]) => ({ parallel: Number(n), b: q }))]
+    .filter((l) => going(l.b) || l.b.stopped)
 
 // `803` < `811a` < `811b` < `x1`: the number first, then the text (hubd's `id_order`).
 const order = (id: string): [number, string] => [Number(/^\d+/.exec(id)?.[0] ?? 2 ** 30), id]
@@ -52,10 +59,10 @@ export async function queueBulk(project: string, count: number, sprint?: number)
   }
 }
 
-// Empty the queue (the running step goes on), or forget a stop.
-export async function stopBulk(project: string): Promise<string | null> {
+// Empty a queue (the running step goes on), or forget a stop. `sprint`: a parallel sprint's own queue.
+export async function stopBulk(project: string, sprint?: number): Promise<string | null> {
   try {
-    const r = await fetch(url(project), { method: 'DELETE' })
+    const r = await fetch(url(project) + (sprint === undefined ? '' : `?sprint=${sprint}`), { method: 'DELETE' })
     return r.ok ? null : await reason(r)
   } catch {
     return 'Cannot reach hubd'
