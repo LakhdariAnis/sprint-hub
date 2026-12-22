@@ -17,7 +17,7 @@
   import CloseSprint from '../CloseSprint.svelte'
   import BulkRun from '../BulkRun.svelte'
   import BulkLine, { stopQueue } from '../BulkLine.svelte'
-  import { going } from '../bulk'
+  import { besideHint, going, lines, startable } from '../bulk'
   import { hub } from '../hub.svelte'
   import { chatAbout, chatNewStep } from '../chat.svelte'
   import { ask, jump, say, useKeys } from '../keys.svelte'
@@ -72,12 +72,14 @@
   }
   // `Close sprint` (palette): the panel for the sprint under the cursor.
   let closing = $state<{ sprint: number | null } | null>(null)
-  // `B`: queue the next steps (a panel), or stop the queue that goes (asks first). `x` stops a queue or forgets a stop.
+  // `B`: queue the next steps (a panel; beside a queue that goes, the parallel sprints), or stop a queue (asks first). `x` stops a queue or forgets a stop.
   let bulking = $state(false)
   const bulkKey = () => {
     if (lists.projects?.find((p) => p.id === project)?.reviewMode !== 'sprint') return say('bulk needs review: sprint', true)
-    if (!going(bulks[project])) return (bulking = true)
-    stopQueue(project)
+    const b = bulks[project]
+    const busy = lines(b).some((l) => going(l.b))
+    if (!busy || startable(b, steps, parallel ?? []).length) return (bulking = true)
+    stopQueue(project, parallel ? besideHint(b, steps, parallel) : '')
   }
   // `ReviewSprint` (palette) and Enter on a sprint row: the sprint's review, when it has steps waiting.
   const reviewable = (sprint: number | null) => sprint !== null && waitingSprints(steps).some((r) => r.sprint === sprint)
@@ -402,7 +404,7 @@
   {/if}
 {/if}
 {#if bulking}
-  <BulkRun {project} {steps} cancel={() => (bulking = false)} done={() => (bulking = false)} />
+  <BulkRun {project} {steps} parallel={parallel ?? []} cancel={() => (bulking = false)} done={() => (bulking = false)} />
 {/if}
 {#if closing}
   <CloseSprint {project} sprint={closing.sprint} status={closing.sprint === null ? undefined : eta?.status[closing.sprint]}

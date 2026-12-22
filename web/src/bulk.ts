@@ -23,6 +23,22 @@ export type Plan = { run: Step[]; ender: { step: Step; reason: string; blocked?:
 export const sprintsWithTodo = (steps: Step[]): number[] =>
   [...new Set(steps.filter((s) => s.state === 'todo' && s.sprint !== null).map((s) => s.sprint!))].sort((a, b) => a - b)
 
+// The sprints `B` can start now: with a todo step and a free queue (a parallel sprint has its own).
+export function startable(b: Bulk | undefined, steps: Step[], parallel: number[]): number[] {
+  const taken = lines(b).filter((l) => going(l.b)).map((l) => l.b.sprint)
+  return sprintsWithTodo(steps).filter((n) => !taken.includes(n) && !going(parallel.includes(n) ? b?.parallel?.[n] : b))
+}
+
+// Why `B` has nothing to offer beside the queue that goes: a waiting sprint is not parallel, and what to do about it.
+export function besideHint(b: Bulk | undefined, steps: Step[], parallel: number[]): string {
+  const taken = lines(b).filter((l) => going(l.b)).map((l) => l.b.sprint)
+  const n = sprintsWithTodo(steps).find((x) => !taken.includes(x) && !parallel.includes(x))
+  if (n === undefined) return ''
+  return steps.some((s) => s.sprint === n && (s.state !== 'todo' || s.runs.length))
+    ? `Sprint ${n} cannot run beside it: it has started, so it can no longer be marked parallel.`
+    : `Sprint ${n} is not parallel. To run it beside this queue, mark it first: select it on this page and press m.`
+}
+
 export function plan(steps: Step[], pick?: number): Plan {
   const todo = steps.filter((s) => s.state === 'todo' && s.sprint !== null)
   if (!todo.length) return { run: [], ender: null }

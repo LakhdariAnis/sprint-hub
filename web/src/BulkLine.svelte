@@ -6,7 +6,7 @@
   const nameOf = (l: Line) => (l.b.sprint === null ? 'the queue' : `sprint ${l.b.sprint}`)
 
   // A queue that goes is stopped after a yes; one that stopped is forgotten at once.
-  function stopLine(project: string, l: Line, asked = false) {
+  function stopLine(project: string, l: Line, asked = false, hint = '') {
     const run = async () => {
       const why = await stopBulk(project, l.parallel ?? undefined)
       say(why ?? (going(l.b) ? 'Queue stopped' : 'Dismissed'), !!why)
@@ -15,21 +15,21 @@
     const next = l.b.queue.length
     ask({
       title: `Stop the queue of ${project}${l.parallel === null ? '' : `, sprint ${l.parallel}`}?`,
-      text: `${l.b.running ? `${l.b.running} goes on.` : 'Nothing is running.'} ${next ? `${next} queued ${next === 1 ? 'step' : 'steps'} (${l.b.queue.join(' ')}) will not start.` : 'Nothing else is queued.'}`,
+      text: `${l.b.running ? `${l.b.running} goes on.` : 'Nothing is running.'} ${next ? `${next} queued ${next === 1 ? 'step' : 'steps'} (${l.b.queue.join(' ')}) will not start.` : 'Nothing else is queued.'}${hint && ` ${hint}`}`,
       yes: 'Stop the queue',
       run,
     })
   }
 
-  // `x`: the only queue of the project, or a pick between them.
-  export function stopQueue(project: string) {
+  // `x`: the only queue of the project, or a pick between them. `hint`: said under the question (`B`, 1204).
+  export function stopQueue(project: string, hint = '') {
     const all = lines(bulks[project])
-    if (all.length === 1) stopLine(project, all[0])
+    if (all.length === 1) stopLine(project, all[0], false, hint)
     if (all.length < 2) return
     const names = all.map(nameOf)
     ask({
       title: `Stop which queue of ${project}?`,
-      text: 'A running step goes on; the steps queued after it will not start. The other queue is not touched.',
+      text: 'A running step goes on; the steps queued after it will not start. The other queue is not touched.' + (hint && ` ${hint}`),
       yes: names[0],
       choices: names,
       run: (choice) => stopLine(project, all[names.indexOf(choice!)], true),
