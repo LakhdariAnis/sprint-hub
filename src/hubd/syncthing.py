@@ -13,9 +13,14 @@ CONFIG_DIRS = [
 STIGNORE = """\
 // Written by hubd. Obsidian rewrites its window layout on every open: never sync that.
 .obsidian/workspace*
+// Half-written files of the phone app: it renames them when they are whole.
+/phone/**.tmp
 // Chat logs can be big or private. Remove the // to keep them off the phone.
 // /chats/
 """
+
+
+APP_TMP = "/phone/**.tmp"
 
 
 class Unreachable(Exception):
@@ -59,13 +64,22 @@ def fetch(config_dirs: list[Path] = CONFIG_DIRS) -> dict:
         raise Unreachable(str(exc) or type(exc).__name__) from None
 
 
+def misses_app_tmp(vault: Path) -> bool:
+    return APP_TMP not in (vault / ".stignore").read_text(errors="replace").splitlines()
+
+
 def ensure_stignore(vault: Path) -> bool:
-    """Write `.stignore` if missing; True when written. An existing file is never touched."""
+    """Write `.stignore` if missing, else add the app's line; True when written. Nothing else in an
+    existing file is changed."""
+    path = vault / ".stignore"
     try:
-        with (vault / ".stignore").open("x") as f:
+        with path.open("x") as f:
             f.write(STIGNORE)
     except FileExistsError:
-        return False
+        if not misses_app_tmp(vault):
+            return False
+        with path.open("a") as f:
+            f.write(f"\n{APP_TMP}\n")
     return True
 
 

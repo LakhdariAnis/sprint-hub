@@ -149,11 +149,12 @@ def _syncthing(
         if not any(d != info["me"] for d in ids):
             results.append((True, f"{WARNING} {vault} is shared with no other device"))
     stignore = vault / ".stignore"
-    results.append(
-        (True, f".stignore at {stignore}")
-        if stignore.is_file()
-        else (False, f"no {stignore}: run hubd doctor --fix")
-    )
+    if not stignore.is_file():
+        results.append((False, f"no {stignore}: run hubd doctor --fix"))
+    elif syncthing.misses_app_tmp(vault):
+        results.append((False, f"{stignore} syncs the app's .tmp files: run hubd doctor --fix"))
+    else:
+        results.append((True, f".stignore at {stignore}"))
     return results
 
 
