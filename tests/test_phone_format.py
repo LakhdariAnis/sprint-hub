@@ -63,6 +63,7 @@ def is_moment(text: str) -> bool:
 
 def test_every_example_file_is_known() -> None:
     names = {str(p.relative_to(PHONE)) for p in PHONE.rglob("*") if p.is_file()}
+    names = {n for n in names if not n.startswith("reports/")}  # the app's demo report
     taps = {str(p.relative_to(PHONE)) for p in INBOX + BAD}
     assert names == {*STATES, "key.json", "chats/notes/301.json"} | taps
     assert len(BAD) == 1
