@@ -233,3 +233,73 @@ def test_a_bulk_run_knows_that_another_sprint_runs(both: Hub, repo: Path) -> Non
     asyncio.run(turn_ends(both, "202"))
     asyncio.run(turn_ends(both, "301"))
     assert bulk.BESIDE not in rules[session(both, "302")]  # sprint 2 is done
+
+
+def test_two_queues_run_to_the_end_together(
+    vault: Path, repo: Path, trees: Path, state: Path
+) -> None:
+    hub = new_hub(vault, trees, state, delay=0.01)  # the fake runs tick and end by themselves
+
+    async def main() -> None:
+        await hub.bulk("demo", 5)
+        await hub.bulk("demo", 5, 3)
+        assert [q["running"] for q in queues(hub)] == ["201", "301"]
+        async with asyncio.timeout(20):
+            while any(q["running"] for q in queues(hub)):
+                await asyncio.sleep(0.02)
+
+    asyncio.run(main())
+    tree = trees / "demo" / "sprint-3"
+    assert sorted(hub.runner.cwds) == sorted([repo, repo, tree, tree])
+    for step_id in ("201", "202", "301", "302"):
+        assert hub.entry("demo", step_id).step.state == State.done
+    done = [body for title, body in hub.notifier.sent if title == "Bulk done"]
+    assert sorted(done) == [f"Bulk done: 2 steps of demo, review sprint {n}" for n in (2, 3)]
+
+
+def test_two_steps_ending_in_the_same_second_both_merge(both: Hub, repo: Path) -> None:
+    async def main() -> None:  # one loop: the second one waits on the hub's lock
+        for pair, after in ((("201", "301"), ["202", "302"]), (("202", "302"), [None, None])):
+            for step_id in pair:
+                work(both, repo, step_id)
+            await turn_ends(both, *pair)
+            assert [q["running"] for q in queues(both)] == after
+
+    asyncio.run(main())
+    for sprint, mine, other in ((2, "20", "30"), (3, "30", "20")):
+        log = git(repo, "log", "--format=%s", f"sprint/{sprint}").splitlines()
+        assert {f"work {mine}1", f"work {mine}2"} <= set(log)
+        assert not any(f"work {other}" in line for line in log)
+        for step_id in (f"{mine}1", f"{mine}2"):
+            step = both.entry("demo", step_id).step
+            assert step.sprint_commit and step.sprint_note is None
+
+
+def test_a_restart_in_the_middle_keeps_both_queues(
+    both: Hub, vault: Path, repo: Path, trees: Path, state: Path
+) -> None:
+    hub = new_hub(vault, trees, state)  # the runs go on in their terminals
+    assert queues(hub) == queues(both)
+    for pair in (("301", "201"), ("202", "302")):
+        for step_id in pair:
+            work(hub, repo, step_id)
+            asyncio.run(turn_ends(hub, step_id))
+    for q in queues(hub):
+        assert (q["running"], q["queue"], q["stopped"]) == (None, [], None)
+    assert [hub.bulks[k]["done"] for k in ("demo", "demo/3")] == [2, 2]
+
+
+def test_approve_forgets_the_queue_of_the_sprint(both: Hub, repo: Path) -> None:
+    (repo / "sprint" / "README.md").write_text(
+        "# Demo\n\n## Sprints\n\n"
+        "| Sprint | Track | Version | Goal | Planned | Actual | Status |\n"
+        "|---|---|---|---|---|---|---|\n"
+        "| 3 | personal | 0.2.0 | Side | 6 h | | current |\n"
+    )
+    for step_id in ("301", "302"):
+        work(both, repo, step_id)
+        asyncio.run(turn_ends(both, step_id))
+    asyncio.run(both.approve_sprint("demo", 3, write=True))
+    status = both.bulk_status("demo")
+    assert status["parallel"] == {} and status["running"] == "201"
+    assert list(json.loads(both.bulk_path.read_text())) == ["demo"]
