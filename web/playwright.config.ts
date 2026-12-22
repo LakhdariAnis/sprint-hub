@@ -5,7 +5,8 @@ const port = process.env.HUBD_PORT ?? '8765'
 const SPRINT_FLOW = /sprint-(branch|review-flow|changes|approve-flow|client-report|push|bulk)\.spec\.ts$/
 // step-check and motion swap today's plan, as now.spec does: apart from it and from each other, so they never race.
 // internship.spec (1011a) resets the demo's internship folder: after the other mail specs, one at a time.
-const DAY_PLAN = /(step-check|motion|internship)\.spec\.ts$/
+// review.spec (1107) adds projects, which shifts the project colours sidebar.spec compares.
+const DAY_PLAN = /(step-check|motion|internship|\/review)\.spec\.ts$/
 
 export default defineConfig({
   testDir: 'e2e',
