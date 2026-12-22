@@ -90,6 +90,21 @@ For a project you choose, hubd can draw how its code is connected and write a on
   the graph only when you ask for it in a chat, and that costs tokens too. The weak-spots block of the explainer is
   rebuilt from the graph for free.
 
+### The phone app
+
+A native Android app (Kotlin, Compose) in `android/`. There is no server: Syncthing copies the vault, hubd writes one
+`phone/state.json` for the app, and each tap in the app is a new signed file in `phone/inbox/` that hubd acts on. Set-up, about 30
+minutes: [docs/phone.md](docs/phone.md); `uv run hubd doctor` checks it. The files: [docs/phone-format.md](docs/phone-format.md).
+
+- **Now**: what needs you, with the answers of a question as buttons, and what runs.
+- **Review**: the finished steps with their report, pictures and video; *Checked*, *Ask changes*, *Approve sprint*.
+- **Plan**: the goal and the mode of each project for today and tomorrow, and the deadlines.
+- **Step chats**: read what Claude wrote and write back. Claude gets a message while it works, when it waits, or in a chat
+  that is opened again for it, so a message can make a finished step run again.
+- **Limits**: a tap arrives with the next sync, and the laptop must be awake. Permission prompts, starting a step and starting the day
+  stay on the laptop. The app says "waiting for the laptop" until hubd answered, and refuses to act on a result you have not seen.
+- **Off by default**: `phone = true` in `~/Hub/hub.toml` turns it on, `uv run hubd phone pair` shows the code to type in the app.
+
 ### Away from the laptop
 
 - **Close a sprint**: on a Project page put the cursor on a sprint, press `Ctrl+K` and pick "Close sprint". The panel shows
@@ -98,7 +113,7 @@ For a project you choose, hubd can draw how its code is connected and write a on
 - **Approve from Obsidian**: Syncthing syncs the vault `~/Hub` to your phone. In a step file under `## Review`, write
   `hours:` (optional) and then `verdict: approve` (or `verdict: changes` with a comment). hubd on the laptop acts on it
   and the page shows it. A verdict on a step that is not in review is ignored. Now warns when Syncthing left a
-  `sync-conflict` copy. Set-up on a fresh phone: [docs/phone.md](docs/phone.md); `uv run hubd doctor` checks it.
+  `sync-conflict` copy.
 - **Remote Control**: off by default. With `remote_control: true` in `project.md` (or on one step) a run starts with
   `--remote-control "<project> <step id>"`, so it also shows in the Claude app on the phone, where you can answer its
   permission prompts.
@@ -296,13 +311,15 @@ outside hubd still goes through review.
     uv run pytest                  # API, model, runner and hook tests; no Claude needed
     uv run ruff check              # lint
     cd web && npm run build && npm run e2e   # browser tests on the demo (Playwright), about 6 minutes
+    cd android && ./gradlew testDebugUnitTest lintDebug assembleRelease   # the phone app; needs an Android SDK
+    uv run python scripts/phone-walk.py      # laptop and app together, on the emulator (android/emulator.sh start, then app)
 
 The e2e tests (`web/e2e/`) start `hubd --demo` themselves; `HUBD_PORT=8766` keeps them off a hubd you already run. `tests/fixtures/` holds anonymised samples of the
 outside formats (the vault files, the Claude Code hook input), so a change in those formats shows up as a failing test.
-CI (`.github/workflows/ci.yml`) runs all of the above on every push and pull request.
+CI (`.github/workflows/ci.yml`) runs the first three on every push and pull request.
 
 ## Roadmap
 
 Versions and scope: [docs/ROADMAP.md](docs/ROADMAP.md). Long-term design: [docs/HUB-DESIGN.md](docs/HUB-DESIGN.md).
-In the works: 0.7.0 (reports and review: a report per step, the Review page, dependencies, a new step from the app). Released:
-0.6.0 (focus: the sprint review, the day flow and the internship project). Next: 0.8.0, two sprints at once and a phone app. The v1 Textual app is on `main` (tag `v0.1.0`).
+Built, waiting for approve: 0.7.0 (reports and review) and 0.8.0 (two sprints at once, the phone app). Released: 0.6.0
+(focus: the sprint review, the day flow and the internship project). Next: 1.0.0, tokens per step and chat history. The v1 Textual app is on `main` (tag `v0.1.0`).
