@@ -80,11 +80,13 @@ for (const size of sizes) {
   })
 }
 
-test('a project has one colour in the sidebar, Tomorrow and Now', async ({ page }) => {
+test('a project has one colour in the sidebar, Projects, Tomorrow and Now', async ({ page }) => {
   await openRows(page)
   const mine = (name: string) => colour(page, `nav.sb a[aria-label="${name}"] .pj`, 'color')
   const [demo, notes] = [await mine('demo 201'), await mine('notes 301')]
   expect(demo).not.toBe(notes)
+  await page.evaluate(() => (location.hash = '#/projects'))
+  for (const [name, want] of [['demo', demo], ['notes', notes]]) await expect(page.locator('.lr.row', { has: page.getByText(name, { exact: true }) }).locator('.ic')).toHaveCSS('background-color', want)
   await page.evaluate(() => (location.hash = '#/now'))
   await expect(page.locator('li .tag')).toHaveCount(2)
   expect(await colour(page, 'li:has(b[title="demo"]) .tag', 'backgroundColor')).toBe(demo)
