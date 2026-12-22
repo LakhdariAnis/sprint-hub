@@ -157,7 +157,7 @@ private fun Part(block: Block, folder: File, change: Int, onZoom: (String) -> Un
             TextStyle(color = Ink.text, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
         )
         is Block.Picture -> Picture(folder, block, change) { onZoom(block.name) }
-        is Block.Video -> Words("Video: ${block.name}", color = Ink.soft)
+        is Block.Video -> Video(folder, block, change)
     }
 }
 
