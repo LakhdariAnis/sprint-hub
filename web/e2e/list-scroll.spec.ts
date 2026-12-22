@@ -50,7 +50,8 @@ async function longProject(page: Page) {
     await route.fulfill({
       json: [
         ...Array.from({ length: N }, (_, i) => step(`${101 + i}`, 1)),
-        ...Array.from({ length: N - 1 }, (_, i) => step(`${(i + 2) * 100 + 1}`, i + 2)),
+        // Ids the demo does not have: a real step's detail, loaded for the preview, would close its sprint and move the row.
+        ...Array.from({ length: N - 1 }, (_, i) => step(`${(i + 2) * 100 + 51}`, i + 2)),
       ],
     })
   })
