@@ -3,10 +3,11 @@
 import os
 import shutil
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 
-from hubd import install, service, syncthing, theme
+from hubd import install, phone_inbox, service, syncthing, theme
 from hubd.model import State
 from hubd.runners import claude
 from hubd.settings import load_settings
@@ -148,16 +149,49 @@ def _syncthing(
         if not any(d != info["me"] for d in ids):
             results.append((True, f"{WARNING} {vault} is shared with no other device"))
     stignore = vault / ".stignore"
-    results.append(
-        (True, f".stignore at {stignore}")
-        if stignore.is_file()
-        else (False, f"no {stignore}: run hubd doctor --fix")
-    )
+    if not stignore.is_file():
+        results.append((False, f"no {stignore}: run hubd doctor --fix"))
+    elif syncthing.misses_app_tmp(vault):
+        results.append((False, f"{stignore} syncs the app's .tmp files: run hubd doctor --fix"))
+    else:
+        results.append((True, f".stignore at {stignore}"))
+    return results
+
+
+def _phone(vault: Path, key: Path | None = None) -> list[tuple[bool, str]]:
+    """Nothing unless `phone = true`: the key, who can read the keys, taps nobody acted on."""
+    try:
+        if not load_settings(vault / "hub.toml").phone:
+            return []
+    except (OSError, ValueError):
+        return []  # the terminal line says why hub.toml is not read
+    key = key or phone_inbox.KEY
+    results = [
+        (True, f"phone paired, key at {key}")
+        if phone_inbox.load_key(key)
+        else (False, "phone is on but there is no key: run hubd phone pair")
+    ]
+    # The pairing key, and the APK's signing key and its password (scripts/release-apk.sh).
+    for path in (key, key.with_name("apk.p12"), key.with_name("apk.pass")):
+        if path.is_file() and path.stat().st_mode & 0o077:
+            results.append((False, f"others can read {path}: chmod 600 {path}"))
+    old, hour_ago = 0, time.time() - 3600
+    for tap in (vault / "phone" / "inbox").glob("*.json"):
+        try:
+            old += not tap.name.startswith(".") and tap.stat().st_mtime < hour_ago
+        except OSError:
+            pass  # hubd just removed it
+    if old:
+        results.append(
+            (False, f"{old} file(s) in phone/inbox older than an hour: is hubd running?")
+        )
     return results
 
 
 def fix_for(text: str) -> str | None:
     """The command that fixes a failed line, when there is one."""
+    if "run hubd phone pair" in text:
+        return "uv run hubd phone pair"
     if "run hubd doctor --fix" in text:
         return "uv run hubd doctor --fix"
     return "uv run hubd install-hook" if "run hubd install-hook" in text else None
@@ -176,6 +210,7 @@ def report(
         *_commands(vault),
         *_workspaces(vault),
         *_syncthing(vault),
+        *_phone(vault),
     ]
     return [{"ok": ok, "text": text, "fix": None if ok else fix_for(text)} for ok, text in results]
 
