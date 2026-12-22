@@ -247,7 +247,7 @@ def sync(vault: Path, folders: dict, devices: dict | None = None) -> list[tuple[
 
 
 def test_syncthing_all_good(vault: Path) -> None:
-    (vault / ".stignore").write_text("x\n")
+    (vault / ".stignore").write_text("x\n/phone/**.tmp\n")
     rows = sync(vault, {str(vault): ["ME", "PHONE123456"]}, {"PHONE123456": "pixel"})
     assert rows == [
         (True, "syncthing at /usr/bin/syncthing, running"),
@@ -285,8 +285,16 @@ def test_doctor_fix_writes_stignore_once(
     assert "wrote" in capsys.readouterr().out
     (vault / ".stignore").write_text("mine\n")
     doctor.main(path, THEME, fix=True)
+    assert "wrote" in capsys.readouterr().out  # the app's line, added under mine
+    doctor.main(path, THEME, fix=True)
     assert "wrote" not in capsys.readouterr().out
-    assert (vault / ".stignore").read_text() == "mine\n"
+    assert (vault / ".stignore").read_text() == "mine\n\n/phone/**.tmp\n"
+
+
+def test_stignore_without_the_apps_line(vault: Path) -> None:
+    (vault / ".stignore").write_text("mine\n")
+    ok, text = sync(vault, {str(vault): ["ME"]})[-1]
+    assert not ok and doctor.fix_for(text) == "uv run hubd doctor --fix"
 
 
 def test_fix_for_stignore() -> None:
