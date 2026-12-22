@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -158,8 +159,21 @@ def commit(repo: Path, hub: Hub, step_id: str, name: str = "", text: str = "") -
     return git(repo, "rev-parse", branch)
 
 
-def stop(hub: Hub, step_id: str) -> bool:
-    return asyncio.run(hub.run_stopped(run(hub, step_id), step_id))
+def stop(hub: Hub, step_id: str, background: bool = False, transcript: Path | None = None) -> bool:
+    path = str(transcript) if transcript else None
+    return asyncio.run(hub.run_stopped(run(hub, step_id), step_id, background, path))
+
+
+def check(hub: Hub, **later: int) -> None:
+    """hubd's check of each minute, `later` from now."""
+    asyncio.run(hub.check_bulk(datetime.now() + timedelta(**later)))
+
+
+def goes_on(hub: Hub, step_id: str) -> bool:
+    """The step still runs, nothing of it is merged and the queue is as it was."""
+    status = hub.bulk_status("demo")
+    entry = hub.entry("demo", step_id)
+    return (status["running"], status["stopped"], entry.step.state) == (step_id, None, "doing")
 
 
 def test_bulk_runs_one_after_the_other(vault: Path, repo: Path, state: Path) -> None:
@@ -243,10 +257,98 @@ def test_unticked_checklist_stops(vault: Path, repo: Path, state: Path) -> None:
     asyncio.run(hub.bulk("demo", 3))
     checklist(repo, "201", " ")
     assert stop(hub, "201")
+    check(hub, minutes=14)
+    assert goes_on(hub, "201")  # Claude may have more to say (1206)
+    check(hub, minutes=16)
     assert hub.entry("demo", "201").step.state == "done"  # ended; the window stays open
     assert hub.entry("demo", "202").step.state == "todo"
     stopped_at(hub, "201", "checklist not done")
     assert new_hub(vault, state).bulk_status("demo")["stopped"]["reason"] == "checklist not done"
+
+
+def test_a_turn_with_a_background_task_is_not_the_end(vault: Path, repo: Path, state: Path) -> None:
+    """1117: Claude ended its turn while its tests ran, and hubd merged the step."""
+    hub = new_hub(vault, state)
+    asyncio.run(hub.bulk("demo", 2))
+    checklist(repo, "201", " ")
+    with TestClient(create_app(hub)) as client:
+        body = {"session_id": run(hub, "201"), "step": "201", "kind": "turn", "background": True}
+        assert client.post("/runs/waiting", json=body).json() == {"sent": False}
+    assert goes_on(hub, "201") and hub.notifier.sent == []
+    late = commit(repo, hub, "201")  # the tests are done, Claude woke up and finished
+    checklist(repo, "201")
+    assert stop(hub, "201")  # at once: no check in between
+    assert hub.bulk_status("demo")["running"] == "202"
+    git(repo, "merge-base", "--is-ancestor", late, "sprint/2")
+
+
+def test_a_background_test_of_an_hour_is_waited_for(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 3))
+    checklist(repo, "201", " ")
+    stop(hub, "201", background=True)
+    check(hub, hours=3, minutes=59)
+    assert goes_on(hub, "201")
+    check(hub, hours=4, minutes=1)  # nothing ever came: the cap
+    stopped_at(hub, "201", "over 4 h")
+
+
+def test_a_finished_step_with_a_server_left_on_ends(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 2))
+    checklist(repo, "201")
+    stop(hub, "201", background=True)
+    check(hub, minutes=14)
+    assert goes_on(hub, "201")
+    check(hub, minutes=16)
+    assert hub.bulk_status("demo")["running"] == "202"
+
+
+def test_claude_at_work_again_is_not_quiet(
+    vault: Path, repo: Path, state: Path, tmp_path: Path
+) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 3))
+    checklist(repo, "201", " ")
+    session_file = tmp_path / "session.jsonl"
+    session_file.touch()
+    stop(hub, "201", transcript=session_file)
+    wrote = time.time() + 20 * 60
+    os.utime(session_file, (wrote, wrote))
+    check(hub, minutes=30)
+    assert goes_on(hub, "201")
+    check(hub, minutes=36)
+    stopped_at(hub, "201", "checklist not done")
+
+
+@pytest.mark.parametrize("mark", ["x", " "])
+def test_a_waiting_run_whose_process_is_gone_ends(
+    vault: Path, repo: Path, state: Path, mark: str
+) -> None:
+    hub = new_hub(vault, state)
+    asyncio.run(hub.bulk("demo", 3))
+    checklist(repo, "201", mark)
+    stop(hub, "201", background=True)
+    hub = new_hub(vault, state)  # hubd restarts meanwhile: the wait is kept
+    check(hub, minutes=1)
+    assert goes_on(hub, "201")
+    hub.runner.ended.add(run(hub, "201"))
+    check(hub, minutes=2)
+    if mark == "x":
+        assert hub.bulk_status("demo")["running"] == "202"
+    else:
+        stopped_at(hub, "201", "checklist not done")
+
+
+def test_a_stopped_line_does_not_wait_for_the_background(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 3))
+    checklist(repo, "201", " ")
+    bulk.decisions(repo, "201").write_text("STOPPED: no disk space\n")
+    stop(hub, "201", background=True)
+    stopped_at(hub, "201", "no disk space")
 
 
 def test_stopped_line_stops(vault: Path, repo: Path, state: Path) -> None:
