@@ -112,6 +112,11 @@ test('a draft to sent, a reply into Leads, a chance, a search run, the @ item on
   for (const gone of ['@', 'Best fit', 'drafted']) expect(prompt).not.toContain(gone)
   await shoot(page, '5-search-run')
 
+  // c opens a New chat on the project that checks the pasted results, not sent.
+  await page.keyboard.press('c')
+  await expect(page).toHaveURL(/#\/chat$/)
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^Check these search results against tracker\.csv[\s\S]*Results:\n\n$/)
+
   // Now: the @ item counts what still waits; it clears once nothing does, without a reload.
   await page.route('**/now', async (route) => {
     const v = await (await route.fetch()).json()
