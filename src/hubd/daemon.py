@@ -349,9 +349,12 @@ class Hub:
         return repo is not None and not repo.is_dir()
 
     def _repo_dirs(self) -> set[Path]:
-        """Every repo folder to watch: `sprint/` of each repo and worktree, each repo's commands."""
+        """Every repo folder to watch: `sprint/` of each repo and worktree, each repo's commands.
+
+        Not a worktree's link to its repo's `sprint/` (1201): each change would come twice.
+        """
         repos = [r for p in self.index.projects if (r := self.repo(p))]
-        trees = [t for r in repos for t in (r, *worktrees(r))]
+        trees = repos + [t for r in repos for t in worktrees(r) if not (t / "sprint").is_symlink()]
         sprints = {s for t in trees if (s := t / "sprint").is_dir()}
         return sprints | {c for r in repos if (c := r / COMMANDS).is_dir()}
 
