@@ -60,6 +60,13 @@ def test_sums_without_own_hours(hub: Hub, repo: Path) -> None:
     assert (c.factor, c.factor_sprints, c.factor_from) == (1.05, 1, "project")
 
 
+def test_next_stays_planned_while_another_sprint_is_current(hub: Hub, repo: Path) -> None:
+    third = "| 3 | personal | 2026-W48 | 0.2.0 | Later | 8 h | | planned |\n"
+    (repo / "sprint" / "README.md").write_text(HEAD + ROWS + third + TAIL)
+    assert close._next_status(repo, 2, "planned") == "planned"  # 2 ran parallel, 1 still goes
+    assert close._next_status(repo, 1, "planned") == "current"
+
+
 def test_own_hours_are_added(hub: Hub, repo: Path) -> None:
     c = plan(hub, own=2)
     assert (c.actual, c.own_hours) == (12.5, 2)

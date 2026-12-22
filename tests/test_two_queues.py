@@ -13,7 +13,7 @@ from test_parallel import Where, git
 
 from hubd import bulk, days
 from hubd.api import create_app
-from hubd.daemon import Hub
+from hubd.daemon import Hub, MergeConflict
 from hubd.model import DayPlan, DayProject, State
 from hubd.runners.claude import ClaudeCodeRunner
 from hubd.states import InvalidTransition
@@ -330,3 +330,50 @@ def test_approve_forgets_the_queue_of_the_sprint(both: Hub, repo: Path) -> None:
     status = both.bulk_status("demo")
     assert status["parallel"] == {} and status["running"] == "201"
     assert list(json.loads(both.bulk_path.read_text())) == ["demo"]
+
+
+def test_two_sprints_that_change_one_file(both: Hub, repo: Path, trees: Path) -> None:
+    row = "| {} | personal | 0.2.0 | Core | 6 h | | {} |\n"
+    (repo / "sprint" / "README.md").write_text(
+        "# Demo\n\n## Sprints\n\n"
+        "| Sprint | Track | Version | Goal | Planned | Actual | Status |\n"
+        "|---|---|---|---|---|---|---|\n" + row.format(2, "current") + row.format(3, "planned")
+    )
+    tree = trees / "demo" / "sprint-3"
+    for step_id in ("201", "301", "202", "302"):
+        work(both, repo, step_id)
+        if step_id.endswith("1"):
+            folder = both.run_dir(both.entry("demo", step_id))
+            (folder / "same.txt").write_text(f"{step_id}\n")
+            git(folder, "add", "same.txt")
+            git(folder, "commit", "-q", "-m", "same")
+        asyncio.run(turn_ends(both, step_id))
+    assert both.step_json(both.entry("demo", "301"))["folder"] == str(tree)
+    assert both.step_json(both.entry("demo", "201"))["folder"] is None
+    asyncio.run(both.approve_sprint("demo", 2, write=True))
+    before = [git(repo, "rev-parse", b) for b in ("main", "sprint/3")]
+    with pytest.raises(MergeConflict) as exc:
+        asyncio.run(both.approve_sprint("demo", 3, write=True))
+    assert exc.value.files == ["same.txt"]
+    assert f"Fix: cd {tree} && git switch sprint/3 && git merge main" in exc.value.reason
+    assert [git(repo, "rev-parse", b) for b in ("main", "sprint/3")] == before
+    assert tree.is_dir() and "demo/3" in both.bulks
+    assert both.entry("demo", "302").step.state == State.done
+    # As it says: merged by hand in the folder, then approved.
+    git(tree, "switch", "-q", "sprint/3")
+    git(tree, "merge", "-q", "-X", "ours", "--no-edit", "main")
+    asyncio.run(both.approve_sprint("demo", 3, write=True))
+    assert git(repo, "show", "main:same.txt") == "301"
+    assert not tree.exists()
+
+
+def test_check_survives_a_queue_approved_meanwhile(both: Hub) -> None:
+    past = (datetime.now() - timedelta(minutes=1)).isoformat(timespec="seconds")
+    both.bulks["demo"]["retry_at"] = past
+
+    async def next_step(key: str) -> None:
+        both.bulks.pop("demo/3")  # what an approve does while a setup runs
+
+    both._bulk_next = next_step
+    asyncio.run(both.check_bulk())
+    assert list(both.bulks) == ["demo"]
