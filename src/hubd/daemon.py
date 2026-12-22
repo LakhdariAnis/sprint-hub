@@ -183,7 +183,9 @@ class Hub:
         self.shrink_lock = asyncio.Lock()  # one ffmpeg at a time
         self.again: set[str] = set()  # projects asked for while their build ran
         self.bulk_path = state
-        self.bulks = bulk.load(state)  # project -> its bulk queue (803), kept across restarts
+        # project -> its bulk queue (803), `<project>/<n>` -> parallel sprint n's own (1203); kept
+        # across restarts
+        self.bulks = bulk.load(state)
         self.now = datetime.now  # tests move it: the day's shifts (902)
         self.day_path = state.with_name("day.json") if state else None
         self.day_run = bulk.load(self.day_path)  # the day started: its date and lanes (902)
@@ -1311,6 +1313,10 @@ class Hub:
             self.rebuild(project)
             if kept := await asyncio.to_thread(worktree.remove, repo, folder):
                 self.notifier.notify("Folder kept", f"{project} {branch}: {folder}: {kept}")
+            if self.bulks.pop(f"{project}/{number}", None):  # its queue goes with the sprint
+                bulk.save(self.bulk_path, self.bulks)
+                event = {"type": "bulk", "project": project, "changed": number}
+                self.emit(event | self.bulk_status(project))
             closed = await self._close(project, repo, number, own_hours, True)
             return {"base": base, "branch": branch, "commit": commit, "close": asdict(closed)}
 
@@ -1627,7 +1633,8 @@ class Hub:
             old, entry.step = entry.step, new
             entry.run_gone = False
             workspace = self.index.projects[project].workspace
-            if workspace is None and in_bulk and (q := self.bulks.get(project)):
+            if workspace is None and in_bulk and (key := self._queue_of(entry)):
+                q = self.bulks[key]
                 # No workspace set: the whole queue opens silently on one free workspace.
                 if "workspace" not in q:
                     q["workspace"] = await asyncio.to_thread(bulk.free_workspace)
@@ -1666,19 +1673,38 @@ class Hub:
             return new
 
     def bulk_status(self, project: str) -> dict:
-        """The project's bulk queue, the step running from it, and why the last one stopped."""
+        """The project's bulk queue, the step running from it, and why the last one stopped;
+        `parallel`: the same of each parallel sprint's own queue, by its number."""
         if project not in self.index.projects:
             raise NotFound(f"no project {project}")
-        q = self.bulks.get(project, {})
-        return {
-            "queue": q.get("queue", []),
-            "running": q.get("running"),
-            "sprint": q.get("sprint"),
-            "stopped": q.get("stopped"),
-        }
+
+        def view(q: dict) -> dict:
+            return {
+                "queue": q.get("queue", []),
+                "running": q.get("running"),
+                "sprint": q.get("sprint"),
+                "stopped": q.get("stopped"),
+            }
+
+        own = {k.partition("/")[2]: view(self.bulks[k]) for k in self._queues(project)}
+        return view(self.bulks.get(project, {})) | {"parallel": {n: q for n, q in own.items() if n}}
+
+    def _queues(self, project: str) -> list[str]:
+        """The keys in `bulks` of the project's queues: its normal one, its parallel sprints'."""
+        return [k for k in self.bulks if k.partition("/")[0] == project]
+
+    def _queue_of(self, entry: StepEntry) -> str | None:
+        """The key of the queue whose run this step is; None: not a bulk run."""
+        found = (
+            k
+            for k in self._queues(entry.project)
+            if self.bulks[k].get("running") == entry.step.step
+        )
+        return next(found, None)
 
     async def bulk(self, project: str, count: int, sprint: int | None = None) -> dict:
-        """Queue the next `count` todo steps of `sprint` (default: the lowest); start the first.
+        """Queue the next `count` todo steps of `sprint`; start the first. Default: the lowest
+        sprint that is not parallel. A parallel one gets its own queue, beside the normal one.
 
         A `Bulk: no` step, a `by: me` one or one that waits on a step outside the queue ends the
         list before it: later steps may need it.
@@ -1688,8 +1714,11 @@ class Hub:
                 raise NotFound(f"no project {project}")
             if settings.review != "sprint":
                 raise InvalidTransition("bulk needs review: sprint")
-            if (q := self.bulks.get(project)) and (q.get("running") or q.get("queue")):
-                raise InvalidTransition(f"{project} has a bulk run going; empty its queue first")
+            key = f"{project}/{sprint}" if sprint in settings.parallel else project
+            for k in self._queues(project):
+                q = self.bulks[k]  # one of the same sprint: `parallel` was changed while it went
+                if (k == key or q.get("sprint") == sprint) and (q.get("running") or q.get("queue")):
+                    raise InvalidTransition(f"{k} has a bulk run going; empty its queue first")
             repo = self._run_repo(project)
             todo = [
                 e
@@ -1699,17 +1728,20 @@ class Hub:
             if not todo:
                 raise InvalidTransition(f"{project}: no todo step in a sprint")
             if sprint is None:
-                sprint = min(e.step.sprint for e in todo if e.step.sprint)
+                normal = {e.step.sprint for e in todo} - set(settings.parallel)
+                if not normal:
+                    raise InvalidTransition(f"{project}: only parallel sprints have todo steps")
+                sprint = min(normal)
             elif not any(e.step.sprint == sprint for e in todo):
                 raise InvalidTransition(f"{project}: sprint {sprint} has no todo step")
             todo.sort(key=lambda e: bulk.id_order(e.step.step))
             queued, ended = self._bulk_list([e for e in todo if e.step.sprint == sprint][:count])
             if queued:
                 await asyncio.to_thread(bulk.prepare, repo)
-                self.bulks[project] = {"sprint": sprint, "queue": list(queued), "done": 0}
+                self.bulks[key] = {"sprint": sprint, "queue": list(queued), "done": 0}
         if queued:
-            await self._bulk_next(project)
-            if stopped := self.bulks[project].get("stopped"):
+            await self._bulk_next(key)
+            if stopped := self.bulks[key].get("stopped"):
                 raise InvalidTransition(stopped["reason"])
         return {"queued": queued, "ended_by": ended, "sprint": sprint}
 
@@ -1727,22 +1759,27 @@ class Hub:
             queued.append(e.step.step)
         return queued, None
 
-    async def bulk_cancel(self, project: str) -> dict:
-        """Empty the bulk queue; the step running goes on. None running: forget the stop."""
-        if q := self.bulks.get(project):
+    async def bulk_cancel(self, project: str, sprint: int | None = None) -> dict:
+        """Empty the bulk queue; the step running goes on. None running: forget the stop.
+        `sprint`: the queue of that sprint, parallel or not; default the project's normal one."""
+        key = project
+        if sprint is not None and (own := f"{project}/{sprint}") in self.bulks:
+            key = own
+        q = self.bulks.get(key)
+        if q and sprint in (None, q.get("sprint")):
             q["queue"] = []
             q.pop("retry_at", None)
             if not q.get("running"):
                 q.pop("stopped", None)
-            self._bulk_changed(project)
+            self._bulk_changed(key)
         return self.bulk_status(project)
 
-    async def _bulk_next(self, project: str) -> None:
-        """Start the next queued step; none left: the bulk run is done."""
-        q = self.bulks[project]
+    async def _bulk_next(self, key: str) -> None:
+        """Start the next step of the queue `key`; none left: the bulk run is done."""
+        q, project = self.bulks[key], key.partition("/")[0]
         if not q["queue"]:
             q["running"] = None
-            self._bulk_changed(project)
+            self._bulk_changed(key)
             if q.get("day"):
                 return  # a lane at its goal: the day tells Anis once every lane is done
             skipped = q.get("skipped")
@@ -1754,31 +1791,34 @@ class Hub:
             return
         if not self._shift_open(q.get("day")):
             q["running"] = None  # the lane waits: `check_bulk` starts it when a shift opens
-            self._bulk_changed(project)
+            self._bulk_changed(key)
             return
         step_id = q["queue"].pop(0)
         q["running"], q["started"] = step_id, self.now().isoformat(timespec="seconds")
-        self._bulk_changed(project)
+        self._bulk_changed(key)
         try:
             await self.start(project, step_id, in_bulk=True)
         except (InvalidTransition, NotFound) as exc:
-            self._bulk_stop(project, step_id, getattr(exc, "reason", str(exc)))
+            self._bulk_stop(key, step_id, getattr(exc, "reason", str(exc)))
         except asyncio.CancelledError:  # hubd stops during a setup: its next start goes on here
             q["queue"].insert(0, step_id)
             q.update(running=None, retry_at=self.now().isoformat(timespec="seconds"))
-            self._bulk_changed(project)
+            self._bulk_changed(key)
             raise
 
     async def check_bulk(self, now: datetime | None = None) -> None:
         """A bulk run going for over `CAP_HOURS` ends and stops its queue; its window stays."""
         now = now or self.now()
         cap = timedelta(hours=bulk.CAP_HOURS)
-        for project, q in list(self.bulks.items()):
+        # shortcut: one queue after the other; a retry whose folder needs its setup first (hubd
+        # stopped during one) holds the others up to 10 minutes. A task per queue if that hurts.
+        for key, q in list(self.bulks.items()):
+            project = key.partition("/")[0]
             if project not in self.index.projects:
                 continue  # removed while its queue ran: nothing of it can start or end
             if (at := q.get("retry_at")) and now >= datetime.fromisoformat(at):
                 del q["retry_at"]
-                await self._bulk_next(project)
+                await self._bulk_next(key)
             step_id = q.get("running")
             if not step_id or now - datetime.fromisoformat(q["started"]) < cap:
                 continue
@@ -1786,7 +1826,7 @@ class Hub:
                 with suppress(NotFound):
                     if (entry := self.entry(project, step_id)).step.state == State.doing:
                         await self._end_run(entry)
-            self._bulk_stop(project, step_id, f"over {bulk.CAP_HOURS} h")
+            self._bulk_stop(key, step_id, f"over {bulk.CAP_HOURS} h")
         for project in list(self.day_run.get("lanes", {})):
             if project in self.index.projects:
                 await self._lane_go(project)  # a lane that waited for its shift
@@ -1798,18 +1838,18 @@ class Hub:
             with suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), 60)
 
-    def _bulk_stop(self, project: str, step_id: str, reason: str) -> None:
-        """Empty the queue, keep the reason, tell Anis."""
-        q = self.bulks[project]
+    def _bulk_stop(self, key: str, step_id: str, reason: str) -> None:
+        """Empty the queue `key`, keep the reason, tell Anis. The project's others go on."""
+        q, project = self.bulks[key], key.partition("/")[0]
         q.update(queue=[], running=None, stopped={"step": step_id, "reason": reason})
-        self._bulk_changed(project)
+        self._bulk_changed(key)
         self.notifier.notify(f"Bulk stopped: {project}", f"Bulk stopped at {step_id}: {reason}")
 
-    def _bulk_skip(self, entry: StepEntry, why: str) -> None:
+    def _bulk_skip(self, key: str, entry: StepEntry, why: str) -> None:
         """A bulk run cut off by an API error: the step goes back to todo and last in the queue (but
         before the steps that need it), once; cut off again it stays as it is.
         The queue goes on after `RETRY_MINUTES`."""
-        q, step_id = self.bulks[entry.project], entry.step.step
+        q, step_id = self.bulks[key], entry.step.step
         tries = q.setdefault("tries", {})
         tries[step_id] = tries.get(step_id, 0) + 1
         if tries[step_id] == 1:
@@ -1828,13 +1868,17 @@ class Hub:
             q.setdefault("skipped", []).append(step_id)
         wait = timedelta(minutes=bulk.RETRY_MINUTES)
         q.update(running=None, retry_at=(datetime.now() + wait).isoformat(timespec="seconds"))
-        self._bulk_changed(entry.project)
+        self._bulk_changed(key)
         self.notifier.notify(f"Bulk: {step_id} cut off", f"{entry.project} {step_id}: {why}")
 
-    def _bulk_changed(self, project: str) -> None:
+    def _bulk_changed(self, key: str) -> None:
+        """Save, and tell clients: the whole status, so a page that knows one queue per project
+        still shows the normal one; `changed` is the sprint whose queue it is about."""
         bulk.save(self.bulk_path, self.bulks)
-        self.emit({"type": "bulk", "project": project, **self.bulk_status(project)})
-        if self.bulks[project].get("day"):
+        q, project = self.bulks[key], key.partition("/")[0]
+        event = {"type": "bulk", "project": project, "changed": q.get("sprint")}
+        self.emit(event | self.bulk_status(project))
+        if q.get("day"):
             self._day_check()
 
     def _unmerged(self, entry: StepEntry, repo: Path, sprint: str) -> StepEntry | None:
@@ -2141,15 +2185,15 @@ class Hub:
                 return entry.step  # a late hook: `f` already ended this run
             if error := self.runner.api_error(session_id):
                 return self._cut_off(entry, error)
-            if not self._in_bulk(entry):
+            if not (key := self._queue_of(entry)):
                 new = await self._end_run(entry)
                 self.notifier.notify(
                     "Run ended",
                     f"{entry.project} {step_id} {new.title}: review it, or o reopens the chat",
                 )
                 return new
-            new, why = await self._bulk_end(entry)
-        await self._bulk_after(entry.project, step_id, why)
+            new, why = await self._bulk_end(key, entry)
+        await self._bulk_after(key, step_id, why)
         return new
 
     async def run_stopped(self, session_id: str, step_id: str) -> bool:
@@ -2157,17 +2201,16 @@ class Hub:
         async with self.lock:
             entry = self._run_entry(session_id, step_id)
             last = entry.step.runs[-1].session
-            if last != session_id or entry.step.state != State.doing or not self._in_bulk(entry):
+            key = self._queue_of(entry)
+            if last != session_id or entry.step.state != State.doing or not key:
                 return False
-            _, why = await self._bulk_end(entry)
-        await self._bulk_after(entry.project, step_id, why)
+            _, why = await self._bulk_end(key, entry)
+        await self._bulk_after(key, step_id, why)
         return True
 
-    def _in_bulk(self, entry: StepEntry) -> bool:
-        q = self.bulks.get(entry.project)
-        return bool(q) and q.get("running") == entry.step.step
-
-    async def _bulk_end(self, entry: StepEntry, ended_now: bool = True) -> tuple[Step, str | None]:
+    async def _bulk_end(
+        self, key: str, entry: StepEntry, ended_now: bool = True
+    ) -> tuple[Step, str | None]:
         """End a bulk run as `f` does (802 merges it): the step, and why the queue stops."""
         repo, step_id = self.repo(entry.project), entry.step.step
         why = await asyncio.to_thread(bulk.stopped, repo, step_id) if repo else None
@@ -2177,15 +2220,15 @@ class Hub:
         if why is None and new.sprint_note and new.sprint_note != "nothing to merge":
             why = new.sprint_note  # a conflict: the next step would miss this one's work
         if why is None:
-            self.bulks[entry.project]["done"] += 1
+            self.bulks[key]["done"] += 1
         return new, why
 
-    async def _bulk_after(self, project: str, step_id: str, why: str | None) -> None:
-        """After a bulk run ended: the next step, or the stop and its reason."""
+    async def _bulk_after(self, key: str, step_id: str, why: str | None) -> None:
+        """After a run of the queue `key` ended: its next step, or the stop and its reason."""
         if why:
-            self._bulk_stop(project, step_id, why)
+            self._bulk_stop(key, step_id, why)
         else:
-            await self._bulk_next(project)
+            await self._bulk_next(key)
 
     async def finish(self, project: str, step_id: str) -> Step:
         """End a run from the app, for a run whose hook never arrived. Same move as the hook."""
@@ -2196,10 +2239,11 @@ class Hub:
             runs = entry.step.runs
             # A session already gone ended at some unknown time: no end, the run counts 0.
             ended_now = bool(runs) and self.runner.running(runs[-1].session)
-            if entry.step.state != State.doing or not self._in_bulk(entry):
+            key = self._queue_of(entry)
+            if entry.step.state != State.doing or not key:
                 return await self._end_run(entry, ended_now)
-            new, why = await self._bulk_end(entry, ended_now)
-        await self._bulk_after(project, step_id, why)
+            new, why = await self._bulk_end(key, entry, ended_now)
+        await self._bulk_after(key, step_id, why)
         return new
 
     def _cut_off(self, entry: StepEntry, error: str) -> Step:
@@ -2221,11 +2265,11 @@ class Hub:
             "rate_limit": f"claude {account} hit its usage limit: wait, or A picks another login",
         }.get(error, f"Claude answered {error}")
         why += "; then o reopens the chat, or R resets the step"
-        if self._in_bulk(entry):
+        if key := self._queue_of(entry):
             if error in bulk.STOP_ERRORS:
-                self._bulk_stop(entry.project, entry.step.step, why)
+                self._bulk_stop(key, entry.step.step, why)
             else:
-                self._bulk_skip(entry, why)
+                self._bulk_skip(key, entry, why)
         else:
             self.notifier.notify("Run cut off", f"{where}: {why}")
         return new
