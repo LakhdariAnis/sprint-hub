@@ -206,8 +206,8 @@ the laptop.
 What the signature does not do:
 - `state.json` and the chats are not signed: such an app could show Anis a false state. hubd's next write puts it right, and
   a tap on something that is not so is refused.
-- The rest of the vault is synced too and is not signed. A `verdict:` in a step file (`docs/phone.md`) is still acted on,
-  and `hub.toml` holds the command that opens a terminal.
+- The rest of the vault is synced too and is not signed. A `verdict:` in a step file (`docs/phone.md`) is still acted on.
+  `hub.toml` holds the command that opens a terminal, so `.stignore` keeps it off the sync.
 
 ### What hubd does with a file
 
