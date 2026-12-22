@@ -34,7 +34,7 @@ fun stepFields(step: Step): Map<String, Any?> =
 
 /** *Checked* and *Ask changes*, at the bottom of a report. */
 @Composable
-fun DecideBar(step: Step) {
+fun DecideBar(step: Step, eachStep: Boolean = false) {
     val phone = LocalPhone.current
     val tap = phone.taps.lastFor(step)
     val offer = choices(step, phone.link, phone.taps)
@@ -81,6 +81,14 @@ fun DecideBar(step: Step) {
                 Button("Cancel", Modifier.weight(1f)) { asking = false }
             }
         } else if (offer.changes) {
+            if (eachStep && step.checked) {
+                AskOnce(
+                    button = "Approve step ${step.step}",
+                    title = "Approve ${step.project} ${step.step}?",
+                    text = "This project approves each step alone. The laptop does it and does not push.",
+                    main = true,
+                ) { phone.send("approve_step", stepFields(step)) }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (offer.checked) {
                     Button("Checked", Modifier.weight(1f), main = true) { phone.send("checked", stepFields(step)) }

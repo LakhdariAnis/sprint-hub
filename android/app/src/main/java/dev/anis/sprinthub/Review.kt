@@ -116,6 +116,7 @@ private fun SprintCard(sprint: ToReview, onReport: (String) -> Unit) {
         nextToRead(sprint.done, phone.taps)?.let { next ->
             Button("Read ${next.step}", main = true) { onReport(next.key) }
         }
+        ApproveSprint(project, group)
     }
 }
 

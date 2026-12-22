@@ -72,3 +72,33 @@ class DecideTest {
         assertEquals(step.doneAt, stepFields(step)["done_at"])
     }
 }
+
+class ApproveTest {
+    private fun step(id: String, doneAt: String?) =
+        Step("demo", id, id, 1, "done", null, null, true, 0, 0, null, null, doneAt, null)
+
+    private fun group(checked: Int = 2, review: String = "sprint", why: String? = null) =
+        Group(1, false, 2, 2, checked, listOf(step("102", "b"), step("101", null)), review, "main", why)
+
+    @Test
+    fun `offered when every step is checked, with what Anis saw of each`() {
+        val offer = approval("demo", group(), emptyList(), Link.READY) as Approval.Offer
+        assertEquals(mapOf("101" to null, "102" to "b"), offer.fields["steps"])
+        assertEquals(listOf("project", "sprint", "steps"), offer.fields.keys.toList())
+    }
+
+    @Test
+    fun `not offered before, twice, or for a project that approves each step`() {
+        assertEquals(null, approval("demo", group(checked = 1), emptyList(), Link.READY))
+        assertEquals(null, approval("demo", group(review = "step"), emptyList(), Link.READY))
+        assertEquals(null, approval("demo", group(), emptyList(), Link.UNPAIRED))
+        val sent = Tap("1", "approve_sprint", "demo", null, 1, OffsetDateTime.parse("2026-12-22T14:32:05+01:00"))
+        assertEquals(null, approval("demo", group(), listOf(sent), Link.READY))
+        assertEquals(null, approval("demo", group(), listOf(tap(step("101", null))), Link.READY))
+    }
+
+    @Test
+    fun `the laptop's reason is shown in place of the button`() {
+        assertEquals(Approval.Blocked("its repo is not there"), approval("demo", group(why = "its repo is not there"), emptyList(), Link.READY))
+    }
+}
