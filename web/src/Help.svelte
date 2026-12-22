@@ -52,13 +52,13 @@
     ['a', 'approve the sprint: merges it into base, not pushed; type your hours, Enter approves, Esc cancels (sprint review)'],
     ['E', 'edit the client report (Report tab of a `client:` sprint review): Ctrl+S saves, Esc cancels; the Save as PDF button opens the print dialog with only the report'],
     ['c', 'chat about this: New chat with the project, or the step, already set (Project, Step)'],
-    ['B', 'bulk run (Project of a `review: sprint` project): a panel lists the steps up to the first `Bulk: no` one; a number picks how many, Enter queues, Esc cancels. While a queue goes, B asks to stop it; `x` forgets a stop'],
+    ['B', 'bulk run (Project of a `review: sprint` project): a panel lists the steps up to the first `Bulk: no` or blocked one; a number picks how many, Enter queues, Esc cancels. While a queue goes, B asks to stop it; `x` forgets a stop'],
     ['Ctrl+K', 'Close sprint (Project): the palette entry closes the sprint under the cursor; the panel shows planned, actual, the steps that move and the new factor; type your hours not in a run, Enter closes, Esc cancels'],
     ['Ctrl+K', 'Review sprint (Project): opens the review of the sprint under the cursor, also Enter on its row; h / l switch the tabs, [ ] z move in the diff'],
     ['r  j k', 'finished step (Step): switch between its report and its spec; j k scroll the report; on a narrow window p shows the checklist, t the report. Tab to a picture, ↵ opens it large, Esc closes it'],
     ['p  t', 'Step: focus the Checklist / the Chat or Spec pane'],
     ['j k  Enter', 'Settings: pick a row; Enter edits a setting (Enter saves, Esc leaves) or copies a fix command'],
-    ['Enter', 'Now, day not started: Start the day (nothing starts by itself); started: do the selected Needs you item (Check and Answer open the Step page)'],
+    ['Enter', 'Now, day not started: Start the day (nothing starts by itself); started: do the selected Needs you item (Check opens it on Review, Answer opens the Step page)'],
     ['a b c …  ← →', 'Now: pick a lane (its letter, A B C… in the day\'s order); o opens its step, s starts its next step when the lane is idle, p pauses / goes on with a lane that runs alone, w jumps to its workspace'],
     ['j k  \\  t', 'Now: j k move in Needs you (oldest first), \\ hides / shows the panel (remembered), t goes to Tomorrow'],
     ['← →  h l', 'Tomorrow (opens on today until 05:00): the project; ↑ ↓ j k move its goal (the last step wanted), e puts it at the end of the sprint, Space turns it on / off (it keeps its goal), m with me / alone, t today / tomorrow / the day after, d n the day and night shift, Enter saves; leaving with changes asks first'],
@@ -83,16 +83,16 @@
       <dl>
         {#each all as [k, text]}<dt><kbd>{k}</kbd></dt><dd>{text}</dd>{/each}
       </dl>
-      <p class="dim">Keys are off while you type in a box.</p>
+      <p class="dim"><span class="kb">j</span> <span class="kb">k</span> scroll this list. Keys are off while you type in a box.</p>
     </div>
   </div>
 {/if}
 
 <style>
   .back { position: fixed; inset: 0; background: color-mix(in srgb, var(--bg) 70%, transparent); display: grid; place-items: center; z-index: 10; }
-  .box { background: var(--dkr); border: 1px solid var(--mu); border-radius: 8px; padding: 16px 22px; max-width: 520px; }
+  .box { background: var(--dkr); border: 1px solid var(--mu); border-radius: 8px; padding: 16px 22px; width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; }
   h2 { font-size: 15px; margin: 0 0 10px; }
   dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px 14px; margin: 0; }
-  dd { margin: 0; }
+  dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .dim { color: var(--fgd); margin: 12px 0 0; }
 </style>
