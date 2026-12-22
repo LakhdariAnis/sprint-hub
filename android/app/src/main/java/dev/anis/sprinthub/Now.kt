@@ -61,8 +61,11 @@ fun Now(seen: Seen, now: OffsetDateTime, folder: String, pickProblem: Boolean, o
     }
 }
 
-fun LazyListScope.heading(text: String) = item(key = "heading:$text") {
-    Words(text, Modifier.semantics { heading() }, size = 15.sp, bold = true)
+fun LazyListScope.heading(text: String, line: String? = null) = item(key = "heading:$text") {
+    Column(Modifier.semantics(mergeDescendants = true) { heading() }) {
+        Words(text, size = 15.sp, bold = true)
+        if (line != null) Words(line, color = Ink.soft, size = 14.sp)
+    }
 }
 
 /** The coloured letters of a project. */

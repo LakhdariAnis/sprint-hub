@@ -96,7 +96,11 @@ fun stepText(step: Step): String {
         return runChip(run) + tasks
     }
     return when (step.state) {
-        "done" -> if (step.checked) "done, checked" else "done, to read"
+        "done" -> when {
+            step.checked -> "done, checked"
+            step.report != null -> "done, to read"
+            else -> "done"
+        }
         "changes" -> "changes asked"
         "todo" -> step.blocked?.let { "to do, $it" } ?: "to do"
         else -> step.state

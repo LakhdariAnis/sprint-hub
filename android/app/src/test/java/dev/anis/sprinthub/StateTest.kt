@@ -163,7 +163,7 @@ class WordsTest {
     fun `a step in its project says where it stands`() {
         val notes = state.projects.single { it.id == "notes" }
         assertEquals(
-            listOf("changes asked", "to do, needs 401", "asks, checklist 1 of 2", "done, to read",
+            listOf("changes asked", "to do, needs 401", "asks, checklist 1 of 2", "done",
                 "running, checklist 2 of 3", "to do, needs 302"),
             notes.groups.flatMap { it.steps }.map(::stepText),
         )
