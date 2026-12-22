@@ -1,0 +1,259 @@
+"""`phone/state.json`: all the Android app's lists show, in one file (docs/phone-format.md).
+
+Built from what hubd computes for its own screens. Off unless `phone = true` in hub.toml.
+"""
+
+import re
+from collections import defaultdict
+from datetime import datetime, timedelta
+
+from hubd import close, days, review, sprint_table, step_report
+from hubd.daemon import Hub
+from hubd.model import Run, State, looks
+from hubd.sprint_table import Sprint
+from hubd.states import InvalidTransition
+from hubd.vault import StepEntry
+
+VERSION = 1
+FOLDER = "phone"  # in the vault
+DEADLINE_DAYS = 30
+
+_RECOMMENDED = re.compile(r"\(?\brecommended:\s*(?P<answer>[^)]+)\)?", re.I)
+# "`a`, `b` or `c`?": the answers a question names itself
+_NAMED = re.compile(r"((?:`[^`]+`, )*`[^`]+`),? or (`[^`]+`)\?")
+_YES_NO = re.compile(
+    r"(?:is|are|do|does|did|can|could|should|shall|will|would|has|have|may|must)\b.*\?|OK\?", re.I
+)
+
+
+def state(hub: Hub) -> dict:
+    """The whole file but `written_at`."""
+    now = hub.now_view()
+    index = hub.index
+    # The internship project shows counts only: its steps and questions can name companies.
+    counts = {p for p, s in index.projects.items() if s.type == "internship"}
+    shown = {p for p, s in index.projects.items() if not s.archived}
+    full = shown - counts
+    entries = [e for p in sorted(full) for e in days.project_steps(index, p)]
+    open_ = [e for e in entries if e.step.state != State.approved]
+    tables, _ = hub.sprint_tables()
+    return {
+        "version": VERSION,
+        "key_check": None,
+        "projects": _projects(hub, now, sorted(shown), tables),
+        "sprints": _sprints(hub, entries, tables),
+        "steps": [_step(hub, e) for e in open_],
+        "needs": [
+            {
+                "kind": n["kind"],
+                "project": n["project"],
+                "step": n["step"],
+                "sprint": hub.entry(n["project"], n["step"]).step.sprint if n["step"] else None,
+                "text": n["why"],
+                "since": _moment(datetime.fromisoformat(n["since"])),
+            }
+            for n in now["needs"]
+            if n["project"] in full or (n["kind"] == "mail" and n["project"] in shown)
+        ],
+        "questions": [
+            {"project": e.project, "step": e.step.step, "text": q.text, **answers(q.text)}
+            for e in open_
+            for q in e.questions
+            if not q.answered
+        ],
+        "deadlines": _deadlines(hub, counts),
+        "plan": _plan(hub, now, full),
+        "acks": {},
+    }
+
+
+def _moment(at: datetime) -> str:
+    """hubd keeps local times with no offset; the phone may be in another zone."""
+    return at.astimezone().isoformat(timespec="seconds")
+
+
+def _projects(hub: Hub, now: dict, shown: list[str], tables: dict[str, list[Sprint]]) -> list[dict]:
+    look = looks(hub.index.projects)
+    lanes = {x["project"]: x["lane"] for x in now["lanes"]}
+    waiting = {n["project"] for n in now["needs"]}
+    running = {e.project for e in hub.index.steps if _run(hub, e) in ("running", "asks")}
+    mail = now["mail"] or {}
+    out = []
+    for p in shown:
+        settings = hub.index.projects[p]
+        internship = settings.type == "internship"
+        eta = sprint_table.eta(p, tables, hub.index.steps)
+        color, short = look[p]
+        out.append(
+            {
+                "id": p,
+                "name": settings.name,
+                "short": short,
+                "color": color,
+                "lane": "@" if internship else lanes.get(p),
+                "sprint": None if internship else days.current_sprint(hub.index, p),
+                "hours_left": eta["hours"] if eta["data"] else None,
+                "state": "needs you" if p in waiting else "running" if p in running else "quiet",
+                "mails": {k: mail.get(k, 0) for k in ("check", "send", "reply")}
+                if internship
+                else None,
+            }
+        )
+    return out
+
+
+def _sprints(hub: Hub, entries: list[StepEntry], tables: dict[str, list[Sprint]]) -> list[dict]:
+    groups: dict[tuple[str, int], list[StepEntry]] = defaultdict(list)
+    for e in entries:
+        if e.step.sprint is not None:
+            groups[e.project, e.step.sprint].append(e)
+    out = []
+    for (project, number), mine in sorted(groups.items()):
+        approved = sum(e.step.state == State.approved for e in mine)
+        if approved == len(mine):
+            continue
+        done = [e for e in mine if e.step.state == State.done]
+        settings = hub.index.projects[project]
+        out.append(
+            {
+                "project": project,
+                "sprint": number,
+                "parallel": number in settings.parallel,
+                "review": settings.review,
+                "total": len(mine),
+                "done": approved + len(done),
+                "checked": approved + sum(e.step.checked is not None for e in done),
+                "branch": hub.sprint_branch(mine[0]),
+                "base": settings.base,
+                "why_not": _why_not(hub, project, number, mine, tables),
+            }
+        )
+    return out
+
+
+def _why_not(
+    hub: Hub, project: str, number: int, mine: list[StepEntry], tables: dict[str, list[Sprint]]
+) -> str | None:
+    """What `Hub.approve_sprint` would refuse now; only the merge itself is not tried."""
+    if hub.index.projects[project].review != "sprint":
+        return "review: step, approve each step"
+    repo = hub.repo(project)
+    if repo is None or hub.repo_missing(project):
+        return "its repo is not there"
+    if why := review.not_ready(mine):
+        return why
+    approving = {e.step.step: 0.0 for e in mine}
+    try:
+        close.plan(repo, project, number, None, hub.index.steps, tables, approving)
+    except InvalidTransition as exc:
+        return exc.reason
+    return None
+
+
+def _run(hub: Hub, entry: StepEntry) -> str | None:
+    if entry.step.state != State.doing or not entry.step.runs:
+        return None
+    if entry.run_gone:
+        return "gone"
+    return "asks" if hub._asks(entry.project, entry.step.step) else "running"
+
+
+def _ended(run: Run) -> str | None:
+    if run.minutes is None:
+        return None
+    return _moment(run.started + timedelta(minutes=run.minutes))
+
+
+def _step(hub: Hub, entry: StepEntry) -> dict:
+    step, run = entry.step, _run(hub, entry)
+    minutes = [r.minutes for r in step.runs if r.minutes is not None]
+    chat = f"{FOLDER}/chats/{entry.project}/{step.step}.json"
+    return {
+        "project": entry.project,
+        "step": step.step,
+        "title": step.title,
+        "sprint": step.sprint,
+        "state": step.state.value,
+        "by": step.by,
+        "run": run,
+        "started_at": _moment(step.runs[-1].started) if run else None,
+        "done_at": _ended(step.runs[-1]) if step.runs and not run else None,
+        "minutes": sum(minutes) if minutes else None,
+        "checked": step.checked is not None,
+        "tasks": []
+        if step.state == State.todo
+        else [{"text": t.text, "state": t.state.name} for t in entry.tasks],
+        "blocked": hub.blocked_why(entry),
+        "report": _report(hub, entry),
+        "chat": chat if (hub.vault / chat).is_file() else None,
+    }
+
+
+def _report(hub: Hub, entry: StepEntry) -> dict | None:
+    where = step_report.folder(hub.vault, entry.project, entry.step.step)
+    path = where / step_report.FILE
+    if not path.is_file():
+        return None
+    media = [p for p in where.glob("*") if step_report.media_file(where, p.name)]
+    videos = sum(p.suffix.lower() in step_report.VIDEOS for p in media)
+    return {
+        "path": path.relative_to(hub.vault).as_posix(),
+        "pictures": len(media) - videos,
+        "videos": videos,
+    }
+
+
+def answers(text: str) -> dict:
+    """The answers a question names, as buttons: "`a` or `b`?", or Yes and No when it asks that."""
+    m = _RECOMMENDED.search(text)
+    wanted = m["answer"].strip().rstrip(".").lower() if m else ""
+    asked = text[: m.start()].strip() if m else text.strip()
+    last = re.split(r"(?<=[.:;?!])\s+", asked)[-1]
+    if named := _NAMED.search(asked):
+        options = [*re.findall(r"`[^`]+`", named[1]), named[2]]
+    elif _YES_NO.fullmatch(last) and not re.search(r"\bor\b", last):
+        options = ["Yes", "No"]
+    else:
+        options = []
+    # "yes, with a note" recommends Yes
+    fits = (o for o in options if re.match(rf"{re.escape(o.lower())}(?!\w)", wanted))
+    return {"options": options, "recommended": next(fits, None)}
+
+
+def _deadlines(hub: Hub, counts: set[str]) -> list[dict]:
+    own = {id(d) for d in hub.index.deadlines}  # the others come from a step's `due:`
+    return [
+        {
+            "date": d.date.isoformat(),
+            "text": d.text,
+            "tags": d.tags,
+            "link": d.link,
+            "tick": id(d) in own,
+        }
+        for d in hub.deadlines(DEADLINE_DAYS, hub.now().date())
+        if id(d) in own or (d.link or "").partition("/")[0] not in counts
+    ]
+
+
+def _plan(hub: Hub, now: dict, full: set[str]) -> list[dict]:
+    titles = {(e.project, e.step.step): e.step.title for e in hub.index.steps}
+    out = []
+    for n in (0, 1):
+        day = hub.now().date() + timedelta(days=n)
+        plan = hub.index.days.get(day)
+        lanes = [x for x in plan.projects if x.project in full] if plan else []
+        out.append(
+            {
+                "date": day.isoformat(),
+                "started": now["day"]["started"] and now["day"]["date"] == day.isoformat(),
+                "lanes": [
+                    x.model_dump() | {"title": titles.get((x.project, x.goal))} for x in lanes
+                ],
+                "goals": {
+                    c["project"]: [s["step"] for s in c["steps"]]
+                    for c in hub.day_candidates(day)
+                    if c["project"] in full and c["steps"]
+                },
+            }
+        )
+    return out

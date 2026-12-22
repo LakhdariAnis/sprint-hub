@@ -111,7 +111,11 @@ def test_bad_signature() -> None:
 
 @pytest.mark.parametrize("name", STATES)
 def test_state_has_every_field(name: str) -> None:
-    state = load(name)
+    has_every_field(load(name))
+
+
+def has_every_field(state: dict) -> None:
+    """Also for the file hubd writes: `test_phone.py`."""
     assert set(state) == {"version", "written_at", "key_check", "acks", *FIELDS}
     assert state["version"] == 1
     assert is_moment(state["written_at"])
@@ -129,7 +133,10 @@ def test_state_has_every_field(name: str) -> None:
 
 
 def test_state_fits_together() -> None:
-    state = load("state.json")
+    fits_together(load("state.json"))
+
+
+def fits_together(state: dict) -> None:
     projects = {p["id"] for p in state["projects"]}
     steps = {(s["project"], s["step"]): s for s in state["steps"]}
     sprints = {(s["project"], s["sprint"]) for s in state["sprints"]}
