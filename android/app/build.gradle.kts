@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
 }
 
+// The key scripts/release-apk.sh makes, outside the repository. An update installs only over the same key.
+val keys = File(System.getenv("SPRINT_HUB_KEYS") ?: (System.getProperty("user.home") + "/.config/sprint-hub"))
+
 android {
     namespace = "dev.anis.sprinthub"
     // Compose 1.13 needs it, the app itself targets 36.
@@ -14,12 +17,24 @@ android {
         versionCode = 1
         versionName = "0.8.0"
     }
+    signingConfigs {
+        if (File(keys, "apk.p12").isFile) {
+            create("release") {
+                storeFile = File(keys, "apk.p12")
+                storeType = "pkcs12"
+                storePassword = File(keys, "apk.pass").readText().trim()
+                keyAlias = "sprint-hub"
+                keyPassword = storePassword
+            }
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.getByName("debug") // TODO(1221): its own key
+            // Without the key the APK is for the emulator only: build the phone's with scripts/release-apk.sh.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     lint {
