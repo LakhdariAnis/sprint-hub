@@ -2460,8 +2460,8 @@ class Hub:
             if self.clock() - self.listeners.get(last.session, (0.0, -HEARD))[1] < HEARD:
                 return None
             return (
-                "Claude gets it when it ends its turn. An idle chat needs the new hook: "
-                "run `hubd install-hook` on the laptop and open the chat again"
+                "it goes in when Claude ends its turn. Is it idle? Run hubd install-hook once "
+                "and open the chat again"
             )
         if self.clock() - self.closed.setdefault(last.session, self.clock()) < CLOSED:
             return None
