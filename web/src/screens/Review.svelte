@@ -7,6 +7,7 @@
 
 <script lang="ts">
   import Approve from '../Approve.svelte'
+  import DiffView from '../DiffView.svelte'
   import Header from '../Header.svelte'
   import Report from '../Report.svelte'
   import { say, useKeys } from '../keys.svelte'
@@ -14,7 +15,7 @@
   import { reportOf, reportsSeen } from '../report.svelte'
   import { splitNeeds, toReview } from '../review'
   import { inView } from '../scroll'
-  import { approveWith, checkStep, loadStep, requestChanges, uncheckStep, type Step } from '../steps'
+  import { approveWith, checkStep, loadDiff, loadStep, requestChanges, uncheckStep, type Step, type StepDiff } from '../steps'
   import { key, put, steps } from '../store.svelte'
   import { tick } from 'svelte'
 
@@ -49,6 +50,7 @@
   const show = (i: number) => {
     if (!cur) return
     kept.sel = keys[Math.max(0, Math.min(keys.length - 1, i))]
+    code = null
     tick().then(() => inView('.list .row', '.f'))
   }
   let pane = $state<HTMLElement>()
@@ -139,7 +141,28 @@
     })
   }
 
+  // `d`: the step's code changes in place of its report, read from hubd only now.
+  let code = $state<{ k: string; diff: StepDiff | string | null } | null>(null) // a string: why there is none
+  const shown = $derived(code && code.k === here ? code : null)
+  const swap = () => {
+    const s = cur
+    if (!s) return
+    if (shown) return void (code = null)
+    const mine = { k: here, diff: null }
+    code = mine
+    loadDiff(s.project, s.step).then(
+      (d) => code?.k === mine.k && (code = { k: mine.k, diff: d }),
+      (e: Error) => code?.k === mine.k && (code = { k: mine.k, diff: e.message }),
+    )
+  }
+  let view = $state<DiffView>()
+  const file = (name: ']' | '[' | 'z') => () => view?.keymap[name]()
+
   useKeys({
+    d: swap,
+    ']': file(']'),
+    '[': file('['),
+    z: file('z'),
     y: () => (confirming ? approve() : check()),
     u: uncheck,
     c: comment,
@@ -189,7 +212,17 @@
         <h2><span class="id">{cur.step}</span> <span class="t">{cur.title}</span><a class="open" href={hashOf(cur.project, cur.step)}><span class="kb">↵</span> open step</a></h2>
         <!-- Another step: a new pane, so it starts at the top. -->
         {#key key(cur.project, cur.step)}
-          <div class="rep" bind:this={pane}><Report project={cur.project} id={cur.step} /></div>
+          <div class="rep" bind:this={pane}>
+            {#if !shown}
+              <Report project={cur.project} id={cur.step} />
+            {:else if shown.diff === null}
+              <p class="dim">Loading the code changes…</p>
+            {:else if typeof shown.diff === 'string'}
+              <p class="dim">{shown.diff}</p>
+            {:else}
+              <DiffView bind:this={view} own={false} text={shown.diff.diff} truncated={shown.diff.truncated} cmd={shown.diff.cmd} />
+            {/if}
+          </div>
         {/key}
         <div class="bar" role="group" aria-label="Check this step">
           {#if confirming}
@@ -202,6 +235,7 @@
           {:else}
             <button class="btn pri" type="button" disabled={busy} onmousedown={keepFocus} onclick={check}>Checked <span class="kb">y</span></button>
             <button class="btn" type="button" onmousedown={keepFocus} onclick={comment}>Changes <span class="kb">c</span></button>
+            <button class="btn" type="button" onmousedown={keepFocus} onclick={swap}>{shown ? 'Report' : 'Code'} <span class="kb">d</span></button>
             {#if canApprove}<button class="btn" type="button" disabled={busy} onmousedown={keepFocus} onclick={approve}>Approve <span class="kb">a</span></button>{/if}
             {#if undo}<button class="btn" type="button" disabled={busy} onmousedown={keepFocus} onclick={uncheck}>Undo {undo.step} <span class="kb">u</span></button>{/if}
           {/if}
@@ -239,6 +273,7 @@
   .bar > .btn.pri .kb { background: var(--bg); color: var(--ac); }
   .bar .btn:disabled { opacity: 0.5; cursor: default; }
   .bar input:focus-visible, .bar .btn:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+  .dim { margin: 0; color: var(--fgd); }
   .one { display: none; }
   @container (max-width: 800px) {
     .list { display: none; }

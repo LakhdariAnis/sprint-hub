@@ -109,6 +109,15 @@ export async function loadDiffstat(project: string, id: string): Promise<string>
   return body.stat
 }
 
+export type StepDiff = { diff: string; truncated: boolean; cmd: string }
+export async function loadDiff(project: string, id: string): Promise<StepDiff> {
+  const r = await fetch(`/steps/${encodeURIComponent(project)}/${encodeURIComponent(id)}/diff`)
+  const body = await r.json().catch(() => null)
+  if (r.ok) return body
+  if (body?.detail === 'Not Found') throw new Error('This hubd does not serve code changes yet: restart it.')
+  throw new Error(body?.detail ?? `hubd answered ${r.status}`)
+}
+
 export type Group = {
   key: string // 'n' for sprint n, '' for steps without a sprint
   sprint: number | null
