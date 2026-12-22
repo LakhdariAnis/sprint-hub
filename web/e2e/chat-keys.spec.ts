@@ -8,8 +8,12 @@ test.afterEach(async ({ request }) => {
 
 const boxOf = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 // A sent chat, left in the sidebar's OPEN.
-async function chat(page: Page, text: string) {
+async function chat(page: Page, text: string, project?: string) {
   await page.goto('/#/chat')
+  if (project) {
+    await page.locator('.pill', { hasText: 'project' }).click()
+    await page.getByRole('listbox', { name: 'Options of /project' }).getByRole('option', { name: new RegExp(project) }).click()
+  }
   await boxOf(page).fill(text)
   await boxOf(page).press('Enter')
   await expect(page).toHaveURL(/#\/chat\/[0-9a-f-]+$/)
@@ -40,6 +44,8 @@ test('new and saved chats open unfocused; i types, Esc leaves; a filled-in text 
 
   const tag = `saved ${Date.now()}`
   const id = await chat(page, tag)
+  // Only this chat in OPEN: specs running beside this one add theirs.
+  await page.route('**/chats', async (r) => (r.request().method() === 'GET' ? r.fulfill({ json: ((await (await r.fetch()).json()) as { id: string }[]).filter((c) => c.id === id) }) : r.continue()))
   await page.goto('/#/now')
   await expect(page.getByRole('link', { name: `Chat: ${tag}` })).toBeVisible()
   await page.keyboard.press('7') // newest first: this chat
@@ -59,4 +65,34 @@ test('new and saved chats open unfocused; i types, Esc leaves; a filled-in text 
   await expect(box).toHaveValue(/^run internship search/)
   await expect(box).toBeFocused()
   expect(await box.evaluate((e: HTMLTextAreaElement) => e.selectionStart === e.value.length)).toBe(true)
+})
+
+test('send, a card answer and Stop keep the focus only where it was', async ({ page }) => {
+  await chat(page, `focus ${Date.now()}`, 'demo') // a chat with no project never runs commands
+  const box = boxOf(page)
+  await expect(box).toBeFocused() // sent from the box
+
+  const ask = async () => {
+    await box.fill('run rm -rf build')
+    await box.press('Enter')
+    await expect(page.getByRole('button', { name: 'Deny', exact: true })).toBeVisible()
+  }
+  const cards = page.getByRole('group', { name: 'Permission: Bash' })
+  await ask()
+  await page.getByRole('button', { name: 'Deny', exact: true }).click() // the box had the focus
+  await expect(cards.last()).toContainText('Denied')
+  await expect(box).toBeFocused()
+
+  await ask()
+  await box.blur()
+  await page.keyboard.press('d') // it had not
+  await expect(cards.last()).toContainText('Denied')
+  await expect(box).not.toBeFocused()
+
+  await box.focus()
+  await ask()
+  await box.blur()
+  await page.getByRole('button', { name: 'Stop (Esc Esc)' }).click()
+  await expect(page.getByRole('status').filter({ hasText: /^stopped$/ })).toBeVisible()
+  await expect(box).not.toBeFocused()
 })
