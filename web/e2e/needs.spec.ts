@@ -75,3 +75,23 @@ test('B: a need queued before runs, one outside the list ends it', async ({ page
     await page.keyboard.press('Escape')
   }
 })
+
+test('Tomorrow: a goal behind a blocked step says where the run stops and why', async ({ page }) => {
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height })
+    await page.goto('/#/tomorrow')
+    const card = page.getByRole('article', { name: NAME })
+    const halted = card.locator('.halted')
+    await card.getByRole('button', { name: `${NAME} goal 9851` }).click()
+    await expect(halted).toHaveCount(0)
+    await page.keyboard.press('j')
+    await expect(halted).toHaveText('The run stops at 9852: needs 9861 (todo)')
+    await expect(card.getByText('stops here')).toBeVisible()
+    await expect(page.locator('.msg')).toContainText('stops at 9852: needs 9861 (todo)')
+    await card.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: `${shots}/tomorrow-${width}.png` })
+    await page.keyboard.press('k')
+    await expect(halted).toHaveCount(0)
+    await page.keyboard.press(' ') // off again: nothing unsaved, so the next load does not ask
+  }
+})

@@ -5,7 +5,7 @@
   import Header from '../Header.svelte'
   import { dateOf, dayData } from '../day.svelte'
   import { ask, plainKey, say, useKeys } from '../keys.svelte'
-  import { build, DEFAULT_SHIFTS, fit, flip, lanes, minutes, move, ownText, payload, pillOf, PILLS, setGoal, sum, toEnd, toggle, total, warning, noShiftLeft, opensOn, type Card, type Day, type Strip } from '../tomorrow'
+  import { build, DEFAULT_SHIFTS, fit, flip, lanes, minutes, move, ownText, payload, pillOf, PILLS, setGoal, stopOf, sum, toEnd, toggle, total, warning, noShiftLeft, opensOn, type Card, type Day, type Strip } from '../tomorrow'
 
   const date = dayData.date
   const today = dateOf(0)
@@ -38,7 +38,10 @@
   const warn = $derived(warning(day))
   const letters = $derived(Object.fromEntries(lanes(day).map((l) => [l.card.project, l.letter])))
   const goalOf = (c: Card) => (c.goal ? c.steps[c.goal - 1] : null)
-  const line = (c: Card) => `goal ${goalOf(c)?.step} (${c.goal} of ${c.steps.length} steps)`
+  const line = (c: Card) => {
+    const stop = stopOf(c)
+    return `goal ${goalOf(c)?.step} (${c.goal} of ${c.steps.length} steps)${stop ? ` · stops at ${stop.step}: ${stop.blocked}` : ''}`
+  }
 
   // The strip of today's own time (905): Tab moves between it and the cards. A pick is saved at once, no Save.
   let zone = $state<'plan' | 'strip'>('plan')
@@ -198,6 +201,7 @@
         {#each day.cards as c, i (c.project)}
           {@const s = sum(c)}
           {@const x = tintOf(c.project)}
+          {@const stop = stopOf(c)}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
           <article class="card" class:in={c.goal > 0} class:out={!c.goal} class:focus={zone === 'plan' && at === i} style="--x: {x}" aria-label={c.name} onclick={() => (at = i)}>
             <div class="top">
@@ -212,12 +216,13 @@
             </div>
             <div class="rows">
               {#each c.steps as st, j (st.step)}
-                <button type="button" class="st" class:take={j < c.goal} class:goal={j === c.goal - 1} aria-label="{c.name} goal {st.step}" aria-pressed={j === c.goal - 1} onclick={click(() => ((at = i), goal(c.project, (d) => setGoal(d, c.project, j + 1))))}>
-                  <span class="mono id">{st.step}</span><span class="t" title={st.title}>{st.title}</span>{#if j === c.goal - 1}<span class="flag">goal</span>{/if}
+                <button type="button" class="st" title={st.blocked} class:take={j < c.goal} class:stop={st === stop} class:goal={j === c.goal - 1} aria-label="{c.name} goal {st.step}" aria-pressed={j === c.goal - 1} onclick={click(() => ((at = i), goal(c.project, (d) => setGoal(d, c.project, j + 1))))}>
+                  <span class="mono id">{st.step}</span><span class="t" title={st.title}>{st.title}</span>{#if st === stop}<span class="flag halt">stops here</span>{:else if j === c.goal - 1}<span class="flag">goal</span>{/if}
                 </button>
               {/each}
               {#if !c.steps.length}<div class="none">no steps yet: plan its sprint first</div>{/if}
             </div>
+            {#if stop}<div class="halted">The run stops at {stop.step}: {stop.blocked}</div>{/if}
             <div class="mono sumline">{c.goal ? `${s.steps} step${s.steps > 1 ? 's' : ''} · ~${minutes(s.minutes)} of Claude${s.end ? ' · sprint done' : ''}` : `off ${word}`}</div>
           </article>
         {/each}
@@ -305,6 +310,9 @@
   .st.take { background: color-mix(in srgb, var(--x) 16%, transparent); color: var(--fg); }
   .st.goal { border-color: var(--x); background: color-mix(in srgb, var(--x) 26%, transparent); }
   .flag { margin-left: auto; font: 700 10.5px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--dkr); background: var(--x); border-radius: 4px; padding: 0 6px; }
+  .flag.halt { background: var(--y); white-space: nowrap; }
+  .st.take.stop { border-color: var(--y); }
+  .halted { font-size: 12.5px; color: var(--y); overflow-wrap: anywhere; }
   .none { font-size: 13px; color: var(--fgm); padding: 4px 8px; }
   .sumline { font-size: 12px; color: var(--fg2); margin-top: auto; }
 
