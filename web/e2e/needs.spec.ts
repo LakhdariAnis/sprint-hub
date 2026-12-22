@@ -34,3 +34,20 @@ test('Project list: the blocked step is dimmed and says what it needs', async ({
     await page.screenshot({ path: `${shots}/project-${width}.png` })
   }
 })
+
+test('Step page: Start is off and says why, the id is a link', async ({ page }) => {
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height })
+    await page.goto(`/#/steps/${NAME}/9852`)
+    await expect(page.getByRole('button', { name: /Start/ })).toBeDisabled()
+    await expect(page.getByRole('note')).toHaveText('9852 cannot start: needs 9851 (todo)')
+    await page.keyboard.press('s')
+    await expect(page.getByText('9852 cannot start: needs 9851 (todo)')).toHaveCount(2)
+    await page.screenshot({ path: `${shots}/step-${width}.png` })
+    await page.getByRole('note').getByRole('link', { name: '9851' }).click()
+    await expect(page).toHaveURL(new RegExp(`${NAME}/9851$`))
+    await expect(page.getByRole('button', { name: /Start/ })).toBeEnabled()
+    await expect(page.getByRole('note')).toHaveCount(0)
+  }
+  expect((await p.step(page.request, '9852')).state).toBe('todo')
+})

@@ -41,6 +41,16 @@ export type Step = {
   blocked_why?: string | null
 }
 
+// `blocked_why` cut at the ids it waits for, so the screen can link them; a need with no step stays text.
+export function whyParts(why: string, needs: string[]): { text: string; id?: string }[] {
+  const ids = needs.filter((n) => !why.includes(`needs ${n}, which does not exist`))
+  if (!ids.length) return [{ text: why }]
+  return why
+    .split(new RegExp(`(?<![\\w/-])(${ids.join('|')})(?![\\w/-])`))
+    .map((text, i) => (i % 2 ? { text, id: text } : { text }))
+    .filter((p) => p.text)
+}
+
 // API order is by file name, which is step order.
 export const loadSteps = (project: string): Promise<Step[]> =>
   fetch(`/projects/${encodeURIComponent(project)}/steps`).then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
