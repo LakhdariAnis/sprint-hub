@@ -1,6 +1,6 @@
-"""The `## Sprints` table of a project's `sprint/README.md`, the week view and the project ETA.
+"""The `## Sprints` table of a project's `sprint/README.md` and the project ETA.
 
-Files only: nothing here reads the clock, `today` always comes from the caller.
+Files only.
 """
 
 import re
@@ -109,63 +109,10 @@ def week_of(day: date) -> str:
     return f"{year}-W{week:02d}"
 
 
-def sunday_of(week: str) -> date:
-    year, number = map(int, week.split("-W"))
-    return date.fromisocalendar(year, number, 7)
-
-
-def step_hours(entry: StepEntry) -> float:
-    """Agent time (a run with no end counts 0) plus Anis's own time, like the sprint bar."""
-    return sum(r.minutes or 0 for r in entry.step.runs) / 60 + (entry.step.own_hours or 0)
-
-
-def _progress(sprint: Sprint, steps: list[StepEntry]) -> tuple[int, int, float]:
+def _progress(sprint: Sprint, steps: list[StepEntry]) -> tuple[int, int]:
+    """(approved, all) of the sprint's steps."""
     mine = [e for e in steps if e.project == sprint.project and e.step.sprint == sprint.number]
-    done = sum(e.step.state == "approved" for e in mine)
-    return done, len(mine), sum(step_hours(e) for e in mine)
-
-
-def week_view(
-    tables: dict[str, list[Sprint]], steps: list[StepEntry], names: dict[str, str], today: date
-) -> dict:
-    """This ISO week's sprints per track, with the flow D warnings."""
-    week = week_of(today)
-    sunday = sunday_of(week)
-    tracks: dict[str, list[dict]] = {t: [] for t in TRACKS}
-    for sprints in tables.values():
-        for s in sprints:
-            if s.week != week or s.track is None or s.status == "moved":
-                continue
-            done, total, hours = _progress(s, steps)
-            tracks[s.track].append(
-                {
-                    "project": s.project,
-                    "name": names.get(s.project, s.project),
-                    "sprint": s.number,
-                    "goal": s.goal,
-                    "status": s.status,
-                    "steps_done": done,
-                    "steps_total": total,
-                    "planned": s.planned,
-                    "hours_done": round(s.actual if s.actual is not None else hours, 2),
-                }
-            )
-    warnings = []
-    for track, found in tracks.items():
-        found.sort(key=lambda r: (r["name"], r["sprint"]))
-        if len(found) > 1:
-            who = ", ".join(f"{r['name']} {r['sprint']}" for r in found)
-            warnings.append(f"{len(found)} {track} sprints in {week} ({who}). One per track.")
-    if not tracks["work"]:
-        warnings.append(f"No work sprint in {week}.")
-    return {
-        "week": week,
-        "monday": date.fromisocalendar(*map(int, week.split("-W")), 1).isoformat(),
-        "sunday": sunday.isoformat(),
-        "days_left": (sunday - today).days + 1,  # today counts: Monday 7, Sunday 1
-        "tracks": tracks,
-        "warnings": warnings,
-    }
+    return sum(e.step.state == "approved" for e in mine), len(mine)
 
 
 def calibration(project: str, tables: dict[str, list[Sprint]]) -> tuple[float, int, str]:
@@ -189,37 +136,16 @@ def calibration(project: str, tables: dict[str, list[Sprint]]) -> tuple[float, i
     return sum(s.actual for s in used) / sum(s.planned for s in used), len(used), source  # type: ignore[misc]
 
 
-def eta(project: str, tables: dict[str, list[Sprint]], steps: list[StepEntry], today: date) -> dict:
-    """Flow C: open sprints, hours left times the factor, the week of the last one, and flags."""
+def eta(project: str, tables: dict[str, list[Sprint]], steps: list[StepEntry]) -> dict:
+    """Flow C: open sprints and the hours left times the factor."""
     mine = tables.get(project, [])
     factor, used, source = calibration(project, tables)
-    week = week_of(today)
-    raw, flags, weeks = 0.0, [], []
+    raw = 0.0
     open_ = [s for s in mine if s.status in OPEN]
     for s in open_:
-        done, total, _ = _progress(s, steps)
+        done, total = _progress(s, steps)
         # A sprint under way only counts the share of its steps that is not approved yet.
         raw += (s.planned or 0) * (1 - done / total if total else 1)
-        if s.week is None:
-            continue
-        weeks.append(s.week)
-        if s.week < week:
-            flags.append(
-                {
-                    "sprint": s.number,
-                    "kind": "overdue",
-                    "text": f"Sprint {s.number} is overdue: its week was {s.week}.",
-                }
-            )
-        elif s.status == "current" and s.week > week:
-            flags.append(
-                {
-                    "sprint": s.number,
-                    "kind": "wrong_week",
-                    "text": f"Sprint {s.number} is current but planned for {s.week}.",
-                }
-            )
-    finish = max([week, *weeks]) if open_ and weeks else None
     return {
         "data": bool(mine),
         "sprints": len(open_),
@@ -228,8 +154,5 @@ def eta(project: str, tables: dict[str, list[Sprint]], steps: list[StepEntry], t
         "factor": round(factor, 2),
         "factor_sprints": used,
         "factor_from": source,
-        "week": finish,
-        "sunday": sunday_of(finish).isoformat() if finish else None,
-        "flags": flags,
         "status": {str(s.number): s.status for s in mine},
     }

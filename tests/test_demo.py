@@ -87,18 +87,12 @@ def test_demo_manual_step_ticks() -> None:
         assert client.post("/steps/demo/101/tasks/0/tick").json()["state"] == "doing"
 
 
-def test_demo_has_a_work_and_a_personal_sprint_this_week() -> None:
-    from datetime import date
-
+def test_demo_sprint_tables_parse() -> None:
     from hubd.demo import demo_vault
 
     hub = Hub(demo_vault(), lambda ended: FakeRunner(ended), NullNotifier())
-    week = hub.week(date.today())
-    assert [r["name"] for r in week["tracks"]["work"]] == ["notes"]
-    assert [r["name"] for r in week["tracks"]["personal"]] == ["demo"]
-    assert week["warnings"] == []
     assert hub.sprint_tables()[1] == []
-    assert hub.eta("demo", date.today())["sprints"] == 2
+    assert hub.eta("demo")["sprints"] == 2
 
 
 def test_demo_records_its_popups_and_only_the_demo_serves_them(hub: Hub) -> None:
