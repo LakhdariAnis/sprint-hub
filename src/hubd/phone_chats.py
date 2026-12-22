@@ -1,0 +1,179 @@
+"""`phone/chats/<project>/<step>.json`: what was said in a step's chat, for the Android app
+(docs/phone-format.md)."""
+
+import asyncio
+import json
+import logging
+from contextlib import suppress
+from datetime import timedelta
+from pathlib import Path
+
+from hubd.daemon import Hub
+from hubd.model import State
+from hubd.runners.chat import transcript_roots
+from hubd.transcript import Said
+from hubd.vault import _write_atomic
+
+log = logging.getLogger(__name__)
+
+VERSION = 1
+KEEP = 50  # messages
+MAX_BYTES = 100_000
+EVERY = 5.0  # seconds between two looks at the session files, so between two writes of a file
+STARTING = timedelta(minutes=2)  # a new run may have no session file yet
+
+Key = tuple[str, str]  # project, step
+
+
+class ChatFiles:
+    """Keeps the chat file of every step that has a run and is not approved."""
+
+    def __init__(self, hub: Hub, sessions: Path | None) -> None:
+        """`sessions`: where Claude keeps its session files; None (demo and tests): no files."""
+        self.hub, self.sessions = hub, sessions
+        self.folder = hub.vault / "phone" / "chats"
+        self.said: dict[Key, Said] = {}
+        self.wrote: dict[Key, dict] = {}  # what each file says, but `written_at`
+        self.at = -EVERY  # `hub.clock` of the last look
+        self.error = ""
+
+    async def tick(self) -> bool:
+        """Write what is new. True: a file came or went, so `state.json` says something else."""
+        now = self.hub.clock()
+        if self.sessions is None or now - self.at < EVERY:
+            return False
+        self.at = now
+        wanted = self._wanted()
+        try:
+            changed = await asyncio.to_thread(self._sync, wanted)  # hubd goes on meanwhile
+        except Exception as exc:  # the phone's files never stop hubd; tried again in `EVERY`
+            if repr(exc) != self.error:
+                log.error("phone: the chats were not written", exc_info=exc)
+            self.error = repr(exc)
+            return False
+        self.error = ""
+        return changed
+
+    def _wanted(self) -> dict[Key, tuple[str, bool]]:
+        """Each step's session, and whether its run has just started."""
+        # The internship project's chats can name companies and hold mails.
+        shown = {
+            p
+            for p, s in self.hub.index.projects.items()
+            if not s.archived and s.type != "internship"
+        }
+        return {
+            (e.project, e.step.step): (
+                e.step.runs[-1].session,
+                self.hub.now() - e.step.runs[-1].started < STARTING,
+            )
+            for e in self.hub.index.steps
+            if e.project in shown
+            and e.step.state != State.approved
+            and e.step.runs
+            and Path(e.step.step).name == e.step.step  # it becomes a file name
+        }
+
+    def _sync(self, wanted: dict[Key, tuple[str, bool]]) -> bool:
+        there = {
+            (p.parent.name, p.stem): p
+            for p in self.folder.glob("*/*.json")
+            if p.is_file() and _own(p.parent)
+        }
+        changed = False
+        for key in there.keys() - wanted.keys():
+            there[key].unlink(missing_ok=True)
+            with suppress(OSError):  # the project has other chats
+                there[key].parent.rmdir()
+            changed = True
+        for key in (self.said.keys() | self.wrote.keys()) - wanted.keys():
+            self.said.pop(key, None)
+            self.wrote.pop(key, None)
+        files = self._session_files({session for session, _ in wanted.values()})
+        for key, (session, starting) in wanted.items():
+            if not _own(self.folder / key[0]):
+                continue
+            new = self._chat(key, files.get(session))
+            if not new["readable"] and starting:
+                continue
+            if key in there and key not in self.wrote:
+                self.wrote[key] = _read(there[key])  # by the hubd before this one
+            if key in there and self.wrote[key] == new:
+                continue
+            self._write(key, new)
+            self.wrote[key] = new
+            changed |= key not in there
+        return changed
+
+    def _session_files(self, sessions: set[str]) -> dict[str, Path]:
+        """`<folder>/<session>.jsonl`; a chat resumed in another folder has two: the newest."""
+        found: dict[str, list[Path]] = {}
+        for root in transcript_roots(self.sessions):
+            for path in root.glob("*/*.jsonl"):
+                if path.stem in sessions:
+                    found.setdefault(path.stem, []).append(path)
+        return {s: max(paths, key=_changed) for s, paths in found.items()}
+
+    def _chat(self, key: Key, path: Path | None) -> dict:
+        said = self.said.get(key)
+        if path is None:
+            self.said.pop(key, None)
+            said = None
+        elif said is None or said.path != path:
+            said = self.said[key] = Said(path, KEEP)
+        if said:
+            try:
+                said.read()
+            except OSError as exc:
+                log.warning("phone: the chat of %s %s was not read (%s)", *key, exc)
+                self.said.pop(key)
+                said = None
+        readable = said is not None and said.known
+        messages = list(said.messages) if readable else []
+        chat = {
+            "version": VERSION,
+            "project": key[0],
+            "step": key[1],
+            "readable": readable,
+            "cut": readable and said.cut,
+            "messages": messages,
+        }
+        room = MAX_BYTES - 1000  # for the fields around the messages
+        for n, message in enumerate(reversed(messages)):
+            room -= len(_bytes(message)) + 1
+            if room < 0:
+                chat |= {"cut": True, "messages": messages[len(messages) - n :]}
+                break
+        return chat
+
+    def _write(self, key: Key, chat: dict) -> None:
+        project, step = key
+        path = self.folder / project / f"{step}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        at = self.hub.now().astimezone().isoformat(timespec="seconds")
+        _write_atomic(path, _bytes(chat | {"written_at": at}))
+
+
+def _own(folder: Path) -> bool:
+    """A link in its place would have hubd write and remove files in another folder."""
+    return folder.resolve() == folder
+
+
+def _bytes(value: dict) -> bytes:
+    # Half of an emoji can be in a session file: UTF-8 has no bytes for it.
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode(errors="replace")
+
+
+def _read(path: Path) -> dict:
+    try:
+        chat = json.loads(path.read_bytes())
+        return {k: v for k, v in chat.items() if k != "written_at"}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def _changed(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0

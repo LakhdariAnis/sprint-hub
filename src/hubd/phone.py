@@ -13,7 +13,7 @@ from contextlib import suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from hubd import close, days, phone_inbox, review, sprint_table, step_report
+from hubd import close, days, phone_chats, phone_inbox, review, sprint_table, step_report
 from hubd.daemon import Hub
 from hubd.model import Run, State, TaskState, looks
 from hubd.sprint_table import Sprint
@@ -284,8 +284,8 @@ def _plan(hub: Hub, now: dict, full: set[str]) -> list[dict]:
 
 
 class Writer:
-    """Keeps `phone/state.json` up to date while `on()`, and acts on the taps in `phone/inbox/`:
-    in one loop, so an ack is in the file before its tap is removed."""
+    """Keeps `phone/state.json` and the chat files up to date while `on()`, and acts on the taps in
+    `phone/inbox/`: in one loop, so an ack is in the file before its tap is removed."""
 
     def __init__(
         self,
@@ -293,11 +293,14 @@ class Writer:
         on: Callable[[], bool],
         key: Path | None = None,
         done: Path | None = None,
+        sessions: Path | None = None,
     ):
         """`key`: the file `hubd phone pair` writes (None, demo and tests: never paired).
-        `done`: where the ids of the taps are kept (None: memory only)."""
+        `done`: where the ids of the taps are kept (None: memory only).
+        `sessions`: where Claude keeps its session files (None, demo and tests: no chats)."""
         self.hub, self.on, self.key = hub, on, key
         self.inbox = phone_inbox.Inbox(hub, done, lambda entry: done_at(hub, entry))
+        self.chats = phone_chats.ChatFiles(hub, sessions)
         self.path = hub.vault / FOLDER / "state.json"
         self.last: dict | None = None  # what the file says; None: not written since the start
         self.at = -REFRESH  # `hub.clock` of the last build, and of the last write
@@ -312,6 +315,8 @@ class Writer:
         An ack does not wait: Anis looks at his phone."""
         if not self.on() or not self.hub.vault.is_dir():
             return
+        if await self.chats.tick():
+            self.seen = None  # a step's `chat` changed
         key = phone_inbox.load_key(self.key)
         acked = await self._taps(key)
         now, check = self.hub.clock(), phone_inbox.key_check(key)
