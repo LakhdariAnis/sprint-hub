@@ -22,6 +22,12 @@ class Recorder:
         self.clicks.append(on_click)
 
 
+def needs(vault: Path, step_id: str, ids: str, project: str = "demo") -> None:
+    """Give the step `needs: [<ids>]`, before the hub reads the vault."""
+    path = vault / "projects" / project / "steps" / f"{step_id}.md"
+    path.write_text(path.read_text().replace("by: claude", f"by: claude\nneeds: [{ids}]", 1))
+
+
 @pytest.fixture
 def vault(tmp_path: Path) -> Path:
     """A copy of the fixture vault, plus a spec for step 104 so it can run."""

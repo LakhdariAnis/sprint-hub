@@ -70,7 +70,7 @@ def sprint(repo: Path, base: str, number: int, entries: list[StepEntry]) -> dict
         "base": base,
         "branch": branch,
         **diff(repo, f"{base}...{branch}"),
-        "ready": all(_merged(e) for e in entries),
+        "ready": all(merged(e) for e in entries),
         "steps": steps,
     }
 
@@ -82,12 +82,12 @@ def not_ready(entries: list[StepEntry]) -> str | None:
         s = entry.step
         if s.state != "done":
             why.append(f"step {s.step} is {s.state}")
-        elif not _merged(entry):
+        elif not merged(entry):
             why.append(f"step {s.step}: {s.sprint_note or 'not merged into the sprint'}")
     return "; ".join(why) or None
 
 
-def _merged(entry: StepEntry) -> bool:
+def merged(entry: StepEntry) -> bool:
     """`done`, merged into the sprint or with no code to merge (1109), no conflict or failure."""
     s = entry.step
     if s.sprint_note == "nothing to merge":

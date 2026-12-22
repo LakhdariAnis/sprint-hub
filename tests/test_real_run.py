@@ -117,6 +117,7 @@ def test_flag_survives_a_reload_and_a_new_start_clears_it(vault: Path, notifier:
 
         await hub.finish("demo", "102")
         await hub.request_changes("demo", "102", "again")
+        hub.entry("demo", "102").step.needs = []  # 101 is not approved
         await hub.start("demo", "102")
         assert hub.entry("demo", "102").run_gone is False
         await asyncio.gather(*hub.runner.tasks.values())
