@@ -5,6 +5,7 @@
   import { cubicOut } from 'svelte/easing'
   import { flip } from 'svelte/animate'
   import { fade, fly } from 'svelte/transition'
+  import { stopSprint } from '../BulkLine.svelte'
   import Header from '../Header.svelte'
   import NoProjects from '../NoProjects.svelte'
   import { hub, loadPush, tintOf } from '../hub.svelte'
@@ -12,7 +13,7 @@
   import { internship, pushes } from '../store.svelte'
   import { todayLine } from '../push'
   import { showOnReview } from './Review.svelte'
-  import { actLabel, agoOf, fmtMin, ringOf, startWhy, stateOf, stepHash, stepOf, stripBars, waitsOnNeed, type Lane } from '../now'
+  import { actLabel, agoOf, cardKey, cardsOf, fmtMin, needName, ringOf, startWhy, stateOf, stepHash, stepOf, stripBars, waitsOnNeed, type Lane } from '../now'
   import { loadNow, now, panel, togglePanel } from '../now.svelte'
   import { startStep } from '../steps'
 
@@ -26,13 +27,14 @@
   const rise = (delay = 0) => ({ y: 10, duration: dur(180), delay: dur(delay), easing: cubicOut })
   const C = 2 * Math.PI * 42
 
-  let at = $state(0)
+  const cards = $derived(v ? cardsOf(v) : [])
+  let picked = $state('')
   let sel = $state(0)
   let msg = $state('')
   let bad = $state(false)
   const say_ = (text: string, isBad = false) => ((msg = text), (bad = isBad))
   let tickAt = $state(Date.now())
-  const cur = $derived<Lane | undefined>(lanes[Math.min(at, lanes.length - 1)])
+  const cur = $derived<Lane | undefined>(cards.find((l) => cardKey(l) === picked) ?? cards[0])
   const colorOf = (letter: string | null) => {
     const p = letter === '@' ? v?.mail?.project : lanes.find((l) => l.lane === letter)?.project
     return p ? tintOf(p) : 'var(--fg2)'
@@ -59,10 +61,11 @@
 
   // Pick keys for lane letters; `b` and `e` fall back on their app keys when the plan has no such lane.
   function pick(i: number, quiet = false) {
-    if (!lanes.length) return
-    at = (i + lanes.length) % lanes.length
+    if (!cards.length) return
+    const l = cards[(i + cards.length) % cards.length]
+    picked = cardKey(l)
     onNeed = false
-    if (!quiet) say_(`lane ${lanes[at].lane}: ${lanes[at].name}`)
+    if (!quiet) say_(`lane ${l.lane}: ${l.name}${l.sprint ? `, sprint ${l.sprint}` : ''}`)
     tick().then(() => inView('.lane', '.focus', reduced() ? 'auto' : 'smooth'))
   }
   // The selected need stays in view in the rail.
@@ -70,9 +73,11 @@
     void sel
     if (onNeed) tick().then(() => inView('.list .ni', '.focus'))
   })
+  // A letter again moves on to its parallel sprint's card, and around.
+  const step = (by: number) => pick((cur ? cards.indexOf(cur) : 0) + by)
   const letter = (c: string) => () => {
-    const i = started ? lanes.findIndex((l) => l.lane === c.toUpperCase()) : -1
-    if (i >= 0) pick(i)
+    const of = cards.filter((l) => l.lane === c.toUpperCase())
+    if (of.length) pick(cards.indexOf(of[(of.indexOf(cur!) + 1) % of.length]))
     else if (c === 'b') toggleRail()
     else if (c === 'e') keys.errors = true
     else if (started) say_(`no lane ${c.toUpperCase()}`)
@@ -108,8 +113,14 @@
     say_('the day started')
     loadNow().catch(() => {})
   }
+  const outside = () => say_(`sprint ${cur!.sprint} is not part of the day plan`)
+  function stopQueue() {
+    if (cur?.sprint) stopSprint(cur.project, cur.sprint)
+    else say_('x stops the queue of a parallel sprint’s card')
+  }
   async function startNext() {
     if (!cur) return
+    if (cur.sprint) return outside()
     const stop = startWhy(cur)
     if (stop) return say_(stop)
     try {
@@ -121,6 +132,7 @@
   }
   async function pause() {
     if (!cur || !v) return
+    if (cur.sprint) return outside()
     if (cur.mode !== 'alone') return say_(`p pauses a lane that runs alone: ${cur.lane} is with you`)
     const resume = cur.state === 'stopped'
     const why = await post(resume ? `/days/${v.day.date}/start` : `/days/${v.day.date}/lanes/${encodeURIComponent(cur.project)}/pause`)
@@ -134,7 +146,7 @@
     sel = Math.min(Math.max(sel + by, 0), needs.length - 1)
     onNeed = true
     togglePanel(true)
-    say_(`${sel + 1} of ${needs.length}: ${needs[sel].project} ${needs[sel].step}`)
+    say_(`${sel + 1} of ${needs.length}: ${needName(needs[sel])}`)
   }
   // The @ item opens the Internship project's Mails on the folder that waits; `c` copies its send command, the hub never sends.
   let onNeed = $state(false)
@@ -174,8 +186,9 @@
 
   useKeys({
     ...letterKeys, c: cKey, '@': () => started && pickMail(),
-    ArrowLeft: () => started && pick(at - 1), ArrowRight: () => started && pick(at + 1),
-    o: () => started && openStep(), s: () => started && startNext(), p: () => started && pause(), w: () => started && workspace(),
+    ArrowLeft: () => cards.length && step(-1), ArrowRight: () => cards.length && step(1),
+    o: () => cards.length && openStep(), s: () => cards.length && startNext(), p: () => cards.length && pause(), w: () => cards.length && workspace(),
+    x: () => cards.length && stopQueue(),
     j: () => started && move(1), k: () => started && move(-1),
     Enter: enter, StartDay: startDay,
     '\\': () => (togglePanel(), say_(panel.open ? 'Needs you shown' : 'Needs you hidden')),
@@ -263,18 +276,20 @@
           {/if}
         </div>
       </section>
+    {/if}
 
+    {#if started || cards.length}
       <section class="lanes" aria-label="Lanes" in:fly={rise(120)}>
-        {#each lanes as l, i (l.lane)}
+        {#each cards as l, i (cardKey(l))}
           {@const st = stateOf(l)}
-          {@const x = colorOf(l.lane)}
+          {@const x = tintOf(l.project)}
           {@const done = mine(l.lane).filter(isDone).length}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-          <article class="lane" class:me={l.mode === 'with-me'} class:focus={cur === l} style="--x: {x}; --s: {st.color}" aria-label="Lane {l.lane}: {l.name}" onclick={() => pick(i)}>
+          <article class="lane" class:me={l.mode === 'with-me'} class:par={!!l.sprint} class:focus={cur === l} style="--x: {x}; --s: {st.color}" aria-label="Lane {l.lane}{l.sprint ? `, sprint ${l.sprint}` : ''}: {l.name}" onclick={() => pick(i)}>
             <div class="lt">
               <span class="tag">{l.lane}</span>
-              <div class="who"><div class="nm" title={l.name}>{l.name}</div><div class="sub">{l.mode === 'alone' ? 'alone · runs to its goal' : 'with me · you check each step'}</div></div>
-              <span class="mono done">{done}/{mine(l.lane).length} today</span>
+              <div class="who">{#if l.sprint}<div class="nm row" title="{l.name} · sprint {l.sprint}"><span>{l.name}</span><b>· sprint {l.sprint}</b></div>{:else}<div class="nm" title={l.name}>{l.name}</div>{/if}<div class="sub">{l.sprint ? 'parallel · not in the day plan' : l.mode === 'alone' ? 'alone · runs to its goal' : 'with me · you check each step'}</div></div>
+              {#if !l.sprint}<span class="mono done">{done}/{mine(l.lane).length} today</span>{/if}
             </div>
             <span class="state"><span class="pulse" class:live={st.live}></span>{st.text}</span>
             <div class="body">
@@ -298,14 +313,16 @@
               </div>
             </div>
             <div class="nx">
-              <span class="lbl">Next in lane · goal {l.goal}</span>
+              <span class="lbl">{l.sprint ? `Next in sprint ${l.sprint}` : `Next in lane · goal ${l.goal}`}</span>
               {#each l.next as n (n.step)}
                 <div class="q"><span class="mono id">{n.step}</span><span class="t clamp" title={n.title}>{n.title}</span><span class="chip" class:auto={n.how === 'auto'} class:you={n.how === 'needs you'}>{n.how}</span></div>
               {:else}<div class="q none">nothing after this</div>{/each}
             </div>
             <div class="acts">
               <button type="button" class="btn" onclick={click(() => (pick(i, true), openStep()))}><span class="kb">o</span> Open {stepOf(l) ?? ''}</button>
-              {#if l.mode === 'alone'}
+              {#if l.sprint}
+                <button type="button" class="btn" onclick={click(() => (pick(i, true), stopSprint(l.project, l.sprint!)))}><span class="kb">x</span> {l.state === 'stopped' ? 'Dismiss' : 'Stop queue'}</button>
+              {:else if l.mode === 'alone'}
                 <button type="button" class="btn" onclick={click(() => (pick(i, true), pause()))}><span class="kb">p</span> {l.state === 'stopped' ? 'Go on' : 'Pause'}</button>
               {:else}
                 <button type="button" class="btn" onclick={click(() => (pick(i, true), startNext()))}><span class="kb">s</span> Start next</button>
@@ -314,7 +331,7 @@
             </div>
           </article>
         {/each}
-        {#if v.mail}
+        {#if started && v.mail}
           {@const m = v.mail}
           {@const mi = mailAt()}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -341,12 +358,19 @@
     {/if}
 
     <footer class="keys mono">
-      {#if started}
+      {#if !started && cards.length}
+        <span><span class="kb">Enter</span> start the day</span>
+        <span><span class="kb">←</span><span class="kb">→</span> pick card</span>
+        <span><span class="kb">o</span> open its step</span>
+        <span><span class="kb">w</span> its workspace</span>
+        <span><span class="kb">x</span> stop its queue</span>
+      {:else if started}
         <span>{#each lanes.slice(0, 6) as l}<span class="kb">{l.lane.toLowerCase()}</span>{/each}<span class="kb">←</span><span class="kb">→</span> pick lane</span>
         <span><span class="kb">o</span> open its step</span>
         <span><span class="kb">s</span> start next</span>
         <span><span class="kb">p</span> pause / go on</span>
         <span><span class="kb">w</span> its workspace</span>
+        {#if v.parallel?.length}<span><span class="kb">x</span> stop a parallel queue</span>{/if}
         <span><span class="kb">j</span><span class="kb">k</span> Needs you</span>
         <span><span class="kb">Enter</span> do the selected one</span>
         {#if v.mail}<span><span class="kb">@</span> its mails <span class="kb">c</span> copy send command</span>{/if}
@@ -370,7 +394,7 @@
             <div class="ni" class:first={i === 0} class:focus={i === sel} style="--x: {colorOf(n.lane)}" role="group" aria-label="{n.project} {n.step ?? 'mails'}: {n.action}" in:fly={slide(24)} out:fly={slide(24)} animate:flip={{ duration: dur(160), easing: cubicOut }} onclick={() => ((sel = i), (onNeed = true))}>
               <div class="nt">
                 <span class="tag sm">{n.lane ?? '·'}</span>
-                <div class="who"><div class="nm" title={n.mail ? `${n.project} · mails` : `${n.project} · ${n.step}`}>{#if n.mail}Internship · mails{:else}{n.project} · {n.step} {n.kind === 'question' ? 'asks' : n.kind === 'check' ? 'finished' : n.kind === 'stopped' ? 'stopped' : 'needs you'}{/if}</div><div class="mono sub" data-tick={tickAt}>{agoOf(n.since, tickAt)}</div></div>
+                <div class="who"><div class="nm" title={n.mail ? `${n.project} · mails` : needName(n)}>{n.mail ? 'Internship · mails' : needName(n)}</div><div class="mono sub" data-tick={tickAt}>{agoOf(n.since, tickAt)}</div></div>
               </div>
               <div class="why">{n.why}</div>
               <div><button type="button" class="btn" class:pri={i === sel} onclick={click(() => ((sel = i), doNeed(i)))}>{#if i === sel}<span class="kb">Enter</span>{/if} {actLabel(n)}</button></div>
@@ -438,12 +462,16 @@
   .lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
   .lane { background: var(--dk); border: 1px solid var(--sel); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; cursor: pointer; outline: 2px solid transparent; outline-offset: 3px; transition: outline-color 150ms ease-out, border-color 160ms ease-out, background-color 160ms ease-out; }
   .lane.me { border-color: color-mix(in srgb, var(--y) 70%, transparent); }
+  .lane.par { border-style: dashed; border-color: color-mix(in srgb, var(--x) 60%, transparent); }
   .lane.focus { outline-color: var(--fg); }
   .lt { display: flex; align-items: center; gap: 12px; }
   .tag { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; font: 700 16px var(--mono); color: var(--dkr); background: var(--x); flex: none; transition: background-color 160ms ease-out; }
   .tag.sm { width: 28px; height: 28px; font-size: 13px; border-radius: 8px; }
   .who { min-width: 0; flex: 1; }
   .nm { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nm.row { display: flex; gap: 6px; }
+  .nm.row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .nm b { flex: none; font-weight: 600; }
   .clamp { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
   .plan b { min-width: 0; flex: 1 1 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { font: 11.5px var(--mono); color: var(--fg2); }
@@ -489,6 +517,7 @@
   .ni.focus { outline-color: var(--fg); }
   .nt { display: flex; align-items: center; gap: 10px; }
   .ni .nm { font-size: 14px; }
+  .ni .nm { white-space: normal; overflow-wrap: anywhere; }
   .why { font-size: 12.5px; color: var(--fg2); overflow-wrap: anywhere; }
   .why.none { font-size: 13px; padding: 12px 0; }
   .tab { width: 44px; flex: none; border: 0; border-left: 1px solid var(--sel); background: var(--dk); display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 18px; cursor: pointer; color: var(--fg2); font: inherit; }

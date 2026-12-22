@@ -21,6 +21,13 @@
     })
   }
 
+  // Now's card of a parallel sprint (1205): that sprint's own queue.
+  export function stopSprint(project: string, sprint: number) {
+    const line = lines(bulks[project]).find((l) => l.parallel === sprint)
+    if (line) stopLine(project, line)
+    else say(`sprint ${sprint} has no queue`)
+  }
+
   // `x`: the only queue of the project, or a pick between them. `hint`: said under the question (`B`, 1204).
   export function stopQueue(project: string, hint = '') {
     const all = lines(bulks[project])
