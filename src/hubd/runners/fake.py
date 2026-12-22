@@ -352,6 +352,8 @@ class FakeChat:
         cwd = self.cwds[chat_id]
         sprint = m[1] if (m := re.search(r"of sprint (\d+)", text)) else "1"
         used = [*cwd.glob("sprint/*.md"), *cwd.glob(".claude/commands/sprint-*.md")]
+        # A step made in the vault alone has no spec: the demo's `<name>-repo` sits next to it.
+        used += cwd.parent.glob(f"projects/{cwd.name.removesuffix('-repo')}/steps/*.md")
         ids = [int(m[1]) for p in used if (m := re.match(rf"(?:sprint-)?({sprint}\d\d)\D", p.name))]
         step_id = str(max(ids, default=int(sprint) * 100) + 1)
         said = text.partition("The step should:")[2].strip()
