@@ -141,6 +141,7 @@ def test_no_sprint_named_never_takes_a_parallel_one(vault: Path, repo: Path, tre
 def test_a_stop_of_one_queue_leaves_the_other(both: Hub, repo: Path) -> None:
     work(both, repo, "301", " ")
     asyncio.run(turn_ends(both, "301"))
+    asyncio.run(both.check_bulk(datetime.now() + timedelta(minutes=16)))
     normal, own = queues(both)
     assert own["stopped"] == {"step": "301", "reason": "checklist not done"} and not own["queue"]
     assert (normal["running"], normal["queue"], normal["stopped"]) == ("201", ["202"], None)
