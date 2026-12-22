@@ -249,9 +249,9 @@
     })
   })
 
-  // The selected rows stay in view, instantly.
+  // The selected rows stay in view, instantly. The ETA and bulk lines above shrink the lists when they arrive.
   $effect(() => {
-    void [gi, si, col]
+    void [gi, si, col, eta, bulks[project]]
     inView('.body .lr')
   })
 
