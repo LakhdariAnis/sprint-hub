@@ -31,6 +31,7 @@ FIELDS = {
 }
 ACTIONS = {
     "checked": "project step done_at",
+    "checked_steps": "project steps",
     "changes": "project step done_at comment",
     "approve_step": "project step done_at",
     "approve_sprint": "project sprint steps",
@@ -208,6 +209,11 @@ def test_taps_match_the_state() -> None:
             step = steps[tap["project"], tap["step"]]
             assert step["state"] == "done"
             assert step["done_at"] == tap["done_at"]
+        if tap["action"] == "checked_steps":
+            assert tap["steps"]
+            for step_id, done_at in tap["steps"].items():
+                step = steps[tap["project"], step_id]
+                assert (step["state"], step["done_at"]) == ("done", done_at)
         if tap["action"] == "approve_sprint":
             of = (tap["project"], tap["sprint"])
             sprint = next(s for s in state["sprints"] if (s["project"], s["sprint"]) == of)

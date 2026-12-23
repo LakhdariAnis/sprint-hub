@@ -19,7 +19,7 @@ from test_phone import Clock, wait, written
 from test_phone_format import BAD, INBOX, KEY
 
 from hubd import __main__ as cli
-from hubd import phone, phone_inbox
+from hubd import daemon, phone, phone_inbox
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.model import DayPlan, DayProject, State
@@ -308,6 +308,79 @@ def test_checked_starts_the_next_step_of_the_lane_as_in_the_web_app(app: Phone) 
     app.hub.tapped = True
     app.tick()
     assert calls == ["demo"]
+
+
+def is_checked(app: Phone, *steps: str) -> list[bool]:
+    return [app.hub.entry("demo", s).step.checked is not None for s in steps]
+
+
+def test_checked_steps_checks_them_all_once(sprint_app: Phone) -> None:
+    app = sprint_app
+    seen = {s: app.done_at(s) for s in STEPS}
+    calls = counted(app, "checked_steps")
+    tap = app.tap("checked_steps", steps=seen)
+    text = (app.folder / f"{tap}.json").read_text()
+    app.tick()
+    assert app.ack(tap) == ("done", None)
+    assert all(is_checked(app, *STEPS))
+    asyncio.run(app.hub.unchecked("demo", STEPS[0]))
+    (app.folder / f"{tap}.json").write_text(text)  # the same tap twice
+    app.hub.tapped = True
+    app.tick()
+    assert (len(calls), app.waiting(), is_checked(app, STEPS[0])) == (1, [], [False])
+
+
+@pytest.mark.parametrize("again", ["ran", "runs"])
+def test_checked_steps_with_one_that_ran_again_checks_none(sprint_app: Phone, again: str) -> None:
+    app = sprint_app
+    tap = app.tap("checked_steps", steps={s: app.done_at(s) for s in STEPS})
+    step = app.hub.entry("demo", STEPS[-1]).step
+    if again == "ran":
+        step.runs[-1].minutes = (step.runs[-1].minutes or 0) + 30
+    else:
+        step.state = State.doing
+    app.tick()
+    result, why = app.ack(tap)
+    assert result == "refused"
+    assert why.startswith(f"{STEPS[-1]} changed since, nothing is checked")
+    assert not any(is_checked(app, *STEPS))
+
+
+def test_checked_steps_refused_or_dropped(sprint_app: Phone) -> None:
+    app = sprint_app
+    seen = {s: app.done_at(s) for s in STEPS}
+    for steps, why in (({}, "no step is named"), (seen | {"999": None}, "no step demo/999")):
+        tap = app.tap("checked_steps", steps=steps)
+        app.writer.at = -100
+        app.tick()
+        assert app.ack(tap) == ("refused", why)
+    forged = app.tap("checked_steps", steps=seen)
+    path = app.folder / f"{forged}.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"sig": "0" * 64}))
+    app.tick()
+    assert app.waiting() == [] and forged not in written(app.hub)["acks"]
+    assert not any(is_checked(app, *STEPS))
+
+
+def test_checked_steps_killed_between_two_steps(sprint_app: Phone, monkeypatch) -> None:
+    app = sprint_app
+    tap = app.tap("checked_steps", steps={s: app.done_at(s) for s in STEPS})
+    real, saved = daemon.save_step, []
+
+    def save(path: Path, step: object) -> None:
+        if saved:
+            raise Killed
+        saved.append(path)
+        real(path, step)
+
+    monkeypatch.setattr(daemon, "save_step", save)
+    with pytest.raises(Killed):
+        app.tick()
+    monkeypatch.setattr(daemon, "save_step", real)
+    app.restart()
+    app.tick()
+    assert app.ack(tap) == ("done", None)
+    assert all(is_checked(app, *STEPS))
 
 
 def test_changes(app: Phone) -> None:

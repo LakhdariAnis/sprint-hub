@@ -60,6 +60,12 @@ class Checked(StepTap):
     action: Literal["checked"]
 
 
+class CheckedSteps(Tap):
+    action: Literal["checked_steps"]
+    project: str
+    steps: dict[str, AwareDatetime | None]
+
+
 class Changes(StepTap):
     action: Literal["changes"]
     comment: str
@@ -110,6 +116,7 @@ class Message(Tap):
 
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
+    "checked_steps": CheckedSteps,
     "changes": Changes,
     "approve_step": ApproveStep,
     "approve_sprint": ApproveSprint,
@@ -277,6 +284,8 @@ class Inbox:
         match tap:
             case Checked():
                 await self.hub.checked(tap.project, tap.step)
+            case CheckedSteps():
+                await self.hub.checked_steps(tap.project, tap.steps)
             case Changes():
                 await self.hub.request_changes(tap.project, tap.step, tap.comment)
             case ApproveStep():
@@ -316,6 +325,18 @@ class Inbox:
             # Not `done`: the hub refuses it, and says what it is now.
             if entry.step.state == State.done and self._done_at(entry) != tap.done_at:
                 raise Refused(f"step {tap.step} ran again since: look at its new result first")
+        if isinstance(tap, CheckedSteps):
+            if not tap.steps:
+                raise Refused("no step is named")
+            entries = {s: self.hub.entry(tap.project, s) for s in tap.steps}
+            if new := sorted(
+                s
+                for s, e in entries.items()
+                if e.step.state != State.done or self._done_at(e) != tap.steps[s]
+            ):
+                raise Refused(
+                    f"{', '.join(new)} changed since, nothing is checked: look at it first"
+                )
         if isinstance(tap, ApproveSprint):
             now = {
                 e.step.step: self._done_at(e)
@@ -343,6 +364,12 @@ class Inbox:
             if isinstance(tap, ApproveSprint):
                 steps = [self.hub.entry(tap.project, s).step for s in tap.steps]
                 return bool(steps) and all(s.state == State.approved for s in steps)
+            if isinstance(tap, CheckedSteps):
+                entries = {s: self.hub.entry(tap.project, s) for s in tap.steps}
+                return bool(entries) and all(
+                    e.step.checked is not None and self._done_at(e) == tap.steps[s]
+                    for s, e in entries.items()
+                )
             entry = self.hub.entry(tap.project, tap.step)
         except NotFound:
             return False

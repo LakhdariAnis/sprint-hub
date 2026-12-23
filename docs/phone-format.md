@@ -195,11 +195,12 @@ The file has two fields and no others:
 - `id`: `<time>-<random>`, the time in UTC as `YYYYMMDDTHHMMSSZ` and 8 random hex digits, small letters. It is the file
   name without `.json`. Two taps of one phone never have the same second: the later one takes the next. A file whose name and `id` differ is refused.
 - `made_at`: the moment of the tap.
-- `action`: one of the eight below. Nothing else is accepted.
+- `action`: one of the nine below. Nothing else is accepted.
 
 | `action` | Its fields | What it does |
 |---|---|---|
 | `checked` | `project`, `step`, `done_at` | Anis looked at a finished step, it is OK |
+| `checked_steps` | `project`, `steps` | the same for several steps, such as a run in `bulk`: all of them or none. `steps`: step id → its `done_at` |
 | `changes` | `project`, `step`, `done_at`, `comment` | asks for changes; `comment` is not empty |
 | `approve_step` | `project`, `step`, `done_at` | approves one step of a project with `review: step` |
 | `approve_sprint` | `project`, `sprint`, `steps` | approves the sprint and merges it, never pushes. `steps`: step id → its `done_at`, for every step of the sprint in `state.json` |
@@ -217,7 +218,8 @@ an answer of the person at the keyboard: it follows it, but it does not count as
 ### Taps on something old
 
 The phone can show a state that is hours old. So a tap says what Anis was looking at, and hubd refuses it when that is gone:
-- `done_at` is not the same as now: the step ran again and he has not seen that result.
+- `done_at` is not the same as now: the step ran again and he has not seen that result. In `checked_steps` one such step
+  is enough: nothing is checked, and `reason` names it.
 - `question`, or `date` with `text`, is not there any more exactly as sent: someone changed or answered it.
 
 ### Key
