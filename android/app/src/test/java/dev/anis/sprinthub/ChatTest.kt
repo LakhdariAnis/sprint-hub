@@ -26,6 +26,13 @@ class ChatFileTest {
     }
 
     @Test
+    fun `a chat the laptop could not read is read, with the reason in it`() {
+        val chat = parseChat(File(fixtures, "chats/robot-arm/12.json").readText())!!
+        assertEquals(false, chat.readable)
+        assertTrue(chat.messages.isEmpty())
+    }
+
+    @Test
     fun `a newer or broken chat is not read`() {
         assertNull(parseChat(text.replace("\"version\": 1", "\"version\": 2")))
         assertNull(parseChat(text.take(80)))

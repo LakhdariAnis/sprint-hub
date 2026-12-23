@@ -249,10 +249,12 @@ def test_remote_control_flag_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     )
 
 
-def sync(vault: Path, folders: dict, devices: dict | None = None) -> list[tuple[bool, str]]:
+def sync(
+    vault: Path, folders: dict, devices: dict | None = None, late: list[str] | None = None
+) -> list[tuple[bool, str]]:
     """`_syncthing` with a fake Syncthing: its config is a dict, not a REST call."""
     info = {"me": "ME", "devices": {"ME": "laptop", **(devices or {})}, "folders": folders}
-    return doctor._syncthing(vault, lambda: info, "/usr/bin/syncthing")
+    return doctor._syncthing(vault, lambda: info, "/usr/bin/syncthing", lambda *_: late or [])
 
 
 def test_syncthing_all_good(vault: Path) -> None:
@@ -263,6 +265,14 @@ def test_syncthing_all_good(vault: Path) -> None:
         (True, "shared with pixel (PHONE12)"),
         (True, f".stignore at {vault / '.stignore'}"),
     ]
+
+
+def test_syncthing_with_old_copies_of_chats(vault: Path) -> None:
+    folders = {str(vault): ["ME", "PHONE123456"]}
+    names = [f"notes/{n}.json" for n in range(301, 306)]
+    ok, text = sync(vault, folders, {"PHONE123456": "pixel"}, late=names)[2]
+    assert not ok and "5 chat(s)" in text and "notes/303.json and 2 more" in text
+    assert doctor.fix_for(text) == "systemctl --user restart syncthing"
 
 
 def test_syncthing_not_running(vault: Path) -> None:

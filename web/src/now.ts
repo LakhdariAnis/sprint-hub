@@ -15,7 +15,7 @@ export type Lane = {
 }
 // The @ lane (1010): what waits in the Internship project. `folder` is where Enter opens Mails; `command` is the first mail in To send (the hub never sends: `c` copies it).
 export type MailLane = { project: string; check: number; send: number; reply: number; why: string; folder: 'to-check' | 'to-send' | 'replies'; command: string | null; file: string | null }
-export type Need = { kind: 'check' | 'question' | 'permission' | 'needs you' | 'stopped' | 'mail'; lane: string | null; project: string; step: string | null; title: string | null; why: string; action: 'check' | 'answer' | 'open' | 'start'; since: string; mail?: MailLane; sprint?: number | null }
+export type Need = { kind: 'check' | 'question' | 'permission' | 'account' | 'needs you' | 'stopped' | 'mail'; lane: string | null; project: string; step: string | null; title: string | null; why: string; action: 'check' | 'answer' | 'open' | 'start'; since: string; mail?: MailLane; sprint?: number | null }
 export type SquareItem = { lane: string; project: string; step: string; state: string; checked: boolean }
 export type NowView = {
   version: number

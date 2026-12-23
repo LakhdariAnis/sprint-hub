@@ -5,7 +5,6 @@ import asyncio
 import json
 import logging
 import re
-from contextlib import suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -14,7 +13,7 @@ from hubd.daemon import Hub
 from hubd.model import State
 from hubd.runners.chat import transcript_roots
 from hubd.transcript import Said
-from hubd.vault import _write_atomic
+from hubd.vault import StepEntry, _write_atomic
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +22,10 @@ KEEP = 50  # messages
 MAX_BYTES = 100_000
 EVERY = 5.0  # seconds between two looks at the session files, so between two writes of a file
 STARTING = timedelta(minutes=2)  # a new run may have no session file yet
+# Why a chat is not readable, when it is not the account
+NO_FILE = "Claude wrote nothing down for this chat: it did not start, or its file is gone"
+NOT_READ = "hubd could not open the file Claude keeps this chat in"
+UNKNOWN = "hubd does not know how to read the file Claude keeps this chat in. Read it on the laptop"
 
 Key = tuple[str, str]  # project, step
 
@@ -46,10 +49,16 @@ class ChatFiles:
         if self.sessions is None or now - self.at < EVERY:
             return False
         self.at = now
-        wanted = self._wanted()
+        # The internship project's chats can name companies and hold mails.
+        shown = {
+            p
+            for p, s in self.hub.index.projects.items()
+            if not s.archived and s.type != "internship"
+        }
+        wanted = self._wanted(shown)
         self.sent = self._sent()
         try:
-            changed = await asyncio.to_thread(self._sync, wanted)  # hubd goes on meanwhile
+            changed = await asyncio.to_thread(self._sync, wanted, shown)  # hubd goes on meanwhile
         except Exception as exc:  # the phone's files never stop hubd; tried again in `EVERY`
             if repr(exc) != self.error:
                 log.error("phone: the chats were not written", exc_info=exc)
@@ -58,18 +67,14 @@ class ChatFiles:
         self.error = ""
         return changed
 
-    def _wanted(self) -> dict[Key, tuple[str, bool]]:
-        """Each step's session, and whether its run has just started."""
-        # The internship project's chats can name companies and hold mails.
-        shown = {
-            p
-            for p, s in self.hub.index.projects.items()
-            if not s.archived and s.type != "internship"
-        }
+    def _wanted(self, shown: set[str]) -> dict[Key, tuple[str, bool, str | None]]:
+        """Each step's session, whether its run has just started, and what keeps Claude from
+        starting (1305)."""
         return {
             (e.project, e.step.step): (
                 e.step.runs[-1].session,
                 self.hub.now() - e.step.runs[-1].started < STARTING,
+                self._waits(e),
             )
             for e in self.hub.index.steps
             if e.project in shown
@@ -77,6 +82,12 @@ class ChatFiles:
             and e.step.runs
             and Path(e.step.step).name == e.step.step  # it becomes a file name
         }
+
+    def _waits(self, entry: StepEntry) -> str | None:
+        lacks = self.hub.lacks.get((entry.project, entry.step.step), {})
+        # Without the hooks Claude does start.
+        found = [lacks[k] for k in ("login", "trust") if k in lacks]
+        return ". ".join(found) if found and entry.step.state == State.doing else None
 
     def _sent(self) -> dict[str, list[dict]]:
         """The messages each session got from hubd (1214), as messages of the file."""
@@ -89,7 +100,12 @@ class ChatFiles:
                 sent.setdefault(m["session"], []).append(message)
         return sent
 
-    def _sync(self, wanted: dict[Key, tuple[str, bool]]) -> bool:
+    def _sync(self, wanted: dict[Key, tuple[str, bool, str | None]], shown: set[str]) -> bool:
+        # Made before the first chat and never removed: Syncthing does not watch a folder that was
+        # removed and made again, so its chats came once an hour (1305).
+        for project in shown:
+            if _own(self.folder / project):
+                (self.folder / project).mkdir(parents=True, exist_ok=True)
         there = {
             (p.parent.name, p.stem): p
             for p in self.folder.glob("*/*.json")
@@ -98,18 +114,16 @@ class ChatFiles:
         changed = False
         for key in there.keys() - wanted.keys():
             there[key].unlink(missing_ok=True)
-            with suppress(OSError):  # the project has other chats
-                there[key].parent.rmdir()
             changed = True
         for key in (self.said.keys() | self.wrote.keys()) - wanted.keys():
             self.said.pop(key, None)
             self.wrote.pop(key, None)
-        files = self._session_files({session for session, _ in wanted.values()})
-        for key, (session, starting) in wanted.items():
+        files = self._session_files({session for session, *_ in wanted.values()})
+        for key, (session, starting, waits) in wanted.items():
             if not _own(self.folder / key[0]):
                 continue
-            new = self._chat(key, files.get(session))
-            if not new["readable"] and starting:
+            new = self._chat(key, files.get(session), waits)
+            if not new["readable"] and starting and not waits:
                 continue
             if key in there and key not in self.wrote:
                 self.wrote[key] = _read(there[key])  # by the hubd before this one
@@ -129,8 +143,8 @@ class ChatFiles:
                     found.setdefault(path.stem, []).append(path)
         return {s: max(paths, key=_changed) for s, paths in found.items()}
 
-    def _chat(self, key: Key, path: Path | None) -> dict:
-        said = self.said.get(key)
+    def _chat(self, key: Key, path: Path | None, waits: str | None = None) -> dict:
+        said, why = self.said.get(key), NO_FILE
         if path is None:
             self.said.pop(key, None)
             said = None
@@ -142,8 +156,10 @@ class ChatFiles:
             except OSError as exc:
                 log.warning("phone: the chat of %s %s was not read (%s)", *key, exc)
                 self.said.pop(key)
-                said = None
+                said, why = None, NOT_READ
         readable = said is not None and said.known
+        if said and not readable:
+            why = UNKNOWN
         messages, cut = [], readable and said.cut
         if readable:
             mine = self.sent.get(path.stem, [])
@@ -155,6 +171,7 @@ class ChatFiles:
             "project": key[0],
             "step": key[1],
             "readable": readable,
+            "why": None if readable else waits or why,
             "cut": cut,
             "messages": messages,
         }
