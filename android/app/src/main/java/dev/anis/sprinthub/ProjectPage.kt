@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.OffsetDateTime
@@ -132,17 +131,9 @@ private fun MailPanel(mails: Mails) = Column(verticalArrangement = Arrangement.s
 }
 
 @Composable
-private fun NoProject(none: Boolean, onList: () -> Unit) = Column(
-    Modifier.fillMaxWidth().padding(12.dp, 56.dp),
-    Arrangement.spacedBy(14.dp),
-    Alignment.CenterHorizontally,
+private fun NoProject(none: Boolean, onList: () -> Unit) = Nothing(
+    if (none) "No project yet" else "No project is open",
+    if (none) "A project you make on the laptop shows up here." else "Closed projects are in the list.",
 ) {
-    Words("[   ]", Modifier.clearAndSetSemantics {}, Ink.soft, 22.sp, mono = true)
-    Words(if (none) "No project yet" else "No project is open", size = 19.sp, bold = true, align = TextAlign.Center)
-    Words(
-        if (none) "A project you make on the laptop shows up here." else "Closed projects are in the list.",
-        color = Ink.soft,
-        align = TextAlign.Center,
-    )
     if (!none) Button("Open the list", onClick = onList)
 }

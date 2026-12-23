@@ -50,7 +50,7 @@ fun OldReports(seen: Seen, project: Project?, folder: String, go: (String) -> Un
         if (old == null) {
             item(key = "broken") { Words("The list from the laptop cannot be read.", color = Ink.yellow) }
         } else if (old.isEmpty()) {
-            item(key = "none") { Words("No approved step has a report yet.", color = Ink.soft) }
+            item(key = "none") { Nothing("No old reports", "Reports of approved sprints come here.") }
         } else {
             for ((sprint, reports) in old.groupBy { it.sprint }) {
                 heading(sprint?.let { "Sprint $it" } ?: "No sprint")

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -167,13 +168,21 @@ fun ItemRow(
     under: String? = null,
     underColor: Color = Ink.soft,
     last: Boolean = false,
+    /** A row that turns something on or off says `[x]` or `[ ]` at its end. */
+    on: Boolean? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val line = Ink.line
     Row(
         Modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(
+                when {
+                    onClick == null -> Modifier
+                    on == null -> Modifier.clickable(role = Role.Button, onClick = onClick)
+                    else -> Modifier.toggleable(on, role = Role.Switch) { onClick() }
+                },
+            )
             .semantics(mergeDescendants = true) {}
             .drawBehind { if (!last) drawRect(line, Offset(0f, size.height - 1.dp.toPx())) }
             .heightIn(min = 50.dp)
@@ -187,6 +196,7 @@ fun ItemRow(
             Words(title)
             if (under != null) Words(under, color = underColor, size = 13.sp, mono = true)
         }
+        if (on != null) Words(if (on) "[x]" else "[ ]", Modifier.clearAndSetSemantics {}, size = 14.sp, mono = true)
         if (end != null) {
             Words(
                 end,

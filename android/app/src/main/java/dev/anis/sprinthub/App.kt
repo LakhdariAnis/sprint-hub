@@ -51,6 +51,8 @@ fun App(
     tabs: Tabs,
     onTabs: (Tabs) -> Unit,
     onPair: (String) -> String?,
+    follow: Boolean,
+    onFollow: (Boolean) -> Unit,
 ) {
     if (!allowed) {
         Frame({ Top("Sprint Hub", "One step before it can start") }, {}) { Welcome(folder, pickProblem, onAllow, onPick) }
@@ -117,6 +119,7 @@ fun App(
                     page == SETTINGS -> "Settings"
                     page == OLD_REPORTS -> "Old reports"
                     page == CHAT -> step?.title ?: "${project?.name ?: of} ${key?.substringAfter('/')}"
+                    page == PLAN_OF_STEP -> step?.title ?: "${project?.name ?: of} ${key?.substringAfter('/')}"
                     step != null -> "${step.step} ${step.title}"
                     else -> "Report ${key?.substringAfter('/')}, ${project?.name ?: of}"
                 },
@@ -125,6 +128,7 @@ fun App(
                     // An old state is said before what is in it.
                     isOld(state.writtenAt, now) -> seenText(state.writtenAt, now)
                     page == CHAT && step != null -> "${step.step}, ${stepText(step)}"
+                    page == PLAN_OF_STEP -> step?.let(::planLine).orEmpty()
                     step != null -> reportLine(step, project?.name)
                     page == OLD_REPORTS -> project?.name.orEmpty()
                     unsent -> "Saved here, waiting for the laptop"
@@ -211,7 +215,7 @@ fun App(
                     // Else the page under the list is one of a tab before, not the one on the tabs.
                     been = listOf(LIST)
                 }) { show(places.goFromList(it)) }
-                SETTINGS -> Settings(seen, folder, pickProblem, onPick)
+                SETTINGS -> SettingsPage(seen, now, folder, pickProblem, onPick, follow, onFollow)
                 else -> ProjectPage(seen, project, now, folder, pickProblem, onPick, onClose = {
                     been = emptyList() // else a project from before would come up, not the next tab
                     project?.let { onTabs(tabs.closed(it.id)) }
@@ -280,23 +284,6 @@ fun Folder(folder: String, problem: Boolean, onPick: () -> Unit) = Card {
     }
     if (problem) Words("That folder is not in the phone's own storage. Choose another one.", color = Ink.orange, size = 14.sp)
     Button("Change folder", onClick = onPick)
-}
-
-/** The vault folder and the pairing. */
-@Composable
-private fun Settings(seen: Seen, folder: String, pickProblem: Boolean, onPick: () -> Unit) = Screen(seen, folder) {
-    item(key = "folder") { Folder(folder, pickProblem, onPick) }
-    item(key = "paired") { Paired() }
-}
-
-@Composable
-private fun Paired() {
-    val phone = LocalPhone.current
-    if (phone.link != Link.READY) return
-    Card {
-        Words("Paired with the laptop", bold = true)
-        Button("Pair again", onClick = phone.openPairing)
-    }
 }
 
 fun stateColor(state: String) = when (state) {
