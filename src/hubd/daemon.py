@@ -172,11 +172,12 @@ class Hub:
         internship: InternshipSource | None = None,
         folders: Path | None = None,
         ram: Callable[[Collection[str]], room.Ram] | None = None,
+        disk: Callable[[Path], tuple[int, float] | None] | None = None,
     ):
         """`state`: the file the bulk queues are kept in (None: memory only).
 
         `ram`: reads the RAM of the PC and of these sessions' runs (`room.read`); None, demo and
-        tests: no step waits for room.
+        tests: no step waits for room. `disk`: the same for the free space (`room.disk`).
 
         `folders`: where parallel sprints get their folder (None, demo and tests: in the vault).
         """
@@ -190,6 +191,8 @@ class Hub:
         self.limits = Settings()  # hub.toml: how much RAM the runs may take (`create_app` sets it)
         self.ram = ram
         self.ram_error = False  # logged once
+        self.disk = disk
+        self.full: dict[int, Path] = {}  # disks Anis was told are almost full -> a folder on it
         self.starting: set[tuple[str, str]] = set()  # in `start`, not `doing` yet: they count
         self.freed = asyncio.Event()  # a run ended: `bulk_loop` looks who can start now
         self.clock = time.monotonic  # tests move it
@@ -2023,8 +2026,8 @@ class Hub:
         return datetime.now() - last.started < STARTING or self.runner.running(last.session)
 
     def _hold(self, entry: StepEntry, holder: dict) -> tuple[str, str] | None:
-        """Why a step hubd starts by itself waits: for what (`folder`, `uses` or `ram`), and the
-        reason in words. None: start it.
+        """Why a step hubd starts by itself waits: for what (`folder`, `disk`, `uses` or
+        `ram`), and the reason in words. None: start it.
 
         `holder`: its queue or lane, with `waiting` when it waited before. Anis can start a step in
         the same folder by hand meanwhile, this one too: that would refuse the start and stop the
@@ -2036,10 +2039,35 @@ class Hub:
             return "folder", f"{step_id} was started by hand and is not done yet"
         if waited and (busy := self._running_in(entry)):
             return "folder", f"waiting for step {busy}: it runs in the same folder"
+        if why := self._disk_low(entry, waited):
+            return "disk", why
         if why := self._taken(entry, waited):
             return "uses", why
         why = self._turn(entry, waited) or self._no_room(entry)
         return ("ram", why) if why else None
+
+    def _disk_low(self, entry: StepEntry, waited: dict) -> str | None:
+        """Why the disk of the step's repo has no space for it. Anis hears it once per disk, not
+        again after a restart of hubd: then the step waited for it already."""
+        folder = self.chat_dir(entry.project)
+        if self.disk is None or folder is None or (found := self.disk(folder)) is None:
+            return None  # no such folder: the start says so
+        disk, free = found
+        keep = self.limits.free_disk_gb
+        if (why := room.no_disk(free, keep)) and disk not in self.full:
+            self.full[disk] = folder
+            if waited.get("for") != "disk":
+                body = f"{free:.1f} GB free ({entry.project}). No step starts by itself until "
+                self.notifier.notify("Disk almost full", f"{body}{keep:g} GB are free")
+        return why
+
+    def _disks(self) -> None:
+        """Forget the full disks that have space again: the next time Anis is told again. 1 GB
+        over the limit, or a disk just around it would tell him each time."""
+        for disk, folder in list(self.full.items()):
+            found = self.disk(folder) if self.disk else None
+            if found is None or found[1] >= self.limits.free_disk_gb + 1:
+                del self.full[disk]
 
     def _taken(self, entry: StepEntry, waited: dict) -> str | None:
         """Why the step cannot have its `Uses:` words now: a running step has one, or it is free
@@ -2283,6 +2311,7 @@ class Hub:
         that waits for room starts if it fits now."""
         now = now or self.now()
         cap = timedelta(hours=bulk.CAP_HOURS)
+        self._disks()
         # shortcut: one queue after the other; a start whose folder needs its setup first (it waited
         # for room, or hubd stopped during one) holds the others up to 10 minutes. A task per queue
         # if that hurts.

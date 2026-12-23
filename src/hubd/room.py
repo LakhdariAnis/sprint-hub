@@ -4,6 +4,7 @@ What a step file says about it: `Size:`, and `Uses:` for what only one run at a 
 import math
 import os
 import re
+import shutil
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -82,6 +83,13 @@ def wait_for(
     return None
 
 
+def no_disk(free: float, keep: float) -> str | None:
+    """Why nothing starts on a disk with `free` GB left; None: there is enough."""
+    if free >= keep:
+        return None
+    return f"waiting for disk space: {_gb(free)} GB free, {keep:g} GB needed (Settings)"
+
+
 def _gb(n: float) -> str:
     """`4.5`, `6`; rounded down, so a step never waits for what the text says is there."""
     return f"{math.floor(max(n, 0) * 10) / 10:g}"
@@ -97,6 +105,14 @@ def read(sessions: Collection[str]) -> Ram:
     """The RAM of this PC and of the runs of these sessions, now. A few small files of the kernel:
     fast enough for the event loop. What cannot be read is left out."""
     return Ram(_free(), {s: used for s in sessions if (used := _used(s)) is not None})
+
+
+def disk(folder: Path) -> tuple[int, float] | None:
+    """The disk the folder is on, as a number, and the GB free on it. None: no such folder."""
+    try:
+        return folder.stat().st_dev, shutil.disk_usage(folder).free / GB
+    except OSError:
+        return None
 
 
 def _free() -> float | None:

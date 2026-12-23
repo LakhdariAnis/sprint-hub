@@ -144,3 +144,12 @@ def test_read_what_is_not_there(kernel: Path) -> None:
 
 def test_read_this_pc() -> None:
     assert 0 < room.read([]).free < 10_000
+
+
+def test_free_disk(tmp_path: Path) -> None:
+    dev, free = room.disk(tmp_path)
+    assert dev == tmp_path.stat().st_dev and free > 0
+    assert room.disk(tmp_path / "gone") is None
+    assert room.no_disk(10, 10) is None
+    why = "waiting for disk space: 9.9 GB free, 10 GB needed (Settings)"
+    assert room.no_disk(9.99, 10) == why
