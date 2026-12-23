@@ -35,6 +35,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
@@ -254,7 +255,7 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
         }
     }
     "me" -> Box(Modifier.fillMaxWidth().padding(start = 40.dp), Alignment.CenterEnd) {
-        Column(Modifier.background(Ink.mine, RoundedCornerShape(14.dp)).padding(12.dp)) {
+        Column(Modifier.background(lerp(Ink.bg, Ink.accent, 0.24f), RoundedCornerShape(14.dp)).padding(12.dp)) {
             SelectionContainer { Words(line.said.text) }
             val refused = line.tap?.result == "refused"
             line.state?.let {

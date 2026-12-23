@@ -26,35 +26,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** The colours of the mockup, dark only. */
-object Ink {
-    val bg = Color(0xFF2D353B)
-    val dark = Color(0xFF21272C)
-    val darker = Color(0xFF181D20)
-    val light = Color(0xFF343F44)
-    /** A message of Anis. */
-    val mine = Color(0xFF3F5551)
-    val line = Color(0xFF3D484D)
-    val edge = Color(0xFF475258)
-    val text = Color(0xFFD3C6AA)
-    val soft = Color(0xFF9DA9A0)
-    val accent = Color(0xFF7FBBB3)
-    val orange = Color(0xFFE09D7F)
-    val yellow = Color(0xFFDBBC7F)
-}
-
-/** The colour names of `state.json`, the same values as in web/src/theme.css. */
-fun projectColor(name: String): Color = when (name) {
-    "ac", "b" -> Ink.accent
-    "r" -> Color(0xFFE67E80)
-    "y" -> Ink.yellow
-    "o" -> Ink.orange
-    "g" -> Color(0xFFA7C080)
-    "m" -> Color(0xFFD699B6)
-    "c" -> Color(0xFF83C092)
-    else -> Ink.soft
-}
-
 @Composable
 fun Words(
     text: String,

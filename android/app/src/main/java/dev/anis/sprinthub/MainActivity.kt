@@ -24,7 +24,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.edit
+import androidx.core.graphics.drawable.toDrawable
 import java.io.File
 import java.io.IOException
 import java.time.OffsetDateTime
@@ -37,6 +39,7 @@ class MainActivity : ComponentActivity() {
 
     @Volatile private var started = false
     @Volatile private lateinit var vault: Vault
+    private var theme: String? = null
     private var folder by mutableStateOf("")
     private var seen by mutableStateOf(Seen(null, null))
     private var allowed by mutableStateOf(false)
@@ -70,10 +73,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         open(File(prefs.getString("folder", null) ?: defaultFolder()))
         seen = vault.last()
+        theme = seen.state?.theme ?: prefs.getString("theme", null)
+        wear()
         allowed = mayRead()
         key = secret.load()
         taps = outbox.all()
@@ -123,6 +127,15 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    /** Puts on the colours of [theme], also around the page. */
+    private fun wear() {
+        Palette.of(theme)?.let { Ink.palette = it }
+        val clear = Color.TRANSPARENT
+        val bars = if (Ink.palette.light) SystemBarStyle.light(clear, clear) else SystemBarStyle.dark(clear)
+        enableEdgeToEdge(bars, bars)
+        window.setBackgroundDrawable(Ink.bg.toArgb().toDrawable())
+    }
+
     private fun open(folder: File) {
         vault = Vault(folder, File(filesDir, "state.json"))
         this.folder = folder.path
@@ -154,6 +167,12 @@ class MainActivity : ComponentActivity() {
         main.post {
             if (from !== vault) return@post // another folder was picked meanwhile
             seen = new
+            // None in the file: the last ones stay.
+            new.state?.theme?.takeIf { it != theme }?.let {
+                theme = it
+                wear()
+                prefs.edit { putString("theme", it) }
+            }
             // The laptop has the changes now: their text is not needed any more.
             val waited = taps.filter { it.waiting }.map { it.id }.toSet()
             prefs.edit {
