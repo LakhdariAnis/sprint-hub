@@ -34,7 +34,7 @@ from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
 from hubd.importer import git
 from hubd.init import PROJECTS
 from hubd.internship import FakeInternship, FolderInternship, InternshipSource, Mail
-from hubd.model import COLORS, DayPlan, Project, looks, one_line
+from hubd.model import COLORS, DayPlan, Project, looks, one_line, pixels
 from hubd.notify import Click, NotifySend
 from hubd.runners.base import Unavailable
 from hubd.runners.chat import PROJECTS as SESSIONS
@@ -301,6 +301,7 @@ def create_app(
                 "short": shown[k][1],
                 "color_set": p.color,
                 "short_set": p.short,
+                "icon": pixels(k, p),
                 "repo_missing": hub.repo_missing(k),
                 "graph_status": hub.graphs.get(k) if p.graph else None,
             }

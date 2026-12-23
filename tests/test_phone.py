@@ -11,12 +11,13 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from test_phone_format import fits_together, has_every_field
+from test_phone_format import ICON, fits_together, has_every_field
 
 from hubd import phone
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.demo import demo_app
+from hubd.icons import ICONS
 from hubd.internship import FakeInternship
 from hubd.model import State, TaskState
 from hubd.phone import Writer, answers
@@ -107,6 +108,21 @@ def test_projects(hub: Hub) -> None:
     assert (jobs["lane"], jobs["sprint"], jobs["hours_left"]) == ("@", None, None)
     mail = hub.now_view()["mail"]
     assert jobs["mails"] == {k: mail[k] for k in ("check", "send", "reply")}
+
+
+def test_an_icon_from_project_md_from_the_name_or_a_folder(hub: Hub) -> None:
+    def icons() -> list[str]:
+        state = {"written_at": at("2026-12-22T14:35:10")} | phone.state(hub)
+        assert all(ICON.fullmatch(p["icon"]) for p in state["projects"])
+        return [p["icon"] for p in state["projects"]]
+
+    assert icons() == [ICONS["briefcase"], ICONS["notes"]]  # "Jobs", "My notes"
+    path = hub.vault / "projects/notes/project.md"
+    text = path.read_text()
+    for icon, want in (("rocket", "rocket"), ("unicorn", "notes"), ("[a, b]", "notes")):
+        path.write_text(text.replace("model:", f"icon: {icon}\nmodel:"))
+        asyncio.run(hub.reload(path))
+        assert icons()[1] == ICONS[want]
 
 
 def test_the_internship_project_shows_only_counts(hub: Hub) -> None:

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from hubd import close, days, phone_chats, phone_inbox, review, sprint_table, step_report
 from hubd.daemon import Hub
-from hubd.model import Run, State, TaskState, looks
+from hubd.model import Run, State, TaskState, looks, pixels
 from hubd.sprint_table import Sprint
 from hubd.states import InvalidTransition
 from hubd.theme import ThemeSource, for_phone
@@ -104,7 +104,7 @@ def _projects(hub: Hub, now: dict, shown: list[str], tables: dict[str, list[Spri
                 "name": settings.name,
                 "short": short,
                 "color": color,
-                "icon": None,
+                "icon": pixels(p, settings),
                 "lane": "@" if internship else lanes.get(p),
                 "sprint": None if internship else days.current_sprint(hub.index, p),
                 "hours_left": eta["hours"] if eta["data"] else None,
