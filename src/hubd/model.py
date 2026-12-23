@@ -16,6 +16,8 @@ from pydantic import (
     field_validator,
 )
 
+from hubd.icons import ICONS, suggest
+
 
 class State(StrEnum):
     todo = "todo"
@@ -79,6 +81,7 @@ class Project(BaseModel):
     # Its colour (a theme name) and short name on every screen; None: `looks` picks.
     color: str | None = None
     short: str | None = None
+    icon: str | None = None  # a name in `icons.txt`; None: picked from the project's name
 
     # A typo must not break the project: an unknown value counts as not set.
     @field_validator("color", mode="before")
@@ -91,6 +94,11 @@ class Project(BaseModel):
     def _short(cls, short: object) -> str | None:
         return short if is_short(short) else None
 
+    @field_validator("icon", mode="before")
+    @classmethod
+    def _icon(cls, icon: object) -> str | None:
+        return icon if isinstance(icon, str) and icon in ICONS else None
+
     @field_validator("parallel")
     @classmethod
     def _own_branch(cls, parallel: list[int], info: ValidationInfo) -> list[int]:
@@ -102,6 +110,11 @@ class Project(BaseModel):
 
 def is_short(short: object) -> bool:
     return isinstance(short, str) and 1 <= len(short) <= 2 and short.isalpha()
+
+
+def pixels(project: str, settings: Project) -> str:
+    """The icon every client shows, as text."""
+    return ICONS[settings.icon or suggest(settings.name, project)]
 
 
 def looks(projects: dict[str, Project]) -> dict[str, tuple[str, str]]:

@@ -188,9 +188,11 @@ has nothing to merge and does not hold the sprint back.
   from the browser. Approve asks first if there is no report.
 - **Push**: `push: false` in `project.md` keeps a project local only (no Push button). `P`, from any screen, opens the
   Push panel: every project whose base is ahead of its upstream; `p` pushes one, `a` all, `y` confirms. Never forced.
-- **Colour and short name**: each project keeps one colour and a short name on every screen. Change them on Settings
+- **Colour and short name**: each project keeps one colour on every screen and a short name for the phone. Change them on Settings
   (`c` next colour, `s` short name), or with `color:` (`ac`, `y`, `o`, `g`, `m`, `r`) and `short:` (1 or 2 letters) in
   `project.md`.
+- **Icon**: each project has a pixel icon, picked from its name ("ros2 car" gets a car), else a folder. `icon: <name>` in
+  `project.md` picks another one. The names and the drawings are in `src/hubd/icons.txt`; a new icon is one more block there.
 
 ### Bulk run
 
