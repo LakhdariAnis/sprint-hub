@@ -11,13 +11,17 @@ import sys
 import threading
 import time
 from collections.abc import Iterator
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from conftest import Recorder
 
 from hubd import fence, focus, room
-from hubd.model import Step
+from hubd.daemon import Hub
+from hubd.model import Run, Step
 from hubd.runners.claude import ClaudeCodeRunner
 
 PROBLEM = fence.problem  # the real one: conftest turns it off for every test
@@ -120,6 +124,19 @@ def test_the_kernel_stops_the_child_and_claude_goes_on(
         events = Path("/sys/fs/cgroup" + said["cgroup"].partition("::")[2], "memory.events")
         assert "oom_kill 1" in events.read_text().splitlines()
 
+        # The peak is the 200 MB the scope was allowed, and the stop is told once (1404).
+        limit = 200 / 1024
+        assert room.read([session]).peak[session] == pytest.approx(limit, rel=0.1)
+        hub = SimpleNamespace(ram=room.read, notifier=Recorder())
+        entry = SimpleNamespace(project="my demo")
+        run = Run(started=datetime.now(), model="opus", session=session)
+        measured = Hub._measured(hub, entry, STEP.model_copy(update={"runs": [run]}))
+        assert Hub._measured(hub, entry, measured) is measured  # nothing new: told once
+        assert measured.runs[0].peak == pytest.approx(limit, rel=0.1)
+        assert measured.runs[0].stopped == round(limit, 2)
+        said_to_anis = "106 went over 0.2 GB, a program in it was stopped"
+        assert hub.notifier.sent == [("RAM limit: my demo", said_to_anis)]
+
         # What `claude` holds itself: the 200 MB of its child are given back (1402).
         assert 0 < room.read([session]).used[session] < 0.1
 
@@ -135,6 +152,8 @@ def test_the_kernel_stops_the_child_and_claude_goes_on(
     assert posts == [("/runs/ended", {"session_id": session, "step": "106"})]
     # `--collect`: nothing of the run stays behind in systemd.
     until(lambda: scope not in _units())
+    # The scope is gone: nothing is read, what was kept stays.
+    assert Hub._measured(hub, entry, measured) is measured
 
 
 def _units() -> str:
