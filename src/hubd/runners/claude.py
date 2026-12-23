@@ -151,6 +151,7 @@ class ClaudeCodeRunner:
         rules: str | None = None,
         bulk: bool = False,
         project: str = "",
+        ram: tuple[float, float] = fence.RAM,
     ) -> None:
         # `remote`: the name the phone lists; before the prompt, so it is not read as one.
         auto = [PERMISSION_MODE, "auto"] if bulk else []
@@ -165,7 +166,7 @@ class ClaudeCodeRunner:
             *_append(rules),
         ]
         args.append(prompt)
-        await self._launch(step, cwd, args, workspace, account, project, session_id)
+        await self._launch(step, cwd, args, workspace, account, project, session_id, ram)
 
     async def resume(
         self,
@@ -178,11 +179,12 @@ class ClaudeCodeRunner:
         remote: str | None = None,
         rules: str | None = None,
         project: str = "",
+        ram: tuple[float, float] = fence.RAM,
     ) -> None:
         # No prompt (a reopen): the chat opens as it was left, waiting for Anis.
         args = [*_linked(cwd), RESUME, session_id, *_remote(remote), *_append(rules)]
         args += [prompt] if prompt else []
-        await self._launch(step, cwd, args, workspace, account, project, session_id)
+        await self._launch(step, cwd, args, workspace, account, project, session_id, ram)
 
     async def _launch(
         self,
@@ -193,8 +195,9 @@ class ClaudeCodeRunner:
         account: str,
         project: str,
         session_id: str,
+        ram: tuple[float, float],
     ) -> None:
-        fenced = await asyncio.to_thread(fence.prefix, project, step.step, session_id)
+        fenced = await asyncio.to_thread(fence.prefix, project, step.step, session_id, ram)
         argv = self.command(step, cwd, claude_args, workspace, account, fenced)
         if argv[0] == "hyprctl":
             await self._hypr(argv, self.env(step, account))

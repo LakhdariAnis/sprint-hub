@@ -142,7 +142,7 @@ def test_command_with_workspace_goes_through_hyprctl(hypr: Hypr) -> None:
 def fenced(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """A fence as this PC gives it; the scope's name says which run asked."""
 
-    def prefix(project: str, step: str, session_id: str) -> list[str]:
+    def prefix(project: str, step: str, session_id: str, *_: object) -> list[str]:
         return ["systemd-run", "--scope", f"--unit={project}-{step}-{session_id[:8]}.scope"]
 
     monkeypatch.setattr(fence, "prefix", prefix)

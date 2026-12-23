@@ -10,12 +10,13 @@ import pytest
 from conftest import Recorder
 from fastapi.testclient import TestClient
 
-from hubd import fence, install
+from hubd import fence, install, room
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.model import State
 from hubd.runners import claude
 from hubd.runners.claude import ClaudeCodeRunner
+from hubd.settings import Settings
 from hubd.states import InvalidTransition
 
 URL = "http://127.0.0.1:8765"
@@ -109,15 +110,23 @@ def test_good_start_opens_the_terminal(hub: Hub, repo: Path, spawned: list[list[
     assert "state: doing" in step_file(hub).read_text()
 
 
-def test_the_fence_knows_the_project_and_the_step(
+def test_the_fence_knows_the_run_and_its_size(
     hub: Hub, spawned: list[list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(fence, "prefix", lambda *run: ["fence", *run])
     step = asyncio.run(hub.start("try", "901"))
     asyncio.run(hub.run_ended(step.runs[-1].session, "901"))
+    spec = hub.entry("try", "901").spec
+    spec.write_text(spec.read_text() + "\nSize: small\n")
+    hub.limits = Settings(runs_ram_gb=12)
     asyncio.run(hub.reopen("try", "901"))
-    run = ["fence", "try", "901", step.runs[-1].session, "claude"]
-    assert [argv[2:7] for argv in spawned] == [run, run]
+    run = ["fence", "try", "901", step.runs[-1].session]
+    # No `Size:` line is medium. The budget lowers no limit under what a big run may take.
+    assert [argv[2:8] for argv in spawned] == [
+        [*run, (4.5, 9), "claude"],
+        [*run, (2.25, 12), "claude"],
+    ]
+    assert room.together(4.5) == 9
 
 
 @pytest.mark.parametrize("systemd_run", [None, "#!/bin/sh\necho 'no bus' >&2\nexit 1\n"])

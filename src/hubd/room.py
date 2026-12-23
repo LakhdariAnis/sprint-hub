@@ -32,6 +32,12 @@ def limit(size: float) -> float:
     return size * OVER
 
 
+def together(budget: float) -> float:
+    """What the kernel lets all runs take: the budget is about starts, and a big step Anis starts
+    himself gets its own limit also when the budget is under it."""
+    return max(budget, limit(SIZES["big"]))
+
+
 def too_big(size: float, budget: float) -> str | None:
     """Why a step of this size never starts by itself, however long it waits."""
     if size <= budget:

@@ -6,7 +6,7 @@ import shutil
 from asyncio import sleep
 from pathlib import Path
 
-from hubd import step_report
+from hubd import fence, step_report
 from hubd.client_report import HEAD as REPORT_HEAD
 from hubd.explainer import HEAD
 from hubd.model import Step
@@ -27,6 +27,7 @@ class FakeRunner:
         self.rules: dict[str, str | None] = {}  # session -> the rules its last launch got
         self.bulk: set[str] = set()  # sessions started as a bulk run (803)
         self.lacks: dict[str, str] = {}  # what `missing` says of every account
+        self.ram: dict[str, tuple[float, float]] = {}  # session -> the limits of its last launch
         self.errors: dict[str, str] = {}  # session -> the API error its last answer was
 
     def refusal(
@@ -63,9 +64,11 @@ class FakeRunner:
         rules: str | None = None,
         bulk: bool = False,
         project: str = "",
+        ram: tuple[float, float] = fence.RAM,
     ) -> None:
         self.started.append((session_id, prompt))
         self.rules[session_id] = rules
+        self.ram[session_id] = ram
         if bulk:
             self.bulk.add(session_id)
         self.ended.discard(session_id)
@@ -82,9 +85,11 @@ class FakeRunner:
         remote: str | None = None,
         rules: str | None = None,
         project: str = "",
+        ram: tuple[float, float] = fence.RAM,
     ) -> None:
         self.resumed.append((session_id, prompt))
         self.rules[session_id] = rules
+        self.ram[session_id] = ram
         self.ended.discard(session_id)
         self.tasks[session_id] = asyncio.create_task(self._run(session_id, step, cwd))
 
