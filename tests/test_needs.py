@@ -84,12 +84,45 @@ def test_a_done_step_of_anis_has_nothing_to_merge(vault: Path, repo: Path, state
     assert blocked(bulk_hub(vault), "202") == ([], None)
 
 
-def test_another_sprint_needs_approve(vault: Path, repo: Path, state: Path) -> None:
+def next_sprint(vault: Path, repo: Path) -> Hub:
+    """201 of sprint 2 is done and merged, not approved; 202, now of sprint 3, needs it."""
+    needs(vault, "202", "201")
+    field(vault, "202", "branch:", "sprint: 3\nbranch:")
+    hub = bulk_hub(vault)
+    asyncio.run(hub.start("demo", "201"))
+    assert blocked(hub, "202") == (["201"], "needs 201 (doing)")
+    commit(repo, hub, "201")
+    asyncio.run(hub.finish("demo", "201"))
+    return hub
+
+
+def test_the_next_sprint_starts_on_a_done_one(vault: Path, repo: Path, state: Path) -> None:
+    hub = next_sprint(vault, repo)
+    assert blocked(hub, "202") == ([], None)
+    assert asyncio.run(hub.bulk("demo", 1, 3))["queued"] == ["202"]
+    assert git(repo, "show", "step/202-b:201.txt") == "201"  # it has the work it needs
+    assert hub.entry("demo", "201").step.state == "done"  # Anis still approves it
+
+
+def test_a_sprint_without_the_work_still_waits(vault: Path, repo: Path, state: Path) -> None:
+    why = (["201"], "needs 201 (done, not approved)")
+    hub = next_sprint(vault, repo)
+    git(repo, "branch", "sprint/3", "main")  # made before 201 was done
+    assert blocked(hub, "202") == why
+    git(repo, "branch", "-D", "sprint/3")
+    field(vault, "202", "sprint: 3", "sprint: 4")
+    project = vault / "projects" / "demo" / "project.md"
+    project.write_text(project.read_text().replace("merge:", "parallel: [4]\nmerge:"))
+    hub = bulk_hub(vault)
+    assert blocked(hub, "202") == why  # a parallel sprint starts from main
+    field(vault, "201", "state: done", "state: approved")
+    assert blocked(bulk_hub(vault), "202") == ([], None)
+
+
+def test_another_sprint_with_no_code_counts(vault: Path, repo: Path, state: Path) -> None:
     needs(vault, "202", "201")
     field(vault, "202", "branch:", "sprint: 3\nbranch:")
     field(vault, "201", "state: todo", "state: done\nsprint_note: nothing to merge")
-    assert blocked(bulk_hub(vault), "202") == (["201"], "needs 201 (done, not approved)")
-    field(vault, "201", "state: done", "state: approved")
     assert blocked(bulk_hub(vault), "202") == ([], None)
 
 
