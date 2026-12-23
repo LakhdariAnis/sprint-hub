@@ -6,6 +6,7 @@ The system's Python, not uv's: it has `gi`. Needs python-gobject and webkit2gtk-
 
 import os
 import sys
+from urllib.parse import urlsplit
 
 import gi
 
@@ -14,6 +15,7 @@ gi.require_version("WebKit2", "4.1")
 from gi.repository import Gio, GLib, Gtk, WebKit2  # noqa: E402
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8765"
+HUB = urlsplit(URL).netloc
 
 
 def decide(_view, decision, kind):
@@ -21,7 +23,7 @@ def decide(_view, decision, kind):
     if kind == WebKit2.PolicyDecisionType.RESPONSE:
         return False
     uri = decision.get_navigation_action().get_request().get_uri()
-    if uri.startswith((URL, "about:", "blob:", "data:")):
+    if urlsplit(uri).netloc == HUB or uri.startswith(("about:", "blob:", "data:")):
         return False
     decision.ignore()
     if uri.startswith(("http://", "https://", "mailto:")):
@@ -35,15 +37,23 @@ def failed(view, *_):
     return True
 
 
-GLib.set_prgname("sprint-hub")  # the window's class in Hyprland
+def close(*_):
+    """The page may ask first, as it does in a browser; `close` comes back when it is over."""
+    view.try_close()
+    return True
+
+
+GLib.set_prgname("sprint-hub-app")  # the window's class in Hyprland
 home = os.path.join(GLib.get_user_data_dir(), "sprint-hub", "window")  # what the page remembers
 cache = os.path.join(GLib.get_user_cache_dir(), "sprint-hub", "window")
 data = WebKit2.WebsiteDataManager(base_data_directory=home, base_cache_directory=cache)
 view = WebKit2.WebView(web_context=WebKit2.WebContext(website_data_manager=data))
 view.connect("decide-policy", decide)
 view.connect("load-failed", failed)
+view.get_settings().set_javascript_can_access_clipboard(True)
 window = Gtk.Window(title="sprint-hub", default_width=1400, default_height=900)
-window.connect("destroy", Gtk.main_quit)
+window.connect("delete-event", close)
+view.connect("close", Gtk.main_quit)
 window.add(view)
 window.show_all()
 view.load_uri(URL)

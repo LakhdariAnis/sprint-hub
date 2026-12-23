@@ -59,8 +59,8 @@ After that, a project added to `projects.toml` and a new spec in a repo's `sprin
 
 ### Open it as an app window
 
-`bin/sprint-hub-app` starts `hubd` if it is not running, then opens sprint-hub in its own Chromium `--app` window
-(no tabs, no URL bar), or focuses it if it is already open. On Omarchy (Hyprland), bind it in `~/.config/hypr/bindings.lua`:
+`bin/sprint-hub-app` starts `hubd` if it is not running, then opens sprint-hub in a small window of its own
+(`scripts/app_window.py`: WebKit, no browser; needs `python-gobject` and `webkit2gtk-4.1`), or focuses it if it is already open. On Omarchy (Hyprland), bind it in `~/.config/hypr/bindings.lua`:
 
     o.bind("SUPER + SHIFT + P", "Sprint hub", "/path/to/sprint-hub/bin/sprint-hub-app")
 

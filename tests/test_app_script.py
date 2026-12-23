@@ -18,7 +18,7 @@ def run_app(tmp_path: Path, service: bool, *args: str) -> list[str]:
         f'[ "$2" = cat ] && exit {0 if service else 1}\n'
         f"touch {tmp_path}/up",
         "setsid": f'echo "fallback $*" >> {log}\ntouch {tmp_path}/up',
-        "omarchy-launch-or-focus-webapp": f'echo "window $2" >> {log}',
+        "omarchy-launch-or-focus": f'echo "window $1 ${{@: -1}}" >> {log}',
         "notify-send": f'echo "notify $*" >> {log}',
     }
     for name, body in fakes.items():
@@ -33,7 +33,7 @@ def run_app(tmp_path: Path, service: bool, *args: str) -> list[str]:
 @pytest.mark.parametrize("service", [True, False])
 def test_start_through_service_or_fallback(tmp_path: Path, service: bool) -> None:
     lines = run_app(tmp_path, service)
-    assert lines[-1] == "window http://127.0.0.1:8765"
+    assert lines[-1] == "window sprint-hub-app http://127.0.0.1:8765"
     if service:
         assert "systemctl --user start hubd.service" in lines
         assert not any(line.startswith("fallback") for line in lines)
@@ -44,4 +44,4 @@ def test_start_through_service_or_fallback(tmp_path: Path, service: bool) -> Non
 
 def test_opens_at_a_screen(tmp_path: Path) -> None:
     lines = run_app(tmp_path, True, "#/step/demo/102")
-    assert lines[-1] == "window http://127.0.0.1:8765/#/step/demo/102"
+    assert lines[-1] == "window sprint-hub-app http://127.0.0.1:8765/#/step/demo/102"

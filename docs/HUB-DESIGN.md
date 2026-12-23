@@ -218,7 +218,7 @@ to use when: section 5, under "waits until there is room".
   - Runs a small, fixed set of actions: start a run, merge, send a notification, write a log. Nothing else.
   - Serves the HTTP API, an SSE stream for live updates, and the built Svelte UI.
   - Schedules deadline reminders.
-- **UI**: Svelte single-page app served by hubd, opened as an app window (`omarchy-launch-webapp`). Talks only to hubd.
+- **UI**: Svelte single-page app served by hubd, opened in a small WebKit window (`scripts/app_window.py`). Talks only to hubd.
 - **Claude Code**:
   - Started by hubd in a new terminal (`xdg-terminal-exec`), with a session id chosen up front (`--session-id`), so the run is linked before it starts.
   - Every step run (start, resume, reopen) lives in a fence (0.9.1, `src/hubd/fence.py`): in the terminal, `claude` starts through `systemd-run --user --scope`, in a scope of its own, `hubrun-<project>-<step>-<session>-<random>.scope`. `systemd-run --scope` turns into `claude`, so its pid, folder and environment stay the same.
