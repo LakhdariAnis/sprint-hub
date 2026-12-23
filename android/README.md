@@ -7,7 +7,7 @@ Shows `phone/state.json` from the vault that Syncthing copies to the phone (`doc
 - The APK for a real phone: `../scripts/release-apk.sh` (own key in `~/.config/sprint-hub/`, see `docs/phone.md`).
 - Try it without a phone: `./emulator.sh start`, `app`, `files`, `stop`. No window opens.
 - Only Compose and `activity-compose`: the app has to start fast. No internet permission.
-- The app opens on the project used last (`ProjectPage.kt`). Open projects are tabs on top, + has all projects and the plan.
+- The app opens on the project used last (`ProjectPage.kt`). Open projects are tabs on top. + (`ListPage.kt`) has what needs him anywhere (`Waiting.kt`, the same list gives the dots), the plan, all projects and the settings.
   `Tabs.kt` knows which project opens, where back goes and who gets a dot; `Strips.kt` what stands above the steps.
 - The look: colours come from `theme` in `state.json` (`Theme.kt`), the parts are in `Look.kt` and `Marks.kt`, the bars in
   `Glass.kt`. Every part on one page: install the debug build and start `PartsActivity` (its manifest says how).

@@ -17,13 +17,13 @@ fun seenText(writtenAt: OffsetDateTime, now: OffsetDateTime): String {
     }
 }
 
-private fun span(time: Duration): String = when {
+fun span(time: Duration): String = when {
     time.toHours() < 1 -> "${time.toMinutes()} min"
     time.toDays() < 1 -> "${time.toHours()} h"
     else -> count(time.toDays().toInt(), "day")
 }
 
-private fun count(n: Int, thing: String) = if (n == 1) "1 $thing" else "$n ${thing}s"
+fun count(n: Int, thing: String) = if (n == 1) "1 $thing" else "$n ${thing}s"
 
 /** The line under a project's name. */
 fun leftText(project: Project): String {

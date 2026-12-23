@@ -1,7 +1,6 @@
 package dev.anis.sprinthub
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,11 +14,11 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,15 +27,15 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
 import java.time.OffsetDateTime
+import kotlinx.coroutines.delay
 
 @Composable
 fun App(
@@ -69,6 +68,16 @@ fun App(
     }
     fun go(place: String) = show(places.goTo(place))
     fun back() = show(places.dropLast(1))
+    // The tabs as they were before the last x in the list, and whose it was: for Undo.
+    var closed by remember { mutableStateOf<Pair<Tabs, String>?>(null) }
+    val wait = LocalAccessibilityManager.current
+    LaunchedEffect(closed, places.last()) {
+        if (closed == null) return@LaunchedEffect
+        if (places.last() == LIST) {
+            delay(wait?.calculateRecommendedTimeoutMillis(5_000, containsControls = true) ?: 5_000)
+        }
+        closed = null
+    }
     BackHandler(places.size > 1) { back() }
     val place = places.last()
     val page = place.substringBefore(':')
@@ -82,7 +91,9 @@ fun App(
     val saved = rememberSaveableStateHolder()
     // A plan or a tick that is on its way is said at the top of its page.
     val unsent = page == DAY && phone.taps.any { it.waiting && (it.action == "plan" || it.action == "deadline") }
-    val color = project?.let { projectColor(it.color) } ?: Color.Unspecified
+    // The list is of all projects: it keeps the colour of the tab it was opened from.
+    val tint = if (page == LIST) projects.find { it.id == tabs.current } else project
+    val color = tint?.let { projectColor(it.color) } ?: Color.Unspecified
     val top = @Composable {
         if (page == PROJECT) {
             TabBar(projects, shown, phone) { go(it) }
@@ -91,7 +102,8 @@ fun App(
                 when {
                     page == PAIR -> "Pair this phone"
                     page == DAY -> "Plan"
-                    page == LIST -> "Projects"
+                    page == LIST -> "Everything"
+                    page == SETTINGS -> "Settings"
                     page == OLD_REPORTS -> "Old reports"
                     page == CHAT -> "${project?.name ?: of} ${key?.substringAfter('/')}"
                     step != null -> "${step.step} ${step.title}"
@@ -109,14 +121,26 @@ fun App(
                 },
                 warn = state != null && (isOld(state.writtenAt, now) || unsent),
                 project = project,
-                onBack = ::back,
-            )
+                // The list closes with its x, on the right.
+                onBack = if (page == LIST) null else ::back,
+            ) {
+                if (page == LIST) {
+                    SignButton(Sign.SETTINGS, "Settings") { go(SETTINGS) }
+                    SignButton(Sign.CLOSE, "Close the list", onClick = ::back)
+                }
+            }
         }
     }
     val screen = remember(phone, places) { phone.with { go(PAIR) } }
     val bottom = @Composable {
         if (page != CHAT) {
             Column(Modifier.bottomEdge().padding(horizontal = 10.dp).padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
+                closed?.takeIf { page == LIST }?.let { (before, name) ->
+                    Toast("$name is closed, its work goes on") {
+                        onTabs(before)
+                        closed = null
+                    }
+                }
                 state?.deadlines?.lastOrNull { deadlineKey(it) in phone.held }?.let {
                     Toast("Ticked: ${plain(it.text)}") { phone.undo(deadlineKey(it)) }
                 }
@@ -150,7 +174,13 @@ fun App(
                 PLAN_OF_STEP -> StepPage(seen, step, folder)
                 OLD_REPORTS -> OldReports(seen, project, folder, ::go)
                 DAY -> PlanPage(seen, now, folder)
-                LIST -> Projects(seen, folder, pickProblem, onPick, ::go)
+                LIST -> ListPage(seen, shown.open, now, folder, onClose = {
+                    closed = tabs to it.name
+                    onTabs(tabs.closed(it.id))
+                    // Else the page under the list is one of a tab before, not the one on the tabs.
+                    been = listOf(LIST)
+                }) { show(places.goFromList(it)) }
+                SETTINGS -> Settings(seen, folder, pickProblem, onPick)
                 else -> ProjectPage(seen, project, now, folder, pickProblem, onPick, onClose = {
                     been = emptyList() // else a project from before would come up, not the next tab
                     project?.let { onTabs(tabs.closed(it.id)) }
@@ -173,6 +203,7 @@ private fun Top(
     warn: Boolean = false,
     project: Project? = null,
     onBack: (() -> Unit)? = null,
+    end: @Composable () -> Unit = {},
 ) = Row(
     Modifier
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
@@ -190,6 +221,7 @@ private fun Top(
         Words(title, Modifier.semantics { heading() }, bold = true, lines = 1)
         Words(line, color = if (warn) Ink.yellow else Ink.soft, size = 13.sp, lines = 2)
     }
+    end()
 }
 
 @Composable
@@ -219,20 +251,9 @@ fun Folder(folder: String, problem: Boolean, onPick: () -> Unit) = Card {
     Button("Change folder", onClick = onPick)
 }
 
-/** Every project, and the way to the plan. */
+/** The vault folder and the pairing. */
 @Composable
-private fun Projects(
-    seen: Seen,
-    folder: String,
-    pickProblem: Boolean,
-    onPick: () -> Unit,
-    go: (String) -> Unit,
-) = Screen(seen, folder) {
-    item(key = "plan") { Rows { ItemRow("Plan", end = "today and tomorrow", last = true) { go(DAY) } } }
-    items(seen.state?.projects.orEmpty(), key = { "project:${it.id}" }) { ProjectCard(it) { go("$PROJECT:${it.id}") } }
-    if (seen.trouble == null && seen.state?.projects?.isEmpty() == true) {
-        item(key = "none") { Words("The laptop has no projects yet.", color = Ink.soft) }
-    }
+private fun Settings(seen: Seen, folder: String, pickProblem: Boolean, onPick: () -> Unit) = Screen(seen, folder) {
     item(key = "folder") { Folder(folder, pickProblem, onPick) }
     item(key = "paired") { Paired() }
 }
@@ -245,14 +266,6 @@ private fun Paired() {
         Words("Paired with the laptop", bold = true)
         Button("Pair again", onClick = phone.openPairing)
     }
-}
-
-@Composable
-private fun ProjectCard(project: Project, onClick: () -> Unit) = Card(
-    Modifier.clip(Corner).clickable(role = Role.Button, onClick = onClick),
-) {
-    Head(project, project.name, leftText(project), project.state, stateColor(project.state))
-    project.done?.let { Bar(it, projectColor(project.color)) }
 }
 
 fun stateColor(state: String) = when (state) {
