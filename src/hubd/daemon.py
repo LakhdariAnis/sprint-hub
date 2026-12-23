@@ -852,8 +852,9 @@ class Hub:
                         "done": 0,
                         "day": day.isoformat(),
                         "needs": ended,
+                        "past": bulk.past(old),
                     } | (
-                        {k: old[k] for k in ("running", "started", "wait") if k in old}
+                        {k: old[k] for k in ("running", "started", "wait", "ran") if k in old}
                         if running
                         else {}
                     )
@@ -1904,6 +1905,15 @@ class Hub:
         own = {k.partition("/")[2]: view(self.bulks[k]) for k in self._queues(project)}
         return view(self.bulks.get(project, {})) | {"parallel": {n: q for n, q in own.items() if n}}
 
+    def last_bulks(self, project: str) -> list[dict]:
+        """The last bulk run of each sprint (`bulk.last_run`), by sprint."""
+        found: dict[str, dict] = {}
+        for run in (r for k in self._queues(project) for r in bulk.past(self.bulks[k]).values()):
+            n = str(run["sprint"])  # in two queues when `parallel` was changed: the newer run
+            if n not in found or found[n]["at"] <= run["at"]:
+                found[n] = run
+        return sorted(found.values(), key=lambda run: run["sprint"])
+
     def _queues(self, project: str) -> list[str]:
         """The keys in `bulks` of the project's queues: its normal one, its parallel sprints'."""
         return [k for k in self.bulks if k.partition("/")[0] == project]
@@ -1953,7 +1963,12 @@ class Hub:
             queued, ended = self._bulk_list([e for e in todo if e.step.sprint == sprint][:count])
             if queued:
                 await asyncio.to_thread(bulk.prepare, repo)
-                self.bulks[key] = {"sprint": sprint, "queue": list(queued), "done": 0}
+                self.bulks[key] = {
+                    "sprint": sprint,
+                    "queue": list(queued),
+                    "done": 0,
+                    "past": bulk.past(self.bulks.get(key, {})),
+                }
         if queued:
             await self._bulk_next(key)
             if stopped := self.bulks[key].get("stopped"):
@@ -1986,6 +2001,7 @@ class Hub:
             q.pop("retry_at", None)
             if not q.get("running"):
                 q.pop("stopped", None)
+                q.pop("left", None)
             self._bulk_changed(key)
         return self.bulk_status(project)
 
@@ -2010,6 +2026,7 @@ class Hub:
             return
         step_id = q["queue"].pop(0)
         q["running"], q["started"] = step_id, self.now().isoformat(timespec="seconds")
+        q["ran"] = [*(s for s in q.get("ran", []) if s != step_id), step_id]
         self._bulk_changed(key)
         try:
             await self.start(project, step_id, in_bulk=True)
@@ -2059,6 +2076,7 @@ class Hub:
     def _bulk_stop(self, key: str, step_id: str, reason: str) -> None:
         """Empty the queue `key`, keep the reason, tell Anis. The project's others go on."""
         q, project = self.bulks[key], key.partition("/")[0]
+        q["left"] = q["queue"]  # the phone shows what did not run
         q.update(queue=[], running=None, stopped={"step": step_id, "reason": reason})
         self._bulk_changed(key)
         self.notifier.notify(f"Bulk stopped: {project}", f"Bulk stopped at {step_id}: {reason}")

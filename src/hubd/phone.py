@@ -68,7 +68,11 @@ def state(hub: Hub) -> dict:
     plan = _plan(hub, now, full)
     wanted = {(n["project"], n["step"]) for n in needs}
     wanted |= {(p, s) for day in plan for p, goals in day["goals"].items() for s in goals}
-    old = hidden(hub, open_, sprints, tables, wanted)
+    bulks = {p: hub.last_bulks(p) for p in sorted(full)}
+    ran = {(p, s): run["sprint"] for p, runs in bulks.items() for run in runs for s in run["steps"]}
+    closed = {(p, s.number) for p, rows in tables.items() for s in rows if s.status == "closed"}
+    wanted |= {key for key, sprint in ran.items() if (key[0], sprint) not in closed}
+    old = hidden(hub, open_, sprints, closed, wanted)
     open_ = [e for e in open_ if (e.project, e.step.step) not in old]
     left = {(e.project, e.step.sprint) for e in open_}
     return {
@@ -78,6 +82,7 @@ def state(hub: Hub) -> dict:
         "projects": _projects(hub, now, sorted(shown), tables),
         "sprints": [s for s in sprints if (s["project"], s["sprint"]) in left],
         "steps": [_step(hub, e) for e in open_],
+        "bulk": _bulk(bulks, {(e.project, e.step.step) for e in open_}),
         "needs": needs,
         "questions": [
             {"project": e.project, "step": e.step.step, "text": q.text, **answers(q.text)}
@@ -95,7 +100,7 @@ def hidden(
     hub: Hub,
     entries: list[StepEntry],
     sprints: list[dict],
-    tables: dict[str, list[Sprint]],
+    closed: set[tuple[str, int]],
     wanted: set[tuple[str, str | None]],
 ) -> dict[tuple[str, str], str]:
     """The finished steps that only fill the phone's lists, and the rule that hides each: `closed`
@@ -103,7 +108,6 @@ def hidden(
 
     Never a step in `wanted`, which the file points at, nor one of a sprint that can be approved
     now: `approve_sprint` names every step."""
-    closed = {(p, s.number) for p, rows in tables.items() for s in rows if s.status == "closed"}
     going = {(p, days.current_sprint(hub.index, p)) for p in {e.project for e in entries}}
     going |= {(s["project"], s["sprint"]) for s in sprints if s["parallel"] or not s["why_not"]}
     out = {}
@@ -115,6 +119,18 @@ def hidden(
             out[key] = "closed"
         elif (e.step.sprint is None or sprint not in going) and not _report(hub, e):
             out[key] = "no report"
+    return out
+
+
+def _bulk(bulks: dict[str, list[dict]], shown: set[tuple[str, str]]) -> list[dict]:
+    """Each run with the steps the file has: an approved sprint has none, so its run goes."""
+    out = []
+    for project, runs in bulks.items():
+        for run in runs:
+            if steps := [s for s in run["steps"] if (project, s) in shown]:
+                step = run["step"] if run["step"] in steps else None
+                item = {"project": project, "sprint": run["sprint"], "state": run["state"]}
+                out.append(item | {"steps": steps, "step": step, "why": run["why"]})
     return out
 
 

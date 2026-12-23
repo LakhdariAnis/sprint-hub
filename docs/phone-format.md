@@ -42,6 +42,7 @@ tests of hubd and of the app read the same ones.
 | `projects` | every project that is not archived |
 | `sprints` | every sprint with a step in `steps` |
 | `steps` | every step that is not approved, but the old finished ones (→ Old finished steps) |
+| `bulk` | the last bulk run of each sprint, as one thing to check |
 | `needs` | what waits for Anis, oldest first |
 | `questions` | every open question |
 | `deadlines` | every open deadline: all late ones, and up to 30 days ahead; by day |
@@ -109,8 +110,21 @@ step is old when
 - it has no report, and its sprint is not the current one, not a parallel one, and cannot be approved now (`why_not` is a
   text). A step with no sprint counts as one of these.
 
-A step that `needs` or `plan` names always stays. This changes only `state.json`: the step file, its state and the laptop's
+A step that `needs` or `plan` names always stays, and one of a run in `bulk` too, unless its sprint is closed. This changes only `state.json`: the step file, its state and the laptop's
 screens stay as they are. `total`, `done` and `checked` of a sprint count its left out steps too.
+
+**`bulk[]`**
+
+| Field | What |
+|---|---|
+| `project`, `sprint` | whose run it is. A sprint that never had one is not here, and it goes when the sprint is approved |
+| `state` | `running` (also between two steps, or while it waits for a shift), `done` or `stopped` |
+| `steps` | the ids of its steps in the order of the run, those that did not start yet, or did not because it stopped, at the end. Each is in `steps`, where its state is |
+| `step` | the one that runs now, or the one it stopped at, else `null` |
+| `why` | why it stopped, else `null` |
+
+The report to read after a run is that of the last of its `steps` that is `done`. A step can be missing from a run that was
+going when hubd was updated to 0.9.0.
 
 **`needs[]`**: `kind`, `project`, `step`, `sprint`, `text`, `since`. `step` and `sprint` can be `null`. Kinds: `check` (a
 finished step), `question`, `permission` (only the laptop can answer it), `stopped` (a queue stopped, `text` says why),
@@ -283,6 +297,7 @@ The screens of the first draft, and the field behind each value that is not fixe
 | Projects | sprint 1, 3 h left; needs you, running, quiet | `projects`: `sprint`, `hours_left`, `state` |
 | Projects | the bar | `sprints`: `done`, `total` of the current sprint |
 | Projects | 3 mails to check | `projects`: `mails` |
+| Project | 5 steps are done; it stopped at 304 and why | `bulk`: `steps`, `state`, `step`, `why` |
 | all | the colours | `theme` |
 | all | the project's icon | `projects`: `icon` |
 | Step before it runs | what it will do | the step's `about` |

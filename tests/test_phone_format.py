@@ -23,6 +23,7 @@ FIELDS = {
     "sprints": "project sprint parallel review total done checked branch base why_not",
     "steps": "project step title sprint state by run started_at done_at minutes checked tasks "
     "about blocked report chat",
+    "bulk": "project sprint state steps step why",
     "needs": "kind project step sprint text since",
     "questions": "project step text options recommended",
     "deadlines": "date text tags link tick",
@@ -47,6 +48,7 @@ WORDS = {
     ("steps", "state"): {"todo", "doing", "done", "changes"},
     ("steps", "by"): {"claude", "me"},
     ("steps", "run"): {"running", "asks", "gone", None},
+    ("bulk", "state"): {"running", "done", "stopped"},
     ("needs", "kind"): {"check", "question", "permission", "stopped", "needs you", "mail"},
 }
 
@@ -174,6 +176,11 @@ def fits_together(state: dict) -> None:
             assert s["report"]["path"] == f"projects/{s['project']}/reports/{s['step']}/report.md"
         if s["chat"]:
             assert s["chat"] == f"phone/chats/{s['project']}/{s['step']}.json"
+    for run in state["bulk"]:
+        assert (run["project"], run["sprint"]) in sprints
+        assert run["steps"] and all((run["project"], s) in steps for s in run["steps"])
+        assert run["step"] is None or run["step"] in run["steps"]
+        assert bool(run["why"]) == (run["state"] == "stopped")
     for need in state["needs"]:
         assert is_moment(need["since"])
         assert need["step"] is None or (need["project"], need["step"]) in steps
