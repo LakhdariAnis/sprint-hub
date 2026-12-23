@@ -117,6 +117,7 @@ fun App(
                     page == SETTINGS -> "Settings"
                     page == OLD_REPORTS -> "Old reports"
                     page == CHAT -> step?.title ?: "${project?.name ?: of} ${key?.substringAfter('/')}"
+                    page == PLAN_OF_STEP -> step?.title ?: "${project?.name ?: of} ${key?.substringAfter('/')}"
                     step != null -> "${step.step} ${step.title}"
                     else -> "Report ${key?.substringAfter('/')}, ${project?.name ?: of}"
                 },
@@ -125,6 +126,7 @@ fun App(
                     // An old state is said before what is in it.
                     isOld(state.writtenAt, now) -> seenText(state.writtenAt, now)
                     page == CHAT && step != null -> "${step.step}, ${stepText(step)}"
+                    page == PLAN_OF_STEP -> step?.let(::planLine).orEmpty()
                     step != null -> reportLine(step, project?.name)
                     page == OLD_REPORTS -> project?.name.orEmpty()
                     unsent -> "Saved here, waiting for the laptop"
