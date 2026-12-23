@@ -1,6 +1,7 @@
 package dev.anis.sprinthub
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,8 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -46,6 +49,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import java.io.File
 import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -62,7 +66,7 @@ fun ChatButton(step: String, modifier: Modifier = Modifier, main: Boolean = fals
 
 /** The chat of one step: the checklist, the messages with the newest at the bottom, and the field. */
 @Composable
-fun ChatPage(vault: File, key: String, step: Step?, now: OffsetDateTime, modifier: Modifier = Modifier) {
+fun ChatPage(vault: File, key: String, step: Step?, state: State?, now: OffsetDateTime, modifier: Modifier = Modifier) {
     val phone = LocalPhone.current
     val file = remember(vault, key) { chatFile(vault, key.substringBefore('/'), key.substringAfter('/')) }
     var change by remember { mutableIntStateOf(0) }
@@ -83,15 +87,15 @@ fun ChatPage(vault: File, key: String, step: Step?, now: OffsetDateTime, modifie
     }
     Column(modifier.fillMaxSize()) {
         step?.let { Checklist(it) }
-        val note = when {
-            read == null -> null
-            step == null -> "This step is approved. Its chat is gone."
-            chat == null -> "This chat is not on this phone yet. It appears when Syncthing brings it."
-            !chat.readable -> "The laptop could not read this chat."
-            lines.isEmpty() -> "No messages yet."
-            else -> null
+        val needs = state?.needs.orEmpty().filter { "${it.project}/${it.step}" == key }
+        val note = read?.let {
+            chatNote(step, it.first, file?.isFile == true, lines.isEmpty(), needs, now, ZoneId.systemDefault())
         }
-        Messages(vault, lines, note, chat?.cut == true, Modifier.weight(1f))
+        val project = state?.projects?.find { it.id == step?.project }
+        val asks = if (project != null && step != null) chatAsks(project, step.step, phone.taps, phone.link) else emptyList()
+        Messages(vault, lines, note, chat?.cut == true, asks.map { it.key }, Modifier.weight(1f)) { key ->
+            asks.find { it.key == key }?.let { StripPanel(it, project!!, {}, here = step!!.step) }
+        }
         step?.let { SayBar(it) }
     }
 }
@@ -149,9 +153,44 @@ fun chatLines(chat: Chat?, own: List<Tap>, now: OffsetDateTime, zone: ZoneId): L
         val name = if (said.from == "work") "work after $before" else "${said.from} ${said.at} ${said.text}"
         before = name
         val times = seen.merge(name, 1, Int::plus)
-        Line("$name #$times", said, if (said.from == "me") gotText(said.at, now, zone) else null)
+        val state = if (said.from == "me") gotText(said.at, now, zone) else said.at?.let { atText(it, now, zone) }
+        Line("$name #$times", said, state)
     }
     return there + own.map { Line(it.id, Said("me", it.madeAt, it.text.orEmpty(), it.id), messageState(it, now, zone), it) }
+}
+
+/**
+ * What stands where the messages would: why there are none, never only "not here yet". [there]: the file is on the
+ * phone. [needs]: what the step waits for, shown under it.
+ */
+fun chatNote(
+    step: Step?,
+    chat: Chat?,
+    there: Boolean,
+    empty: Boolean,
+    needs: List<Need>,
+    now: OffsetDateTime,
+    zone: ZoneId,
+): String? {
+    if (step == null) return "This step is approved. Its chat is gone."
+    if (chat?.readable == true) return "No messages yet.".takeIf { empty }
+    if (needs.any { it.kind == "account" }) return "No chat yet. Claude cannot start, see below."
+    if (chat != null) return chat.why ?: "The laptop could not read this chat."
+    if (there) return "This phone cannot read the chat file. The next one from the laptop replaces it. If not, update this app."
+    if (step.chat != null) {
+        // A running step has no end, a finished one no start: either way the laptop has it since then.
+        val since = step.startedAt ?: step.doneAt?.let(::momentOrNull)
+        val has = since?.let { "The laptop has it since ${atText(it, now, zone)}" } ?: "The laptop has it"
+        return "This chat is not on this phone. $has. Syncthing did not bring it here."
+    }
+    val started = step.startedAt?.let { " at ${atText(it, now, zone)}" }.orEmpty()
+    return when {
+        needs.any { it.kind == "permission" } -> "No chat yet. Claude waits for a command to be answered at the laptop."
+        step.run == "gone" -> "No chat. Claude's terminal was closed before it wrote anything down."
+        step.run != null -> "No chat yet. Claude started$started and has written nothing down so far."
+        step.state == "todo" -> "No chat yet. Claude did not start this step."
+        else -> "The laptop has no chat for this step. A message starts Claude."
+    }
 }
 
 @Composable
@@ -160,16 +199,25 @@ private fun Checklist(step: Step) {
     if (tasks.isEmpty()) return
     var open by rememberSaveable(step.key) { mutableStateOf(false) }
     Column(Modifier.padding(10.dp, 8.dp, 10.dp, 0.dp).fillMaxWidth().panel()) {
-        Box(
+        Row(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .clickable(role = Role.Button) { open = !open }
-                .semantics { stateDescription = if (open) "open" else "closed" }
+                // It names the task Claude is on, which the closed row has no room for.
+                .clearAndSetSemantics {
+                    role = Role.Button
+                    contentDescription = checklistLine(step)
+                    stateDescription = if (open) "open" else "closed"
+                    onClick { open = !open; true }
+                }
                 .padding(horizontal = 14.dp, vertical = 8.dp),
-            Alignment.CenterStart,
+            Arrangement.spacedBy(9.dp),
+            Alignment.CenterVertically,
         ) {
-            Words("${if (open) "[-]" else "[+]"} ${checklistLine(step)}", Modifier.clearAndSetSemantics { contentDescription = checklistLine(step) }, size = 14.sp, lines = 1, mono = true)
+            Words(if (open) "[-]" else "[+]", color = Ink.blue, size = 14.sp, bold = true, mono = true)
+            Words("Checklist", Modifier.weight(1f))
+            Words("${step.tasksDone} of ${step.tasks}", color = Ink.blue, size = 13.sp, mono = true)
         }
         if (open) {
             Column(
@@ -201,16 +249,25 @@ fun checklistLine(step: Step): String {
 private fun LazyListState.atBottom() = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset < 40
 
 @Composable
-private fun Messages(vault: File, lines: List<Line>, note: String?, cut: Boolean, modifier: Modifier) {
+private fun Messages(
+    vault: File,
+    lines: List<Line>,
+    note: String?,
+    cut: Boolean,
+    /** What waits for Anis, by key, under the messages; [ask] draws one. */
+    asks: List<String>,
+    modifier: Modifier,
+    ask: @Composable (String) -> Unit,
+) {
     // Upside down: item 0 is the newest, so the list opens at the bottom and the keyboard does not move it.
     val list = rememberLazyListState()
     val atBottom by remember { derivedStateOf { list.atBottom() } }
     val newest = lines.lastOrNull()
     // Asked before the list has moved for the new one: was Anis at the bottom?
-    val follow = remember(newest?.key) {
+    val follow = remember(newest?.key, asks) {
         Snapshot.withoutReadObservation { list.atBottom() } || (newest?.tap != null && newest.tap.result == null)
     }
-    LaunchedEffect(newest?.key) { if (follow) list.scrollToItem(0) }
+    LaunchedEffect(newest?.key, asks) { if (follow) list.scrollToItem(0) }
     val scope = rememberCoroutineScope()
     Box(modifier.fillMaxWidth()) {
         LazyColumn(
@@ -220,6 +277,7 @@ private fun Messages(vault: File, lines: List<Line>, note: String?, cut: Boolean
             reverseLayout = true,
             verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Top),
         ) {
+            items(asks.asReversed(), key = { "ask $it" }) { ask(it) }
             items(lines.asReversed(), key = { it.key }) { Bubble(vault, it) }
             if (cut) item(key = "cut") { Words("Older messages are on the laptop.", color = Ink.soft, size = 13.sp) }
             if (note != null) item(key = "note") { Words(note, color = Ink.soft, size = 14.sp) }
@@ -255,9 +313,13 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
                 for (block in blocks) Part(block, vault, 0) {}
             }
         }
+        line.state?.let { Words(it, color = Ink.soft, size = 13.sp, mono = true) }
     }
     "me" -> Box(Modifier.fillMaxWidth().padding(start = 40.dp), Alignment.CenterEnd) {
-        Column(Modifier.background(lerp(Ink.bg, LocalTint.current.takeOrElse { Ink.accent }, 0.24f), Corner).padding(12.dp)) {
+        val tint = LocalTint.current.takeOrElse { Ink.accent }
+        Column(
+            Modifier.background(lerp(Ink.bg, tint, 0.24f), Corner).border(1.dp, lerp(Ink.bg, tint, 0.45f), Corner).padding(12.dp),
+        ) {
             SelectionContainer { Words(line.said.text) }
             val refused = line.tap?.result == "refused"
             line.state?.let {
@@ -266,7 +328,7 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
                     line.tap?.waiting == true -> Ink.yellow
                     else -> Ink.soft
                 }
-                Words(it, color = color, size = 13.sp)
+                Words(it, color = color, size = 13.sp, mono = true)
             }
             if (refused) {
                 val phone = LocalPhone.current
@@ -274,7 +336,7 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
             }
         }
     }
-    else -> Words(line.said.text, color = Ink.soft, size = 13.sp, mono = true)
+    else -> Words("── ${line.said.text} ──", color = Ink.soft, size = 13.sp, mono = true)
 }
 
 /** As a report, but a picture named in a message is only its words: the chat has no files. */
@@ -284,4 +346,10 @@ fun chatBlocks(text: String): List<Block> = parseReport(text).map {
         is Block.Video -> Block.Para(listOf(Span(it.alt.ifEmpty { it.name })))
         else -> it
     }
+}
+
+private fun momentOrNull(text: String): OffsetDateTime? = try {
+    OffsetDateTime.parse(text)
+} catch (_: DateTimeParseException) {
+    null
 }
