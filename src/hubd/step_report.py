@@ -59,6 +59,9 @@ words, always these parts in this order:
 takes several keys. A step with nothing to see has no `See it` part.
 - Only bare file names. Pictures under 1 MB, videos mp4 or webm, under 5 MB. Bigger originals \
 stay in the project.
+- Only when Anis has to choose between designs, add `## Pick one` after `See it`: 2 to 4 options, \
+each a `### <name>` line, then its picture `![](a.png)`, then one line about it. He picks on the \
+phone and the pick comes as a message: then make it, and take the part out of the report.
 - No secrets, no real mails or contacts: use demo data in pictures.
 """
 
