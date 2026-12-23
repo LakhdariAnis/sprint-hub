@@ -7,7 +7,7 @@ import asyncio
 import json
 import logging
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from contextlib import suppress
 from datetime import datetime, timedelta
@@ -19,7 +19,7 @@ from hubd.model import Run, State, TaskState, looks, pixels
 from hubd.sprint_table import Sprint
 from hubd.states import InvalidTransition
 from hubd.theme import ThemeSource, for_phone
-from hubd.vault import StepEntry, _write_atomic
+from hubd.vault import StepEntry, _write_atomic, split_sections
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +29,8 @@ DEADLINE_DAYS = 30
 EVERY = 5.0  # seconds between two writes, at least
 REFRESH = 300.0  # with no change `written_at` is written again: "laptop seen"
 TICK = 1.0
+LIMIT = 100_000  # bytes of the file; over it, `about` is left out where it matters least
+ABOUT, GOAL, LINE = 600, 240, 120  # characters of an `about`, its goal, one of its tasks
 
 _RECOMMENDED = re.compile(r"\(?\brecommended:\s*(?P<answer>[^)]+)\)?", re.I)
 # "`a`, `b` or `c`?": the answers a question names itself
@@ -202,7 +204,7 @@ def _step(hub: Hub, entry: StepEntry) -> dict:
         "minutes": sum(minutes) if minutes else None,
         "checked": step.checked is not None,
         "tasks": _tasks(entry),
-        "about": None,
+        "about": _about(entry),
         "blocked": hub.blocked_why(entry),
         "report": _report(hub, entry),
         "chat": chat if (hub.vault / chat).is_file() else None,
@@ -216,6 +218,55 @@ def _tasks(entry: StepEntry) -> list[dict]:
     if entry.step.state == State.todo or (entry.step.state == State.done and ticked):
         return []
     return [{"text": t.text, "state": t.state.name} for t in entry.tasks]
+
+
+_ITEM = re.compile(r"(?:[-*]|\d+[.)])\s+(?:\[.\]\s+)?(?P<text>.+)")
+
+
+def _about(entry: StepEntry) -> dict | None:
+    """What a step that did not start will do, from its spec, else its own vault file."""
+    if entry.step.state != State.todo:
+        return None
+    path = entry.spec if entry.spec and entry.spec.is_file() else entry.path
+    try:  # a file that is gone or not UTF-8 must not stop the whole state
+        parts = split_sections(path.read_text(errors="replace"))
+    except OSError:
+        return None
+    goal = _short(" ".join(parts.get("Goal", [])), GOAL)
+    lists = (_items(parts.get(name, [])) for name in ("Tasks", "What to do", "Details"))
+    tasks, left = [], ABOUT - len(goal) - 1  # 1: the last `…`
+    for item in next(filter(None, lists), []):
+        item = _short(item, LINE)
+        if len(item) > left:
+            tasks.append("…")
+            break
+        tasks.append(item)
+        left -= len(item)
+    return {"goal": goal or None, "tasks": tasks} if goal or tasks else None
+
+
+def _items(lines: list[str]) -> list[str]:
+    """The items of a md list, each with its wrapped lines; not the lists inside an item."""
+    items, inside = [], False
+    for line in lines:
+        if m := _ITEM.match(line):
+            items.append(m["text"])
+            inside = True
+        elif not line[:1].isspace() or _ITEM.match(line.strip()):
+            inside = False
+        elif inside:
+            items[-1] += " " + line
+    return items
+
+
+def _short(text: str, limit: int) -> str:
+    """One line of plain text; cut at a word, with `…`."""
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)  # a link: its text
+    text = " ".join(re.sub(r"\*\*|`", "", text).split())
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 1]
+    return (cut.rpartition(" ")[0] or cut) + "…"
 
 
 def _report(hub: Hub, entry: StepEntry) -> dict | None:
@@ -285,6 +336,26 @@ def _plan(hub: Hub, now: dict, full: set[str]) -> list[dict]:
                 },
             }
         )
+    return out
+
+
+def _dump(data: object) -> bytes:
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def _fit(steps: list[dict], over: int) -> list[dict]:
+    """`steps` at least `over` bytes smaller, if their `about` can do it: a project's last ones go
+    first, what comes next stays longest."""
+    place, ranked, out = Counter(), [], list(steps)
+    for i, step in enumerate(steps):
+        if step["about"]:
+            place[step["project"]] += 1
+            ranked.append((place[step["project"]], i))
+    for _, i in sorted(ranked, reverse=True):
+        if over <= 0:
+            break
+        out[i] = steps[i] | {"about": None}
+        over -= len(_dump(steps[i]["about"])) - len("null")
     return out
 
 
@@ -376,8 +447,10 @@ class Writer:
     def _write(self, new: dict) -> None:
         data = {"version": VERSION, "written_at": _moment(self.hub.now())} | new
         self.path.parent.mkdir(exist_ok=True)
-        text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-        _write_atomic(self.path, text.encode())
+        text = _dump(data)
+        if len(text) >= LIMIT:
+            text = _dump(data | {"steps": _fit(data["steps"], len(text) - LIMIT + 1)})
+        _write_atomic(self.path, text)
 
     async def loop(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
