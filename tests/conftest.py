@@ -36,6 +36,12 @@ def no_fence(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fence, "problem", lambda: "off in tests")
 
 
+@pytest.fixture(autouse=True)
+def demo_without_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The demo's step that waits for room is off, but where a test turns it on."""
+    monkeypatch.setenv("HUBD_DEMO_ROOM", "0")
+
+
 @pytest.fixture
 def vault(tmp_path: Path) -> Path:
     """A copy of the fixture vault, plus a spec for step 104 so it can run."""

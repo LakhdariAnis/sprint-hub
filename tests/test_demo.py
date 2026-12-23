@@ -302,3 +302,28 @@ def test_demo_vault_goes_when_hubd_stops() -> None:
         vault = Path(client.get("/health").json()["vault"])
         assert vault.is_dir()
     assert not vault.exists()
+
+
+def test_demo_has_one_step_running_and_one_waiting_for_ram(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("HUBD_DEMO_ROOM")
+    with TestClient(demo_app()) as client:
+
+        def view() -> dict:
+            return client.get("/now").json()["room"]
+
+        until(lambda: "free for it" in str(view()["waiting"]))
+        assert {"project": "notes", "step": "302"} in view()["running"]
+        (waits,) = view()["waiting"]
+        assert waits["step"] == "401"
+        assert waits["reason"] == "waiting for RAM: needs 3 GB, 0.6 GB free for it"
+        client.post("/demo/room", json={"free": 50})
+        client.put("/settings", json={"runs_ram_gb": 100})
+        until(lambda: client.get("/steps/site/401").json()["state"] != "todo")
+        assert not view()["waiting"]
+
+
+def test_demo_without_room_lets_every_step_go() -> None:
+    with TestClient(demo_app()) as client:
+        assert client.get("/now").json()["room"]["waiting"] == []
