@@ -1,4 +1,5 @@
-"""Is there room for one more step run (1402)? Numbers in, all in GB; a yes or a reason out."""
+"""Is there room for one more step run (1402)? Numbers in, all in GB; a yes or a reason out.
+What a step file says about it: `Size:`, and `Uses:` for what only one run at a time may have."""
 
 import math
 import os
@@ -15,6 +16,8 @@ OVER = 1.5  # a run is stopped at its size plus half: a guess a bit low must not
 GB = 1024**3
 
 _SIZE = re.compile(r"^Size:[ \t]*(\w+)", re.M | re.I)
+# Words with commas or spaces between them; anything else, as in `emulator (headless)`, ends them.
+_USES = re.compile(r"^Uses:[ \t]*(\w[\w-]*(?:[ \t,]+\w[\w-]*)*)", re.M | re.I)
 
 MEMINFO = Path("/proc/meminfo")
 # hubd's own user systemd: `fence.SLICE` and the runs' scopes are folders in here.
@@ -22,9 +25,18 @@ CGROUPS = Path(f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.get
 
 
 def size(spec: str | None) -> float:
-    """The step file's `Size:` line; medium without one, or with a word hubd does not know."""
+    """The step file's `Size:` line. Without one, or with a word hubd does not know: medium, or big
+    when the step uses the emulator."""
     m = _SIZE.search(spec or "")
-    return SIZES.get(m.group(1).lower(), MEDIUM) if m else MEDIUM
+    guess = SIZES["big"] if "emulator" in uses(spec) else MEDIUM
+    return SIZES.get(m.group(1).lower(), guess) if m else guess
+
+
+def uses(spec: str | None) -> set[str]:
+    """The words of the step file's `Uses:` line, in small letters: only one running step may have
+    each. Any word works, hubd knows none of them but `emulator` (its size)."""
+    m = _USES.search(spec or "")
+    return set(re.split(r"[ \t,]+", m.group(1).lower())) - {"none", "and"} if m else set()
 
 
 def limit(size: float) -> float:
