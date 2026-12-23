@@ -44,6 +44,39 @@ class PlanTest {
     }
 
     @Test
+    fun `take out, then undo`() {
+        val day = state.plan[1]
+        val held = setOf(takeOutKey("2026-12-23", "demo"))
+        assertEquals(listOf("notes", "robot-arm"), planRows(state, day, emptyList(), held).map { it.project.id })
+        assertEquals(listOf("demo", "notes", "robot-arm"), planRows(state, day, emptyList()).map { it.project.id })
+    }
+
+    @Test
+    fun `taken out and sent, it can be added again`() {
+        val out = Tap("1", "plan", "demo", null, null, at("14:40:00"), date = "2026-12-23", mode = "alone", goal = null)
+        val rows = planRows(state, state.plan[1], listOf(out))
+        assertEquals(listOf("notes", "demo", "robot-arm"), rows.map { it.project.id })
+        assertEquals(null, rows[1].lane)
+        assertEquals(true, rows[1].waiting)
+    }
+
+    @Test
+    fun `a goal that is gone stays visible with its lane`() {
+        val day = Day(state.plan[1].date, listOf(Lane("notes", "alone", "299", null)), state.plan[1].goals)
+        val row = planRows(state, day, emptyList()).first()
+        assertEquals(false, row.lane!!.goal in row.goals)
+        assertEquals(listOf("301", "302", "303"), shownGoals(row.goals, row.lane.goal, false))
+    }
+
+    @Test
+    fun `three goals, the chosen one too, all when unfolded`() {
+        val goals = listOf("1", "2", "3", "4", "5")
+        assertEquals(listOf("1", "2", "3"), shownGoals(goals, null, false))
+        assertEquals(listOf("1", "2", "3", "5"), shownGoals(goals, "5", false))
+        assertEquals(goals, shownGoals(goals, "5", true))
+    }
+
+    @Test
     fun `late, today and ahead`() {
         val today = java.time.LocalDate.parse("2026-12-22")
         assertEquals(
