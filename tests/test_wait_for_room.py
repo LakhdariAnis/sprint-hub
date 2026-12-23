@@ -78,6 +78,7 @@ def new_hub(vault: Path, state: Path | None = None, pc: Pc | None = None) -> Hub
         vault, lambda ended: FakeRunner(ended, delay=60), Recorder(), state=state, ram=pc or Pc()
     )
     hub.now = lambda: NOON
+    hub.choice = "away"  # the budget of 9 GB; the profiles: `test_profile.py`
     return hub
 
 

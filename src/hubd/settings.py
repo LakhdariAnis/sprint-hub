@@ -23,6 +23,8 @@ class Settings(BaseModel):
     phone: bool = False
     # GB of RAM for all step runs together: a step that hubd starts by itself waits until it fits.
     runs_ram_gb: float = 9
+    # The same while Anis is at the PC (the profile Laptop, 1405), so his browser has room.
+    laptop_ram_gb: float = 4.5
     # GB of RAM that stay free on the PC after such a start.
     free_ram_gb: float = 2
     # Under this many GB free on the disk of a project's repo, none of its steps starts by itself.
@@ -42,7 +44,7 @@ class Settings(BaseModel):
             raise ValueError("must be 0–23")
         return hour
 
-    @field_validator("runs_ram_gb")
+    @field_validator("runs_ram_gb", "laptop_ram_gb")
     @classmethod
     def _runs(cls, gb: float) -> float:
         if not SIZES["small"] <= gb <= 1000:  # nan too: TOML has it
@@ -105,6 +107,7 @@ def save_settings(path: Path, settings: Settings) -> None:
         f"notify_waiting = {json.dumps(settings.notify_waiting)}\n"
         f"phone = {json.dumps(settings.phone)}\n"
         f"runs_ram_gb = {settings.runs_ram_gb}\n"
+        f"laptop_ram_gb = {settings.laptop_ram_gb}\n"
         f"free_ram_gb = {settings.free_ram_gb}\n"
         f"free_disk_gb = {settings.free_disk_gb}\n"
     )

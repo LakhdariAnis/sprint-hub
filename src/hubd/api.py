@@ -18,6 +18,7 @@ from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, Valid
 from hubd import (
     client_report,
     doctor,
+    fence,
     phone,
     phone_inbox,
     reminders,
@@ -32,6 +33,7 @@ from hubd.daemon import Hub, MergeConflict, NotFound, spec_text
 from hubd.explainer import FILE as EXPLAINER_FILE
 from hubd.explainer import Explainers
 from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
+from hubd.idle import HyprlandIdle
 from hubd.importer import git
 from hubd.init import PROJECTS
 from hubd.internship import FakeInternship, FolderInternship, InternshipSource, Mail
@@ -110,6 +112,10 @@ class HookAsks(RunEnded):
 
 class HookTook(RunEnded):
     ids: list[str]
+
+
+class ProfileChoice(BaseModel):
+    choice: Literal["auto", "away", "laptop"]
 
 
 class Presence(BaseModel):
@@ -235,6 +241,7 @@ def create_app(
         stop = asyncio.Event()
         tasks = [asyncio.create_task(hub.watch(stop)), asyncio.create_task(chats.loop(stop))]
         tasks.append(asyncio.create_task(hub.bulk_loop(stop)))
+        tasks.append(asyncio.create_task(hub.profile_loop(stop)))
         tasks.append(asyncio.create_task(hub.message_loop(stop)))
         tasks.append(asyncio.create_task(hub.account_loop(stop)))
         done = hub.bulk_path.with_name("phone.json") if hub.bulk_path else None
@@ -716,7 +723,7 @@ def create_app(
         return settings_json()
 
     @app.put("/settings", response_model=None)
-    def put_settings(body: dict) -> JSONResponse | dict:
+    async def put_settings(body: dict) -> JSONResponse | dict:
         try:
             # What a page does not send stays: the Settings screen has no `phone`, and an older
             # page does not know the newest settings.
@@ -725,12 +732,21 @@ def create_app(
             return JSONResponse({"detail": reason(exc)}, status_code=422)
         save_settings(hub.vault / "hub.toml", new)
         current.settings, current.error = new, None
-        hub.limits = new
+        before, hub.limits = hub.profile_view(), new
+        hub.profile_changed(before)  # its GB
         if hour[0] is not None:
             hour[0] = new.reminder_hour  # the reminder loop reads it on its next check
         if hasattr(hub.runner, "terminal"):
             hub.runner.terminal = new.terminal  # the next start opens it
         return settings_json()
+
+    @app.get("/profile")
+    async def get_profile() -> dict:
+        return hub.profile_view()
+
+    @app.put("/profile")
+    async def put_profile(body: ProfileChoice) -> dict:
+        return hub.choose(body.choice)
 
     @app.get("/events")
     async def events() -> StreamingResponse:
@@ -1043,6 +1059,8 @@ def serve_app() -> FastAPI:
         folders=worktree.ROOT,
         ram=room.read,
         disk=room.disk,
+        idle=HyprlandIdle(),
+        weigh=fence.weigh,
     )
     return create_app(
         hub,

@@ -116,6 +116,11 @@ class Message(Tap):
     text: str
 
 
+class SetProfile(Tap):
+    action: Literal["profile"]
+    choice: Literal["auto", "away", "laptop"]
+
+
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
     "checked_steps": CheckedSteps,
@@ -126,6 +131,7 @@ ACTIONS: dict[str, type[Tap]] = {
     "deadline": TickDeadline,
     "plan": PlanLane,
     "message": Message,
+    "profile": SetProfile,
 }
 
 
@@ -306,6 +312,8 @@ class Inbox:
             case Message():  # only kept: Claude gets it later, `_follow` says when
                 written = tap.made_at.astimezone().replace(tzinfo=None)
                 await self.hub.message(tap.project, tap.step, tap.text, tap.id, written)
+            case SetProfile():
+                self.hub.choose(tap.choice, tap.made_at)
 
     def _follow(self) -> None:
         """The acks of messages say `waiting` until Claude got them, or cannot any more."""
@@ -356,6 +364,8 @@ class Inbox:
         """hubd stopped after the tap was begun: is what it asks for there?"""
         if isinstance(tap, Message):
             return tap.id in self.hub.messages
+        if isinstance(tap, SetProfile):
+            return False  # doing it again changes nothing, and a later choice stands
         if isinstance(tap, TickDeadline):
             wanted = (tap.date, tap.text, True)
             return any((d.date, d.text, d.done) == wanted for d in self.hub.index.deadlines)
