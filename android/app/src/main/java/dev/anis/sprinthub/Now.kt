@@ -72,10 +72,7 @@ fun Now(
 }
 
 fun LazyListScope.heading(text: String, line: String? = null) = item(key = "heading:$text") {
-    Column(Modifier.semantics(mergeDescendants = true) { heading() }) {
-        Words(text, size = 15.sp, bold = true)
-        if (line != null) Words(line, color = Ink.soft, size = 14.sp)
-    }
+    Headline(text, line = line)
 }
 
 /** A tag, a title with a line under it, and a chip if there is one. */
