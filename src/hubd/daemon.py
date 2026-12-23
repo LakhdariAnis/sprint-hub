@@ -746,8 +746,9 @@ class Hub:
         self.index.errors = [e for e in self.index.errors if e.path != path]
         self.emit({"type": "day", "date": plan.date.isoformat()})
 
-    async def plan_lane(self, day: date, lane: DayProject) -> None:
+    async def plan_lane(self, day: date, project: str, lane: DayProject | None) -> None:
         """Set one project's lane of today or tomorrow, or add it at the end (the phone, 1212).
+        None: take it out (1304); as on the laptop, what already runs goes on.
 
         As Save on the plan page: a lane whose goal is not listed any more is left out.
         """
@@ -762,13 +763,16 @@ class Hub:
                 c["project"]: [s["step"] for s in c["steps"]]
                 for c in days.candidates(self.index, day)
             }
+            if lane is None and not any(x.project == project for x in plan.projects):
+                return  # no day file only to say that
             lanes = [
-                lane if x.project == lane.project else x
+                lane if x.project == project else x
                 for x in plan.projects
-                if x.project == lane.project or x.goal in listed.get(x.project, [])
+                if x.project == project or x.goal in listed.get(x.project, [])
             ]
             if lane not in lanes:
                 lanes.append(lane)
+            lanes = [x for x in lanes if x]
             await self._save_day(plan.model_copy(update={"projects": lanes}))
 
     def day_strip(self, day: date) -> list[dict]:
