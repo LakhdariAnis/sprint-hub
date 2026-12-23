@@ -59,7 +59,7 @@ fun ProjectPage(
             item(key = "steps ${group.sprint}") { StepsPanel(group, go, onChanges) }
         }
         if (first == null && project.mails == null) {
-            item(key = "no steps") { Words("No open step now.", color = Ink.soft) }
+            item(key = "no steps") { Words("No open step now. New ones are written on the laptop.", color = Ink.soft) }
         }
         state.deadlines.find { it.project == project.id }?.let { due ->
             item(key = "due") {

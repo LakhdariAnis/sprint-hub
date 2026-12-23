@@ -109,6 +109,7 @@ fun App(
     // The list is of all projects: it keeps the colour of the tab it was opened from.
     val tint = if (page == LIST) projects.find { it.id == tabs.current } else project
     val color = tint?.let { projectColor(it.color) } ?: Color.Unspecified
+    val trouble = troubleLine(seen.trouble).takeIf { page == CHAT || page == REPORT }
     val top = @Composable {
         if (page == PROJECT) {
             TabBar(projects, shown, phone) { go(it) }
@@ -126,6 +127,7 @@ fun App(
                     else -> "Report ${key?.substringAfter('/')}, ${project?.name ?: of}"
                 },
                 when {
+                    trouble != null -> trouble
                     state == null -> "Nothing from the laptop yet"
                     // An old state is said before what is in it.
                     isOld(state.writtenAt, now) -> seenText(state.writtenAt, now)
@@ -137,7 +139,7 @@ fun App(
                     page == DAY -> dateText(now.toLocalDate().plusDays(dayOffset.toLong()))
                     else -> seenText(state.writtenAt, now)
                 },
-                warn = state != null && (isOld(state.writtenAt, now) || unsent),
+                warn = trouble != null || state != null && (isOld(state.writtenAt, now) || unsent),
                 project = project,
                 // The list closes with its x, on the right.
                 onBack = if (page == LIST) null else ::back,
