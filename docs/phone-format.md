@@ -98,7 +98,7 @@ changes on the PC, hubd writes the file again.
 | `minutes` | all its finished runs together, `null`: not recorded |
 | `checked` | `true`: Anis looked at it |
 | `tasks` | the checklist: `{"text", "state"}` with state `todo`, `doing` or `done`. `[]` for a `todo` step, and for a `done` one with every task ticked |
-| `about` | what a step that did not start will do: `{"goal", "tasks"}` from its step file. `goal` is a text or `null`, `tasks` a list of texts, together 600 characters at most; what was cut ends in `…`. `null`: it started, or its file says nothing |
+| `about` | what a step that did not start will do: `{"goal", "tasks"}` from its step file. `goal` is a text or `null`, `tasks` a list of texts, together 600 characters at most; a text that was cut ends in `…`, and a last task `…` means there are more. `null`: it started, its file says nothing, or `state.json` would pass 100 KB (a project's last steps lose it first) |
 | `blocked` | why it cannot start yet, or `null` |
 | `report` | `{"path", "pictures", "videos"}`: the path from the vault's root and how many of each, or `null`: no report in the vault |
 | `chat` | the path of its chat file, or `null` |

@@ -23,7 +23,7 @@ from hubd.model import State, TaskState
 from hubd.phone import Writer, answers
 from hubd.runners.fake import FakeRunner
 from hubd.settings import Current, Settings
-from hubd.theme import OmarchyTheme, for_phone
+from hubd.theme import FakeTheme, OmarchyTheme, for_phone
 
 NOW = datetime(2026, 12, 22, 14, 35, 10)
 REPO = "notes-repo/sprint"
@@ -151,6 +151,59 @@ def test_steps(hub: Hub) -> None:
     assert [t["state"] for t in doing["tasks"]] == ["done", "doing"]
     assert (todo["tasks"], todo["blocked"]) == ([], hub.blocked_why(hub.entry("notes", "303")))
     assert todo["blocked"].startswith("needs 302")
+
+
+def about(hub: Hub, step: str = "303") -> dict | None:
+    return by(phone.state(hub)["steps"], step=step)["about"]
+
+
+def spec(hub: Hub, text: str) -> None:
+    path = hub.vault / REPO / "303-export.md"
+    path.write_text(text)
+    hub.entry("notes", "303").spec = path
+
+
+def test_about_says_what_a_step_will_do(hub: Hub) -> None:
+    assert about(hub) is None  # no spec, and its vault file says nothing
+    spec(
+        hub,
+        "# Step 303 — Export\n\nRead first: x\n\n## Goal\nSave a **note**\nas a `file`.\n\n"
+        "## Details\n- Not this\n\n## Tasks\n1. Write [the file](a.md)\n   as Markdown\n"
+        "   - a part\n     of a part\n2. [ ] Test it\n\nText after.\n\n## Done when\n- Never\n",
+    )
+    assert about(hub) == {
+        "goal": "Save a note as a file.",
+        "tasks": ["Write the file as Markdown", "Test it"],
+    }
+    spec(hub, "# S\n\n## Details\n- Only details\n")
+    assert about(hub) == {"goal": None, "tasks": ["Only details"]}
+    for started in (State.doing, State.done, State.changes):
+        hub.entry("notes", "303").step.state = started
+        assert about(hub) is None
+
+
+def test_about_of_a_step_with_no_spec_is_from_its_vault_file(hub: Hub) -> None:
+    path = hub.entry("notes", "401").path
+    path.write_text(path.read_text() + "\n## Goal\nBuy a cable\n\n## Tasks\n- [ ] Go there\n")
+    assert about(hub, "401") == {"goal": "Buy a cable", "tasks": ["Go there"]}
+
+
+def test_a_long_about_is_cut_at_a_word(hub: Hub) -> None:
+    lines = "".join(f"- {'long words ' * 30}{i}\n" for i in range(20))
+    spec(hub, f"# S\n\n## Goal\n{'many words ' * 90}\n\n## Tasks\n{lines}")
+    got = about(hub)
+    assert got["goal"].endswith((" many…", " words…"))
+    assert got["tasks"][-1] == "…"
+    assert all(t.endswith((" long…", " words…")) for t in got["tasks"][:-1])
+    assert 400 < len(got["goal"]) + sum(map(len, got["tasks"])) <= 600
+
+
+def test_a_broken_spec_does_not_stop_the_file(hub: Hub) -> None:
+    spec(hub, "")
+    hub.entry("notes", "303").spec.write_bytes(b"## Goal\nCaf\xe9\n")
+    assert about(hub)["goal"].startswith("Caf")
+    hub.entry("notes", "303").spec.unlink()
+    assert about(hub) is None
 
 
 def test_a_finished_step_lists_its_tasks_only_when_one_is_open(hub: Hub) -> None:
@@ -418,8 +471,11 @@ def wait(done, seconds: float = 20) -> None:  # noqa: ANN001
         time.sleep(0.05)
 
 
-def test_under_100_kb_with_15_projects_and_40_open_steps(tmp_path: Path) -> None:
-    """Long texts everywhere: 40 open steps, ten tasks each, two questions and a deadline."""
+@pytest.mark.parametrize("states", [list(State)[:4], [State.todo]], ids=["mixed", "todo"])
+def test_under_100_kb_with_15_projects_and_40_open_steps(
+    tmp_path: Path, states: list[State]
+) -> None:
+    """Long texts everywhere: 40 open steps, ten tasks each, two questions, a deadline, a plan."""
     today = date(2026, 12, 22)
     for p in range(15):
         folder, sprint = tmp_path / f"projects/project-{p:02}", tmp_path / f"repo-{p}/sprint"
@@ -431,13 +487,17 @@ def test_under_100_kb_with_15_projects_and_40_open_steps(tmp_path: Path) -> None
         )
     for n in range(40):
         p, step = n % 15, str(101 + n)
-        state = [State.todo, State.doing, State.done, State.changes][n % 4]
+        state = states[n % len(states)]
         run = "- 2026-12-22 09:00 · sonnet · session s · 20 min · task all\n"
         (tmp_path / f"projects/project-{p:02}/steps/{step}.md").write_text(
             f"---\nstep: {step}\ntitle: {'A long title of a step ' * 3}\nstate: {state}\n"
             f"by: claude\ndue: {today}\n---\n\n## Runs\n{run}"
         )
         sprint = tmp_path / f"repo-{p}/sprint"
+        (sprint / f"{step}-long.md").write_text(
+            f"# S\n\n## Goal\n{'A goal in many words ' * 20}\n\n## Tasks\n"
+            + f"- {'A long line of the step file ' * 9}\n" * 9
+        )
         (sprint / f"progress/{step}.md").write_text(
             "".join(f"- [ ] {'A long line of the checklist ' * 4}{i}\n" for i in range(10))
         )
@@ -450,8 +510,24 @@ def test_under_100_kb_with_15_projects_and_40_open_steps(tmp_path: Path) -> None
     state = phone.state(hub)
     assert time.perf_counter() - begin < 1  # it is built on the event loop
     assert (len(state["projects"]), len(state["steps"])) == (15, 40)
-    Writer(hub, lambda: True)._write(state)
-    assert (tmp_path / "phone" / "state.json").stat().st_size < 100_000
+    todo = [s for s in state["steps"] if s["state"] == "todo"]
+    assert todo and all(len(json.dumps(s["about"])) > 500 for s in todo)
+    Writer(hub, lambda: True)._write(state | {"theme": for_phone(FakeTheme())})
+    path = tmp_path / "phone" / "state.json"
+    assert path.stat().st_size < 100_000
+    kept = [s["about"] for s in json.loads(path.read_text())["steps"] if s["state"] == "todo"]
+    assert all(kept) if states == [State.todo] else any(kept)
+    assert all(s["about"] for s in todo)  # `Writer.last` is compared with the next state
+
+
+def test_a_file_that_is_too_big_loses_the_last_abouts_first() -> None:
+    def step(project: str) -> dict:
+        return {"project": project, "about": {"goal": "x" * 100, "tasks": []}}
+
+    steps = [step("a"), step("a"), step("a"), step("b"), {"project": "b", "about": None}]
+    kept = [bool(s["about"]) for s in phone._fit(steps, 150)]
+    assert kept == [True, False, False, True, False]
+    assert not any(s["about"] for s in phone._fit(steps, 10_000))
 
 
 @pytest.fixture
