@@ -3,7 +3,8 @@
 
 A real hubd on a demo vault, with every size, limit and wait 1 to 30, and stand-ins for `claude`
 that take RAM in `hubtest.slice`, 300 MB at most. In the middle hubd stops while a run ends, and
-starts again. The stand-ins write down themselves when they work: `problems` judges that, not what
+starts again. The desktop says `Out of memory` once: the kernel stops the wild one, on purpose. The
+stand-ins write down themselves when they work: `problems` judges that, not what
 hubd says. `--profile`: Laptop for a while too.
 """
 

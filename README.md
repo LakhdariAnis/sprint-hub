@@ -334,6 +334,7 @@ outside hubd still goes through review.
     uv run pytest                  # API, model, runner and hook tests; no Claude needed
     uv run ruff check              # lint
     uv run python scripts/night.py # three bulk runs at once, 1 to 30: real RAM limits, 300 MB, half a minute (needs systemd)
+    HUBD_REAL=1 uv run pytest tests/test_fence_real.py   # one run over its RAM limit; both show an `Out of memory` popup, on purpose
     cd web && npm run build && npm run e2e   # browser tests on the demo (Playwright), about 6 minutes
     cd android && ./gradlew testDebugUnitTest lintDebug assembleRelease   # the phone app; needs an Android SDK
     uv run python scripts/phone-walk.py      # laptop and app together, on the emulator (android/emulator.sh start, then app)

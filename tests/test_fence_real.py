@@ -57,6 +57,8 @@ def until(check, seconds: float = 20):
 
 @pytest.fixture
 def small_fence(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    if not os.environ.get("HUBD_REAL"):
+        pytest.skip("the desktop shows `Out of memory` for it: HUBD_REAL=1 runs it")
     monkeypatch.setattr(fence, "SLICE", "hubtest.slice")
     monkeypatch.setattr(fence, "ALL", {"MemorySwapMax": "0"})
     monkeypatch.setattr(fence, "RUN", {**fence.RUN, "MemorySwapMax": "0"})
