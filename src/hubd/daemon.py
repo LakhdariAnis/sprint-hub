@@ -943,6 +943,8 @@ class Hub:
         """Start the lane's next step: from the bulk queue, or the with-me one due."""
         lane = self.day_run["lanes"][project]
         if lane["stopped"] or not self._shift_open(self.day_run["date"]):
+            if lane.pop("waiting", None):
+                self._day_changed()
             return  # it waits for the next shift
         if lane["mode"] == "alone":
             q = self.bulks[project]
@@ -954,11 +956,20 @@ class Hub:
         entry = self.entry(project, step_id)
         if self.blocked_by(entry):
             return  # it waits for its needs, `check_bulk` asks again each minute
+        due = entry.step.state in (State.todo, State.changes)
+        never = self._too_big(entry) if due else None
+        if due and not never and (why := self._hold(entry, bool(lane.get("waiting")))):
+            if self._wait(lane, step_id, why):  # as in `_bulk_next`
+                self._day_changed()
+            return
+        lane.pop("waiting", None)
         lane["next"] = None
-        if entry.step.state not in (State.todo, State.changes):
+        if not due:
             self._day_changed()  # done outside hubd (`D`) while it waited: it waits for checked
             return
         try:
+            if never:
+                raise InvalidTransition(never)
             await self.start(project, step_id)
         except (InvalidTransition, NotFound) as exc:
             lane["stopped"] = getattr(exc, "reason", str(exc))
@@ -1097,7 +1108,8 @@ class Hub:
             if q.get("running"):
                 return {"state": "running", "step": q["running"], "queue": q["queue"]}
             if q.get("queue"):
-                return {"state": "waiting", "step": q["queue"][0], "queue": q["queue"]}
+                why = {"reason": w["reason"]} if (w := q.get("waiting")) else {}
+                return {"state": "waiting", "step": q["queue"][0], "queue": q["queue"]} | why
             if needs := q.get("needs"):
                 return {"state": "needs you", **needs}
             return {"state": "at goal"}
@@ -1105,6 +1117,7 @@ class Hub:
             due = (project, lane["next"])
             entry = next((e for e in self.index.steps if (e.project, e.step.step) == due), None)
             why = self.blocked_why(entry) if entry else None
+            why = why or lane.get("waiting", {}).get("reason")
             return {"state": "waiting", "step": lane["next"]} | ({"reason": why} if why else {})
         at = lane.get("at")  # None: at its goal, or a lane started before 903
         step = next(

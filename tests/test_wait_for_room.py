@@ -15,6 +15,7 @@ from test_sprint_branch import repo as repo  # its fixture: steps 201, 202 (spri
 
 from hubd.api import create_app
 from hubd.daemon import Hub
+from hubd.model import DayPlan
 from hubd.room import Ram
 from hubd.runners.fake import FakeRunner
 from hubd.settings import Settings
@@ -338,3 +339,97 @@ def test_another_step_of_the_folder_started_by_hand(vault: Path, repo: Path, sta
     asyncio.run(hub.finish("demo", "203"))
     check(hub)
     assert doing(hub) == ["201"]
+
+
+LANE = ("project", "mode", "goal")
+
+
+def start_day(hub: Hub, *lanes: tuple[str, str, str]) -> None:
+    """Lanes `(project, mode, goal)`, in the default shifts of the 15th."""
+    day = {"date": NOON.date(), "projects": [dict(zip(LANE, x, strict=True)) for x in lanes]}
+    hub.now = lambda: NOON.replace(hour=11)
+    asyncio.run(hub.save_day(DayPlan.model_validate(day)))
+    asyncio.run(hub.start_day(NOON.date()))
+
+
+def lane(hub: Hub, project: str) -> dict:
+    return next(x for x in hub.day_status()["lanes"] if x["project"] == project)
+
+
+def test_the_lanes_of_the_day_wait_too(vault: Path, repo: Path, state: Path) -> None:
+    pc = Pc(free=1)
+    hub = new_hub(vault, state, pc)
+    start_day(hub, ("demo", "with-me", "202"), ("other", "alone", "402"))
+    assert doing(hub) == []
+    why = "waiting for RAM: needs 6 GB, 0 GB free for it"
+    for project, step_id in (("demo", "201"), ("other", "401")):
+        x = lane(hub, project)
+        assert (x["state"], x["step"], x["reason"]) == ("idle", step_id, why)
+    hub = new_hub(vault, state, pc)  # kept across a restart
+    hub.now = lambda: NOON.replace(hour=11)
+    assert lane(hub, "demo")["reason"] == why
+    pc.free = 100
+    check(hub)
+    assert doing(hub) == ["401"]  # room for one: the queues look first
+    assert lane(hub, "demo")["reason"] == FULL
+    asyncio.run(hub.finish("other", "401"))  # its checklist is not done: that lane stops
+    check(hub)
+    assert doing(hub) == ["201"]
+    assert lane(hub, "demo")["state"] == "running" and "reason" not in lane(hub, "demo")
+
+
+def test_a_lane_outside_its_shift_waits_for_the_shift(vault: Path, repo: Path, state: Path) -> None:
+    pc = Pc(free=1)
+    hub = new_hub(vault, state, pc)
+    start_day(hub, ("demo", "with-me", "202"), ("other", "alone", "402"))
+    hub.now = lambda: NOON.replace(hour=5)
+    pc.free = 100
+    check(hub)
+    assert doing(hub) == []  # there is room, but no shift
+    for project in ("demo", "other"):
+        assert lane(hub, project)["state"] == "outside shift"
+        assert "reason" not in lane(hub, project)
+    pc.free = 1
+    check(hub)
+    assert lane(hub, "other")["state"] == "outside shift"
+    hub.now = lambda: NOON.replace(hour=11)
+    check(hub)
+    assert lane(hub, "other")["reason"] == lane(hub, "demo")["reason"]
+    assert waits(hub, "other") == "401: waiting for RAM: needs 6 GB, 0 GB free for it"
+    pc.free = 100
+    check(hub)
+    assert doing(hub) == ["401"]
+
+
+def test_a_lane_step_that_can_never_fit_stops_the_lane(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    hub = new_hub(vault, state)
+    hub.limits = Settings(runs_ram_gb=4.5)
+    start_day(hub, ("demo", "with-me", "202"), ("other", "alone", "402"))
+    for project in ("demo", "other"):
+        x = lane(hub, project)
+        assert x["state"] == "stopped" and x["reason"].startswith("needs 6 GB, all runs together")
+
+
+def test_the_with_me_step_started_by_hand_while_it_waits(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    hub = new_hub(vault, state, Pc(free=1))
+    start_day(hub, ("demo", "with-me", "202"))
+    asyncio.run(hub.start("demo", "201"))
+    check(hub)
+    assert (lane(hub, "demo")["state"], lane(hub, "demo")["step"]) == ("running", "201")
+    assert "reason" not in lane(hub, "demo")
+
+
+def test_a_paused_lane_waits_no_more(vault: Path, repo: Path, state: Path) -> None:
+    pc = Pc(free=1)
+    hub = new_hub(vault, state, pc)
+    start_day(hub, ("other", "alone", "402"))
+    asyncio.run(hub.pause_lane(NOON.date(), "other"))
+    pc.free = 100
+    check(hub)
+    assert doing(hub) == [] and waits(hub, "other") is None
+    asyncio.run(hub.start_day(NOON.date()))
+    assert doing(hub) == ["401"]
