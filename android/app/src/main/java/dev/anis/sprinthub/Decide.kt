@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,7 +47,15 @@ fun List<Tap>.lastFor(step: Step): Tap? = waitingFor(step.project, step.step, st
 
 /** *Checked* and *Ask changes*, at the bottom of a report. */
 @Composable
-fun DecideBar(step: Step, eachStep: Boolean = false, bulk: BulkRead? = null, onChecked: () -> Unit = {}) {
+fun DecideBar(
+    step: Step,
+    eachStep: Boolean = false,
+    bulk: BulkRead? = null,
+    /** Opens with the field of *Ask changes*, then [onAsked]. */
+    askNow: Boolean = false,
+    onAsked: () -> Unit = {},
+    onChecked: () -> Unit = {},
+) {
     val phone = LocalPhone.current
     val tap = phone.taps.lastFor(step)
     val offer = choices(step, phone.link, phone.taps)
@@ -54,10 +63,18 @@ fun DecideBar(step: Step, eachStep: Boolean = false, bulk: BulkRead? = null, onC
     val problem = phone.problem
     // Nothing to say and nothing to do: the whole screen is the report.
     if (step.state != "done" && tap == null) return
+    // An app too old for the laptop can do nothing here: no empty bar.
+    if (!offer.changes && !step.checked && unpaired == null && problem == null && tap == null) return
     // A new result starts with nothing open, but for a text that was never sent.
     var draft by remember(step.key, step.doneAt) { mutableStateOf(phone.draft(step.key)) }
     var asking by rememberSaveable(step.key, step.doneAt) { mutableStateOf(draft.isNotEmpty()) }
     var empty by remember(step.key) { mutableStateOf(false) }
+    if (askNow) {
+        LaunchedEffect(step.key) {
+            asking = true
+            onAsked()
+        }
+    }
     Column(
         Modifier.fillMaxWidth().glass().padding(6.dp),
         Arrangement.spacedBy(8.dp),
