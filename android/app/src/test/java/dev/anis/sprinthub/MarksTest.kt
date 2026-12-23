@@ -68,4 +68,13 @@ class MarksTest {
         old.getJSONArray("projects").let { for (n in 0 until it.length()) it.getJSONObject(n).remove("icon") }
         assertEquals(listOf(null, null, null, null), parseState(old.toString()).projects.map { it.icon })
     }
+
+    @Test
+    fun `names of buttons are small, answers stay as they are`() {
+        assertEquals("[\u00A0send answer\u00A0]", buttonText("Send answer", null, false))
+        assertEquals("[\u00A0OK\u00A0]", buttonText("OK", null, false))
+        assertEquals("[\u00A0Yes\u00A0]", buttonText("Yes", null, true))
+        assertEquals("[x] checked", buttonText("Checked", "[x]", false))
+        assertEquals("[\u00A0\u00A0]", buttonText("", null, false))
+    }
 }

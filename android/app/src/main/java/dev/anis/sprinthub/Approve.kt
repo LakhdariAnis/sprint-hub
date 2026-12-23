@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 
 /** What a sprint card says about approving: a button, why not, or nothing yet. */
 sealed interface Approval {
@@ -45,17 +44,14 @@ fun ApproveSprint(project: Project, group: Group) {
 @Composable
 fun AskOnce(button: String, title: String, text: String, main: Boolean = false, onYes: () -> Unit) {
     var asking by rememberSaveable(title) { mutableStateOf(false) }
-    Button(button, main = main) { asking = true }
+    Button(button, main = main, color = if (main) Ink.green else Ink.text) { asking = true }
     if (!asking) return
-    Dialog(onDismissRequest = { asking = false }) {
-        Card {
-            Words(title, size = 18.sp, bold = true)
-            Words(text)
-            Button("Approve", main = true) {
-                asking = false
-                onYes()
-            }
-            Button("Cancel") { asking = false }
+    Sheet(title, onClose = { asking = false }) {
+        Words(text)
+        Button("Approve", main = true, color = Ink.green) {
+            asking = false
+            onYes()
         }
+        Button("Cancel") { asking = false }
     }
 }

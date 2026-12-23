@@ -73,7 +73,7 @@ fun AnswerBox(question: Question) {
     if (options.isNotEmpty() && !writing) {
         @Composable
         fun choice(option: String, modifier: Modifier = Modifier) =
-            Button(plain(option), modifier, main = option == question.recommended) { send(option) }
+            Button(plain(option), modifier, main = option == question.recommended, asIs = true) { send(option) }
         if (sideBySide(options)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (option in options) choice(option, Modifier.weight(1f))

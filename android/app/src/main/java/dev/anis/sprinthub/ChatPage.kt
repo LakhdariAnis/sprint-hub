@@ -6,12 +6,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -114,21 +112,18 @@ private fun SayBar(step: Step) {
         }
         saysAgain(step)?.let { Words(it, color = Ink.yellow, size = 14.sp) }
         phone.problem?.let { Words(it, color = Ink.orange, size = 14.sp) }
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextBox(draft, "Message to ${step.step}", {
-                draft = it.take(MOST_TEXT)
-                phone.saveDraft(kept, draft)
-            }, Modifier.weight(1f))
-            Button("Send", Modifier.width(80.dp), main = true) {
-                val text = draft
-                // A second tap before the file is written must not send it twice.
-                if (text.isNotBlank() && text != sending) {
-                    sending = text
-                    phone.say(step.project, step.step, text) {
-                        // Not written: the problem is above, and the text stays.
-                        if (phone.draft(kept).isEmpty() && draft == text) draft = ""
-                        sending = null
-                    }
+        MessageField(draft, "Message to ${step.step}", {
+            draft = it.take(MOST_TEXT)
+            phone.saveDraft(kept, draft)
+        }, Modifier.panel()) {
+            val text = draft
+            // A second tap before the file is written must not send it twice.
+            if (text.isNotBlank() && text != sending) {
+                sending = text
+                phone.say(step.project, step.step, text) {
+                    // Not written: the problem is above, and the text stays.
+                    if (phone.draft(kept).isEmpty() && draft == text) draft = ""
+                    sending = null
                 }
             }
         }
