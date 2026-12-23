@@ -138,8 +138,37 @@ def parse_review(lines: list[str]) -> Review:
 def parse_body(body: str) -> tuple[list[Run], Review | None]:
     sections = split_sections(body)
     runs = [parse_run(line) for line in sections.get("Runs", []) if line.startswith("- ")]
+    for line in sections.get("RAM", []):
+        if line.startswith("- "):
+            _read_ram(line, runs)
     review = parse_review(sections["Review"]) if "Review" in sections else None
     return runs, review
+
+
+def _ram_key(run: Run) -> str:
+    return f"{run.started:%Y-%m-%d %H:%M} · session {run.session}"
+
+
+def _read_ram(line: str, runs: list[Run]) -> None:
+    """`- 2026-10-15 22:10 · session 7b1e…a04 · peak 1.23 GB · stopped at 4.5 GB` (or `stopped by
+    all runs`): added to its run."""
+    started, session, *rest = (part.strip() for part in line.removeprefix("- ").split("·"))
+    run = next((r for r in runs if _ram_key(r) == f"{started} · {session}"), None)
+    for part in rest:
+        words = part.split()
+        if run and words[0] == "peak":
+            run.peak = float(words[1])
+        elif run and words[0] == "stopped":
+            run.stopped = float(words[2]) if words[1] == "at" else 0.0
+
+
+def _format_ram(run: Run) -> str:
+    parts = [_ram_key(run)]
+    if run.peak is not None:
+        parts.append(f"peak {run.peak:g} GB")
+    if run.stopped is not None:
+        parts.append(f"stopped at {run.stopped:g} GB" if run.stopped else "stopped by all runs")
+    return "- " + " · ".join(parts)
 
 
 def parse_tasks(text: str) -> list[Task]:
@@ -396,10 +425,35 @@ def save_step(path: Path, step: Step) -> None:
         changed["sprint_note"] = json.dumps(step.sprint_note, ensure_ascii=False)
     _set_fields(lines, 1, end, changed, eol, raw={"sprint_note"})
     if step.runs != current.runs:
-        _save_runs(lines, current.runs, step.runs, eol)
+        old, new = _run_lines(current.runs), _run_lines(step.runs)
+        if old != new:
+            _save_runs(lines, old, new, eol)
+        _save_ram(lines, step.runs, eol)
     if step.review and step.review != current.review:
         _save_review(lines, step.review, eol)
     _write_atomic(path, "\n".join(lines).encode())
+
+
+def _run_lines(runs: list[Run]) -> list[Run]:
+    """The runs with only what their lines under `## Runs` say."""
+    return [r.model_copy(update={"peak": None, "stopped": None}) for r in runs]
+
+
+def _save_ram(lines: list[str], runs: list[Run], eol: str) -> None:
+    """Rewrite the lines of `## RAM`; a new section goes before `## Review`."""
+    new = [_format_ram(r) + eol for r in runs if r.peak is not None or r.stopped is not None]
+    heading = _find_heading(lines, "RAM")
+    if heading is None:
+        if not new:
+            return
+        at = _find_heading(lines, "Review")
+        if at is None:
+            at = len(lines) - 1 if lines[-1] == "" else len(lines)
+        lines[at:at] = [f"## RAM{eol}", *new, eol]
+        return
+    end = next((i for i in range(heading + 1, len(lines)) if _HEADING.match(lines[i])), len(lines))
+    kept = [line for line in lines[heading + 1 : end] if not line.startswith("- ")]
+    lines[heading + 1 : end] = [*new, *kept]
 
 
 def _save_runs(lines: list[str], old: list[Run], new: list[Run], eol: str) -> None:
