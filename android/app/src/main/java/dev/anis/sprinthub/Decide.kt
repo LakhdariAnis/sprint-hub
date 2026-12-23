@@ -1,6 +1,5 @@
 package dev.anis.sprinthub
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,7 +46,7 @@ fun DecideBar(step: Step, eachStep: Boolean = false) {
     var asking by rememberSaveable(step.key, step.doneAt) { mutableStateOf(draft.isNotEmpty()) }
     var empty by remember(step.key) { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxWidth().background(Ink.dark).padding(12.dp, 10.dp),
+        Modifier.fillMaxWidth().glass().padding(6.dp),
         Arrangement.spacedBy(8.dp),
     ) {
         val status = tapText(tap) ?: if (step.checked) "Checked" else null

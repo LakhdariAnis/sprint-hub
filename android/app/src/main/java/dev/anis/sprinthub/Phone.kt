@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -108,7 +107,7 @@ fun PairPage(pair: (String) -> String?) {
         problem = pair(typed)
     }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(LocalBars.current).padding(16.dp),
         Arrangement.spacedBy(14.dp),
     ) {
         Words("On the laptop, run hubd phone pair. Type the code it shows. You do this once.")
@@ -150,8 +149,8 @@ fun TextBox(
         androidx.compose.foundation.layout.Box(
             Modifier
                 .heightIn(min = 48.dp)
-                .background(Ink.darker, RoundedCornerShape(10.dp))
-                .border(1.dp, Ink.edge, RoundedCornerShape(10.dp))
+                .background(Ink.darker, Corner)
+                .border(1.dp, Ink.edge, Corner)
                 .padding(12.dp),
             Alignment.CenterStart,
         ) {
