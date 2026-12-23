@@ -12,11 +12,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -143,24 +141,21 @@ fun pixels(icon: String?): List<Pair<Int, Int>>? {
 @Composable
 fun Tag(project: Project?) {
     val color = projectColor(project?.color.orEmpty())
-    val shape = remember(project?.icon) {
-        pixels(project?.icon)?.let { squares ->
-            // A little over 1, else thin lines show between the squares.
-            Path().apply { for ((x, y) in squares) addRect(Rect(x.toFloat(), y.toFloat(), x + 1.02f, y + 1.02f)) }
-        }
-    }
+    val squares = remember(project?.icon) { pixels(project?.icon) }
     Box(
         Modifier.size(36.dp).background(color, RoundedCornerShape(4.dp)).clearAndSetSemantics {},
         Alignment.Center,
     ) {
-        if (shape == null) {
+        if (squares == null) {
             Words(project?.short ?: "?", color = Ink.on(color), size = 14.sp, bold = true, lines = 1, mono = true)
         } else {
             Box(
                 Modifier.size(27.dp).drawBehind {
-                    scale(size.width / 9, size.height / 9, Offset.Zero) {
-                        drawPath(shape, Ink.on(color))
-                    }
+                    // Squares and not one path: a path of this shape costs the first frame much more.
+                    val side = size.width / 9
+                    val ink = Ink.on(color)
+                    // A little over 1, else thin lines show between them.
+                    for ((x, y) in squares) drawRect(ink, Offset(x * side, y * side), Size(side * 1.02f, side * 1.02f))
                 },
             )
         }
