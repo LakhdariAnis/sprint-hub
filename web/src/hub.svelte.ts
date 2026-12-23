@@ -68,7 +68,7 @@ async function read() {
     const projects: ({ id: string; name: string; archived?: boolean } & Look)[] = await p.json()
     hub.projects = projects.length
     hub.names = Object.fromEntries(projects.map((x) => [x.id, x.name]))
-    hub.looks = Object.fromEntries(projects.map((x) => [x.id, { color: x.color, short: x.short }]))
+    hub.looks = Object.fromEntries(projects.map((x) => [x.id, { color: x.color, short: x.short, icon: x.icon }]))
     hub.archived = projects.filter((x) => x.archived).map((x) => x.id)
     hub.errors = await e.json()
     hub.conflicts = (await sy.json()).conflicts

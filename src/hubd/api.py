@@ -34,7 +34,7 @@ from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
 from hubd.importer import git
 from hubd.init import PROJECTS
 from hubd.internship import FakeInternship, FolderInternship, InternshipSource, Mail
-from hubd.model import COLORS, DayPlan, Project, looks, one_line
+from hubd.model import COLORS, DayPlan, Project, looks, one_line, pixels
 from hubd.notify import Click, NotifySend
 from hubd.runners.base import Unavailable
 from hubd.runners.chat import PROJECTS as SESSIONS
@@ -234,7 +234,7 @@ def create_app(
         tasks.append(asyncio.create_task(hub.bulk_loop(stop)))
         tasks.append(asyncio.create_task(hub.message_loop(stop)))
         done = hub.bulk_path.with_name("phone.json") if hub.bulk_path else None
-        writer = phone.Writer(hub, lambda: current.settings.phone, phone_key, done, sessions)
+        writer = phone.Writer(hub, lambda: current.settings.phone, phone_key, done, sessions, theme)
         tasks.append(asyncio.create_task(writer.loop(stop)))
         if isinstance(theme, OmarchyTheme):  # FakeTheme (demo, tests) never changes
             tasks.append(asyncio.create_task(watch_theme(theme, hub.emit, stop)))
@@ -301,6 +301,7 @@ def create_app(
                 "short": shown[k][1],
                 "color_set": p.color,
                 "short_set": p.short,
+                "icon": pixels(k, p),
                 "repo_missing": hub.repo_missing(k),
                 "graph_status": hub.graphs.get(k) if p.graph else None,
             }

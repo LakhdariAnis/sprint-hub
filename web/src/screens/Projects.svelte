@@ -2,8 +2,9 @@
   import { inView } from '../scroll'
   import Copy from '../Copy.svelte'
   import Header from '../Header.svelte'
+  import ProjectIcon from '../ProjectIcon.svelte'
   import Workspace from '../Workspace.svelte'
-  import { hub, shortName, tintOf } from '../hub.svelte'
+  import { hub, tintOf } from '../hub.svelte'
   import { useKeys } from '../keys.svelte'
   import { lists } from '../store.svelte'
   import type { Row } from '../projects'
@@ -43,7 +44,7 @@
       {#each rows as r, i (r.id)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div class="lr grid row" class:f={i === sel} role="link" tabindex="0" onclick={() => open(r.id)} onfocus={() => (sel = i)}>
-          <span class="ic" style="background: {tintOf(r.id)}">{shortName(r.id)}</span>
+          <span class="ic" style="background: {tintOf(r.id)}"><ProjectIcon project={r.id} /></span>
           <span class="nm"><span class="n1"><b>{r.name}</b><Workspace n={r.workspace} />{#if r.account !== 'claude'}<span class="chip" title="Uses claude-{r.account}">{r.account}</span>{/if}</span>{#if r.model}<span class="t2">{r.model}</span>{/if}{#if r.repoMissing}<span class="t2 hint">repo not found: {r.path}</span>{/if}{#if noSteps(r)}<span class="t2 hint">no steps: uv run hubd import</span>{/if}</span>
           <span class="id where">{r.path || 'vault only'}</span>
           <span class="prog"><span class="pbar"><i style="width: {r.total ? (r.approved / r.total) * 100 : 0}%"></i></span><span class="id">{r.approved}/{r.total}</span></span>

@@ -217,8 +217,20 @@ Remote Control.
 - New tools: Kotlin with Gradle, and Syncthing, which is not installed on the laptop yet. ADR 0005 (the app) has its options, and
   ADR 0002 (Syncthing) still lacks its Decision. TODO(Anis): Decision and Why of both.
 
-### 1.0.0 — Insight (Sprints 13–14)
-Tokens per step, chat history (Sprint 13); the Chats and Planning chat screens from the mockups (Sprint 14).
+### 0.9.0 — The phone app in its new design (Sprint 13, steps 1301–1315)
+Designed with Anis first (1301, 1302): one page per project instead of four tabs, and one list of everything behind `+`.
+- **What the phone gets from the laptop**: the colours of the running Omarchy theme, a pixel icon per project, what a step
+  will do before it runs, a bulk run as one thing to check, the reports of approved sprints. Old finished steps stay away.
+- **Chats** always arrive, or phone and laptop say why not.
+- **The app**: the new look, the project page, the list, report, chat, tomorrow, settings, a few swipes, and notifications
+  that open the right place. No server: the app itself makes them.
+- Only new fields in `docs/phone-format.md`: the app of 0.8.0 still reads the files.
+- Waits for Anis's yes, so not in these steps: start or stop a run from the phone, a new chat or project, allow a command,
+  mails and applications on the phone.
+- No new tool.
+
+### 1.0.0 — Insight (Sprints 14–15)
+Tokens per step, chat history (Sprint 14); the Chats and Planning chat screens from the mockups (Sprint 15).
 Tokens and chats read the undocumented Claude logs through `UsageSource` (rule 4).
 
 ### Parked (not planned)

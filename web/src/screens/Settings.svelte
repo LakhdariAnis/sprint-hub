@@ -3,7 +3,8 @@
   import { onMount, tick } from 'svelte'
   import Copy from '../Copy.svelte'
   import Header from '../Header.svelte'
-  import { shortName, tintOf } from '../hub.svelte'
+  import ProjectIcon from '../ProjectIcon.svelte'
+  import { tintOf } from '../hub.svelte'
   import { useKeys } from '../keys.svelte'
   import { loadProjects, type Row } from '../projects'
   import { loadSettings, saveSettings, sx, type Check } from '../settings.svelte'
@@ -176,7 +177,7 @@
             <span class="hint">{editing === r.name ? 'Enter saves · Esc leaves' : hint[r.name]}{r.name === 'notify_waiting' ? ' · ↵ toggles' : ''}{settings.restart.includes(r.name) ? ' · needs a restart' : ' · applies at once'}</span>
             {#if note?.name === r.name}<span class="note" class:err={!note.ok} role={note.ok ? 'status' : 'alert'}>{note.text}</span>{/if}
           {:else}
-            <b class="pname"><span class="ic" style="background: {tintOf(r.p.id)}">{shortName(r.p.id)}</span>{r.p.name}</b>
+            <b class="pname"><span class="ic" style="background: {tintOf(r.p.id)}"><ProjectIcon project={r.p.id} /></span>{r.p.name}</b>
             <span class="mono repo">{r.p.path || 'vault only'}</span>
             <span class="mono base">base {r.p.base}</span>
             <span class="ex" class:no={r.p.repoMissing}>{r.p.path ? (r.p.repoMissing ? 'repo missing' : 'repo found') : ''}</span>

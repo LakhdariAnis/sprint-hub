@@ -7,7 +7,7 @@ import asyncio
 import json
 import logging
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from contextlib import suppress
 from datetime import datetime, timedelta
@@ -15,10 +15,11 @@ from pathlib import Path
 
 from hubd import close, days, phone_chats, phone_inbox, review, sprint_table, step_report
 from hubd.daemon import Hub
-from hubd.model import Run, State, TaskState, looks
+from hubd.model import Run, State, TaskState, looks, pixels
 from hubd.sprint_table import Sprint
 from hubd.states import InvalidTransition
-from hubd.vault import StepEntry, _write_atomic
+from hubd.theme import ThemeSource, for_phone
+from hubd.vault import StepEntry, _write_atomic, split_sections
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +29,8 @@ DEADLINE_DAYS = 30
 EVERY = 5.0  # seconds between two writes, at least
 REFRESH = 300.0  # with no change `written_at` is written again: "laptop seen"
 TICK = 1.0
+LIMIT = 100_000  # bytes of the file; over it, `about` is left out where it matters least
+ABOUT, GOAL, LINE = 600, 240, 120  # characters of an `about`, its goal, one of its tasks
 
 _RECOMMENDED = re.compile(r"\(?\brecommended:\s*(?P<answer>[^)]+)\)?", re.I)
 # "`a`, `b` or `c`?": the answers a question names itself
@@ -38,7 +41,8 @@ _YES_NO = re.compile(
 
 
 def state(hub: Hub) -> dict:
-    """The whole file but `written_at`; `Writer` fills in `key_check` and `acks`."""
+    """The whole file but `written_at`; `Writer` fills in the parts that are `None` or
+    empty here: `key_check`, `theme` and `acks`."""
     now = hub.now_view()
     index = hub.index
     # The internship project shows counts only: its steps and questions can name companies.
@@ -51,6 +55,7 @@ def state(hub: Hub) -> dict:
     return {
         "version": VERSION,
         "key_check": None,
+        "theme": None,
         "projects": _projects(hub, now, sorted(shown), tables),
         "sprints": _sprints(hub, entries, tables),
         "steps": [_step(hub, e) for e in open_],
@@ -101,6 +106,7 @@ def _projects(hub: Hub, now: dict, shown: list[str], tables: dict[str, list[Spri
                 "name": settings.name,
                 "short": short,
                 "color": color,
+                "icon": pixels(p, settings),
                 "lane": "@" if internship else lanes.get(p),
                 "sprint": None if internship else days.current_sprint(hub.index, p),
                 "hours_left": eta["hours"] if eta["data"] else None,
@@ -198,6 +204,7 @@ def _step(hub: Hub, entry: StepEntry) -> dict:
         "minutes": sum(minutes) if minutes else None,
         "checked": step.checked is not None,
         "tasks": _tasks(entry),
+        "about": _about(entry),
         "blocked": hub.blocked_why(entry),
         "report": _report(hub, entry),
         "chat": chat if (hub.vault / chat).is_file() else None,
@@ -211,6 +218,55 @@ def _tasks(entry: StepEntry) -> list[dict]:
     if entry.step.state == State.todo or (entry.step.state == State.done and ticked):
         return []
     return [{"text": t.text, "state": t.state.name} for t in entry.tasks]
+
+
+_ITEM = re.compile(r"(?:[-*]|\d+[.)])\s+(?:\[.\]\s+)?(?P<text>.+)")
+
+
+def _about(entry: StepEntry) -> dict | None:
+    """What a step that did not start will do, from its spec, else its own vault file."""
+    if entry.step.state != State.todo:
+        return None
+    path = entry.spec if entry.spec and entry.spec.is_file() else entry.path
+    try:  # a file that is gone or not UTF-8 must not stop the whole state
+        parts = split_sections(path.read_text(errors="replace"))
+    except OSError:
+        return None
+    goal = _short(" ".join(parts.get("Goal", [])), GOAL)
+    lists = (_items(parts.get(name, [])) for name in ("Tasks", "What to do", "Details"))
+    tasks, left = [], ABOUT - len(goal) - 1  # 1: the last `…`
+    for item in next(filter(None, lists), []):
+        item = _short(item, LINE)
+        if len(item) > left:
+            tasks.append("…")
+            break
+        tasks.append(item)
+        left -= len(item)
+    return {"goal": goal or None, "tasks": tasks} if goal or tasks else None
+
+
+def _items(lines: list[str]) -> list[str]:
+    """The items of a md list, each with its wrapped lines; not the lists inside an item."""
+    items, inside = [], False
+    for line in lines:
+        if m := _ITEM.match(line):
+            items.append(m["text"])
+            inside = True
+        elif not line[:1].isspace() or _ITEM.match(line.strip()):
+            inside = False
+        elif inside:
+            items[-1] += " " + line
+    return items
+
+
+def _short(text: str, limit: int) -> str:
+    """One line of plain text; cut at a word, with `…`."""
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)  # a link: its text
+    text = " ".join(re.sub(r"\*\*|`", "", text).split())
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 1]
+    return (cut.rpartition(" ")[0] or cut) + "…"
 
 
 def _report(hub: Hub, entry: StepEntry) -> dict | None:
@@ -283,6 +339,26 @@ def _plan(hub: Hub, now: dict, full: set[str]) -> list[dict]:
     return out
 
 
+def _dump(data: object) -> bytes:
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def _fit(steps: list[dict], over: int) -> list[dict]:
+    """`steps` at least `over` bytes smaller, if their `about` can do it: a project's last ones go
+    first, what comes next stays longest."""
+    place, ranked, out = Counter(), [], list(steps)
+    for i, step in enumerate(steps):
+        if step["about"]:
+            place[step["project"]] += 1
+            ranked.append((place[step["project"]], i))
+    for _, i in sorted(ranked, reverse=True):
+        if over <= 0:
+            break
+        out[i] = steps[i] | {"about": None}
+        over -= len(_dump(steps[i]["about"])) - len("null")
+    return out
+
+
 class Writer:
     """Keeps `phone/state.json` and the chat files up to date while `on()`, and acts on the taps in
     `phone/inbox/`: in one loop, so an ack is in the file before its tap is removed."""
@@ -294,11 +370,13 @@ class Writer:
         key: Path | None = None,
         done: Path | None = None,
         sessions: Path | None = None,
+        theme: ThemeSource | None = None,
     ):
         """`key`: the file `hubd phone pair` writes (None, demo and tests: never paired).
         `done`: where the ids of the taps are kept (None: memory only).
-        `sessions`: where Claude keeps its session files (None, demo and tests: no chats)."""
-        self.hub, self.on, self.key = hub, on, key
+        `sessions`: where Claude keeps its session files (None, demo and tests: no chats).
+        `theme`: the PC's colours (None: the file has none)."""
+        self.hub, self.on, self.key, self.theme = hub, on, key, theme
         self.inbox = phone_inbox.Inbox(hub, done, lambda entry: done_at(hub, entry))
         self.chats = phone_chats.ChatFiles(hub, sessions)
         self.path = hub.vault / FOLDER / "state.json"
@@ -335,6 +413,8 @@ class Writer:
             # reads files: hubd goes on meanwhile
             new = await asyncio.to_thread(state, self.hub)
             new |= {"key_check": check, "acks": self.inbox.acks()}
+            if self.theme:
+                new["theme"] = await asyncio.to_thread(for_phone, self.theme)
             if refresh or acked or new != self.last:
                 await asyncio.to_thread(self._write, new)
                 self.last, self.wrote = new, now
@@ -367,8 +447,10 @@ class Writer:
     def _write(self, new: dict) -> None:
         data = {"version": VERSION, "written_at": _moment(self.hub.now())} | new
         self.path.parent.mkdir(exist_ok=True)
-        text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-        _write_atomic(self.path, text.encode())
+        text = _dump(data)
+        if len(text) >= LIMIT:
+            text = _dump(data | {"steps": _fit(data["steps"], len(text) - LIMIT + 1)})
+        _write_atomic(self.path, text)
 
     async def loop(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
