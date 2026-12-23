@@ -2091,7 +2091,7 @@ class Hub:
         is `TURN`. Else small steps take what gets free and a big one is passed over all night.
 
         Only a step that waits for RAM now, not for a word or its folder, so nothing goes round in
-        a circle: the first in line waits for running steps alone.
+        a circle: the first in line waits for RAM alone.
         """
         long = (self.now() - TURN).isoformat(timespec="seconds")
         me = (waited.get("ram_since", LAST), entry.project, entry.step.step)
