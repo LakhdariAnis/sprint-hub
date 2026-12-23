@@ -25,25 +25,28 @@ def missing(account: str, folder: Path, home: Path | None = None) -> dict[str, s
     own = session.config_dir(account)
     config = own or home / ".claude"
     folder = folder.resolve()
-    claude = f"CLAUDE_CONFIG_DIR={own} claude" if own else "claude"
+    claude = f"CLAUDE_CONFIG_DIR={_tilde(own, home)} claude" if own else "claude"
     settings = _read(config / "settings.json") or {}
     # The default login keeps this one file beside its folder, not in it.
     state = _read((own or home) / ".claude.json")
     out = {}
     if not _logged_in(config, settings, state or {}):
-        out["login"] = (
-            f"{account} account: not logged in. On the laptop run `{claude}`, then /login"
-        )
+        out["login"] = f"{account} account: not logged in. On the laptop run {claude}, then /login"
     if state is not None and not _trusted(state, folder):
         out["trust"] = (
-            f"{account} account: does not trust the folder {_root(folder)} yet. On the laptop "
-            f"answer Claude's question in the window of this step, or run `{claude}` in that folder"
+            f"{account} account: does not trust the folder {_tilde(_root(folder), home)} yet. "
+            "On the laptop answer Claude's question in the window of this step, "
+            f"or run {claude} in that folder"
         )
     for event in install.EVENTS:
         if why := install.hook_problem(config / "settings.json", event):
             out["hooks"] = f"{account} account: {why}"
             break
     return out
+
+
+def _tilde(path: Path, home: Path) -> str:
+    return f"~/{path.relative_to(home)}" if path.is_relative_to(home) else str(path)
 
 
 def started(account: str, session_id: str) -> bool:
