@@ -68,15 +68,4 @@ fun toRead(step: Step, taps: List<Tap>) =
     markOf(step) == Mark.READ && taps.waitingFor(step.project, step.step, step.sprint) == null
 
 /** The yellow dot: something here waits for Anis that he has not answered on this phone. */
-fun needsHim(project: Project, taps: List<Tap>, link: Link): Boolean =
-    project.needs.any {
-        when {
-            it.kind == "check" -> taps.waitingFor(it.project, it.step, it.sprint) == null
-            it.question != null -> taps.answerTo(it.question)?.waiting != true
-            else -> true
-        }
-    } ||
-        project.groups.any { group ->
-            group.steps.any { toRead(it, taps) } || approval(project.id, group, taps, link) is Approval.Offer
-        } ||
-        taps.any { it.project == project.id && it.result == "refused" && !it.isMessage && it.action != "plan" }
+fun needsHim(project: Project, taps: List<Tap>, link: Link): Boolean = waiting(project, taps, link).isNotEmpty()
