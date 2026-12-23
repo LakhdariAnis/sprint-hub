@@ -241,7 +241,7 @@ def test_a_ready_sprint_has_no_why_not(hub: Hub) -> None:
     assert by(phone.state(hub)["sprints"], sprint=3)["why_not"] is None
     readme = hub.vault / REPO / "README.md"
     readme.write_text(readme.read_text().replace("current", "closed"))
-    assert "already closed" in by(phone.state(hub)["sprints"], sprint=3)["why_not"]
+    assert not [s for s in phone.state(hub)["sprints"] if s["sprint"] == 3]  # old: it left
 
 
 def test_review_step_is_approved_step_by_step(hub: Hub) -> None:
@@ -249,6 +249,61 @@ def test_review_step_is_approved_step_by_step(hub: Hub) -> None:
     sprint = phone.state(hub)["sprints"][0]
     assert (sprint["review"], sprint["branch"]) == ("step", None)
     assert sprint["why_not"]
+
+
+def add_done(hub: Hub, step: str, sprint: int | None, report: bool = False) -> None:
+    line = "" if sprint is None else f"sprint: {sprint}\n"
+    path = hub.vault / f"projects/notes/steps/{step}.md"
+    path.write_text(f"---\nstep: '{step}'\ntitle: Old {step}\nstate: done\nby: claude\n{line}---\n")
+    if report:
+        where = hub.vault / f"projects/notes/reports/{step}/report.md"
+        where.parent.mkdir(parents=True)
+        where.write_text("# Old\n")
+
+
+def shown_steps(hub: Hub) -> list[str]:
+    state = {"written_at": at("2026-12-22T14:35:10")} | phone.state(hub)
+    has_every_field(state)
+    fits_together(state)
+    return [s["step"] for s in state["steps"] if s["project"] == "notes"]
+
+
+def test_400_old_steps_stay_out_and_nothing_changes_in_the_vault(hub: Hub) -> None:
+    before = shown_steps(hub)
+    table = hub.vault / REPO / "README.md"
+    table.write_text(
+        table.read_text().replace("| 3 | work", "| 1 | work | Old | 9 h | closed |\n| 3 | work")
+    )
+    for n in range(200):
+        add_done(hub, f"1{n:03}", 1, report=n < 20)  # closed: also those with a report
+        add_done(hub, f"2{n:03}", 2)  # not closed, no report
+    add_done(hub, "2900", 2, report=True)  # he can still read and check this one
+    add_done(hub, "3900", 3)  # the current sprint
+    add_done(hub, "4900", 4)  # a parallel one
+    add_done(hub, "x9", None)
+    hub._reload_all()
+    files = {p: p.read_bytes() for p in hub.vault.rglob("*") if p.is_file()}
+    assert set(shown_steps(hub)) == {*before, "2900", "3900", "4900"}
+    assert {p: p.read_bytes() for p in hub.vault.rglob("*") if p.is_file()} == files
+    old = by(phone.state(hub)["sprints"], project="notes", sprint=2)
+    assert (old["total"], old["done"]) == (201, 201)  # the hidden ones count
+
+
+def test_a_sprint_that_can_be_approved_stays_whole(hub: Hub, monkeypatch) -> None:
+    add_done(hub, "2001", 2)
+    hub._reload_all()
+    assert "2001" not in shown_steps(hub)
+    monkeypatch.setattr(phone, "_why_not", lambda *_: None)
+    assert "2001" in shown_steps(hub)
+
+
+def test_a_step_that_needs_him_stays(hub: Hub, monkeypatch) -> None:
+    add_done(hub, "2001", 2)
+    hub._reload_all()
+    view = hub.now_view()
+    need = {"kind": "check", "project": "notes", "step": "2001", "why": "look", "since": str(NOW)}
+    monkeypatch.setattr(hub, "now_view", lambda: view | {"needs": [need]})
+    assert "2001" in shown_steps(hub)
 
 
 def test_needs_and_questions(hub: Hub) -> None:

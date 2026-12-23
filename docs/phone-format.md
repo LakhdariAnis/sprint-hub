@@ -40,8 +40,8 @@ tests of hubd and of the app read the same ones.
 | `key_check` | which key the laptop holds (→ Key), `null`: not paired, no tap is accepted |
 | `theme` | the colours of the PC, `null`: hubd cannot read them now, the app keeps the last ones |
 | `projects` | every project that is not archived |
-| `sprints` | every sprint with a step that is not approved |
-| `steps` | every step that is not approved |
+| `sprints` | every sprint with a step in `steps` |
+| `steps` | every step that is not approved, but the old finished ones (→ Old finished steps) |
 | `needs` | what waits for Anis, oldest first |
 | `questions` | every open question |
 | `deadlines` | every open deadline: all late ones, and up to 30 days ahead; by day |
@@ -102,6 +102,15 @@ changes on the PC, hubd writes the file again.
 | `blocked` | why it cannot start yet, or `null` |
 | `report` | `{"path", "pictures", "videos"}`: the path from the vault's root and how many of each, or `null`: no report in the vault |
 | `chat` | the path of its chat file, or `null` |
+
+**Old finished steps** are left out, with their questions, so that the lists hold only what Anis can still act on. A `done`
+step is old when
+- its sprint is `closed` in the project's sprint table, or
+- it has no report, and its sprint is not the current one, not a parallel one, and cannot be approved now (`why_not` is a
+  text). A step with no sprint counts as one of these.
+
+A step that `needs` or `plan` names always stays. This changes only `state.json`: the step file, its state and the laptop's
+screens stay as they are. `total`, `done` and `checked` of a sprint count its left out steps too.
 
 **`needs[]`**: `kind`, `project`, `step`, `sprint`, `text`, `since`. `step` and `sprint` can be `null`. Kinds: `check` (a
 finished step), `question`, `permission` (only the laptop can answer it), `stopped` (a queue stopped, `text` says why),
