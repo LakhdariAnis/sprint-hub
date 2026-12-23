@@ -51,6 +51,13 @@ fun troubleText(trouble: Trouble, folder: String): String = when (trouble) {
     Trouble.NEWER -> "The laptop has a newer Sprint Hub than this phone. Update this app."
 }
 
+/** For the top of a chat and a report: they have no card for what is wrong with the file. Null: nothing to say. */
+fun troubleLine(trouble: Trouble?): String? = when (trouble) {
+    Trouble.BROKEN -> "The file from the laptop cannot be read, this can be old"
+    Trouble.NEWER -> "Update this app: the laptop has a newer one. It only reads."
+    else -> null
+}
+
 fun runChip(run: String): String = when (run) {
     "gone" -> "terminal closed"
     else -> run

@@ -24,6 +24,14 @@ class SwipeTest {
     }
 
     @Test
+    fun `a chat and a report say what is wrong with the file`() {
+        assertTrue("Update this app" in troubleLine(Trouble.NEWER)!!)
+        assertTrue("cannot be read" in troubleLine(Trouble.BROKEN)!!)
+        assertNull(troubleLine(Trouble.NO_FILE))
+        assertNull(troubleLine(null))
+    }
+
+    @Test
     fun `left goes to the next tab, right to the one before, and it stops at the ends`() {
         val tabs = Tabs(listOf("a", "b"), "a")
         assertEquals("b", beside(tabs, -1))

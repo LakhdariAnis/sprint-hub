@@ -63,6 +63,8 @@ fun DecideBar(
     val problem = phone.problem
     // Nothing to say and nothing to do: the whole screen is the report.
     if (step.state != "done" && tap == null) return
+    // An app too old for the laptop can do nothing here: no empty bar.
+    if (!offer.changes && !step.checked && unpaired == null && problem == null && tap == null) return
     // A new result starts with nothing open, but for a text that was never sent.
     var draft by remember(step.key, step.doneAt) { mutableStateOf(phone.draft(step.key)) }
     var asking by rememberSaveable(step.key, step.doneAt) { mutableStateOf(draft.isNotEmpty()) }
