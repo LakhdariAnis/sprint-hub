@@ -23,6 +23,8 @@ class State(
     val plan: List<Day>,
     /** The colours of the PC as JSON for [Palette], null: none, or not a theme this app can use. */
     val theme: String?,
+    /** Null: the laptop does not say. */
+    val profile: Profile? = null,
 )
 
 /** [options] are the answers the question names itself, [recommended] is one of them or null. */
@@ -88,7 +90,21 @@ class Step(
 class About(val goal: String?, val tasks: List<String>)
 
 /** The last bulk run of a sprint. [step]: the one that runs now, or the one it stopped at. */
-class Bulk(val sprint: Int, val state: String, val steps: List<String>, val step: String?, val why: String?)
+class Bulk(
+    val sprint: Int,
+    val state: String,
+    val steps: List<String>,
+    val step: String?,
+    val why: String?,
+    /** Its next step waits for room. */
+    val wait: Wait? = null,
+)
+
+/** [reason] is in the laptop's words. */
+class Wait(val step: String, val reason: String, val since: OffsetDateTime)
+
+/** How much of the PC the runs may take: what Anis chose, and what holds now. */
+class Profile(val choice: String, val now: String)
 
 class Task(val text: String, val state: String)
 
@@ -159,6 +175,10 @@ fun parseState(text: String): State = try {
             it.strings("steps"),
             it.orNull("step") { key -> getString(key) },
             it.orNull("why") { key -> getString(key) },
+            // New in 0.9.1, as `profile`: an older laptop has neither.
+            it.optJSONObject("waiting")?.let { w ->
+                Wait(w.getString("step"), w.getString("reason"), OffsetDateTime.parse(w.getString("since")))
+            },
         )
     }
     val needs = root.objects("needs").map {
@@ -182,6 +202,7 @@ fun parseState(text: String): State = try {
         writtenAt = OffsetDateTime.parse(root.getString("written_at")),
         needs = needs,
         keyCheck = root.orNull("key_check") { key -> getString(key) },
+        profile = root.optJSONObject("profile")?.let { Profile(it.getString("choice"), it.getString("now")) },
         acks = root.getJSONObject("acks").let { all ->
             all.keys().asSequence().associateWith { id ->
                 val ack = all.getJSONObject(id)
