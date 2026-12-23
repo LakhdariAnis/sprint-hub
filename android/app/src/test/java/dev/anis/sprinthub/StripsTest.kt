@@ -53,6 +53,18 @@ class StripsTest {
     }
 
     @Test
+    fun `a panel keeps its key when another comes above it`() {
+        fun keys(vararg taps: Tap) = strips(project("robot-arm"), taps.toList(), Link.READY).map { it.key }
+        assertEquals(listOf("approve 1"), keys())
+        assertEquals(listOf("told", "approve 1"), keys(tap("changes", "robot-arm", "21", 2, "refused")))
+        val asks = strips(project("notes"), emptyList(), Link.READY).filterIsInstance<Strip.Ask>()
+        assertEquals(2, asks.map { it.key }.distinct().size)
+        assertEquals(listOf(false, true), asks.map { it.chat })
+        assertEquals("3.7 h left", hoursText(3.66))
+        assertEquals("4 h left", hoursText(3.98))
+    }
+
+    @Test
     fun `a run that stopped is said once`() {
         val run = strips(project("notes"), emptyList(), Link.READY).filterIsInstance<Strip.Run>().single()
         assertEquals("401", run.bulk.step)

@@ -39,7 +39,10 @@ fun leftText(project: Project): String {
     return listOfNotNull(project.sprint?.let { "sprint $it" }, hours).joinToString(", ").ifEmpty { "No sprint now" }
 }
 
-fun hoursText(hours: Double) = "${if (hours % 1 == 0.0) hours.toInt().toString() else hours.toString()} h left"
+fun hoursText(hours: Double): String {
+    val short = Math.round(hours * 10) / 10.0
+    return "${if (short % 1 == 0.0) short.toInt().toString() else short.toString()} h left"
+}
 
 fun troubleText(trouble: Trouble, folder: String): String = when (trouble) {
     Trouble.NO_FOLDER -> "The folder $folder is not on this phone. Check Syncthing, or choose another folder."
