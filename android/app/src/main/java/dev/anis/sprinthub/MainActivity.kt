@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
     @Volatile private var started = false
     @Volatile private lateinit var vault: Vault
     private var theme: String? = null
+    private var follow by mutableStateOf(true)
     private var folder by mutableStateOf("")
     private var tabs by mutableStateOf(Tabs(emptyList(), null))
     private var seen by mutableStateOf(Seen(null, null))
@@ -79,6 +80,7 @@ class MainActivity : ComponentActivity() {
         open(File(prefs.getString("folder", null) ?: defaultFolder()))
         seen = vault.last()
         theme = seen.state?.theme ?: prefs.getString("theme", null)
+        follow = prefs.getBoolean("follow", true)
         wear()
         prefs.getString("tabs", null)?.let { tabs = Tabs.of(it) } ?: openFirst()
         allowed = mayRead()
@@ -112,6 +114,12 @@ class MainActivity : ComponentActivity() {
                 tabs = tabs,
                 onTabs = ::keep,
                 onPair = ::pair,
+                follow = follow,
+                onFollow = {
+                    follow = it
+                    prefs.edit { putBoolean("follow", it) }
+                    wear()
+                },
             )
         }
     }
@@ -137,7 +145,7 @@ class MainActivity : ComponentActivity() {
 
     /** Puts on the colours of [theme], also around the page. */
     private fun wear() {
-        Palette.of(theme)?.let { Ink.palette = it }
+        Ink.palette = paletteFor(follow, theme)
         val clear = Color.TRANSPARENT
         val bars = if (Ink.palette.light) SystemBarStyle.light(clear, clear) else SystemBarStyle.dark(clear)
         enableEdgeToEdge(bars, bars)
