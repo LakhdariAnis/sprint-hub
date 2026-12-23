@@ -147,6 +147,8 @@ fun App(
                     reportFolder(File(folder), of.orEmpty(), key.orEmpty().substringAfter('/')),
                     none = step != null && step.report == null,
                 ) { if (step?.chat != null) ChatButton(step.key) }
+                PLAN_OF_STEP -> StepPage(seen, step, folder)
+                OLD_REPORTS -> OldReports(seen, project, folder, ::go)
                 DAY -> PlanPage(seen, now, folder)
                 LIST -> Projects(seen, folder, pickProblem, onPick, ::go)
                 else -> ProjectPage(seen, project, now, folder, pickProblem, onPick, onClose = {
