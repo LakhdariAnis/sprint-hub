@@ -167,6 +167,10 @@ class Run(BaseModel):
     minutes: int | None = None
     tokens: int | None = None
     task: str = "all"
+    # The two below are under `## RAM`, not in the run's line: an older hubd refuses a new field.
+    peak: float | None = None  # GB; None: not measured (no fence)
+    # The kernel stopped a program of the run: at this limit of the run in GB, 0 = at all runs'.
+    stopped: float | None = None
 
 
 def one_line(text: str) -> str:
