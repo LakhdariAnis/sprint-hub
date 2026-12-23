@@ -157,8 +157,6 @@ fun App(
     } }
 }
 
-private const val PAIR = "pair"
-
 private val sides @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
 
 @Composable
