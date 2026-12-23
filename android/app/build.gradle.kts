@@ -29,6 +29,9 @@ android {
         }
     }
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug" // stands beside the real one: it has the page with all parts
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

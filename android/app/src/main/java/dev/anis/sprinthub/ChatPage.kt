@@ -11,13 +11,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -30,14 +28,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -55,7 +57,7 @@ val LocalOpenChat = staticCompositionLocalOf<(String) -> Unit> { {} }
 @Composable
 fun ChatButton(step: String, modifier: Modifier = Modifier, main: Boolean = false) {
     val open = LocalOpenChat.current
-    Button("Open chat", modifier, main) { open(step) }
+    Button("Open chat", modifier, main, if (main) Ink.blue else Ink.text, ">_") { open(step) }
 }
 
 /** The chat of one step: the checklist, the messages with the newest at the bottom, and the field. */
@@ -103,7 +105,7 @@ private fun SayBar(step: Step) {
     var draft by remember(step.key) { mutableStateOf(phone.draft(kept)) }
     var sending by remember(step.key) { mutableStateOf<String?>(null) }
     Column(
-        Modifier.fillMaxWidth().background(Ink.dark).padding(12.dp, 10.dp),
+        Modifier.fillMaxWidth().padding(10.dp, 8.dp),
         Arrangement.spacedBy(8.dp),
     ) {
         linkText(phone.link)?.let {
@@ -113,21 +115,18 @@ private fun SayBar(step: Step) {
         }
         saysAgain(step)?.let { Words(it, color = Ink.yellow, size = 14.sp) }
         phone.problem?.let { Words(it, color = Ink.orange, size = 14.sp) }
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextBox(draft, "Message to ${step.step}", {
-                draft = it.take(MOST_TEXT)
-                phone.saveDraft(kept, draft)
-            }, Modifier.weight(1f))
-            Button("Send", Modifier.width(80.dp), main = true) {
-                val text = draft
-                // A second tap before the file is written must not send it twice.
-                if (text.isNotBlank() && text != sending) {
-                    sending = text
-                    phone.say(step.project, step.step, text) {
-                        // Not written: the problem is above, and the text stays.
-                        if (phone.draft(kept).isEmpty() && draft == text) draft = ""
-                        sending = null
-                    }
+        MessageField(draft, "Message to ${step.step}", {
+            draft = it.take(MOST_TEXT)
+            phone.saveDraft(kept, draft)
+        }, Modifier.panel()) {
+            val text = draft
+            // A second tap before the file is written must not send it twice.
+            if (text.isNotBlank() && text != sending) {
+                sending = text
+                phone.say(step.project, step.step, text) {
+                    // Not written: the problem is above, and the text stays.
+                    if (phone.draft(kept).isEmpty() && draft == text) draft = ""
+                    sending = null
                 }
             }
         }
@@ -160,7 +159,7 @@ private fun Checklist(step: Step) {
     val tasks = step.checklist
     if (tasks.isEmpty()) return
     var open by rememberSaveable(step.key) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().background(Ink.light)) {
+    Column(Modifier.padding(10.dp, 8.dp, 10.dp, 0.dp).fillMaxWidth().panel()) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -170,7 +169,7 @@ private fun Checklist(step: Step) {
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             Alignment.CenterStart,
         ) {
-            Words("${if (open) "▾" else "▸"} ${checklistLine(step)}", size = 14.sp, lines = 1)
+            Words("${if (open) "[-]" else "[+]"} ${checklistLine(step)}", Modifier.clearAndSetSemantics { contentDescription = checklistLine(step) }, size = 14.sp, lines = 1, mono = true)
         }
         if (open) {
             Column(
@@ -178,12 +177,16 @@ private fun Checklist(step: Step) {
                 Arrangement.spacedBy(4.dp),
             ) {
                 for (task in tasks) {
-                    val (mark, color) = when (task.state) {
-                        "done" -> "✓" to Ink.soft
-                        "doing" -> "●" to Ink.accent
-                        else -> "○" to Ink.text
+                    Row(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(9.dp)) {
+                        MarkText(
+                            when (task.state) {
+                                "done" -> Mark.CHECKED
+                                "doing" -> Mark.RUNS
+                                else -> Mark.WAITS
+                            },
+                        )
+                        Words(task.text.replace("`", ""), color = if (task.state == "done") Ink.soft else Ink.text, size = 14.sp)
                     }
-                    Words("$mark ${task.text.replace("`", "")}", color = color, size = 14.sp)
                 }
             }
         }
@@ -209,7 +212,7 @@ private fun Messages(vault: File, lines: List<Line>, note: String?, cut: Boolean
     }
     LaunchedEffect(newest?.key) { if (follow) list.scrollToItem(0) }
     val scope = rememberCoroutineScope()
-    Box(modifier.fillMaxWidth().background(Ink.bg)) {
+    Box(modifier.fillMaxWidth()) {
         LazyColumn(
             Modifier.fillMaxSize(),
             list,
@@ -227,14 +230,14 @@ private fun Messages(vault: File, lines: List<Line>, note: String?, cut: Boolean
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 8.dp)
                     .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(Corner)
                     .background(Ink.accent)
                     // Compose does not animate when Android's animations are off.
                     .clickable(role = Role.Button) { scope.launch { list.animateScrollToItem(0) } }
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 Alignment.Center,
             ) {
-                Words("↓ To the newest", color = Ink.darker, size = 14.sp, bold = true)
+                Words("↓ to the newest", color = Ink.on(Ink.accent), size = 14.sp, bold = true, mono = true)
             }
         }
     }
@@ -243,7 +246,7 @@ private fun Messages(vault: File, lines: List<Line>, note: String?, cut: Boolean
 @Composable
 private fun Bubble(vault: File, line: Line) = when (line.said.from) {
     "claude" -> Column(
-        Modifier.fillMaxWidth(0.92f).background(Ink.dark, RoundedCornerShape(14.dp)).padding(12.dp),
+        Modifier.fillMaxWidth(0.92f).panel().padding(12.dp),
         Arrangement.spacedBy(8.dp),
     ) {
         val blocks = remember(line.said.text) { chatBlocks(line.said.text) }
@@ -254,7 +257,7 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
         }
     }
     "me" -> Box(Modifier.fillMaxWidth().padding(start = 40.dp), Alignment.CenterEnd) {
-        Column(Modifier.background(Ink.mine, RoundedCornerShape(14.dp)).padding(12.dp)) {
+        Column(Modifier.background(lerp(Ink.bg, LocalTint.current.takeOrElse { Ink.accent }, 0.24f), Corner).padding(12.dp)) {
             SelectionContainer { Words(line.said.text) }
             val refused = line.tap?.result == "refused"
             line.state?.let {
@@ -271,7 +274,7 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
             }
         }
     }
-    else -> Words(line.said.text, color = Ink.soft, size = 13.sp)
+    else -> Words(line.said.text, color = Ink.soft, size = 13.sp, mono = true)
 }
 
 /** As a report, but a picture named in a message is only its words: the chat has no files. */

@@ -1,7 +1,6 @@
 package dev.anis.sprinthub
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,10 +30,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -61,11 +59,10 @@ fun App(
     onPick: () -> Unit,
     phone: Phone,
     onPair: (String) -> String?,
-) = Column(Modifier.fillMaxSize().background(Ink.bg)) {
+) {
     if (!allowed) {
-        Top("Sprint Hub", "One step before it can start")
-        Welcome(folder, pickProblem, onAllow, onPick)
-        return@Column
+        Frame({ Top("Sprint Hub", "One step before it can start") }, {}) { Welcome(folder, pickProblem, onAllow, onPick) }
+        return
     }
     // Where Anis has been, the place he is on last: a tab's name, or "project:<id>".
     var places by rememberSaveable { mutableStateOf(listOf(Tab.NOW.name)) }
@@ -93,7 +90,8 @@ fun App(
     val saved = rememberSaveableStateHolder()
     // A plan or a tick that is on its way is said at the top of the tab.
     val unsent = place == Tab.PLAN.name && phone.taps.any { it.waiting && (it.action == "plan" || it.action == "deadline") }
-    Top(
+    val color = project?.let { projectColor(it.color) } ?: Color.Unspecified
+    val top = @Composable { Top(
         when {
             pairing -> "Pair this phone"
             chat != null -> "${project?.name ?: chat.substringBefore('/')} ${chat.substringAfter('/')}"
@@ -110,12 +108,30 @@ fun App(
             else -> seenText(state.writtenAt, now)
         },
         warn = state != null && (isOld(state.writtenAt, now) || unsent),
-    )
-    Box(Modifier.weight(1f).windowInsetsPadding(sides)) {
-        saved.SaveableStateProvider(place) {
-            val open = { key: String -> go("report:$key") }
-            val screen = phone.with { go(PAIR) }
-            CompositionLocalProvider(LocalPhone provides screen, LocalOpenChat provides { go("chat:$it") }) {
+        project = project?.takeIf { report != null || chat != null || id != null },
+        onBack = if (Tab.entries.any { it.name == place }) null else ({ places = places.dropLast(1) }),
+    ) }
+    val open = { key: String -> go("report:$key") }
+    val screen = remember(phone) { phone.with { go(PAIR) } }
+    val bottom = @Composable {
+        if (chat == null) {
+            Column(Modifier.bottomEdge().padding(horizontal = 10.dp).padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
+                state?.deadlines?.lastOrNull { deadlineKey(it) in phone.held }?.let {
+                    Toast("Ticked: ${plain(it.text)}") { phone.undo(deadlineKey(it)) }
+                }
+                if (report != null && step != null) {
+                    DecideBar(step, eachStep = project?.groups?.find { it.sprint == step.sprint }?.review == "step")
+                }
+                Tabs(tab) { go(it.name) }
+            }
+        }
+    }
+    CompositionLocalProvider(
+        LocalPhone provides screen,
+        LocalOpenChat provides { go("chat:$it") },
+        LocalTint provides color,
+    ) { Frame(top, bottom) {
+        Box(Modifier.windowInsetsPadding(sides)) { saved.SaveableStateProvider(place) {
             when {
                 // Paired: back to where Anis was.
                 pairing -> PairPage { typed -> onPair(typed).also { if (it == null) places = places - PAIR } }
@@ -125,31 +141,20 @@ fun App(
                     step,
                     now,
                     // With the keyboard open this is its height: the field stays above it.
-                    // Dark down to the edge, as the tabs are.
-                    Modifier.background(Ink.dark).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+                    Modifier.padding(LocalBars.current).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
                 )
-                report != null -> Column(Modifier.fillMaxSize()) {
-                    if (step?.chat != null) ChatButton(step.key, Modifier.padding(12.dp, 8.dp))
-                    Box(Modifier.weight(1f)) {
-                        ReportPage(
-                            reportFolder(File(folder), report.substringBefore('/'), report.substringAfter('/')),
-                            none = step != null && step.report == null,
-                        )
-                    }
-                    step?.let { of ->
-                        DecideBar(of, eachStep = project?.groups?.find { it.sprint == of.sprint }?.review == "step")
-                    }
-                }
+                report != null -> ReportPage(
+                    reportFolder(File(folder), report.substringBefore('/'), report.substringAfter('/')),
+                    none = step != null && step.report == null,
+                ) { if (step?.chat != null) ChatButton(step.key) }
                 id != null -> ProjectPage(seen, project, now, folder, open)
                 tab == Tab.NOW -> Now(seen, now, folder, pickProblem, onPick, open)
                 tab == Tab.REVIEW -> Review(seen, folder, open)
                 tab == Tab.PLAN -> PlanPage(seen, now, folder)
                 else -> Projects(seen, folder, pickProblem, onPick) { go("project:$it") }
             }
-            }
-        }
-    }
-    if (chat == null) Tabs(tab) { go(it.name) }
+        } }
+    } }
 }
 
 private const val PAIR = "pair"
@@ -157,37 +162,52 @@ private const val PAIR = "pair"
 private val sides @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
 
 @Composable
-private fun Top(title: String, line: String, warn: Boolean = false) = Column(
+private fun Modifier.bottomEdge() =
+    windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+
+@Composable
+private fun Top(
+    title: String,
+    line: String,
+    warn: Boolean = false,
+    project: Project? = null,
+    onBack: (() -> Unit)? = null,
+) = Row(
     Modifier
-        .fillMaxWidth()
-        .background(Ink.dark)
-        .drawBehind { drawRect(Ink.line, topLeft = Offset(0f, size.height - 1.dp.toPx())) }
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
-        .padding(16.dp, 14.dp, 16.dp, 12.dp),
+        .padding(horizontal = 10.dp)
+        .fillMaxWidth()
+        .glass()
+        .heightIn(min = 54.dp)
+        .padding(horizontal = 6.dp, vertical = 5.dp),
+    Arrangement.spacedBy(6.dp),
+    Alignment.CenterVertically,
 ) {
-    Words(title, Modifier.semantics { heading() }, size = 20.sp, bold = true)
-    Words(line, color = if (warn) Ink.yellow else Ink.soft, size = 13.sp)
+    if (onBack != null) SignButton(Sign.BACK, "Back", onClick = onBack)
+    if (project != null) Tag(project)
+    Column(Modifier.weight(1f).padding(start = if (onBack == null) 10.dp else 5.dp)) {
+        Words(title, Modifier.semantics { heading() }, bold = true, lines = 1)
+        Words(line, color = if (warn) Ink.yellow else Ink.soft, size = 13.sp, lines = 2)
+    }
 }
 
 @Composable
-private fun Tabs(tab: Tab, onTab: (Tab) -> Unit) = Row(
-    Modifier
-        .fillMaxWidth()
-        .background(Ink.dark)
-        .drawBehind { drawRect(Ink.line, size = Size(size.width, 1.dp.toPx())) }
-        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
-) {
+private fun Tabs(tab: Tab, onTab: (Tab) -> Unit) = Row(Modifier.fillMaxWidth().glass().padding(horizontal = 6.dp)) {
     for (each in Tab.entries) {
         val on = each == tab
         Box(
-            Modifier
-                .weight(1f)
-                .heightIn(min = 52.dp)
-                .selectable(on, role = Role.Tab) { onTab(each) }
-                .drawBehind { if (on) drawRect(Ink.accent, size = Size(size.width, 3.dp.toPx())) },
+            Modifier.weight(1f).heightIn(min = 54.dp).selectable(on, role = Role.Tab) { onTab(each) },
             Alignment.Center,
         ) {
-            Words(each.title, color = if (on) Ink.accent else Ink.soft, size = 13.sp, bold = on)
+            Words(
+                each.title.lowercase(),
+                Modifier.clearAndSetSemantics { contentDescription = each.title },
+                if (on) Ink.accent else Ink.soft,
+                13.sp,
+                bold = on,
+                lines = 1,
+                mono = true,
+            )
         }
     }
 }
@@ -197,7 +217,8 @@ private fun Welcome(folder: String, pickProblem: Boolean, onAllow: () -> Unit, o
     Modifier
         .fillMaxSize()
         .verticalScroll(rememberScrollState())
-        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+        .padding(LocalBars.current)
+        .bottomEdge()
         .padding(16.dp),
     Arrangement.spacedBy(14.dp),
 ) {
@@ -246,14 +267,14 @@ private fun Paired() {
 
 @Composable
 private fun ProjectCard(project: Project, onClick: () -> Unit) = Card(
-    Modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick),
+    Modifier.clip(Corner).clickable(role = Role.Button, onClick = onClick),
 ) {
     Head(project, project.name, leftText(project), project.state, stateColor(project.state))
     project.done?.let { Bar(it, projectColor(project.color)) }
 }
 
 fun stateColor(state: String) = when (state) {
-    "needs you" -> Ink.orange
-    "running" -> Ink.accent
+    "needs you" -> Ink.yellow
+    "running" -> Ink.blue
     else -> Ink.soft
 }

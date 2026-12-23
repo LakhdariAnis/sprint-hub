@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -37,7 +36,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
@@ -59,7 +57,7 @@ private const val MOST = 100_000
 
 /** The report of one step, from the vault. It follows the files as Syncthing brings them. */
 @Composable
-fun ReportPage(folder: File?, none: Boolean = false) {
+fun ReportPage(folder: File?, none: Boolean = false, above: @Composable () -> Unit = {}) {
     var change by remember { mutableIntStateOf(0) }
     var read by remember(folder) { mutableStateOf<Read?>(null) }
     // Events are lost while the app is away.
@@ -72,9 +70,10 @@ fun ReportPage(folder: File?, none: Boolean = false) {
     var zoomed by rememberSaveable(folder) { mutableStateOf<String?>(null) }
     zoomed?.let { name -> folder?.let { FullScreen(it, name, change) { zoomed = null } } }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(LocalBars.current).padding(14.dp),
         Arrangement.spacedBy(10.dp),
     ) {
+        above()
         if (now.blocks == null) {
             if (none) {
                 Words("This step has no report.", color = Ink.soft)
@@ -134,15 +133,13 @@ fun Watch(folder: File, change: Int, onChange: () -> Unit) = DisposableEffect(fo
 @Composable
 fun Part(block: Block, folder: File, change: Int, onZoom: (String) -> Unit) {
     when (block) {
-        is Block.Heading -> Rich(
+        is Block.Heading -> if (block.level == 2) Headline(block.text.joinToString("") { it.text }) else Rich(
             block.text,
             Modifier.padding(top = if (block.level == 1) 0.dp else 8.dp).semantics { heading() },
             size = when (block.level) {
                 1 -> 21.sp
-                2 -> 18.sp
                 else -> 16.sp
             },
-            color = if (block.level == 2) Ink.accent else Ink.text,
             bold = true,
         )
         is Block.Para -> Rich(block.text)
@@ -155,10 +152,10 @@ fun Part(block: Block, folder: File, change: Int, onZoom: (String) -> Unit) {
             block.text,
             Modifier
                 .fillMaxWidth()
-                .background(Ink.darker, RoundedCornerShape(8.dp))
+                .background(Ink.darker, Corner)
                 .horizontalScroll(rememberScrollState())
                 .padding(10.dp),
-            TextStyle(color = Ink.text, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
+            TextStyle(color = Ink.text, fontSize = 13.sp, fontFamily = Mono),
         )
         is Block.Picture -> Picture(folder, block, change) { onZoom(block.name) }
         is Block.Video -> Video(folder, block, change)
@@ -176,7 +173,7 @@ private fun Rich(
     buildAnnotatedString {
         for (span in spans) {
             val style = when {
-                span.code -> SpanStyle(fontFamily = FontFamily.Monospace, fontSize = size * 0.9f, background = Ink.darker)
+                span.code -> SpanStyle(fontFamily = Mono, fontSize = size * 0.9f, background = Ink.darker)
                 span.bold -> SpanStyle(fontWeight = FontWeight.Bold)
                 else -> SpanStyle()
             }
