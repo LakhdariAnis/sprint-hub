@@ -52,6 +52,7 @@ export const waitsOnNeed = (l: Lane) => !!l.current?.needs && (l.state === 'idle
 // Colour and words of a lane's state; `min` is the minutes its step has run.
 export function stateOf(l: Lane): { text: string; color: string; live: boolean } {
   const min = l.current?.minutes ?? 0
+  if (l.waiting && !['running', 'asks', 'stopped'].includes(l.state)) return { text: 'Waiting for room', color: 'var(--m)', live: false }
   if (waitsOnNeed(l)) return { text: 'Waits for a step', color: 'var(--y)', live: false }
   switch (l.state) {
     case 'running': return { text: `Agent running · ${fmtMin(min)}`, color: 'var(--b)', live: true }

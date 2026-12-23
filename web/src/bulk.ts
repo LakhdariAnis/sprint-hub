@@ -2,7 +2,7 @@ import type { Step } from './steps'
 
 // hubd's `GET /projects/<p>/bulk`, also the `bulk` event.
 // The top fields are the project's normal queue; `parallel`: each parallel sprint's own (1204), absent from an older hubd.
-export type Bulk = { queue: string[]; running: string | null; sprint: number | null; stopped: { step: string; reason: string } | null; parallel?: Record<string, Bulk> }
+export type Bulk = { queue: string[]; running: string | null; sprint: number | null; stopped: { step: string; reason: string } | null; waiting?: { step: string; reason: string } | null; parallel?: Record<string, Bulk> }
 
 // A queue is going while a step runs from it or steps wait.
 export const going = (b: Bulk | undefined) => !!b && (!!b.running || b.queue.length > 0)

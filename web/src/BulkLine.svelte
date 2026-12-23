@@ -55,7 +55,11 @@
   {@const label = (l.parallel !== null || many) && l.b.sprint !== null ? `Bulk sprint ${l.b.sprint}` : 'Bulk'}
   <div class="bulk" class:stopped={!going(l.b)} role="status">
     {#if name}<a href="#/projects/{encodeURIComponent(project)}">{project}</a>{/if}
-    {#if going(l.b)}
+    {#if going(l.b) && l.b.waiting && !l.b.running}
+      {@const rest = l.b.queue.filter((s) => s !== l.b.waiting!.step)}
+      <span class="wait"><span aria-hidden="true">◌</span> {label}: {l.b.waiting.step} {l.b.waiting.reason}{rest.length ? ` · then ${rest.join(' ')}` : ''}</span>
+      <button type="button" onclick={() => stopLine(project, l)} aria-label="Stop {label}">stop <span class="kb">x</span></button>
+    {:else if going(l.b)}
       <span>{label}: {l.b.running ?? '–'} · next {l.b.queue.length ? l.b.queue.join(' ') : 'none'}</span>
       <button type="button" onclick={() => stopLine(project, l)} aria-label="Stop {label}">stop <span class="kb">x</span></button>
     {:else}
@@ -69,6 +73,7 @@
   .bulk { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 0 28px 8px; font: 12.5px var(--mono); color: var(--fg); overflow-wrap: anywhere; }
   .bulk.stopped { color: var(--y); }
   .bulk a { color: var(--fg2); }
+  .wait { color: var(--m); border: 1px dashed var(--m); border-radius: 6px; padding: 1px 8px; }
   .bulk span { min-width: 0; }
   .bulk button { font: inherit; color: var(--fg2); background: none; border: 1px solid var(--mu); border-radius: 5px; padding: 0 6px; cursor: pointer; }
   @container (max-width: 1060px) { .bulk { padding: 0 16px 6px; } }
