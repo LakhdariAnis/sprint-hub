@@ -1,5 +1,6 @@
 """`phone/chats/` as hubd writes it. The format itself: `test_phone_format.py`."""
 
+import asyncio
 import json
 import os
 import time
@@ -157,9 +158,38 @@ def test_a_missing_or_unknown_file_is_not_readable(clock: Clock, hub: Hub, sessi
     for step in LAST:
         got = chat(hub, step)
         assert (got["readable"], got["cut"], got["messages"]) == (False, False, [])
+    assert chat(hub, "301")["why"] == phone_chats.NO_FILE
+    assert chat(hub, "302")["why"] == phone_chats.UNKNOWN
     say(sessions, "b", claude("There"))
     clock.run(5)
     assert texts(hub, "301") == ["There"]
+    assert chat(hub, "301")["why"] is None
+
+
+def test_a_chat_that_waits_for_the_account_says_so_at_once(
+    clock: Clock, hub: Hub, sessions: Path
+) -> None:
+    entry = hub.entry("notes", "302")
+    entry.step.state, entry.run_gone = State.doing, False
+    entry.step.runs[-1].started = hub.now()
+    lacks = {"trust": "personal account: does not trust it", "hooks": "personal account: no hook"}
+    hub.runner.lacks = {"hooks": lacks["hooks"]}
+    asyncio.run(hub.check_accounts())
+    clock.run(1)
+    assert not file(hub, "302").exists()  # without hooks Claude starts: its file may still come
+    hub.runner.lacks = lacks
+    asyncio.run(hub.check_accounts())
+    clock.run(10)
+    got = chat(hub, "302")
+    assert (got["readable"], got["why"]) == (False, lacks["trust"])
+    need = by(written(hub)["needs"], kind="account", step="302")
+    assert (need["project"], need["text"]) == ("notes", ". ".join(lacks.values()))
+    hub.runner.lacks = {}  # Anis said yes, Claude goes on
+    asyncio.run(hub.check_accounts())
+    say(sessions, "d", claude("Hi"))
+    clock.run(10)
+    assert (chat(hub, "302")["why"], texts(hub, "302")) == (None, ["Hi"])
+    assert not [n for n in written(hub)["needs"] if n["kind"] == "account"]
 
 
 def test_a_run_that_just_started_has_no_file_yet(clock: Clock, hub: Hub, sessions: Path) -> None:
@@ -179,6 +209,7 @@ def test_a_file_hubd_may_not_read_does_not_stop_the_others(
     (sessions / "-repo" / "d.jsonl").mkdir()
     clock.run(1)
     assert not chat(hub, "302")["readable"]
+    assert chat(hub, "302")["why"] == phone_chats.NOT_READ
     assert texts(hub, "301") == ["Hi"]
 
 
