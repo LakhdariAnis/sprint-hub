@@ -247,6 +247,8 @@ A RAM limit per run, a queue that waits until there is room, and two profiles: A
   a step that waits long gets its turn, and nothing starts on a full disk. Since 1404 hubd keeps each run's real RAM peak and
   guesses the size of a step without `Size:` from it: `docs/HUB-DESIGN.md`, section 5.
 - **Away and Laptop** (1405–1407): how much the runs may take, and what waits and why, on the laptop and on the phone.
+  Since 1405 hubd knows the two profiles: 9 GB when nobody is at the PC, 4.5 GB when Anis is, by itself or by his choice.
+  Hyprland says whether somebody is there: `docs/HUB-DESIGN.md`, section 5. The screens follow in 1406 and 1407.
 - No new tool: systemd already runs hubd.
 
 ### 1.0.0 — Insight (Sprints 15–16)
