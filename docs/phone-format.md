@@ -131,6 +131,7 @@ screens stay as they are. `total`, `done` and `checked` of a sprint count its le
 | `steps` | the ids of its steps in the order of the run, those that did not start yet, or did not because it stopped, at the end. Each is in `steps`, where its state is |
 | `step` | the one that runs now, or the one it stopped at, else `null` |
 | `why` | why it stopped, else `null` |
+| `waiting` | `{"step", "reason", "since"}`: the run is `running`, but its next step waits for room: RAM, disk space, Away, a `Uses:` word or its folder. `reason` is what to show, `since` the moment it began to wait. `null`: it does not wait. Nothing for Anis to do, so it is not in `needs`. New in 0.9.1: a file of an older hubd has no `waiting` |
 
 The report to read after a run is that of the last of its `steps` that is `done`. A step can be missing from a run that was
 going when hubd was updated to 0.9.0.

@@ -117,8 +117,9 @@ def last_run(q: dict) -> dict | None:
     """What a queue's run did, for the phone: its `steps` in order, the `step` that runs or stopped
     it, and `why`. `ran` has those that started, `left` those a stop kept from it.
 
-    None: no step of it started, or a hubd before 0.9.0 ran it."""
-    if not q.get("ran") or q.get("sprint") is None:
+    None: no step of it started or waits, or a hubd before 0.9.0 ran it."""
+    waiting = None if q.get("stopped") or not q.get("queue") else q.get("waiting")
+    if not (q.get("ran") or waiting) or q.get("sprint") is None:
         return None
     ahead = [*q.get("queue", []), *q.get("left", [])]
     stopped = q.get("stopped") or {}
@@ -126,10 +127,11 @@ def last_run(q: dict) -> dict | None:
     return {
         "sprint": q["sprint"],
         "state": "stopped" if stopped else "running" if going else "done",
-        "steps": [s for s in q["ran"] if s not in ahead] + ahead,  # one cut off is ahead again
+        "steps": [s for s in q.get("ran", []) if s not in ahead] + ahead,  # cut off: ahead again
         "step": stopped.get("step") or q.get("running"),
         "why": stopped.get("reason"),
-        "at": q["started"],
+        "at": q.get("started", ""),  # "": nothing started yet, any run that did is newer
+        "waiting": waiting,
     }
 
 
