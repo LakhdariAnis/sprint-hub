@@ -32,6 +32,7 @@ fun SettingsPage(
     onFollow: (Boolean) -> Unit,
 ) {
     val phone = LocalPhone.current
+    val ring = LocalBells.current
     Screen(seen, folder) {
         heading("Laptop")
         item(key = "laptop") {
@@ -49,7 +50,44 @@ fun SettingsPage(
             }
         }
         item(key = "folder") { Folder(folder, pickProblem, onPick) }
+        heading("Notifications")
+        item(key = "bells") { BellRows() }
+        val muted = ring.bells.muted.sorted()
+        if (ring.bells.on && muted.isNotEmpty()) {
+            heading("Muted")
+            item(key = "muted") {
+                Rows {
+                    for (id in muted) {
+                        val name = seen.state?.projects?.find { it.id == id.substringBefore('/') }?.name
+                        val title = (name ?: id.substringBefore('/')) + id.substringAfter('/', "").let { if (it.isEmpty()) it else " $it" }
+                        ItemRow(title, end = "notify again", last = id == muted.last()) { ring.change(ring.bells.turned(id)) }
+                    }
+                }
+            }
+        }
         heading("Look")
         item(key = "look") { Rows { ItemRow("Colours follow the PC", last = true, on = follow) { onFollow(!follow) } } }
+    }
+}
+
+/** The switch, and one per kind when it is on. */
+@Composable
+private fun BellRows() = Rows {
+    val ring = LocalBells.current
+    val bells = ring.bells
+    ItemRow(
+        "Notify me",
+        under = when {
+            bells.on -> null
+            ring.refused -> "Android does not allow it: tap for its setting"
+            else -> "Android asks you first, else the app cannot tell you"
+        },
+        last = !bells.on,
+        on = bells.on,
+    ) { ring.change(bells.copy(on = !bells.on)) }
+    if (bells.on) {
+        for (kind in Kind.entries) {
+            ItemRow(kind.words, last = kind == Kind.entries.last(), on = kind !in bells.off) { ring.change(bells.switched(kind)) }
+        }
     }
 }
