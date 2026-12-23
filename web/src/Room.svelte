@@ -35,7 +35,7 @@
   .pick { display: inline-flex; gap: 4px; align-items: center; }
   button { font: inherit; color: var(--fg2); background: none; border: 1px solid var(--mu); border-radius: 5px; padding: 1px 9px; cursor: pointer; }
   button[aria-pressed='true'] { color: var(--bg); background: var(--ac); border-color: var(--ac); }
-  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; max-height: 96px; overflow-y: auto; }
+  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
   li { display: flex; gap: 6px; align-items: baseline; min-width: 0; padding: 2px 10px; border-radius: 6px; border: 1px solid var(--sel); overflow-wrap: anywhere; }
   li a { color: var(--fg); white-space: nowrap; }
   .run .mark { color: var(--b); }
