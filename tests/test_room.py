@@ -173,3 +173,21 @@ def test_free_disk(tmp_path: Path) -> None:
     assert room.no_disk(10, 10) is None
     why = "waiting for disk space: 9.9 GB free, 10 GB needed (Settings)"
     assert room.no_disk(9.99, 10) == why
+
+
+@pytest.mark.parametrize(
+    ("spec", "peaks", "gb"),
+    [
+        ("", [], MEDIUM),
+        ("", [1.2], SMALL),
+        ("", [1.6], MEDIUM),
+        ("", [7.0], BIG),  # more than big: still big
+        ("", [5.0, 1, 1, 1, 1, 1], SMALL),  # only the last 5
+        ("", [1, 1, 5.0, 1, 1], BIG),  # the highest of them
+        ("Size: small", [5.0], SMALL),  # the line always wins
+        ("Size: huge", [1.2], SMALL),  # a word hubd does not know is no line
+        ("Uses: emulator", [1.2], BIG),
+    ],
+)
+def test_the_guess(spec: str, peaks: list[float], gb: float) -> None:
+    assert room.size(spec, peaks) == gb
