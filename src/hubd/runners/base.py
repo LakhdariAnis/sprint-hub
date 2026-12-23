@@ -30,6 +30,11 @@ class AgentRunner(Protocol):
         """
         ...
 
+    def missing(self, cwd: Path, account: str, session_id: str | None) -> dict[str, str]:
+        """What keeps this account from working in `cwd`: `login`, `trust` and `hooks`, each with
+        what to do; {}: nothing. `session_id`: the chat of a run that was launched already."""
+        ...
+
     def has_remote_control(self) -> bool:
         """Does the agent's CLI offer Remote Control? Asked before each run."""
         ...

@@ -50,7 +50,15 @@ WORDS = {
     ("steps", "by"): {"claude", "me"},
     ("steps", "run"): {"running", "asks", "gone", None},
     ("bulk", "state"): {"running", "done", "stopped"},
-    ("needs", "kind"): {"check", "question", "permission", "stopped", "needs you", "mail"},
+    ("needs", "kind"): {
+        "check",
+        "question",
+        "permission",
+        "account",
+        "stopped",
+        "needs you",
+        "mail",
+    },
 }
 
 
