@@ -26,12 +26,16 @@ class FakeRunner:
         self.ended: set[str] = set()  # sessions whose fake run ended: their chat can reopen
         self.rules: dict[str, str | None] = {}  # session -> the rules its last launch got
         self.bulk: set[str] = set()  # sessions started as a bulk run (803)
+        self.lacks: dict[str, str] = {}  # what `missing` says of every account
         self.errors: dict[str, str] = {}  # session -> the API error its last answer was
 
     def refusal(
         self, step_id: str, cwd: Path, fresh: bool, running: str | None, account: str = "claude"
     ) -> None:
         return None  # it only writes a progress file, so the demo can run steps side by side
+
+    def missing(self, cwd: Path, account: str, session_id: str | None) -> dict[str, str]:
+        return dict(self.lacks)
 
     def has_remote_control(self) -> bool:
         return True

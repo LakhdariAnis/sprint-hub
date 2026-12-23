@@ -233,6 +233,7 @@ def create_app(
         tasks = [asyncio.create_task(hub.watch(stop)), asyncio.create_task(chats.loop(stop))]
         tasks.append(asyncio.create_task(hub.bulk_loop(stop)))
         tasks.append(asyncio.create_task(hub.message_loop(stop)))
+        tasks.append(asyncio.create_task(hub.account_loop(stop)))
         done = hub.bulk_path.with_name("phone.json") if hub.bulk_path else None
         writer = phone.Writer(hub, lambda: current.settings.phone, phone_key, done, sessions, theme)
         tasks.append(asyncio.create_task(writer.loop(stop)))

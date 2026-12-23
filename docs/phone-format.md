@@ -128,7 +128,9 @@ The report to read after a run is that of the last of its `steps` that is `done`
 going when hubd was updated to 0.9.0.
 
 **`needs[]`**: `kind`, `project`, `step`, `sprint`, `text`, `since`. `step` and `sprint` can be `null`. Kinds: `check` (a
-finished step), `question`, `permission` (only the laptop can answer it), `stopped` (a queue stopped, `text` says why),
+finished step), `question`, `permission` (only the laptop can answer it), `account` (the project's Claude
+account cannot start or work: no login, a folder it does not trust, hooks missing; `text` names the account and what to
+do on the laptop; also for a step that is next to start), `stopped` (a queue stopped, `text` says why),
 `needs you` (any other thing that waits in a lane), `mail`.
 
 **`questions[]`**: `project`, `step`, `text`, `options`, `recommended`. `options` are the short answers to show as buttons,
