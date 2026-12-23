@@ -2,10 +2,13 @@
 
 import asyncio
 import json
+import os
 import shlex
 import shutil
+import signal
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import suppress
 from pathlib import Path
 
 from hubd import accounts, fence, install, session
@@ -42,6 +45,16 @@ def _linked(cwd: Path) -> list[str]:
     """A parallel sprint's `sprint/` is a link out of its folder: Claude may not write there."""
     link = cwd / "sprint"
     return [ADD_DIR, str(link.resolve())] if link.is_symlink() and link.is_dir() else []
+
+
+def _processes() -> Iterator[tuple[int, bytes]]:
+    """Each process and its argv. Not with `Path`: it is asked many times a minute."""
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                yield int(pid), f.read()
+        except OSError:
+            continue  # that process just ended
 
 
 class ClaudeCodeRunner:
@@ -88,13 +101,16 @@ class ClaudeCodeRunner:
 
     def running(self, session_id: str) -> bool:
         # `--session-id` or `--resume` holds it: on the argv of `claude` and of its terminal.
-        for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
-            try:
-                if session_id.encode() in cmdline.read_bytes():
-                    return True
-            except OSError:
-                continue  # that process just ended
-        return False
+        return any(session_id.encode() in argv for _, argv in _processes())
+
+    def close(self, session_id: str) -> None:
+        # Only Claude itself: its terminal closes with it. What it started and left running (adb,
+        # a Gradle daemon) may be in use by another run.
+        for pid, argv in _processes():
+            words = argv.split(b"\0")
+            if os.path.basename(words[0]) == b"claude" and session_id.encode() in words:
+                with suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGTERM)
 
     def command(
         self,

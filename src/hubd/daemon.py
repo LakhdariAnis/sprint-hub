@@ -109,6 +109,7 @@ NOW_EVENTS = (
     "profile",
 )  # events that may change `/now`
 WAIT_GAP = 30.0  # seconds between two "waits for you" popups of one session and kind
+CLOSE_AFTER = 5.0  # seconds a finished step's terminal stays: its last hook still talks to hubd
 MESSAGE_EVERY = 2.0  # seconds between two looks at the messages that wait (1214)
 ACCOUNT_EVERY = 5.0  # seconds between two looks at the Claude accounts (1305)
 CLOSED = 3.0  # seconds a chat's process is gone before it is resumed: its `SessionEnd` comes first
@@ -235,6 +236,7 @@ class Hub:
         self.builds: dict[str, asyncio.Task[None]] = {}  # the one build running per project
         self.setups: set[Path] = set()  # sprint folders whose `setup.sh` runs now (1202)
         self.shrinks: set[asyncio.Task[None]] = set()  # report videos made smaller (1105)
+        self.closing: set[asyncio.Task[None]] = set()  # terminals of steps that are done
         self.shrink_lock = asyncio.Lock()  # one ffmpeg at a time
         self.again: set[str] = set()  # projects asked for while their build ran
         self.bulk_path = state
@@ -3262,6 +3264,7 @@ class Hub:
                 self.notifier.notify(
                     "Claude answered", f"{entry.project} {step_id} {new.title}: your message"
                 )
+                self._close_soon(entry)
                 return True
             repo = self.repo(entry.project)
             if first or (repo and not await asyncio.to_thread(bulk.stopped, repo, step_id)):
@@ -3312,6 +3315,7 @@ class Hub:
             why = new.sprint_note  # a conflict: the next step would miss this one's work
         if why is None:
             self.bulks[key]["done"] += 1
+            self._close_soon(entry)
         return new, why
 
     async def _bulk_after(self, key: str, step_id: str, why: str | None) -> None:
@@ -3332,10 +3336,27 @@ class Hub:
             ended_now = bool(runs) and self.runner.running(runs[-1].session)
             key = self._queue_of(entry)
             if entry.step.state != State.doing or not key:
-                return await self._end_run(entry, ended_now)
+                new = await self._end_run(entry, ended_now)
+                self._close_soon(entry)
+                return new
             new, why = await self._bulk_end(key, entry, ended_now)
         await self._bulk_after(key, step_id, why)
         return new
+
+    def _close_soon(self, entry: StepEntry) -> None:
+        """Close the terminal of a step that is done: an idle Claude keeps its RAM. A message, or
+        `o`, opens the same chat again. One that stopped stays open: Anis has to look at it."""
+        task = asyncio.create_task(self._close_chat(entry))
+        self.closing.add(task)
+        task.add_done_callback(self.closing.discard)
+
+    async def _close_chat(self, entry: StepEntry) -> None:
+        session_id = entry.step.runs[-1].session
+        await asyncio.sleep(CLOSE_AFTER)
+        async with self.lock:  # no message or reopen starts in between
+            busy = session_id in self.working or self._to_give(entry)
+            if entry.step.state != State.doing and not busy:
+                await asyncio.to_thread(self.runner.close, session_id)
 
     def _cut_off(self, entry: StepEntry, error: str) -> Step:
         """Claude's last answer was an API error: not `done`, the step stays `doing` with its run
@@ -3412,10 +3433,11 @@ class Hub:
                     self.notifier.notify("Video not made smaller", f"{where} {path.name}: {exc}")
 
     async def close(self) -> None:
-        """hubd stops: end the ffmpeg still running; its video stays as it was."""
-        for task in self.shrinks:
+        """hubd stops: end the ffmpeg still running; its video stays as it was. So do terminals."""
+        tasks = [*self.shrinks, *self.closing]
+        for task in tasks:
             task.cancel()
-        await asyncio.gather(*self.shrinks, return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _into_sprint(self, entry: StepEntry, sprint: str) -> tuple[list[str], str | None]:
         """Merge the step branch into `sprint`: (its merges + this one, None), or (kept, why not).

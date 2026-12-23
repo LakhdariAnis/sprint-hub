@@ -28,6 +28,7 @@ class FakeRunner:
         self.bulk: set[str] = set()  # sessions started as a bulk run (803)
         self.lacks: dict[str, str] = {}  # what `missing` says of every account
         self.ram: dict[str, tuple[float, float]] = {}  # session -> the limits of its last launch
+        self.closed: list[str] = []  # sessions whose terminal hubd closed
         self.errors: dict[str, str] = {}  # session -> the API error its last answer was
 
     def refusal(
@@ -44,6 +45,9 @@ class FakeRunner:
     def running(self, session_id: str) -> bool:
         # The demo's `doing` steps show a run in progress; a fake run that ended is gone.
         return session_id not in self.ended
+
+    def close(self, session_id: str) -> None:
+        self.closed.append(session_id)
 
     def api_error(self, session_id: str) -> str | None:
         return self.errors.get(session_id)
