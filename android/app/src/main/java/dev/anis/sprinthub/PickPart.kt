@@ -98,7 +98,7 @@ fun PickPart(options: List<Option>, folder: File, change: Int, step: Step?, onZo
             phone.problem?.let { Words(it, color = Ink.orange, size = 14.sp) }
             if (missing) Words("Tap one of them first.", color = Ink.orange, size = 14.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button("Send my pick", Modifier.weight(1f), main = true) {
+                Button("Send pick", Modifier.weight(1f), main = true) {
                     val name = chosen?.takeIf { name -> options.any { it.name == name } }
                     if (name == null) missing = true else send(name)
                 }
