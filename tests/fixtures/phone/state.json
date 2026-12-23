@@ -484,10 +484,10 @@
     },
     {
       "project": "robot-arm",
-      "sprint": 1,
+      "sprint": 2,
       "state": "done",
       "steps": [
-        "12"
+        "21"
       ],
       "step": null,
       "why": null

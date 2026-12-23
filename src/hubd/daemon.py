@@ -957,16 +957,24 @@ class Hub:
     async def checked(self, project: str, step_id: str) -> Step:
         """Anis looked at a done step, it is OK: the flag, not approve. In a with-me lane of
         today it was the lane's step: the next one starts (inside a shift, else it waits)."""
+        await self.checked_steps(project, [step_id])
+        return self.entry(project, step_id).step
+
+    async def checked_steps(self, project: str, step_ids: Collection[str]) -> None:
+        """`checked` for several steps, a whole bulk run: one that is not done refuses them all."""
         async with self.lock:
-            entry = self.entry(project, step_id)
-            if entry.step.state != State.done:
-                raise InvalidTransition(
-                    f"step {step_id} is {entry.step.state}: only a done step is checked"
-                )
-            new = entry.step.model_copy(update={"checked": self.now().replace(microsecond=0)})
-            await asyncio.to_thread(save_step, entry.path, new)
-            entry.step = new
-            self.emit({"type": "step", **self.step_json(entry)})
+            entries = [self.entry(project, s) for s in step_ids]
+            for entry in entries:
+                if entry.step.state != State.done:
+                    raise InvalidTransition(
+                        f"step {entry.step.step} is {entry.step.state}: only a done step is checked"
+                    )
+            for entry in entries:
+                at = self.now().replace(microsecond=0)
+                new = entry.step.model_copy(update={"checked": at})
+                await asyncio.to_thread(save_step, entry.path, new)
+                entry.step = new
+                self.emit({"type": "step", **self.step_json(entry)})
             self.look(project)
             lane = self.day_run.get("lanes", {}).get(project)
             today = self.day_run.get("date") == self.now().date().isoformat()
@@ -975,9 +983,10 @@ class Hub:
                 and lane is not None
                 and lane["mode"] == "with-me"
                 and not lane["stopped"]
-                and lane.get("at") == step_id
+                and lane.get("at") in step_ids
             )
             if go:
+                step_id = lane["at"]
                 goal = DayProject(project=project, mode="with-me", goal=lane["goal"])
                 lane |= self._lane_at(goal)
                 lane["from"] = {"step": step_id, "next": lane["at"], "runs": 0}
@@ -986,7 +995,6 @@ class Hub:
                 self._day_changed()
         if go:
             await self._lane_go(project)
-        return new
 
     async def unchecked(self, project: str, step_id: str) -> Step:
         """Undo `checked` (the Review page's `u`); refused once the lane started its next step."""
