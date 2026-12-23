@@ -38,6 +38,7 @@ tests of hubd and of the app read the same ones.
 | `version` | `1` |
 | `written_at` | when hubd wrote it. With no change hubd writes it again every 5 minutes, so this is "laptop seen" |
 | `key_check` | which key the laptop holds (→ Key), `null`: not paired, no tap is accepted |
+| `theme` | the colours of the PC, `null`: hubd cannot read them now, the app keeps the last ones |
 | `projects` | every project that is not archived |
 | `sprints` | every sprint with a step that is not approved |
 | `steps` | every step that is not approved |
@@ -49,13 +50,24 @@ tests of hubd and of the app read the same ones.
 
 The lists of the app are filters on `steps`. Running: `run` is not `null`. To review: `state` is `done`.
 
+**`theme`**
+
+| Field | What |
+|---|---|
+| `mode` | `dark` or `light` |
+| `colors` | an object, name → `#rrggbb`. The names are those of `web/src/theme.css` without the `--`, always all 17: `bg`, `dk`, `dkr`, `lt`, `sel`, `mu`, `fg`, `fg2`, `fg3`, `ac`, `r`, `y`, `o`, `g`, `c`, `b`, `m` |
+
+They are the colours the PC app shows, already corrected where a theme's text or state colour is too faint. When the theme
+changes on the PC, hubd writes the file again.
+
 **`projects[]`**
 
 | Field | What |
 |---|---|
 | `id`, `name` | the id and the name to show |
 | `short` | 1 to 3 letters or digits, no two projects have the same |
-| `color` | a name: `ac`, `r`, `y`, `o`, `g`, `m`, `b` or `c`. The app has its own table from name to colour |
+| `color` | a name: `ac`, `r`, `y`, `o`, `g`, `m`, `b` or `c`. It is a name in `theme`: `colors`. Without a theme the app has its own table |
+| `icon` | the pixels of its icon: 9 rows of 9 with `\|` between them, `1` is a filled square, `.` an empty one. Never `null` |
 | `lane` | the letter in today's plan (`"A"`), `"@"` for the internship project, else `null` |
 | `sprint` | the current sprint, or `null` |
 | `hours_left` | hours still to do, the same number as on the Project screen, or `null` when the project has no sprint table |
@@ -86,6 +98,7 @@ The lists of the app are filters on `steps`. Running: `run` is not `null`. To re
 | `minutes` | all its finished runs together, `null`: not recorded |
 | `checked` | `true`: Anis looked at it |
 | `tasks` | the checklist: `{"text", "state"}` with state `todo`, `doing` or `done`. `[]` for a `todo` step, and for a `done` one with every task ticked |
+| `about` | what a step that did not start will do: `{"goal", "tasks"}` from its step file. `goal` is a text or `null`, `tasks` a list of texts, together 600 characters at most; what was cut ends in `…`. `null`: it started, or its file says nothing |
 | `blocked` | why it cannot start yet, or `null` |
 | `report` | `{"path", "pictures", "videos"}`: the path from the vault's root and how many of each, or `null`: no report in the vault |
 | `chat` | the path of its chat file, or `null` |
@@ -261,6 +274,9 @@ The screens of the first draft, and the field behind each value that is not fixe
 | Projects | sprint 1, 3 h left; needs you, running, quiet | `projects`: `sprint`, `hours_left`, `state` |
 | Projects | the bar | `sprints`: `done`, `total` of the current sprint |
 | Projects | 3 mails to check | `projects`: `mails` |
+| all | the colours | `theme` |
+| all | the project's icon | `projects`: `icon` |
+| Step before it runs | what it will do | the step's `about` |
 
 ## Versions
 

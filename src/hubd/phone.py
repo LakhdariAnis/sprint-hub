@@ -51,6 +51,7 @@ def state(hub: Hub) -> dict:
     return {
         "version": VERSION,
         "key_check": None,
+        "theme": None,
         "projects": _projects(hub, now, sorted(shown), tables),
         "sprints": _sprints(hub, entries, tables),
         "steps": [_step(hub, e) for e in open_],
@@ -101,6 +102,7 @@ def _projects(hub: Hub, now: dict, shown: list[str], tables: dict[str, list[Spri
                 "name": settings.name,
                 "short": short,
                 "color": color,
+                "icon": None,
                 "lane": "@" if internship else lanes.get(p),
                 "sprint": None if internship else days.current_sprint(hub.index, p),
                 "hours_left": eta["hours"] if eta["data"] else None,
@@ -198,6 +200,7 @@ def _step(hub: Hub, entry: StepEntry) -> dict:
         "minutes": sum(minutes) if minutes else None,
         "checked": step.checked is not None,
         "tasks": _tasks(entry),
+        "about": None,
         "blocked": hub.blocked_why(entry),
         "report": _report(hub, entry),
         "chat": chat if (hub.vault / chat).is_file() else None,
