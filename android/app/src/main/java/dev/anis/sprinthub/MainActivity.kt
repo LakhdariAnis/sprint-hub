@@ -229,11 +229,11 @@ class MainActivity : ComponentActivity() {
     }
 
     /** The text of a message is kept until it is in the vault. */
-    private fun say(project: String, step: String, text: String, sent: () -> Unit) =
+    private fun say(project: String, step: String, text: String, sent: (Boolean) -> Unit) =
         send("message", linkedMapOf("project" to project, "step" to step, "text" to text.trim())) { written ->
             val draft = "draft:msg:$project/$step"
             if (written && prefs.getString(draft, null) == text) prefs.edit { remove(draft) }
-            sent()
+            sent(written)
         }
 
     private fun send(action: String, fields: Map<String, Any?>, after: (written: Boolean) -> Unit = {}) {

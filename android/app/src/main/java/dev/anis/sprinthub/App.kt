@@ -170,6 +170,7 @@ fun App(
                 REPORT -> ReportPage(
                     reportFolder(File(folder), of.orEmpty(), key.orEmpty().substringAfter('/')),
                     none = step != null && step.report == null,
+                    step = step,
                 ) { if (step?.chat != null) ChatButton(step.key) }
                 PLAN_OF_STEP -> StepPage(seen, step, folder)
                 OLD_REPORTS -> OldReports(seen, project, folder, ::go)
