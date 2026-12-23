@@ -26,6 +26,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.round
 
 /** The state of a step as typed characters; [words] is what a screen reader says. */
 enum class Mark(val text: String, val words: String) {
@@ -152,10 +153,12 @@ fun Tag(project: Project?) {
             Box(
                 Modifier.size(27.dp).drawBehind {
                     // Squares and not one path: a path of this shape costs the first frame much more.
-                    val side = size.width / 9
                     val ink = Ink.on(color)
-                    // A little over 1, else thin lines show between them.
-                    for ((x, y) in squares) drawRect(ink, Offset(x * side, y * side), Size(side * 1.02f, side * 1.02f))
+                    // On whole pixels, else thin lines show between them.
+                    fun at(n: Int) = round(n * size.width / 9)
+                    for ((x, y) in squares) {
+                        drawRect(ink, Offset(at(x), at(y)), Size(at(x + 1) - at(x), at(y + 1) - at(y)))
+                    }
                 },
             )
         }
