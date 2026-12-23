@@ -1,18 +1,11 @@
 package dev.anis.sprinthub
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -24,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -86,19 +78,6 @@ fun LazyListScope.heading(text: String, line: String? = null) = item(key = "head
     }
 }
 
-/** The coloured letters of a project. */
-@Composable
-fun Tag(project: Project?) = Box(
-    Modifier
-        .sizeIn(minWidth = 36.dp, minHeight = 36.dp)
-        .background(projectColor(project?.color.orEmpty()), RoundedCornerShape(10.dp))
-        .padding(horizontal = 4.dp)
-        .clearAndSetSemantics {}, // the name follows
-    Alignment.Center,
-) {
-    Words(project?.short ?: "?", color = Ink.darker, size = 15.sp, bold = true)
-}
-
 /** A tag, a title with a line under it, and a chip if there is one. */
 @Composable
 fun Head(project: Project?, title: String, line: String, chip: String? = null, chipColor: Color = Ink.soft) = Row(
@@ -112,12 +91,6 @@ fun Head(project: Project?, title: String, line: String, chip: String? = null, c
     }
     if (chip != null) Chip(chip, chipColor)
 }
-
-@Composable
-fun Bar(part: Float, color: Color) =
-    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Ink.line)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(part.coerceIn(0f, 1f)).background(color))
-    }
 
 @Composable
 fun NeedCard(need: Need, project: Project?, now: OffsetDateTime, onReport: (String) -> Unit) {
