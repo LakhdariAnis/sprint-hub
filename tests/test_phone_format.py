@@ -68,9 +68,11 @@ def is_moment(text: str) -> bool:
 
 def test_every_example_file_is_known() -> None:
     names = {str(p.relative_to(PHONE)) for p in PHONE.rglob("*") if p.is_file()}
-    names = {n for n in names if not n.startswith("reports/")}  # the app's demo report
+    names = {n for n in names if not n.startswith("reports/demo/")}  # the app's demo report
     taps = {str(p.relative_to(PHONE)) for p in INBOX + BAD}
-    assert names == {*STATES, "key.json", "chats/notes/301.json"} | taps
+    old = {n for n in names if n.startswith("reports/") and n.endswith(".json")}
+    assert old == {"reports/robot-arm.json"}
+    assert names - old == {*STATES, "key.json", "chats/notes/301.json"} | taps
     assert len(BAD) == 1
 
 
@@ -232,6 +234,26 @@ def test_taps_match_the_state() -> None:
                 assert tap["project"] in [x["project"] for x in day["lanes"]]
             else:
                 assert tap["goal"] in day["goals"][tap["project"]]
+
+
+def is_old_reports(file: dict) -> None:
+    """Also for the files hubd writes: `test_phone.py`."""
+    assert set(file) == {"version", "project", "reports"}
+    assert file["version"] == 1 and file["reports"]
+    for r in file["reports"]:
+        assert set(r) == {"step", "title", "sprint", "done_at", "path", "pictures", "videos"}
+        assert r["path"] == f"projects/{file['project']}/reports/{r['step']}/report.md"
+    dated = [r["done_at"] is not None for r in file["reports"]]
+    assert dated == sorted(dated, reverse=True)
+    moments = [datetime.fromisoformat(r["done_at"]) for r in file["reports"] if r["done_at"]]
+    assert moments == sorted(moments, reverse=True)
+
+
+def test_old_reports() -> None:
+    file = load("reports/robot-arm.json")
+    is_old_reports(file)
+    steps = {(s["project"], s["step"]) for s in load("state.json")["steps"]}
+    assert not {("robot-arm", r["step"]) for r in file["reports"]} & steps
 
 
 def test_chat() -> None:

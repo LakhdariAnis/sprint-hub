@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from test_phone_format import ICON, fits_together, has_every_field
+from test_phone_format import ICON, fits_together, has_every_field, is_old_reports
 
 from hubd import bulk, phone
 from hubd.api import create_app
@@ -618,6 +618,67 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient
     monkeypatch.setattr(phone, "EVERY", 0.1)
     with TestClient(demo_app()) as client:
         yield client
+
+
+def test_old_reports_in_their_own_file(clock: Clock, hub: Hub) -> None:
+    folder = hub.vault / "phone" / "reports"
+    assert not folder.exists()  # 300 is approved but has no report
+    ends = {"2001": "2026-12-20 10:00", "2002": "2026-12-21 10:00", "2003": "2026-12-19 10:00"}
+    for step in ("2000", *ends, "300"):
+        add_done(hub, step, 2, report=True)
+        path = hub.vault / f"projects/notes/steps/{step}.md"
+        text = path.read_text().replace("state: done", "state: approved")
+        if step in ends:
+            text += f"\n## Runs\n- {ends[step]} · sonnet · session s · 5 min · task all\n"
+        path.write_text(text)
+    for project in ("jobs", "old"):  # the internship one, and an archived one
+        path = hub.vault / f"projects/{project}/steps/101.md"
+        path.write_text(re.sub("state: .*", "state: approved", path.read_text()))
+        report = hub.vault / f"projects/{project}/reports/101/report.md"
+        report.parent.mkdir(parents=True)
+        report.write_text("# Secret GmbH\n")
+    hub._reload_all()
+    clock.run(10)
+    assert [p.name for p in folder.iterdir()] == ["notes.json"]
+    file = json.loads((folder / "notes.json").read_text())
+    is_old_reports(file)
+    assert [r["step"] for r in file["reports"]] == ["2002", "2001", "2003", "2000", "300"]
+    assert "2002" not in shown_steps(hub)
+
+    before = (folder / "notes.json").stat().st_mtime_ns
+    clock.run(600)  # `state.json` is written again meanwhile
+    change(hub, "x")
+    clock.run(10)
+    assert (folder / "notes.json").stat().st_mtime_ns == before
+    hub.index.projects["notes"].type = "internship"
+    hub.emit({"type": "reload"})
+    clock.run(10)
+    assert list(folder.iterdir()) == []
+
+
+def test_a_link_in_place_of_the_reports_folder_is_left_alone(
+    clock: Clock, hub: Hub, tmp_path: Path
+) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "mine.json").write_text("{}")
+    (hub.vault / "phone" / "reports").symlink_to(other)
+    clock.writer.reports = None
+    change(hub, "x")
+    clock.run(10)
+    assert [p.name for p in other.iterdir()] == ["mine.json"]
+
+
+def test_a_closed_sprint_never_approved_keeps_its_reports(hub: Hub) -> None:
+    add_done(hub, "2001", 2, report=True)
+    hub._reload_all()
+    assert phone.old_reports(hub) == {}  # it is still in the lists
+    table = hub.vault / REPO / "README.md"
+    table.write_text(
+        table.read_text().replace("| 3 | work", "| 2 | work | Old | 9 h | closed |\n| 3 | work")
+    )
+    assert "2001" not in shown_steps(hub)
+    assert [r["step"] for r in phone.old_reports(hub)["notes"]] == ["2001"]
 
 
 def test_the_demo_file_follows_a_run(demo: TestClient) -> None:
