@@ -39,7 +39,7 @@ fun BulkPart(bulk: BulkRead, go: (String) -> Unit) {
     Rows {
         ItemRow(
             "${bulk.others.size} more from this bulk run",
-            end = if (open) "[-]" else "[+]",
+            number = if (open) "[-]" else "[+]",
             last = !open,
         ) { open = !open }
         if (open) {
