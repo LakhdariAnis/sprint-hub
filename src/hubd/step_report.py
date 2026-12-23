@@ -116,10 +116,25 @@ def _progress(repo: Path, step_id: str) -> list[str]:
 
 def _media(where: Path, repo: Path | None, step_id: str) -> list[dict]:
     """The report's media files; `note` is set on one that the media route cannot serve."""
-    here = {p.name for p in where.glob("*") if media_file(where, p.name)}
+    here = set(media_names(where))
     moved = (repo / "sprint").glob(f"archive/*/media/{step_id}/*") if repo else ()
     gone = {p.name for p in moved if p.suffix.lower() in VIDEOS and p.is_file()} - here
     return [{"name": n, "note": ON_LAPTOP if n in gone else None} for n in sorted(here | gone)]
+
+
+def media_names(where: Path) -> list[str]:
+    """Every name `media_file` accepts. Only a link is resolved: the phone's file asks this for
+    hundreds of reports at a time."""
+    try:
+        with os.scandir(where) as files:
+            return [
+                f.name
+                for f in files
+                if os.path.splitext(f.name)[1].lower() in MEDIA
+                and (media_file(where, f.name) if f.is_symlink() else f.is_file())
+            ]
+    except FileNotFoundError:
+        return []
 
 
 def media_file(where: Path, name: str) -> Path | None:

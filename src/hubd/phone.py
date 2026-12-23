@@ -367,10 +367,12 @@ def _report(hub: Hub, entry: StepEntry) -> dict | None:
     path = where / step_report.FILE
     if not path.is_file():
         return None
-    media = [p for p in where.glob("*") if step_report.media_file(where, p.name)]
-    videos = sum(p.suffix.lower() in step_report.VIDEOS for p in media)
+    media = step_report.media_names(where)
+    videos = sum(Path(name).suffix.lower() in step_report.VIDEOS for name in media)
     return {
-        "path": path.relative_to(hub.vault).as_posix(),
+        "path": (
+            step_report.folder(Path(), entry.project, entry.step.step) / step_report.FILE
+        ).as_posix(),
         "pictures": len(media) - videos,
         "videos": videos,
     }

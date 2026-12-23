@@ -11,9 +11,16 @@ from typing import Annotated, Literal
 
 import frontmatter
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    PlainTextResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, ValidationError
+from pydantic_core import to_json
 
 from hubd import (
     client_report,
@@ -188,6 +195,11 @@ class TrackerEdit(BaseModel):
 
 class Message(BaseModel):
     text: Annotated[str, StringConstraints(pattern=r"\S")]  # not empty, not only spaces
+
+
+def _json(data: list | dict) -> Response:
+    """The same JSON as FastAPI's own, without its walk over every value: for the big answers."""
+    return Response(to_json(data), media_type="application/json")
 
 
 def create_app(
@@ -529,11 +541,11 @@ def create_app(
     async def internship_skip(reply_id: str) -> dict:
         return await answer(reply_id, False)
 
-    @app.get("/projects/{project}/steps")
-    def project_steps(project: str) -> list[dict]:
+    @app.get("/projects/{project}/steps", response_model=None)
+    def project_steps(project: str) -> Response:
         if project not in hub.index.projects:
             raise NotFound(f"no project {project}")
-        return [hub.step_json(e) for e in hub.index.steps if e.project == project]
+        return _json([hub.step_json(e) for e in hub.index.steps if e.project == project])
 
     @app.get("/steps/{project}/{step_id}")
     def step(project: str, step_id: str) -> dict:
@@ -571,9 +583,9 @@ def create_app(
     def today() -> dict[str, list[dict]]:
         return {k: [hub.step_json(e) for e in v] for k, v in hub.today().items()}
 
-    @app.get("/now")
-    def now() -> dict:
-        return hub.now_view()
+    @app.get("/now", response_model=None)
+    def now() -> Response:
+        return _json(hub.now_view())
 
     @app.get("/days/{day}")
     def get_day(day: date) -> dict:
