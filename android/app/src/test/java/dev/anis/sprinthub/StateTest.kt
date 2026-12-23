@@ -85,7 +85,7 @@ class StateTest {
     fun `a bulk run, what a step will do and the project of a deadline are read`() {
         val state = parseState(example)
         val notes = state.projects.single { it.id == "notes" }
-        val run = notes.bulk.single()
+        val run = notes.bulk.single { it.state == "stopped" }
         assertEquals(listOf("stopped", "401", "merge conflict in sync.py"), listOf(run.state, run.step, run.why))
         assertEquals("One note, or all of them, can be saved as a file.", notes.groups[0].steps.last().about?.goal)
         assertEquals(3, notes.groups[0].steps.last().about?.tasks?.size)

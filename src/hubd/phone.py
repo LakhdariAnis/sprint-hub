@@ -131,8 +131,20 @@ def _bulk(bulks: dict[str, list[dict]], shown: set[tuple[str, str]]) -> list[dic
             if steps := [s for s in run["steps"] if (project, s) in shown]:
                 step = run["step"] if run["step"] in steps else None
                 item = {"project": project, "sprint": run["sprint"], "state": run["state"]}
-                out.append(item | {"steps": steps, "step": step, "why": run["why"]})
+                out.append(
+                    item
+                    | {"steps": steps, "step": step, "why": run["why"]}
+                    | {"waiting": _waiting(run.get("waiting"), steps)}
+                )
     return out
+
+
+def _waiting(waiting: dict | None, steps: list[str]) -> dict | None:
+    """The step of a run that waits for room, with hubd's reason and since when."""
+    if not waiting or waiting["step"] not in steps:
+        return None
+    since = _moment(datetime.fromisoformat(waiting["since"]))
+    return {"step": waiting["step"], "reason": waiting["reason"], "since": since}
 
 
 def _moment(at: datetime) -> str:

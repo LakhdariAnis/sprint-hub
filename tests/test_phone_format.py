@@ -24,7 +24,7 @@ FIELDS = {
     "sprints": "project sprint parallel review total done checked branch base why_not",
     "steps": "project step title sprint state by run started_at done_at minutes checked tasks "
     "about blocked report chat",
-    "bulk": "project sprint state steps step why",
+    "bulk": "project sprint state steps step why waiting",
     "needs": "kind project step sprint text since",
     "questions": "project step text options recommended",
     "deadlines": "date text tags link tick",
@@ -201,6 +201,10 @@ def fits_together(state: dict) -> None:
         assert run["steps"] and all((run["project"], s) in steps for s in run["steps"])
         assert run["step"] is None or run["step"] in run["steps"]
         assert bool(run["why"]) == (run["state"] == "stopped")
+        if waiting := run["waiting"]:
+            assert set(waiting) == {"step", "reason", "since"}
+            assert run["state"] == "running" and waiting["step"] in run["steps"]
+            assert waiting["reason"] and is_moment(waiting["since"])
     for need in state["needs"]:
         assert is_moment(need["since"])
         assert need["step"] is None or (need["project"], need["step"]) in steps

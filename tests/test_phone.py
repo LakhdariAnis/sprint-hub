@@ -322,6 +322,7 @@ def test_bulk_and_its_steps_until_the_sprint_is_closed(hub: Hub) -> None:
             "steps": ["2001", "2002"],  # 300 is approved
             "step": None,
             "why": "no net",
+            "waiting": None,
         }
     ]
     table = hub.vault / REPO / "README.md"
@@ -329,6 +330,28 @@ def test_bulk_and_its_steps_until_the_sprint_is_closed(hub: Hub) -> None:
         table.read_text().replace("| 3 | work", "| 2 | work | Old | 9 h | closed |\n| 3 | work")
     )
     assert "2001" not in shown_steps(hub)
+    assert phone.state(hub)["bulk"] == []
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "waiting for RAM: needs 3 GB, 0.6 GB free for it",
+        "waiting for Away: needs 6 GB, on Laptop the runs may take 4.5 GB",
+        "waiting for disk space: 4 GB free, 10 GB needed (Settings)",
+        "waiting for the emulator, 302 has it",
+        "waiting for step 302: it runs in the same folder",
+    ],
+)
+def test_a_waiting_run_is_told_before_any_step_started(hub: Hub, reason: str) -> None:
+    waiting = {"step": "303", "reason": reason, "since": str(NOW), "for": "ram"}
+    hub.bulks["notes"] = {"sprint": 3, "queue": ["303"], "waiting": waiting}
+    (run,) = phone.state(hub)["bulk"]
+    assert (run["state"], run["steps"], run["step"]) == ("running", ["303"], None)
+    since = at("2026-12-22T14:35:10")
+    assert run["waiting"] == {"step": "303", "reason": reason, "since": since}
+    assert "303" not in [n["step"] for n in phone.state(hub)["needs"]]  # nothing for Anis
+    hub.bulks["notes"]["stopped"] = {"step": "303", "reason": "no"}
     assert phone.state(hub)["bulk"] == []
 
 

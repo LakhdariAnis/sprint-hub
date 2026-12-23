@@ -15,7 +15,9 @@ class ListPageTest {
     fun `a project says what waits, else what is left`() {
         val lines = waiting(state.projects, emptyList(), Link.READY)
         assertEquals("104 wants to run a command", listLine(project("demo"), lines))
-        assertEquals("301 running", listLine(project("notes"), emptyList()))
+        // The run that waits for room is said, also when something waits for him: that is in *Needs you* above.
+        assertEquals("303 waits for RAM", listLine(project("notes"), lines))
+        assertEquals("303 waits for RAM", listLine(project("notes"), emptyList()))
     }
 
     @Test

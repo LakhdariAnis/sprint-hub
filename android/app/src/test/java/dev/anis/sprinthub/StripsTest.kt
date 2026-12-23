@@ -44,7 +44,7 @@ class StripsTest {
             need("account", "notes", "303", 3)
         }
         assertEquals(
-            listOf("Told", "Stuck", "Ask", "Ask", "Command", "Run"),
+            listOf("Told", "Stuck", "Ask", "Ask", "Command", "Run", "Run"),
             names(all, tap("changes", "notes", "401", 4, "refused")),
         )
         assertEquals(listOf("Approve"), names(project("robot-arm")))
@@ -66,18 +66,20 @@ class StripsTest {
 
     @Test
     fun `a run that stopped is said once`() {
-        val run = strips(project("notes"), emptyList(), Link.READY).filterIsInstance<Strip.Run>().single()
+        val run = strips(project("notes"), emptyList(), Link.READY).filterIsInstance<Strip.Run>().single { it.bulk.state == "stopped" }
         assertEquals("401", run.bulk.step)
         // Without the run in the file the need still says it.
-        assertEquals(listOf("Stuck", "Ask", "Ask"), names(project("notes") { remove("bulk") }))
+        assertEquals(listOf("Stuck", "Ask", "Ask"), names(project("notes") { put("bulk", JSONArray()) }))
     }
 
     @Test
     fun `a stopped run is over when its step went on`() {
         fun JSONObject.noNeeds() = put("needs", JSONArray())
-        assertEquals(listOf("Run"), names(project("notes") { noNeeds() }))
-        assertTrue(names(project("notes") { noNeeds(); step("notes/401").put("run", "running") }).isEmpty())
-        assertTrue(names(project("notes") { noNeeds(); step("notes/401").put("state", "done") }).isEmpty())
+        // The other run, which waits, stays.
+        fun stopped(p: Project) = strips(p, emptyList(), Link.READY).filterIsInstance<Strip.Run>().count { it.bulk.state == "stopped" }
+        assertEquals(1, stopped(project("notes") { noNeeds() }))
+        assertEquals(0, stopped(project("notes") { noNeeds(); step("notes/401").put("run", "running") }))
+        assertEquals(0, stopped(project("notes") { noNeeds(); step("notes/401").put("state", "done") }))
     }
 
     @Test
