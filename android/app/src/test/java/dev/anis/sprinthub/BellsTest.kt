@@ -120,6 +120,24 @@ class BellsTest {
     }
 
     @Test
+    fun `a tap the laptop answered while the app was closed holds nothing back`() {
+        fun JSONObject.ack(result: String) =
+            put("acks", JSONObject().put("1", JSONObject().put("result", result).put("reason", "x").put("at", "$noon")))
+        // The outbox still says that both wait: it reads the acks only while the app is open.
+        val shade = Shade(everything)
+        val changes = Tap("1", "changes", "demo", "103", null, noon)
+        assertEquals(0, shade.look(state { step("103", "done", "2026-12-22T11:00:00+01:00") }, changes).size)
+        val again = state { step("103", "done", "2026-12-22T13:00:00+01:00"); ack("done") }
+        assertEquals(listOf("demo 103: Done, to read > report:demo/103"), shade.look(again, changes))
+
+        val answer = Tap("1", "answer", "notes", "302", null, noon, question = "Should the search ignore case?")
+        val asked: JSONObject.() -> Unit = { need("question", "302", "Should the search ignore case?") }
+        assertEquals(0, shade.look(state(asked), answer).size)
+        val refused = state { asked(); ack("refused") }
+        assertEquals(listOf("notes 302: Claude asks you > chat:notes/302"), shade.look(refused, answer))
+    }
+
+    @Test
     fun `a bulk run rings once at its end and opens the last report`() {
         val shade = Shade(everything)
         val first = "2026-12-22T13:00:00+01:00"
