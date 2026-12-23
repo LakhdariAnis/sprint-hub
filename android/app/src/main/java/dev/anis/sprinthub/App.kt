@@ -97,6 +97,8 @@ fun App(
     } else {
         null
     }
+    // The step a swipe to the left asked changes for: its report opens with the text field.
+    var changesFor by rememberSaveable { mutableStateOf<String?>(null) }
     // Today or tomorrow. Null: Anis has not chosen, the clock does.
     var chosenDay by rememberSaveable { mutableStateOf<Int?>(null) }
     val dayOffset = chosenDay ?: opensOn(now)
@@ -107,6 +109,7 @@ fun App(
     // The list is of all projects: it keeps the colour of the tab it was opened from.
     val tint = if (page == LIST) projects.find { it.id == tabs.current } else project
     val color = tint?.let { projectColor(it.color) } ?: Color.Unspecified
+    val trouble = troubleLine(seen.trouble).takeIf { page == CHAT || page == REPORT }
     val top = @Composable {
         if (page == PROJECT) {
             TabBar(projects, shown, phone) { go(it) }
@@ -124,6 +127,7 @@ fun App(
                     else -> "Report ${key?.substringAfter('/')}, ${project?.name ?: of}"
                 },
                 when {
+                    trouble != null -> trouble
                     state == null -> "Nothing from the laptop yet"
                     // An old state is said before what is in it.
                     isOld(state.writtenAt, now) -> seenText(state.writtenAt, now)
@@ -135,7 +139,7 @@ fun App(
                     page == DAY -> dateText(now.toLocalDate().plusDays(dayOffset.toLong()))
                     else -> seenText(state.writtenAt, now)
                 },
-                warn = state != null && (isOld(state.writtenAt, now) || unsent),
+                warn = trouble != null || state != null && (isOld(state.writtenAt, now) || unsent),
                 project = project,
                 // The list closes with its x, on the right.
                 onBack = if (page == LIST) null else ::back,
@@ -172,7 +176,13 @@ fun App(
                     Toast("Checked $what") { phone.undo(it.id) }
                 }
                 if (page == REPORT && step != null) {
-                    DecideBar(step, eachStep = project?.groups?.find { it.sprint == step.sprint }?.review == "step", bulk = bulk) {
+                    DecideBar(
+                        step,
+                        eachStep = project?.groups?.find { it.sprint == step.sprint }?.review == "step",
+                        bulk = bulk,
+                        askNow = changesFor == step.key,
+                        onAsked = { changesFor = null },
+                    ) {
                         // Back to where he was. Never past the first place.
                         if (places.size > 1) back()
                     }
@@ -185,7 +195,8 @@ fun App(
         LocalOpenChat provides { go("$CHAT:$it") },
         LocalTint provides color,
     ) { Frame(top, bottom) {
-        Box(Modifier.windowInsetsPadding(sides)) { saved.SaveableStateProvider(place) {
+        val swipes = if (page != PROJECT) Modifier else Modifier.swipe { way -> beside(shown, way)?.let { go("$PROJECT:$it") } }
+        Box(Modifier.windowInsetsPadding(sides).then(swipes)) { saved.SaveableStateProvider(place) {
             when (page) {
                 // Paired: back to where Anis was.
                 PAIR -> PairPage { typed -> onPair(typed).also { if (it == null) back() } }
@@ -219,7 +230,10 @@ fun App(
                 else -> ProjectPage(seen, project, now, folder, pickProblem, onPick, onClose = {
                     been = emptyList() // else a project from before would come up, not the next tab
                     project?.let { onTabs(tabs.closed(it.id)) }
-                }, ::go)
+                }, ::go) {
+                    changesFor = it
+                    go("$REPORT:$it")
+                }
             }
         } }
     } }
