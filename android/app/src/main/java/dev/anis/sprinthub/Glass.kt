@@ -48,6 +48,12 @@ val LocalBars = compositionLocalOf { PaddingValues() }
 /** The page as it was drawn, for the glass above it. Null: the bars are solid. */
 private val LocalBehind = staticCompositionLocalOf<GraphicsLayer?> { null }
 
+/**
+ * Off: on the emulator the blur made 7.1 % of the frames late while scrolling, 6.2 % with solid bars, 6.0 % before (1306).
+ * The page with all parts turns it on with `-e glass on`. On a real phone it can be different: measure there first.
+ */
+var glassOn = false
+
 /** The blur is drawn this much smaller: it looks the same and costs a part of it. */
 private const val SMALLER = 4f
 
@@ -55,7 +61,7 @@ private const val SMALLER = 4f
 @Composable
 fun Frame(top: @Composable () -> Unit, bottom: @Composable () -> Unit, content: @Composable () -> Unit) {
     // Android can blur what an app draws since 12.
-    val behind = if (Build.VERSION.SDK_INT >= 31) rememberGraphicsLayer() else null
+    val behind = if (glassOn && Build.VERSION.SDK_INT >= 31) rememberGraphicsLayer() else null
     val tint = LocalTint.current
     fun high() = if (tint.isSpecified) lerp(Ink.bg, tint, 0.2f) else Ink.bg
     val page = Modifier.fillMaxSize().drawBehind {
