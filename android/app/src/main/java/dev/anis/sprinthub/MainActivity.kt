@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private var taps by mutableStateOf(emptyList<Tap>())
     private var sendProblem by mutableStateOf<String?>(null)
     private var ticked by mutableStateOf(emptySet<String>())
+    private val checks = mutableMapOf<String, Tap>()
     private val held = Held({ run, millis -> main.postDelayed(run, millis) }, main::removeCallbacks) { ticked = it }
 
     private val clock = object : Runnable {
@@ -94,7 +95,8 @@ class MainActivity : ComponentActivity() {
                 onPick = { picker.launch(null) },
                 phone = Phone(
                     link(key, seen),
-                    taps,
+                    // A check in its Undo time counts already.
+                    taps + checks.filterKeys { it in ticked }.values,
                     sendProblem,
                     { action, fields -> send(action, fields) },
                     ::dismiss,
@@ -104,6 +106,7 @@ class MainActivity : ComponentActivity() {
                     held = ticked,
                     tick = ::tick,
                     undo = held::undo,
+                    check = ::check,
                 ),
                 tabs = tabs,
                 onTabs = ::keep,
@@ -258,11 +261,17 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Sent only after a few seconds, longer for someone who needs longer to reach Undo. */
-    private fun tick(deadline: Deadline) {
-        val wait = getSystemService(AccessibilityManager::class.java)
-            .getRecommendedTimeoutMillis(UNDO_MILLIS, AccessibilityManager.FLAG_CONTENT_CONTROLS)
-        held.hold(deadlineKey(deadline), wait.toLong()) { send("deadline", deadlineFields(deadline)) }
+    private fun tick(deadline: Deadline) =
+        held.hold(deadlineKey(deadline), undoMillis()) { send("deadline", deadlineFields(deadline)) }
+
+    private fun check(action: String, fields: Map<String, Any?>) {
+        val tap = heldCheck(action, fields, OffsetDateTime.now())
+        checks[tap.id] = tap
+        held.hold(tap.id, undoMillis()) { send(action, fields) }
     }
+
+    private fun undoMillis(): Long = getSystemService(AccessibilityManager::class.java)
+        .getRecommendedTimeoutMillis(UNDO_MILLIS, AccessibilityManager.FLAG_CONTENT_CONTROLS).toLong()
 
     private fun dismiss(id: String) = disk.execute {
         outbox.drop(id)

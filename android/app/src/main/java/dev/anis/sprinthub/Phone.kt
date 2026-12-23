@@ -80,9 +80,11 @@ class Phone(
     val held: Set<String> = emptySet(),
     val tick: (Deadline) -> Unit = {},
     val undo: (key: String) -> Unit = {},
+    /** Sends a check after its Undo time. */
+    val check: (action: String, fields: Map<String, Any?>) -> Unit = { _, _ -> },
 ) {
     fun with(openPairing: () -> Unit) =
-        Phone(link, taps, problem, send, dismiss, openPairing, draft, saveDraft, say, held, tick, undo)
+        Phone(link, taps, problem, send, dismiss, openPairing, draft, saveDraft, say, held, tick, undo, check)
 }
 
 val LocalPhone = compositionLocalOf { Phone(Link.NOTHING_TO_ANSWER) }
