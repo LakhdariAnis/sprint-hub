@@ -13,7 +13,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
@@ -40,7 +39,7 @@ import java.util.concurrent.Executors
 class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("app", MODE_PRIVATE) }
     private val main = Handler(Looper.getMainLooper())
-    private var observer: FileObserver? = null // only the disk thread touches it
+    private var observer: Watching? = null // only the disk thread touches it
 
     @Volatile private var started = false
     @Volatile private lateinit var vault: Vault
