@@ -243,7 +243,8 @@ A RAM limit per run, a queue that waits until there is room, and two profiles: A
   the program that took it; the desktop and the other runs go on. Not in the fence: Docker containers, chats in the app and
   terminals Anis opens himself. How it works: `docs/HUB-DESIGN.md`, section 5.
 - **Room** (1402–1404): steps have a size, a bulk step starts only when it fits, one emulator at a time, and hubd learns from
-  the real peaks. Since 1402 a step waits in its queue until it fits: `docs/HUB-DESIGN.md`, section 5.
+  the real peaks. Since 1402 a step waits in its queue until it fits; since 1403 one run at a time has the emulator,
+  a step that waits long gets its turn, and nothing starts on a full disk: `docs/HUB-DESIGN.md`, section 5.
 - **Away and Laptop** (1405–1407): how much the runs may take, and what waits and why, on the laptop and on the phone.
 - No new tool: systemd already runs hubd.
 
