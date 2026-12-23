@@ -1253,6 +1253,7 @@ class Hub:
             "needs": self._needs(lanes, mail := self._mail(), parallel, two),
             "mail": mail,
             "profile": self.profile_view(),
+            "room": self.room_view(),
         }
 
     def _mail(self) -> dict | None:
@@ -1395,9 +1396,16 @@ class Hub:
             "goal": lane.goal,
             "workspace": settings.workspace,
             **state,
+            "waiting": self._why(self._holder(p, lane.mode)) if started else None,
             "current": current,
             "next": nxt,
         }
+
+    def _holder(self, project: str, mode: str) -> dict:
+        """What waits for a lane: its bulk queue (alone), else the lane of the day."""
+        if mode == "alone":
+            return self.bulks.get(project, {})
+        return self.day_run.get("lanes", {}).get(project, {})
 
     def _current(self, project: str, step_id: str) -> dict:
         """The step a card on Now is on, with the ring's minutes."""
@@ -1445,6 +1453,7 @@ class Hub:
             card |= {"workspace": settings.workspace, "state": state}
             card |= {"step": at} if at else {}
             card |= {"reason": reason} if reason else {}
+            card["waiting"] = self._why(q)
             card["current"] = self._current(project, at) if at in known else None
             card["next"] = [
                 {"step": n, "title": known[n].step.title, "how": "auto"}
@@ -2101,21 +2110,47 @@ class Hub:
         """
         if self.ram is None:
             return None
-        runs = [  # (size, session): "" when it has none yet
-            (self._size(e), e.step.runs[-1].session if self._runs_now(e) else "")
-            for e in self._on()
-        ]
-        now = self.ram([session for _, session in runs if session])
+        runs, now = self._ram_now()
         if now.free is None and not self.ram_error:
             log.warning("free RAM cannot be read: steps start without waiting for room")
         self.ram_error = now.free is None
         return room.wait_for(
             self._size(entry),
-            [(size, now.used.get(session)) for size, session in runs],
+            runs,
             now.free,
             self._budget(),
             self.limits.free_ram_gb,
         )
+
+    def _ram_now(self) -> tuple[list[tuple[float, float | None]], room.Ram]:
+        """(size, GB held) of each step that runs or is about to, and the PC's RAM now."""
+        on = [  # (size, session): "" when it has none yet
+            (self._size(e), e.step.runs[-1].session if self._runs_now(e) else "")
+            for e in self._on()
+        ]
+        now = self.ram([s for _, s in on if s]) if self.ram else room.Ram()
+        return [(size, now.used.get(session)) for size, session in on], now
+
+    def room_view(self) -> dict:
+        """Now's line for the PC (1406): the GB the runs count as taken, the GB free (None: not
+        read), what runs, and what waits with hubd's reason."""
+        runs, now = self._ram_now()
+        waits = {}
+        for key, holder in [*self.bulks.items(), *self.day_run.get("lanes", {}).items()]:
+            project = key.partition("/")[0]
+            if (why := self._why(holder)) and project in self.index.projects:
+                step = holder["waiting"]["step"]
+                waits[project, step] = {"project": project, "step": step, "reason": why}
+        return {
+            "used": round(sum(max(size, used or 0) for size, used in runs), 1),
+            "free": None if now.free is None else round(now.free, 1),
+            "running": [{"project": e.project, "step": e.step.step} for e in self._on()],
+            "waiting": list(waits.values()),
+        }
+
+    def _why(self, holder: dict) -> str | None:
+        """Why the queue's or lane's next step waits, unless it stopped."""
+        return None if holder.get("stopped") else (holder.get("waiting") or {}).get("reason")
 
     def _on(self) -> list[StepEntry]:
         """The steps that run or are about to: they take RAM, and have their `Uses:` words."""
@@ -2249,6 +2284,26 @@ class Hub:
             new["ram_since"] = ram_since
         holder["waiting"] = new
         return new != before
+
+    def bulk_sizes(self, project: str) -> dict:
+        """The size of each todo step, for the bulk window (1406). `note`: what Anis should know
+        before he starts, by the profile now; "" nothing."""
+        if project not in self.index.projects:
+            raise NotFound(f"no project {project}")
+        budget, out = self._budget(), {}
+        for e in self.index.steps:
+            if e.project != project or e.step.state != State.todo:
+                continue
+            gb = self._size(e)
+            note = ""
+            if room.too_big(gb, self.limits.runs_ram_gb):
+                note = "never starts by itself"
+            elif gb > budget:
+                note = "waits for Away"
+            elif gb + room.SIZES["small"] > budget:
+                note = "runs alone"
+            out[e.step.step] = {"size": room.fitting(gb), "gb": gb, "note": note}
+        return out
 
     def bulk_status(self, project: str) -> dict:
         """The project's bulk queue, the step running from it, the one that waits for room, and

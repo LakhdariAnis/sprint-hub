@@ -11,8 +11,9 @@ const SPRINT_FLOW = /sprint-(branch|review-flow|changes|approve-flow|client-repo
 // review.spec (1107), review-act.spec (1108) and no-code.spec (1109) add projects, which shifts the project colours sidebar.spec compares.
 // report-flow.spec (1117) adds a project, swaps today's plan and starts the day.
 // step-messages.spec (1214) adds a project.
+// room.spec (1406) makes every run wait for room, or go: alone, and it puts the settings back.
 // two-sprints.spec (1208) adds a project and walks the Review page.
-const DAY_PLAN = /(\/now|now-parallel|own-time|step-check|report-flow|motion|internship|\/review|review-act|no-code|needs|new-step|two-sprints|step-messages)\.spec\.ts$/
+const DAY_PLAN = /(\/now|now-parallel|own-time|step-check|report-flow|motion|internship|\/review|review-act|no-code|needs|new-step|two-sprints|step-messages|room)\.spec\.ts$/
 // hubd keeps 3 Claude processes at most and refuses the next (chats.py MAX_LIVE): the specs that talk to one go one at a time (1117).
 const CHATS = /\/(chat|chat-keys|chat-links|chat-split|explainer|client-report)\.spec\.ts$/
 
@@ -47,6 +48,8 @@ export default defineConfig({
   webServer: {
     command: 'uv run hubd --demo',
     cwd: '..',
+    // The demo's step that waits for room (1406) is off: the specs' runs must go. room.spec turns room on.
+    env: { ...process.env, HUBD_DEMO_ROOM: '0' } as Record<string, string>,
     url: `http://127.0.0.1:${port}/health`,
     reuseExistingServer: false,
     timeout: 60_000,

@@ -44,3 +44,10 @@ test('a lane that waits on a need says so', () => {
   assert.equal(stateOf(lane('outside shift', 'needs 101 (doing)')).text, 'Waits for a step')
   assert.equal(stateOf(lane('idle', null)).text, 'Idle')
 })
+
+test('a lane whose step waits for room looks neither running nor stopped', () => {
+  const of = (state: string) => stateOf({ state, waiting: 'waiting for RAM', current: null } as unknown as Lane)
+  assert.deepEqual(of('idle'), { text: 'Waiting for room', color: 'var(--m)', live: false })
+  assert.equal(of('stopped').color, 'var(--r)')
+  assert.equal(of('running').color, 'var(--b)')
+})

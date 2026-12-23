@@ -2,7 +2,7 @@ import type { Step } from './steps'
 
 // hubd's `GET /projects/<p>/bulk`, also the `bulk` event.
 // The top fields are the project's normal queue; `parallel`: each parallel sprint's own (1204), absent from an older hubd.
-export type Bulk = { queue: string[]; running: string | null; sprint: number | null; stopped: { step: string; reason: string } | null; parallel?: Record<string, Bulk> }
+export type Bulk = { queue: string[]; running: string | null; sprint: number | null; stopped: { step: string; reason: string } | null; waiting?: { step: string; reason: string } | null; parallel?: Record<string, Bulk> }
 
 // A queue is going while a step runs from it or steps wait.
 export const going = (b: Bulk | undefined) => !!b && (!!b.running || b.queue.length > 0)
@@ -64,6 +64,10 @@ const reason = async (r: Response) => {
 }
 
 export const loadBulk = (project: string): Promise<Bulk> => fetch(url(project)).then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+
+// Each todo step's size and what it means now (1406); none from an older hubd.
+export type Size = { size: string; gb: number; note: string }
+export const loadSizes = (project: string): Promise<Record<string, Size>> => fetch(`${url(project)}/sizes`).then((r) => (r.ok ? r.json() : {}), () => ({}))
 
 // Queue the next `count` steps; the reason when hubd refuses, else null.
 export async function queueBulk(project: string, count: number, sprint?: number): Promise<string | null> {
