@@ -15,6 +15,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 
 /** What stands between the bar and the steps of a project: each thing that waits for Anis once. */
 sealed interface Strip {
@@ -140,7 +144,7 @@ private fun Note(
     Arrangement.spacedBy(6.dp),
 ) {
     Words(label, color = tint, size = 13.sp, mono = true)
-    Words(if (onClick == null) text else "$text ›", size = if (under == null && text.length > 60) 16.sp else 19.sp, bold = true)
+    Words(if (onClick == null) text else "$text ›", size = if (text.length > 60) 16.sp else 19.sp, bold = true)
     if (under != null) Words(under, color = Ink.soft, size = 15.sp)
 }
 
@@ -171,7 +175,7 @@ fun StripPanel(strip: Strip, project: Project, go: (String) -> Unit, here: Strin
             onClick = to(strip.need.step),
             under = "It waits there. The phone cannot allow it.",
         )
-        is Strip.Run -> RunNote(strip, project, go, to(strip.bulk.step))
+        is Strip.Run -> RunNote(strip, project, go, ::to)
         is Strip.Approve -> when (val approval = strip.approval) {
             is Approval.Blocked -> Note("sprint ${strip.group.sprint} cannot be approved yet", plain(approval.why), Ink.orange)
             is Approval.Offer -> AskPanel(
@@ -183,17 +187,27 @@ fun StripPanel(strip: Strip, project: Project, go: (String) -> Unit, here: Strin
 }
 
 @Composable
-private fun RunNote(strip: Strip.Run, project: Project, go: (String) -> Unit, toStep: (() -> Unit)?) {
+private fun RunNote(strip: Strip.Run, project: Project, go: (String) -> Unit, toStep: (String?) -> (() -> Unit)?) {
     val bulk = strip.bulk
     when (bulk.state) {
-        "running" -> Warn("bulk run: ${strip.count} of ${bulk.steps.size} steps done", Ink.blue)
+        "running" -> {
+            val done = "bulk run: ${strip.count} of ${bulk.steps.size} steps done"
+            val wait = bulk.wait
+            if (wait == null) {
+                Warn(done, Ink.blue)
+            } else {
+                // Nothing for Anis to do: no mark.
+                val since = wait.since.atZoneSameInstant(ZoneId.systemDefault()).format(CLOCK)
+                Note(waitLine(wait), plain(wait.reason), Ink.blue, toStep(wait.step), "since $since, $done")
+            }
+        }
         "done" -> Note("! bulk run done, ${strip.count} steps to read", "Read the last one, ${strip.read!!.step}", onClick = {
             go("$REPORT:${project.id}/${strip.read.step}")
         })
         else -> Note(
             "! bulk run stopped" + bulk.step?.let { " at $it" }.orEmpty(),
             plain(bulk.why ?: "The laptop does not say why."),
-            onClick = toStep,
+            onClick = toStep(bulk.step),
         )
     }
 }

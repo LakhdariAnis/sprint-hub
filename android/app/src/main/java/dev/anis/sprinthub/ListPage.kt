@@ -31,9 +31,14 @@ fun planText(state: State, day: LocalDate, today: LocalDate): String {
     return planned + if (late == 0) "" else ", ${count(late, "deadline")} late"
 }
 
-/** The line under a project in the list: what waits for him, else what runs, else what is left. */
+/** The run of [project] that waits for room. */
+fun listWait(project: Project): Wait? = project.bulk.firstNotNullOfOrNull { it.wait }
+
+/** The line under a project in the list: what waits for room, else what waits for him (also above, in *Needs you*), else
+ * what runs, else what is left. */
 fun listLine(project: Project, lines: List<Waiting>): String =
-    lines.firstOrNull { it.project == project.id }?.text
+    listWait(project)?.let(::waitLine)
+        ?: lines.firstOrNull { it.project == project.id }?.text
         ?: project.groups.flatMap { it.steps }.find { it.run != null }?.let { "${it.step} running" }
         ?: leftText(project)
 
@@ -103,7 +108,7 @@ fun ListPage(
                 } else {
                     Rows {
                         for (project in of) {
-                            val asks = lines.any { it.project == project.id }
+                            val asks = lines.any { it.project == project.id } && listWait(project) == null
                             ListRow(
                                 project,
                                 listLine(project, lines),

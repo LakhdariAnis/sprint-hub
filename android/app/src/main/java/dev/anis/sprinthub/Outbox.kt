@@ -96,7 +96,7 @@ data class Tap(
     val result: String? = null,
     val reason: String? = null,
     val resolvedAt: OffsetDateTime? = null,
-    /** What a `message` or an `answer` says, or the text of a ticked deadline. */
+    /** What a `message` or an `answer` says, the text of a ticked deadline, or the choice of a `profile`. */
     val text: String? = null,
     /** When the laptop said [result]. */
     val ackAt: OffsetDateTime? = null,
@@ -118,6 +118,7 @@ data class Tap(
         "deadline" -> "deadline/$date/$text"
         "plan" -> "plan/$date/$project"
         "checked_steps" -> "steps/$project/${steps.sorted()}"
+        "profile" -> "profile"
         else -> "step/$project/$step/$sprint"
     }
 
@@ -192,11 +193,17 @@ class Outbox(private val own: File) {
         return Tap(
             id = body.getString("id"),
             action = action,
-            project = text("project").orEmpty(), // a deadline has none
+            project = text("project").orEmpty(), // a deadline and a profile have none
             step = text("step"),
             sprint = if (body.has("sprint")) body.getInt("sprint") else null,
             madeAt = OffsetDateTime.parse(body.getString("made_at")),
-            text = text(if (action == "answer") "answer" else "text"),
+            text = text(
+                when (action) {
+                    "answer" -> "answer"
+                    "profile" -> "choice"
+                    else -> "text"
+                },
+            ),
             question = text("question"),
             date = text("date"),
             mode = text("mode"),

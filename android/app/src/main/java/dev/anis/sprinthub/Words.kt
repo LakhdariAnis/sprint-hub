@@ -23,6 +23,12 @@ fun span(time: Duration): String = when {
     else -> count(time.toDays().toInt(), "day")
 }
 
+/** `1313 waits for RAM`, from the laptop's reason `waiting for RAM: needs ...`. */
+fun waitLine(wait: Wait): String {
+    val what = wait.reason.substringAfter("waiting for ", "").substringBefore(':').substringBefore(',')
+    return "${wait.step} waits" + if (what.isEmpty()) "" else " for $what"
+}
+
 fun count(n: Int, thing: String) = if (n == 1) "1 $thing" else "$n ${thing}s"
 
 /** The line under a project's name. */

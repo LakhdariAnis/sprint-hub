@@ -477,6 +477,21 @@
   "bulk": [
     {
       "project": "notes",
+      "sprint": 3,
+      "state": "running",
+      "steps": [
+        "303"
+      ],
+      "step": null,
+      "why": null,
+      "waiting": {
+        "step": "303",
+        "reason": "waiting for RAM: needs 3 GB, 0.6 GB free for it",
+        "since": "2026-12-22T14:05:00+01:00"
+      }
+    },
+    {
+      "project": "notes",
       "sprint": 4,
       "state": "stopped",
       "steps": [
@@ -484,7 +499,8 @@
         "402"
       ],
       "step": "401",
-      "why": "merge conflict in sync.py"
+      "why": "merge conflict in sync.py",
+      "waiting": null
     },
     {
       "project": "robot-arm",
@@ -494,7 +510,8 @@
         "21"
       ],
       "step": null,
-      "why": null
+      "why": null,
+      "waiting": null
     }
   ],
   "needs": [
