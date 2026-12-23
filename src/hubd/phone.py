@@ -52,25 +52,33 @@ def state(hub: Hub) -> dict:
     entries = [e for p in sorted(full) for e in days.project_steps(index, p)]
     open_ = [e for e in entries if e.step.state != State.approved]
     tables, _ = hub.sprint_tables()
+    sprints = _sprints(hub, entries, tables)
+    needs = [
+        {
+            "kind": n["kind"],
+            "project": n["project"],
+            "step": n["step"],
+            "sprint": hub.entry(n["project"], n["step"]).step.sprint if n["step"] else None,
+            "text": n["why"],
+            "since": _moment(datetime.fromisoformat(n["since"])),
+        }
+        for n in now["needs"]
+        if n["project"] in full or (n["kind"] == "mail" and n["project"] in shown)
+    ]
+    plan = _plan(hub, now, full)
+    wanted = {(n["project"], n["step"]) for n in needs}
+    wanted |= {(p, s) for day in plan for p, goals in day["goals"].items() for s in goals}
+    old = hidden(hub, open_, sprints, tables, wanted)
+    open_ = [e for e in open_ if (e.project, e.step.step) not in old]
+    left = {(e.project, e.step.sprint) for e in open_}
     return {
         "version": VERSION,
         "key_check": None,
         "theme": None,
         "projects": _projects(hub, now, sorted(shown), tables),
-        "sprints": _sprints(hub, entries, tables),
+        "sprints": [s for s in sprints if (s["project"], s["sprint"]) in left],
         "steps": [_step(hub, e) for e in open_],
-        "needs": [
-            {
-                "kind": n["kind"],
-                "project": n["project"],
-                "step": n["step"],
-                "sprint": hub.entry(n["project"], n["step"]).step.sprint if n["step"] else None,
-                "text": n["why"],
-                "since": _moment(datetime.fromisoformat(n["since"])),
-            }
-            for n in now["needs"]
-            if n["project"] in full or (n["kind"] == "mail" and n["project"] in shown)
-        ],
+        "needs": needs,
         "questions": [
             {"project": e.project, "step": e.step.step, "text": q.text, **answers(q.text)}
             for e in open_
@@ -78,9 +86,36 @@ def state(hub: Hub) -> dict:
             if not q.answered
         ],
         "deadlines": _deadlines(hub, counts),
-        "plan": _plan(hub, now, full),
+        "plan": plan,
         "acks": {},
     }
+
+
+def hidden(
+    hub: Hub,
+    entries: list[StepEntry],
+    sprints: list[dict],
+    tables: dict[str, list[Sprint]],
+    wanted: set[tuple[str, str | None]],
+) -> dict[tuple[str, str], str]:
+    """The finished steps that only fill the phone's lists, and the rule that hides each: `closed`
+    (its sprint is) or `no report` (and its sprint is over). Only the phone's file leaves them out.
+
+    Never a step in `wanted`, which the file points at, nor one of a sprint that can be approved
+    now: `approve_sprint` names every step."""
+    closed = {(p, s.number) for p, rows in tables.items() for s in rows if s.status == "closed"}
+    going = {(p, days.current_sprint(hub.index, p)) for p in {e.project for e in entries}}
+    going |= {(s["project"], s["sprint"]) for s in sprints if s["parallel"] or not s["why_not"]}
+    out = {}
+    for e in entries:
+        key, sprint = (e.project, e.step.step), (e.project, e.step.sprint)
+        if e.step.state != State.done or key in wanted:
+            continue
+        if sprint in closed:
+            out[key] = "closed"
+        elif (e.step.sprint is None or sprint not in going) and not _report(hub, e):
+            out[key] = "no report"
+    return out
 
 
 def _moment(at: datetime) -> str:
