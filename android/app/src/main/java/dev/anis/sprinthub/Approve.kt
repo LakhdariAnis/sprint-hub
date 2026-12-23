@@ -5,9 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.sp
 
-/** What a sprint card says about approving: a button, why not, or nothing yet. */
+/** What a project says about approving: a button, why not, or nothing yet. */
 sealed interface Approval {
     data class Offer(val fields: Map<String, Any?>) : Approval
     data class Blocked(val why: String) : Approval
@@ -26,18 +25,14 @@ fun approval(project: String, group: Group, taps: List<Tap>, link: Link): Approv
 }
 
 @Composable
-fun ApproveSprint(project: Project, group: Group) {
+fun ApproveSprint(project: Project, group: Group, offer: Approval.Offer) {
     val phone = LocalPhone.current
-    when (val approval = approval(project.id, group, phone.taps, phone.link)) {
-        null -> {}
-        is Approval.Blocked -> Words("Cannot be approved yet: ${approval.why}", color = Ink.orange, size = 14.sp)
-        is Approval.Offer -> AskOnce(
-            button = "Approve sprint ${group.sprint}",
-            title = "Approve ${project.name}, sprint ${group.sprint}?",
-            text = "The laptop merges it into ${group.base}. It does not push.",
-            main = true,
-        ) { phone.send("approve_sprint", approval.fields) }
-    }
+    AskOnce(
+        button = "Approve sprint ${group.sprint}",
+        title = "Approve ${project.name}, sprint ${group.sprint}?",
+        text = "The laptop merges it into ${group.base}. It does not push.",
+        main = true,
+    ) { phone.send("approve_sprint", offer.fields) }
 }
 
 /** A button that asks once before it does it. */
