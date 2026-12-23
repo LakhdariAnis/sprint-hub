@@ -185,7 +185,8 @@ fun App(
         LocalOpenChat provides { go("$CHAT:$it") },
         LocalTint provides color,
     ) { Frame(top, bottom) {
-        Box(Modifier.windowInsetsPadding(sides)) { saved.SaveableStateProvider(place) {
+        val swipes = if (page != PROJECT) Modifier else Modifier.swipe { way -> beside(shown, way)?.let { go("$PROJECT:$it") } }
+        Box(Modifier.windowInsetsPadding(sides).then(swipes)) { saved.SaveableStateProvider(place) {
             when (page) {
                 // Paired: back to where Anis was.
                 PAIR -> PairPage { typed -> onPair(typed).also { if (it == null) back() } }
