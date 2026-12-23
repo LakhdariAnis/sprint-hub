@@ -120,7 +120,7 @@ fun buttonText(text: String, mark: String?, asIs: Boolean): String {
     return if (mark != null) "$mark $name" else "[\u00A0$name\u00A0]"
 }
 
-/** [color] says what it does; [main] fills it, one per place. A screen reader says only [text]. */
+/** [color] says what it does; [main] fills it, one per place. A screen reader says only [say]. */
 @Composable
 fun Button(
     text: String,
@@ -129,6 +129,7 @@ fun Button(
     color: Color = if (main) Ink.yellow else Ink.text,
     mark: String? = null,
     asIs: Boolean = false,
+    say: String = text,
     onClick: () -> Unit,
 ) = Box(
     modifier
@@ -142,7 +143,7 @@ fun Button(
 ) {
     Words(
         buttonText(text, mark, asIs),
-        Modifier.clearAndSetSemantics { contentDescription = text },
+        Modifier.clearAndSetSemantics { contentDescription = say },
         if (main) Ink.on(color) else color,
         14.5.sp,
         bold = main,

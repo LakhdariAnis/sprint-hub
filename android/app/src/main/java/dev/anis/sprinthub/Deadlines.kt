@@ -1,17 +1,6 @@
 package dev.anis.sprinthub
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -34,36 +23,30 @@ fun List<Tap>.tickOf(deadline: Deadline): Tap? = lastOrNull {
 
 /** A tap ticks it; for a few seconds Undo takes that back and nothing is sent. */
 @Composable
-fun DeadlineCard(deadline: Deadline, today: LocalDate) {
+fun DeadlineRow(deadline: Deadline, today: LocalDate, last: Boolean) {
     val phone = LocalPhone.current
-    val key = deadlineKey(deadline)
-    val held = key in phone.held
+    val held = deadlineKey(deadline) in phone.held
     // Done and still listed: it was added again.
     val waiting = phone.taps.tickOf(deadline)?.waiting == true
-    val late = deadline.date < today
+    val days = ChronoUnit.DAYS.between(today, deadline.date)
     val can = deadline.tick && phone.link == Link.READY && !held && !waiting
-    val tick = if (can) {
-        Modifier.clip(Corner).clickable(onClickLabel = "Tick", role = Role.Button) { phone.tick(deadline) }
-    } else {
-        Modifier.semantics(mergeDescendants = true) {}
-    }
-    Card(tick) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f)) {
-                Words(plain(deadline.text), bold = true)
-                Words(dueText(deadline.date, today), color = if (late) projectColor("r") else Ink.soft, size = 14.sp)
-                when {
-                    held -> Words("Ticked, not sent yet", color = Ink.yellow, size = 14.sp)
-                    waiting -> Words("Waiting for the laptop", color = Ink.yellow, size = 14.sp)
-                    !deadline.tick -> Words("Goes when its step is approved", color = Ink.soft, size = 14.sp)
-                }
-            }
-            when {
-                held -> Chip("ticked", Ink.green)
-                waiting -> Chip("sent", Ink.soft)
-                late -> Chip("late", projectColor("r"))
-                else -> Chip("open", Ink.yellow)
-            }
-        }
-    }
+    ItemRow(
+        plain(deadline.text),
+        number = if (held || waiting) "[x]" else "[ ]",
+        end = dueText(deadline.date, today),
+        endColor = when {
+            days < 0 -> projectColor("r")
+            days <= 3 -> Ink.yellow
+            else -> Ink.soft
+        },
+        under = when {
+            held -> "ticked, not sent yet"
+            waiting -> "waits for the laptop"
+            !deadline.tick -> "goes when its step is approved"
+            else -> null
+        },
+        underColor = if (held || waiting) Ink.yellow else Ink.soft,
+        last = last,
+        onClick = if (can) ({ phone.tick(deadline) }) else null,
+    )
 }

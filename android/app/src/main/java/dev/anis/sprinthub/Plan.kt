@@ -114,7 +114,7 @@ fun PlanPage(seen: Seen, now: OffsetDateTime, folder: String, offset: Int, onDay
             item(key = "add:$date") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (row in rest) {
-                        Button(row.project.name, mark = "+", asIs = true) {
+                        Button(row.project.name, mark = "+", asIs = true, say = "Add ${row.project.name}") {
                             phone.send("plan", planFields(date.toString(), row.project.id, "alone", row.goals.first()))
                         }
                     }
@@ -122,8 +122,17 @@ fun PlanPage(seen: Seen, now: OffsetDateTime, folder: String, offset: Int, onDay
             }
         }
         heading("Deadlines")
-        if (state.deadlines.isEmpty()) item(key = "no deadlines") { Words("No deadline is open.", color = Ink.soft) }
-        items(state.deadlines, key = { "deadline:${deadlineKey(it)}" }) { DeadlineCard(it, now.toLocalDate()) }
+        item(key = "deadlines") {
+            if (state.deadlines.isEmpty()) {
+                Words("No deadline is open.", color = Ink.soft)
+            } else {
+                Rows {
+                    for (deadline in state.deadlines) {
+                        DeadlineRow(deadline, now.toLocalDate(), last = deadline === state.deadlines.last())
+                    }
+                }
+            }
+        }
         if (phone.link == Link.READY) item(key = "saved") { Words("Saved by itself.", color = Ink.soft, size = 13.sp) }
     }
 }
@@ -166,7 +175,7 @@ private fun LaneCard(state: State, date: String, row: PlanRow) {
             GoalRow(goal, stepTitle(state, project.id, goal).orEmpty(), goal == lane.goal, can) { save(lane.mode, goal) }
         }
         val more = row.goals.size - shownGoals(row.goals, lane.goal, false).size
-        if (more > 0) Button(if (all) "Fewer steps" else count(more, "more step")) { all = !all }
+        if (more > 0) Button(if (all) "Fewer steps" else count(more, "more step"), Modifier.padding(top = 4.dp)) { all = !all }
     }
 }
 
