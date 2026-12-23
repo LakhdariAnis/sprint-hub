@@ -72,9 +72,13 @@ fun Now(
     }
 }
 
-fun LazyListScope.heading(text: String, line: String? = null) = item(key = "heading:$text") {
-    Headline(text, line = line)
-}
+fun LazyListScope.heading(text: String, line: String? = null, below: @Composable () -> Unit = {}) =
+    item(key = "heading:$text") {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Headline(text, line = line)
+            below()
+        }
+    }
 
 /** A tag, a title with a line under it, and a chip if there is one. */
 @Composable
@@ -85,7 +89,7 @@ fun Head(project: Project?, title: String, line: String, chip: String? = null, c
     Tag(project)
     Column(Modifier.weight(1f)) {
         Words(title, bold = true)
-        Words(line, color = Ink.soft, size = 14.sp)
+        Words(line, color = Ink.soft, size = 13.sp, mono = true)
     }
     if (chip != null) Chip(chip, chipColor)
 }
@@ -93,7 +97,7 @@ fun Head(project: Project?, title: String, line: String, chip: String? = null, c
 @Composable
 fun NeedCard(need: Need, project: Project?, now: OffsetDateTime, onReport: (String) -> Unit) {
     val open = need.report?.let { { onReport("${need.project}/${need.step}") } }
-    Card(Modifier.opens(open)) {
+    Card(Modifier.opens(open), tint = if (need.kind == "question" || need.kind == "permission") Ink.yellow else null) {
         Head(project, needTitle(need, project?.name ?: need.project), agoText(need.since, now))
         Words(needText(need), size = 15.sp)
         need.question?.let { AnswerBox(it) }
@@ -111,7 +115,7 @@ fun Modifier.opens(onClick: (() -> Unit)?): Modifier = if (onClick == null) {
 }
 
 @Composable
-fun ReadIt() = Words("Read the report ›", color = Ink.accent, size = 15.sp, bold = true)
+fun ReadIt() = Words("read the report ›", color = Ink.accent, size = 14.sp, bold = true, mono = true)
 
 @Composable
 private fun RunCard(step: Step, project: Project?, now: OffsetDateTime) = Card(Modifier.semantics(mergeDescendants = true) {}) {
@@ -120,7 +124,7 @@ private fun RunCard(step: Step, project: Project?, now: OffsetDateTime) = Card(M
         "${project?.name ?: step.project} ${step.step} ${step.title}",
         runningText(step, now),
         runChip(step.run.orEmpty()),
-        if (step.run == "running") Ink.accent else Ink.orange,
+        markOf(step).color,
     )
     if (step.tasks > 0) Bar(step.tasksDone.toFloat() / step.tasks, projectColor(project?.color.orEmpty()))
     if (step.chat != null) ChatButton(step.key, main = true)

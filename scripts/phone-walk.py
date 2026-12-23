@@ -472,8 +472,11 @@ def bad(laptop: Laptop, phone: Phone, sync: Sync) -> None:
     time.sleep(1)
     phone.tap("Alone")
     phone.tap("Change goal")
-    goal = next(t for t, _, _ in phone.nodes() if t.startswith("○")).split()[1]
-    phone.tap(f"○ {goal}")
+    nodes = phone.nodes()
+    now = next(t for t, _, _ in nodes if t.startswith("Goal: ")).split()[1]
+    other = next(d for _, d, _ in nodes if re.match(r"\d+ ", d) and d.split()[0] != now)
+    phone.tap(other)
+    goal = other.split()[0]
     older, newer = until("two taps", lambda: len(n := phone.inbox()) == 2 and n)
     sync.pull(newer)
     until("the newer is done", lambda: newer[:-5] in acks())

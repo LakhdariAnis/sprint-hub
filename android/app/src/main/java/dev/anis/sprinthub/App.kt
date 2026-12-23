@@ -273,7 +273,7 @@ private fun ProjectCard(project: Project, onClick: () -> Unit) = Card(
 }
 
 fun stateColor(state: String) = when (state) {
-    "needs you" -> Ink.orange
-    "running" -> Ink.accent
+    "needs you" -> Ink.yellow
+    "running" -> Ink.blue
     else -> Ink.soft
 }

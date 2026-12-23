@@ -57,11 +57,12 @@ fun Frame(top: @Composable () -> Unit, bottom: @Composable () -> Unit, content: 
     // Android can blur what an app draws since 12.
     val behind = if (Build.VERSION.SDK_INT >= 31) rememberGraphicsLayer() else null
     val tint = LocalTint.current
+    fun high() = if (tint.isSpecified) lerp(Ink.bg, tint, 0.2f) else Ink.bg
     val page = Modifier.fillMaxSize().drawBehind {
         drawRect(Ink.bg)
         if (tint.isSpecified) {
             val end = 330.dp.toPx()
-            drawRect(Brush.verticalGradient(listOf(lerp(Ink.bg, tint, 0.2f), Ink.bg), 0f, end))
+            drawRect(Brush.verticalGradient(listOf(high(), Ink.bg), 0f, end))
         }
     }
     CompositionLocalProvider(LocalBehind provides behind) {
@@ -77,9 +78,12 @@ fun Frame(top: @Composable () -> Unit, bottom: @Composable () -> Unit, content: 
                 Box(if (behind == null) page else Modifier.recorded(behind).then(page)) {
                     CompositionLocalProvider(LocalBars provides bars, content = content)
                     // The clock and the buttons of the phone stay readable over what scrolls there.
-                    val veil = Modifier.fillMaxWidth().drawBehind { drawRect(Ink.bg, alpha = 0.85f) }
-                    Box(veil.windowInsetsTopHeight(WindowInsets.systemBars))
-                    Box(veil.align(Alignment.BottomStart).windowInsetsBottomHeight(WindowInsets.systemBars))
+                    val wide = Modifier.fillMaxWidth()
+                    Box(wide.drawBehind { drawRect(high(), alpha = 0.9f) }.windowInsetsTopHeight(WindowInsets.systemBars))
+                    Box(
+                        wide.align(Alignment.BottomStart).drawBehind { drawRect(Ink.bg, alpha = 0.9f) }
+                            .windowInsetsBottomHeight(WindowInsets.systemBars),
+                    )
                 }
             }.map { it.measure(room) }
             layout(room.maxWidth, room.maxHeight) {
@@ -112,6 +116,6 @@ fun Modifier.glass(): Modifier {
             scale(1 / SMALLER, Offset.Zero) { translate(-at.x, -at.y) { drawLayer(behind) } }
         }
         scale(SMALLER, Offset.Zero) { drawLayer(small) }
-        drawRect(Ink.dark, alpha = 0.72f)
+        drawRect(Ink.dark, alpha = 0.88f) // less, and small text over a white picture is not readable
     }
 }

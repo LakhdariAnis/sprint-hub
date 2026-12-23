@@ -1,19 +1,10 @@
 package dev.anis.sprinthub
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** One sprint with finished steps, on the Review tab. */
@@ -118,9 +109,9 @@ private fun SprintCard(sprint: ToReview, onReport: (String) -> Unit) {
             listOfNotNull(project.name, group.sprint?.let { "sprint $it" }).joinToString(", "),
             group.total?.let { "${group.checked} of $it checked" } ?: "No sprint",
         )
-        group.total?.takeIf { it > 0 }?.let { Bar(group.checked.toFloat() / it, projectColor(project.color)) }
+        if (group.total != null) SprintBar(group)
         Column {
-            for (step in sprint.done) StepRow(step, phone.taps) { onReport(step.key) }
+            for (step in sprint.done) StepRow(step, phone.taps, step === sprint.done.last()) { onReport(step.key) }
         }
         nextToRead(sprint.done, phone.taps)?.let { next ->
             Button("Read ${next.step}", main = true) { onReport(next.key) }
@@ -130,20 +121,19 @@ private fun SprintCard(sprint: ToReview, onReport: (String) -> Unit) {
 }
 
 @Composable
-private fun StepRow(step: Step, taps: List<Tap>, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(vertical = 4.dp),
-    Arrangement.spacedBy(10.dp),
-    Alignment.CenterVertically,
-) {
-    Column(Modifier.weight(1f)) {
-        Words("${step.step} ${step.title}", bold = true)
-        val tap = taps.lastFor(step)
-        when {
-            tap != null && tap.result != "done" ->
-                Words(tapText(tap)!!, color = if (tap.waiting) Ink.soft else Ink.orange, size = 14.sp)
-            step.minutes != null -> Words("${step.minutes} min", color = Ink.soft, size = 14.sp)
-        }
-    }
+private fun StepRow(step: Step, taps: List<Tap>, last: Boolean, onClick: () -> Unit) {
+    val tap = taps.lastFor(step)?.takeIf { it.result != "done" }
     val word = reviewWord(step, taps)
-    Chip(word, if (word == "checked") projectColor("g") else if (word == "to read") Ink.yellow else Ink.soft)
+    val mark = markOf(step)
+    ItemRow(
+        step.title,
+        mark,
+        step.step,
+        end = word,
+        endColor = if (word == "sent") Ink.soft else mark.color,
+        under = tapText(tap),
+        underColor = if (tap?.waiting == true) Ink.soft else Ink.orange,
+        last = last,
+        onClick = onClick,
+    )
 }

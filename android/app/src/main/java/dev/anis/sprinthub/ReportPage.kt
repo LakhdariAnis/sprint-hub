@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -134,15 +133,13 @@ fun Watch(folder: File, change: Int, onChange: () -> Unit) = DisposableEffect(fo
 @Composable
 fun Part(block: Block, folder: File, change: Int, onZoom: (String) -> Unit) {
     when (block) {
-        is Block.Heading -> Rich(
+        is Block.Heading -> if (block.level == 2) Headline(block.text.joinToString("") { it.text }) else Rich(
             block.text,
             Modifier.padding(top = if (block.level == 1) 0.dp else 8.dp).semantics { heading() },
             size = when (block.level) {
                 1 -> 21.sp
-                2 -> 18.sp
                 else -> 16.sp
             },
-            color = if (block.level == 2) Ink.accent else Ink.text,
             bold = true,
         )
         is Block.Para -> Rich(block.text)
@@ -155,7 +152,7 @@ fun Part(block: Block, folder: File, change: Int, onZoom: (String) -> Unit) {
             block.text,
             Modifier
                 .fillMaxWidth()
-                .background(Ink.darker, RoundedCornerShape(8.dp))
+                .background(Ink.darker, Corner)
                 .horizontalScroll(rememberScrollState())
                 .padding(10.dp),
             TextStyle(color = Ink.text, fontSize = 13.sp, fontFamily = Mono),

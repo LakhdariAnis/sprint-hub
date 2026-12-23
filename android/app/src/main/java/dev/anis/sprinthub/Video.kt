@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,7 +45,7 @@ private fun firstFrame(file: File): Bitmap? = try {
 fun Video(folder: File, video: Block.Video, change: Int) {
     val loaded = fromFile(folder, video.name, change, ::firstFrame)
     val frame = loaded?.value
-    val shape = RoundedCornerShape(8.dp)
+    val shape = Corner
     var on by rememberSaveable(video.name) { mutableStateOf(false) }
     var sound by rememberSaveable(video.name) { mutableStateOf(false) }
     if (frame == null) {
@@ -66,7 +65,7 @@ fun Video(folder: File, video: Block.Video, change: Int) {
                 Image(frame.asImageBitmap(), video.alt.ifEmpty { video.name }, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                 Words(
                     "▶  Play",
-                    Modifier.background(Ink.darker.copy(alpha = 0.85f), RoundedCornerShape(24.dp)).padding(20.dp, 12.dp),
+                    Modifier.background(Ink.darker.copy(alpha = 0.85f), Corner).padding(20.dp, 12.dp),
                     bold = true,
                 )
             }
