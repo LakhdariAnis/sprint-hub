@@ -1,0 +1,79 @@
+"""A step run in a systemd scope of its own, with a RAM limit the kernel keeps (1401)."""
+
+import logging
+import re
+import secrets
+import shutil
+import subprocess
+
+from hubd import session
+
+log = logging.getLogger(__name__)
+
+# All runs together. No dash in the name: `hub-runs.slice` would be a child of `hub.slice`.
+SLICE = "hubruns.slice"
+# Swap is zram here: it lives in RAM and `MemoryMax` does not count it, so it has its own limit.
+# `CPUWeight` works between neighbours: on the slice it lets the browser (100) go first.
+ALL = {"MemoryMax": "9G", "MemorySwapMax": "2G", "CPUWeight": "50"}
+# `OOMPolicy=continue`: the kernel stops the biggest program of the run, not the whole run.
+RUN = {"MemoryMax": "6G", "MemorySwapMax": "1G", "CPUWeight": "50", "OOMPolicy": "continue"}
+WAIT = 5  # seconds systemd gets to answer
+# Without the memory controller systemd takes the limit and nothing keeps it: read it back.
+READ_BACK = 'cat "/sys/fs/cgroup$(cut -d: -f3- /proc/self/cgroup)/memory.max"'
+
+
+def unit(project: str, step: str, session_id: str) -> str:
+    """`hubrun-<project>-<step>-<session>-<random>.scope`: a reopened chat gets a new scope."""
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{project[:80]}-{step[:40]}-{session_id[:8]}")
+    return f"hubrun-{name}-{secrets.token_hex(4)}.scope"
+
+
+def _scope(name: str) -> list[str]:
+    return [
+        *("systemd-run", "--user", "--scope", "--quiet", "--collect"),
+        *(f"--slice={SLICE}", f"--unit={name}"),
+        "--expand-environment=no",  # a `$` in a prompt stays a `$`
+        *(f"--property={k}={v}" for k, v in RUN.items()),
+    ]
+
+
+def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        argv,
+        env=session.env(),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=WAIT,
+    )
+
+
+def problem() -> str | None:
+    """Why a run gets no limit on this machine; None = it gets one. Tried with a tiny scope."""
+    if shutil.which("systemd-run") is None:
+        return "systemd-run not on PATH"
+    try:
+        done = _run([*_scope(f"hubprobe-{secrets.token_hex(4)}.scope"), "sh", "-c", READ_BACK])
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"systemd-run failed: {exc}"
+    if done.returncode == 0 and done.stdout.strip().isdigit():
+        return None
+    said = done.stderr.strip().splitlines()
+    return f"systemd-run said {said[-1]}" if said else "the kernel does not keep a RAM limit here"
+
+
+def prefix(project: str, step: str, session_id: str) -> list[str]:
+    """The argv in front of `claude`; empty when there is no limit to give: a run never waits
+    for one. `systemd-run --scope` becomes `claude`: same pid, folder and environment."""
+    if why := problem():
+        log.warning("%s %s runs without a RAM limit: %s", project, step, why)
+        return []
+    limits = [f"{k}={v}" for k, v in ALL.items()]
+    try:
+        done = _run(["systemctl", "--user", "set-property", "--runtime", SLICE, *limits])
+        error = done.stderr.strip() if done.returncode else None
+    except (OSError, subprocess.SubprocessError) as exc:
+        error = str(exc)
+    if error is not None:  # the run's own limit still holds
+        log.warning("no RAM limit for all runs together: %s", error)
+    return _scope(unit(project, step, session_id))
