@@ -2,8 +2,11 @@ package dev.anis.sprinthub
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
@@ -21,6 +24,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -30,6 +34,7 @@ import androidx.core.graphics.drawable.toDrawable
 import java.io.File
 import java.io.IOException
 import java.time.OffsetDateTime
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
@@ -52,6 +57,16 @@ class MainActivity : ComponentActivity() {
     private var key by mutableStateOf<String?>(null)
     private var taps by mutableStateOf(emptyList<Tap>())
     private var sendProblem by mutableStateOf<String?>(null)
+    private var bells by mutableStateOf(Bells())
+    private var mayRing by mutableStateOf(true)
+    private var refused by mutableStateOf(false)
+    /** Where a notification leads, until it is open. */
+    private var toOpen by mutableStateOf<String?>(null)
+    private val bellPrefs by lazy { getSharedPreferences(BELLS, MODE_PRIVATE) }
+    // Also a mute on the notification itself, while the app is open.
+    private val bellsChanged = SharedPreferences.OnSharedPreferenceChangeListener { from, key ->
+        if (key != TOLD) bells = Bells.of(from)
+    }
     private var ticked by mutableStateOf(emptySet<String>())
     private val checks = mutableMapOf<String, Tap>()
     private val held = Held({ run, millis -> main.postDelayed(run, millis) }, main::removeCallbacks) { ticked = it }
@@ -75,9 +90,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val ringPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        mayRing = ok
+        refused = !ok
+        if (ok) ring(bells.copy(on = true))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        open(File(prefs.getString("folder", null) ?: defaultFolder()))
+        open(vaultFolder(this))
+        bells = Bells.of(bellPrefs)
+        bellPrefs.registerOnSharedPreferenceChangeListener(bellsChanged)
+        // Not again when Android makes the page anew, or when it comes from the list of last apps.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            toOpen = intent.getStringExtra(BellService.PLACE)
+        }
         seen = vault.last()
         theme = seen.state?.theme ?: prefs.getString("theme", null)
         follow = prefs.getBoolean("follow", true)
@@ -87,7 +114,11 @@ class MainActivity : ComponentActivity() {
         key = secret.load()
         taps = outbox.all()
         setContent {
-            App(
+            // On, but Android was told no since: it shows as off.
+            val shown = BellSwitch(bells.copy(on = bells.on && mayRing), refused && !mayRing, ::ring)
+            CompositionLocalProvider(LocalBells provides shown) { App(
+                open = toOpen,
+                onOpened = { toOpen = null },
                 allowed = allowed,
                 seen = seen,
                 now = now,
@@ -120,8 +151,34 @@ class MainActivity : ComponentActivity() {
                     prefs.edit { putBoolean("follow", it) }
                     wear()
                 },
-            )
+            ) }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(BellService.PLACE)?.let { toOpen = it }
+    }
+
+    override fun onDestroy() {
+        bellPrefs.unregisterOnSharedPreferenceChangeListener(bellsChanged)
+        super.onDestroy()
+    }
+
+    /** Asks Android first when they are turned on. After two times no it does not ask any more: its setting is left. */
+    private fun ring(new: Bells) {
+        if (new.on && !mayRing) {
+            when {
+                refused || Build.VERSION.SDK_INT < 33 -> startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+                )
+                else -> ringPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            return
+        }
+        new.save(bellPrefs)
+        bells = new
+        BellService.look(this)
     }
 
     override fun onStart() {
@@ -129,6 +186,8 @@ class MainActivity : ComponentActivity() {
         started = true
         clock.run()
         allowed = mayRead()
+        mayRing = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+        if (bells.on) BellService.look(this)
         watch()
     }
 
@@ -172,18 +231,11 @@ class MainActivity : ComponentActivity() {
         observer?.stopWatching()
         observer = null
         if (!started || !mayRead()) return@execute
-        val phone = vault.phone
-        // Before the first sync there is no phone/ yet: wait for it in the nearest folder that is there.
-        val there = generateSequence(phone) { it.parentFile }.first { it.isDirectory }
-        observer = object : FileObserver(there, CREATE or CLOSE_WRITE or MOVED_TO or DELETE or DELETE_SELF or MOVE_SELF) {
-            override fun onEvent(event: Int, path: String?) {
-                if (!isChange(event)) return
-                if (there == phone && path != null && path != "state.json") return
-                // The event comes about 2 ms before the renamed file can be read: at once would give the old one.
-                main.removeCallbacks(again)
-                main.postDelayed(again, 200)
-            }
-        }.apply { startWatching() }
+        observer = watchPhone(vault.phone) {
+            // The event comes about 2 ms before the renamed file can be read: at once would give the old one.
+            main.removeCallbacks(again)
+            main.postDelayed(again, 200)
+        }
         read()
     }
 
@@ -209,6 +261,8 @@ class MainActivity : ComponentActivity() {
                     if (tap.action == "answer") remove("draft:${answerDraft(tap.project, tap.step, tap.question)}")
                 }
             }
+            // Told by the laptop: a refused answer is a question again.
+            if (bells.on && sent != taps) BellService.look(this)
             taps = sent
             now = OffsetDateTime.now()
         }
@@ -225,6 +279,7 @@ class MainActivity : ComponentActivity() {
         pickProblem = path == null
         if (path == null || path == vault.folder) return
         prefs.edit { putString("folder", path.path) }
+        bellPrefs.edit { remove(TOLD) }
         held.clear()
         val old = vault
         open(path)
@@ -237,6 +292,7 @@ class MainActivity : ComponentActivity() {
             old.forget()
             outbox.forget()
         }
+        if (bells.on) BellService.look(this)
         watch()
     }
 
@@ -264,6 +320,7 @@ class MainActivity : ComponentActivity() {
             main.post {
                 taps = sent
                 sendProblem = problem
+                if (bells.on) BellService.look(this)
                 after(problem == null)
             }
         }
@@ -324,12 +381,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun myself() = Uri.fromParts("package", packageName, null)
-
-    @SuppressLint("SdCardPath")
-    private fun defaultFolder() = "/storage/emulated/0/Hub"
 }
 
+/** The folder Anis picked, or where Syncthing puts it by itself. */
+@SuppressLint("SdCardPath")
+fun vaultFolder(context: Context) =
+    File(context.getSharedPreferences("app", Context.MODE_PRIVATE).getString("folder", null) ?: "/storage/emulated/0/Hub")
+
 /** One thread for the whole app, so reads never overtake each other. */
-private val disk = Executors.newSingleThreadExecutor()
+val disk: ExecutorService = Executors.newSingleThreadExecutor()
 private const val UNDO_MILLIS = 5_000
 private const val PHONE_STORAGE = "com.android.externalstorage.documents"

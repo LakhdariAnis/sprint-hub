@@ -55,6 +55,19 @@ class Vault(val folder: File, private val copy: File) {
     }
 }
 
+/** Calls [tell] when something is written in `phone/`, not on the main thread. The watch on a folder that is gone is over: start it anew. */
+fun watchPhone(phone: File, tell: () -> Unit): FileObserver {
+    // Before the first sync there is no phone/ yet: wait for it in the nearest folder that is there.
+    val there = generateSequence(phone) { it.parentFile }.first { it.isDirectory }
+    val events = FileObserver.CREATE or FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.DELETE or
+        FileObserver.DELETE_SELF or FileObserver.MOVE_SELF
+    return object : FileObserver(there, events) {
+        override fun onEvent(event: Int, path: String?) {
+            if (isChange(event) && (there != phone || path == null || path == "state.json")) tell()
+        }
+    }.apply { startWatching() }
+}
+
 /**
  * Android also tells an observer that it was stopped, whatever it asked for. Taken as a change it would start a new one,
  * stop that, and so on for ever.
