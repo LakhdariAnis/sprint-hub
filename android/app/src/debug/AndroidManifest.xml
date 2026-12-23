@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- adb shell am start -n dev.anis.sprinthub.debug/dev.anis.sprinthub.PartsActivity [-e theme '<theme of state.json>'] [-e show sheet] -->
+    <application>
+        <activity
+            android:name=".PartsActivity"
+            android:exported="true"
+            tools:ignore="ExportedActivity" />
+    </application>
+</manifest>

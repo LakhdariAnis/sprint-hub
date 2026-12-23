@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,7 +86,7 @@ fun Picture(folder: File, picture: Block.Picture, change: Int, onZoom: () -> Uni
     val screen = LocalWindowInfo.current.containerSize.width.coerceAtLeast(1)
     val loaded = fromFile(folder, picture.name, change) { decode(it, screen, INLINE) }
     val image = loaded?.value
-    val shape = RoundedCornerShape(8.dp)
+    val shape = Corner
     if (image != null) {
         Image(
             image,

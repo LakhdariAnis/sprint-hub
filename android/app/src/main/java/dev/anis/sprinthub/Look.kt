@@ -207,7 +207,7 @@ fun Headline(text: String, modifier: Modifier = Modifier, line: String? = null) 
             Words("──", Modifier.clearAndSetSemantics {}, color, 14.sp, mono = true)
             Words(
                 buttonText(text, "", false).trim(),
-                Modifier.weight(1f, fill = false).clearAndSetSemantics { contentDescription = text },
+                Modifier.clearAndSetSemantics { contentDescription = text },
                 color,
                 14.sp,
                 bold = true,

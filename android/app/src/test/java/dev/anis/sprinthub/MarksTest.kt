@@ -3,6 +3,7 @@ package dev.anis.sprinthub
 import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -76,5 +77,13 @@ class MarksTest {
         assertEquals("[\u00A0Yes\u00A0]", buttonText("Yes", null, true))
         assertEquals("[x] checked", buttonText("Checked", "[x]", false))
         assertEquals("[\u00A0\u00A0]", buttonText("", null, false))
+    }
+
+    @Test
+    fun `answers stand side by side only when they fit`() {
+        assertTrue(sideBySide(listOf("Yes", "No"), 360f, 1f))
+        assertFalse(sideBySide(listOf("Everything", "No"), 411f, 1f))
+        assertFalse(sideBySide(listOf("drafts/", "old/"), 411f, 1.3f))
+        assertTrue(sideBySide(listOf("drafts/", "old/"), 411f, 1f))
     }
 }
