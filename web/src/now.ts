@@ -12,7 +12,13 @@ export type Lane = {
   current: { step: string; title: string; state: string; tasks: [number, number]; minutes: number; median: number; needs?: string | null } | null
   next: { step: string; title: string; how: string }[]
   sprint?: number // set: the card of a parallel sprint's own queue (1205), beside the day plan
+  waiting?: string | null // why its next step waits, in hubd's words (1406)
 }
+type At = { project: string; step: string }
+// The PC: GB the runs count as taken and GB free (null: not read), what runs and what waits (1406).
+export type Room = { used: number; free: number | null; running: At[]; waiting: (At & { reason: string })[] }
+export type Choice = 'auto' | 'away' | 'laptop'
+export type Profile = { choice: Choice; now: 'away' | 'laptop'; gb: number }
 // The @ lane (1010): what waits in the Internship project. `folder` is where Enter opens Mails; `command` is the first mail in To send (the hub never sends: `c` copies it).
 export type MailLane = { project: string; check: number; send: number; reply: number; why: string; folder: 'to-check' | 'to-send' | 'replies'; command: string | null; file: string | null }
 export type Need = { kind: 'check' | 'question' | 'permission' | 'account' | 'needs you' | 'stopped' | 'mail'; lane: string | null; project: string; step: string | null; title: string | null; why: string; action: 'check' | 'answer' | 'open' | 'start'; since: string; mail?: MailLane; sprint?: number | null }
@@ -28,6 +34,8 @@ export type NowView = {
   two?: string[] // the projects with two sprints running
   needs: Need[]
   mail: MailLane | null
+  room?: Room // absent from an older hubd, as `profile`
+  profile?: Profile
 }
 
 // The cards of Now in order: each lane of the started day, then its parallel sprints; those of a project with no lane last.
@@ -44,6 +52,7 @@ export const waitsOnNeed = (l: Lane) => !!l.current?.needs && (l.state === 'idle
 // Colour and words of a lane's state; `min` is the minutes its step has run.
 export function stateOf(l: Lane): { text: string; color: string; live: boolean } {
   const min = l.current?.minutes ?? 0
+  if (l.waiting && !['running', 'asks', 'stopped'].includes(l.state)) return { text: 'Waiting for room', color: 'var(--m)', live: false }
   if (waitsOnNeed(l)) return { text: 'Waits for a step', color: 'var(--y)', live: false }
   switch (l.state) {
     case 'running': return { text: `Agent running · ${fmtMin(min)}`, color: 'var(--b)', live: true }

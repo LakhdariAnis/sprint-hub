@@ -148,6 +148,16 @@ class Ram:
     stopped: dict[str, float] = field(default_factory=dict)
 
 
+@dataclass
+class FakeRam:
+    """A made-up PC for the demo and its e2e: `free` GB, and each run holds 2.8."""
+
+    free: float
+
+    def __call__(self, sessions: Collection[str]) -> Ram:
+        return Ram(self.free, dict.fromkeys(sessions, 2.8))
+
+
 def read(sessions: Collection[str]) -> Ram:
     """The RAM of this PC and of the runs of these sessions, now. A few small files of the kernel:
     fast enough for the event loop. What cannot be read is left out."""

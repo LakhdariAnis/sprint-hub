@@ -114,6 +114,10 @@ class HookTook(RunEnded):
     ids: list[str]
 
 
+class DemoRoom(BaseModel):
+    free: float | None = None  # None: no step waits for room
+
+
 class ProfileChoice(BaseModel):
     choice: Literal["auto", "away", "laptop"]
 
@@ -660,6 +664,10 @@ def create_app(
     def bulk_status(project: str) -> dict:
         return hub.bulk_status(project)
 
+    @app.get("/projects/{project}/bulk/sizes")
+    async def bulk_sizes(project: str) -> dict:
+        return hub.bulk_sizes(project)
+
     @app.delete("/projects/{project}/bulk")
     async def bulk_cancel(project: str, sprint: int | None = None) -> dict:
         return await hub.bulk_cancel(project, sprint)
@@ -817,6 +825,12 @@ def create_app(
         @app.get("/demo/notifications")
         def demo_notifications() -> list[dict[str, str]]:
             return hub.notifier.sent  # type: ignore[attr-defined]  # RecordingNotifier
+
+        @app.post("/demo/room")
+        async def demo_room(body: DemoRoom) -> dict:
+            hub.ram = None if body.free is None else room.FakeRam(body.free)
+            hub.freed.set()  # what waits is tried at once
+            return hub.room_view()
 
         @app.post("/demo/clock")
         async def demo_clock(body: Clock) -> dict:

@@ -172,6 +172,8 @@ function connect() {
   })
   // hubd says what Now shows may have changed: read it again (only once the screen has been on).
   events.addEventListener('now', () => now.view && loadNow().catch(() => {}))
+  // Now's line for the PC (1406): a step that starts or stops waiting, or a new profile.
+  for (const type of ['bulk', 'profile']) events.addEventListener(type, () => now.view && loadNow().catch(() => {}))
   events.addEventListener('chat', (e) => onChat(JSON.parse(e.data)))
   // A click on a chat popup: the window Anis used last shows that chat (the app script only focuses a window).
   events.addEventListener('goto', (e) => {

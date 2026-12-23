@@ -16,10 +16,11 @@ from hubd.api import create_app
 from hubd.daemon import Hub, MergeConflict, _into_sprint
 from hubd.explainer import page, refresh_weakspots, weakspots, write
 from hubd.graph import FAKE_REPORT, FakeGraph
-from hubd.idle import FakeIdle
+from hubd.idle import MINUTES, FakeIdle
 from hubd.internship import FakeInternship
 from hubd.model import DayPlan
 from hubd.notify import Click, NullNotifier
+from hubd.room import FakeRam
 from hubd.runners.fake import EXPLAINER, FakeRunner
 from hubd.settings import Current, Settings
 from hubd.vault import save_day, save_graph, save_type
@@ -87,6 +88,23 @@ BRANCHES = {
 }
 
 
+# The project of the step that waits for room (1406): its own repo, as nothing else runs there.
+WAITING = {
+    "projects/site/project.md": "---\nname: site\nrepo: site-repo\nmodel: sonnet\n"
+    "merge: manual\nreview: sprint\n---\n",
+    "projects/site/steps/401.md": "---\nstep: 401\ntitle: Build the start page\nstate: todo\n"
+    "by: claude\nmodel: sonnet\nsprint: 4\n---\n\n## Runs\n\n## Review\nverdict:\n"
+    "comment:\n",
+    "site-repo/sprint/401-page.md": "# Step 401 — Build the start page\n\n## Tasks\n"
+    "- Draw the page\n- Test it\n",
+}
+
+
+def with_waiting() -> bool:
+    """`HUBD_DEMO_ROOM=0`: no step waits for room. The e2e set it: their runs must go."""
+    return os.environ.get("HUBD_DEMO_ROOM") != "0"
+
+
 def demo_vault() -> Path:
     """A throwaway vault: the fixture's good projects, a second project, a git repo for each."""
     vault = Path(tempfile.mkdtemp(prefix="hubd-demo-"))
@@ -94,7 +112,8 @@ def demo_vault() -> Path:
     shutil.rmtree(vault / "projects" / "broken")
     save_graph(vault / "projects" / "demo" / "project.md", True)  # its graph is FakeGraph's
     save_type(vault / "projects" / "demo" / "project.md", "ml")
-    for name, text in EXTRA.items():
+    repos = dict(BRANCHES) | ({"site-repo": []} if with_waiting() else {})
+    for name, text in (EXTRA | (WAITING if with_waiting() else {})).items():
         path = vault / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
@@ -106,7 +125,7 @@ def demo_vault() -> Path:
         path = vault / name
         due = f"due: {date.today() + timedelta(days=days)}"
         path.write_text(re.sub(r"^due: .*$", due, path.read_text(), flags=re.M))
-    for repo, branches in BRANCHES.items():
+    for repo, branches in repos.items():
         cwd = vault / repo
         git(cwd, "init", "-q", "-b", "main")
         git(cwd, "config", "user.name", "hubd demo")  # approve's merge commit needs a name too
@@ -300,6 +319,17 @@ class RecordingNotifier(NullNotifier):
         self.sent.append({"title": title, "body": body})
 
 
+def demo_waiting(hub: Hub) -> None:
+    """One step running and one that waits for RAM (1406): Anis is away, notes 302 runs and site
+    401 is queued with no room left for it. `POST /demo/room` gives some."""
+    hub.ram = FakeRam(3.1)
+    hub.idle.quiet(MINUTES)
+    queue = {"queue": ["401"], "running": None, "sprint": 4, "done": 0}
+    # As a queue that waited already: hubd's first look puts its own reason there.
+    queue["waiting"] = {"step": "401", "reason": "waiting for RAM", "since": "", "for": "ram"}
+    hub.bulks["site"] = queue
+
+
 def demo_app() -> FastAPI:
     vault = demo_vault()
     internship = FakeInternship(vault / "internship")
@@ -310,6 +340,8 @@ def demo_app() -> FastAPI:
         internship=internship,
         idle=FakeIdle(),
     )
+    if with_waiting():
+        demo_waiting(hub)
     app = create_app(hub, demo=True, current=Current(Settings(phone=True)))
     serve = app.router.lifespan_context
 

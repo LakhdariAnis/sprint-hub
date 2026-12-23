@@ -8,6 +8,7 @@
   import { stopSprint } from '../BulkLine.svelte'
   import Header from '../Header.svelte'
   import NoProjects from '../NoProjects.svelte'
+  import Room from '../Room.svelte'
   import { hub, loadPush, tintOf } from '../hub.svelte'
   import { jump, keys, openPush, say, toggleRail, useKeys } from '../keys.svelte'
   import { internship, pushes } from '../store.svelte'
@@ -213,6 +214,7 @@
 </Header>
 
 <NoProjects />
+{#if v?.room && v.profile}<Room room={v.room} profile={v.profile} />{/if}
 {#if hub.deadlines.length || hub.conflicts.length || pushes.rows.length}
   <div class="top" aria-label="Deadlines and warnings">
     {#if hub.deadlines.length}
@@ -309,7 +311,7 @@
                   <div class="clamp" title="{l.current.step} {l.current.title}"><span class="mono id">{l.current.step}</span> {l.current.title}</div>
                   <div class="sub">checklist {l.current.tasks[0]}/{l.current.tasks[1]}</div>
                 {:else}<div class="sub">no step yet</div>{/if}
-                {#if waitsOnNeed(l)}<div class="sub wait">{l.current!.needs}</div>{:else if l.reason && l.state !== 'stopped'}<div class="sub">{l.reason}</div>{/if}
+                {#if l.waiting}<div class="sub room">{l.waiting}</div>{:else if waitsOnNeed(l)}<div class="sub wait">{l.current!.needs}</div>{:else if l.reason && l.state !== 'stopped'}<div class="sub">{l.reason}</div>{/if}
               </div>
             </div>
             <div class="nx">
@@ -476,6 +478,7 @@
   .plan b { min-width: 0; flex: 1 1 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { font: 11.5px var(--mono); color: var(--fg2); }
   .sub.wait { color: var(--y); }
+  .sub.room { color: var(--m); overflow-wrap: anywhere; }
   .plan .sub.wait { flex-basis: 100%; margin-left: 0; }
   .done { margin-left: auto; font-size: 13px; color: var(--fg2); white-space: nowrap; }
   .state { display: inline-flex; align-items: center; gap: 8px; font: 600 13px var(--sans); color: var(--s); transition: color 160ms ease-out; min-width: 0; }
