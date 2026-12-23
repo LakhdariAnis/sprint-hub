@@ -88,6 +88,25 @@ def test_auto_follows_the_person_at_the_pc(vault: Path, repo: Path, state: Path)
     play(hub, then)
 
 
+def test_an_error_on_the_way_to_the_screens_does_not_end_the_watch(
+    vault: Path, repo: Path, state: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hub = new_hub(vault, state)
+
+    def broken(event: dict) -> None:
+        raise OSError("a file is gone")
+
+    async def then(me: FakeIdle) -> None:
+        with monkeypatch.context() as m:
+            m.setattr(hub, "emit", broken)
+            me.quiet(10)
+        await until(lambda: hub.shares[-1] == "away")
+        me.touch()
+        await until(lambda: hub.shares[-1] == "laptop")
+
+    play(hub, then)
+
+
 def test_a_choice_stands_whoever_is_there_and_over_a_restart(
     vault: Path, repo: Path, state: Path
 ) -> None:

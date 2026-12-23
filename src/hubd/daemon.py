@@ -2045,7 +2045,10 @@ class Hub:
 
     def _seen(self, gone: bool) -> None:
         before, self.gone = self.profile_view(), gone
-        self.profile_changed(before)
+        try:
+            self.profile_changed(before)
+        except Exception:  # a screen that cannot be told must not end the watch
+            log.exception("the change to %s was not told", self.profile())
 
     def profile_changed(self, before: dict) -> None:
         """Tell the screens, and have what waits tried at once. `before`: the `profile_view`."""
