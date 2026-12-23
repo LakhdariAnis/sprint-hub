@@ -11,8 +11,6 @@ class State(
     val projects: List<Project>,
     /** Oldest first. */
     val needs: List<Need>,
-    /** One per step that has a run now. */
-    val running: List<Step>,
     /** Which key the laptop holds, null: it is not paired. */
     val keyCheck: String?,
     /** What happened to each tap, by its id. */
@@ -52,10 +50,6 @@ class Need(
     val sprint: Int?,
     val text: String,
     val since: OffsetDateTime,
-    /** The report of its step, if it has one. */
-    val report: Report?,
-    /** Its step has a chat to open. */
-    val chat: Boolean,
     /** What it asks, when it is a question. */
     val question: Question?,
 ) {
@@ -146,7 +140,6 @@ fun parseState(text: String): State = try {
     if (root.getInt("version") > VERSION) throw TroubleException(Trouble.NEWER)
     val sprints = root.objects("sprints").associateBy { it.getString("project") to it.getInt("sprint") }
     val steps = root.objects("steps").map(::step).distinctBy { it.key }
-    val byKey = steps.associateBy { it.key }
     val questions = root.objects("questions").map {
         Question(
             it.getString("project"),
@@ -176,8 +169,6 @@ fun parseState(text: String): State = try {
             sprint = it.orNull("sprint") { key -> getInt(key) },
             text = it.getString("text"),
             since = OffsetDateTime.parse(it.getString("since")),
-            report = step?.let { id -> byKey["$project/$id"]?.report },
-            chat = step?.let { id -> byKey["$project/$id"]?.chat } != null,
             question = if (it.getString("kind") != "question") {
                 null
             } else {
@@ -188,7 +179,6 @@ fun parseState(text: String): State = try {
     State(
         writtenAt = OffsetDateTime.parse(root.getString("written_at")),
         needs = needs,
-        running = steps.filter { it.run != null },
         keyCheck = root.orNull("key_check") { key -> getString(key) },
         acks = root.getJSONObject("acks").let { all ->
             all.keys().asSequence().associateWith { id ->

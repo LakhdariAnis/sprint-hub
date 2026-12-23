@@ -64,16 +64,10 @@ class StateTest {
     }
 
     @Test
-    fun `a finished step brings its report`() {
-        val check = parseState(example).needs.single { it.kind == "check" }
-        assertEquals(2 to 1, check.report!!.pictures to check.report!!.videos)
-    }
-
-    @Test
-    fun `every step with a run is one card, also two of one project`() {
-        val running = parseState(example).running
-        assertEquals(listOf("demo/104", "notes/301", "notes/302"), running.map { it.key })
-        assertEquals(2 to 3, running[1].tasksDone to running[1].tasks)
+    fun `a step has its report and its checklist`() {
+        val steps = parseState(example).projects.flatMap { it.groups }.flatMap { it.steps }.associateBy { it.key }
+        assertEquals(2 to 1, steps.getValue("demo/103").report!!.let { it.pictures to it.videos })
+        assertEquals(2 to 3, steps.getValue("notes/301").let { it.tasksDone to it.tasks })
     }
 
     @Test
@@ -148,34 +142,6 @@ class StateTest {
 
 class WordsTest {
     private val state = parseState(example)
-    private val now = OffsetDateTime.parse("2026-12-22T14:35:00+01:00")
-
-    @Test
-    fun `each need says who and what`() {
-        val names = state.projects.associate { it.id to it.name }
-        assertEquals(
-            listOf(
-                "Internship mails",
-                "notes 401 stopped",
-                "demo 103 is done",
-                "demo 104 waits for a permission",
-                "notes 302 asks",
-                "notes 302 asks",
-            ),
-            state.needs.map { needTitle(it, names.getValue(it.project)) },
-        )
-        assertEquals("Report ready, 2 pictures, 1 video", needText(state.needs[2]))
-        assertTrue(needText(state.needs[3]).endsWith("It waits at the laptop: answer it there."))
-        assertFalse(needText(state.needs[5]).contains('`'))
-        assertEquals("5 h ago", agoText(state.needs[0].since, now))
-        assertEquals("just now", agoText(now.plusMinutes(3), now))
-    }
-
-    @Test
-    fun `a running step says minutes and checklist`() {
-        assertEquals("12 min, sprint 3, checklist 2 of 3", runningText(state.running[1], now))
-        assertEquals("0 min, sprint 3, checklist 2 of 3", runningText(state.running[1], now.minusHours(2)))
-    }
 
     @Test
     fun `a step in its project says where it stands`() {
