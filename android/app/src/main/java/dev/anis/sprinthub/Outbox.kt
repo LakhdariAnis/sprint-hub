@@ -106,6 +106,8 @@ data class Tap(
     val date: String? = null,
     val mode: String? = null,
     val goal: String? = null,
+    /** The steps a `checked_steps` names. */
+    val steps: List<String> = emptyList(),
 ) {
     /** It decides about a step or a sprint. */
     val decides get() = action in DECISIONS
@@ -115,6 +117,7 @@ data class Tap(
         "answer" -> "answer/$project/$step/$question"
         "deadline" -> "deadline/$date/$text"
         "plan" -> "plan/$date/$project"
+        "checked_steps" -> "steps/$project/${steps.sorted()}"
         else -> "step/$project/$step/$sprint"
     }
 
@@ -124,7 +127,7 @@ data class Tap(
 
 class Ack(val result: String, val reason: String?, val at: OffsetDateTime? = null)
 
-private val DECISIONS = setOf("checked", "changes", "approve_step", "approve_sprint")
+private val DECISIONS = setOf("checked", "checked_steps", "changes", "approve_step", "approve_sprint")
 
 /**
  * A decision that is on its way for this step, or for its whole sprint: a second one must not be sent.
@@ -132,7 +135,7 @@ private val DECISIONS = setOf("checked", "changes", "approve_step", "approve_spr
  */
 fun List<Tap>.waitingFor(project: String, step: String?, sprint: Int?): Tap? = find {
     it.waiting && it.decides && it.project == project &&
-        ((step != null && it.step == step) || (it.action == "approve_sprint" && it.sprint == sprint))
+        ((step != null && (it.step == step || step in it.steps)) || (it.action == "approve_sprint" && it.sprint == sprint))
 }
 
 /** After so long with no ack a tap never arrived: hubd refuses older ones too. */
@@ -163,7 +166,7 @@ class Outbox(private val own: File) {
         val tap = tapOf(JSONObject(text))
         // A plan is not refused: the newest of several wins. Nor is a message.
         val twice = when {
-            tap.decides -> all().waitingFor(tap.project, tap.step, tap.sprint) != null
+            tap.decides -> (tap.steps.ifEmpty { listOf(tap.step) }).any { all().waitingFor(tap.project, it, tap.sprint) != null }
             action == "answer" || action == "deadline" -> all().any { it.waiting && it.target == tap.target }
             else -> false
         }
@@ -198,6 +201,7 @@ class Outbox(private val own: File) {
             date = text("date"),
             mode = text("mode"),
             goal = text("goal"),
+            steps = body.optJSONObject("steps")?.keys()?.asSequence()?.toList().orEmpty(),
         )
     }
 

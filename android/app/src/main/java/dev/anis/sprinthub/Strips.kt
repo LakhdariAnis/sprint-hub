@@ -187,9 +187,10 @@ private fun what(tap: Tap): String {
     if (!tap.decides) return refusedWhat(tap)
     val action = when (tap.action) {
         "approve_step", "approve_sprint" -> "approve"
+        "checked_steps" -> "checked"
         else -> tap.action
     }
-    return "${tap.step ?: tap.sprint?.let { "sprint $it" }.orEmpty()}: $action"
+    return "${tap.step ?: tap.steps.sorted().joinToString().ifEmpty { null } ?: tap.sprint?.let { "sprint $it" }.orEmpty()}: $action"
 }
 
 /** One card for all of them, so the page below does not move far. */

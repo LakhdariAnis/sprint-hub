@@ -3,10 +3,11 @@
 copies `phone/` and the reports both ways. It taps through the app and checks what hubd did.
 
     android/emulator.sh start && android/emulator.sh app     # once, with the release build
-    uv run python scripts/phone-walk.py [walk] [bad] [--shots DIR]
+    uv run python scripts/phone-walk.py [walk] [bad] [bulk] [--shots DIR]
 
 `walk`: a step runs, a message, the report, changes, the rerun, checked, approve the sprint.
 `bad`: laptop off, files in the wrong order, a file twice, a forged one.
+`bulk`: a bulk run, a pick between designs in its last report, undo, check all.
 Throwaway vault and key, port 8766; never `~/Hub`.
 """
 
@@ -170,8 +171,11 @@ class Laptop:
         except OSError:
             return None
 
-    def post(self, path: str) -> None:
-        urllib.request.urlopen(urllib.request.Request(URL + path, method="POST"), timeout=60)
+    def post(self, path: str, body: dict | None = None) -> None:
+        data = None if body is None else json.dumps(body).encode()
+        headers = {"Content-Type": "application/json"}
+        request = urllib.request.Request(URL + path, data, headers, method="POST")
+        urllib.request.urlopen(request, timeout=60)
 
     def step(self, project: str, step: str) -> dict:
         return next(s for s in self.get(f"/projects/{project}/steps") if s["step"] == step)
@@ -457,7 +461,7 @@ def bad(laptop: Laptop, phone: Phone, sync: Sync) -> None:
     sync.on = False
     laptop.off()
     phone.tap("Checked")
-    phone.see("Waiting for the laptop")
+    phone.see("sent")  # back on the project; the row says so once the Undo time is over
     project(phone)
     phone.scroll_to(TITLES["102"])
     phone.tap(TITLES["102"])
@@ -527,6 +531,79 @@ def bad(laptop: Laptop, phone: Phone, sync: Sync) -> None:
     print("bad: all of it worked")
 
 
+def bulk(laptop: Laptop, phone: Phone) -> None:
+    def step(number: str) -> dict:
+        return laptop.step("walk", number)
+
+    def done_at() -> str:
+        steps = laptop.state()["steps"]
+        return next(s["done_at"] for s in steps if (s["project"], s["step"]) == ("walk", "102"))
+
+    laptop.post("/projects/walk/bulk", {"count": 2, "sprint": 1})
+    until("the run is done", lambda: step("102")["state"] == "done", 90)
+    folder = laptop.vault / "projects" / "walk" / "reports" / "102"
+    fixtures = Path(__file__).parents[1] / "tests/fixtures/phone/reports/demo/103"
+    plain = (folder / "report.md").read_text()
+
+    def designs(*names: str) -> None:
+        part = "## Pick one\n"
+        for number, name in enumerate(names):
+            shutil.copyfile(fixtures / f"{number % 2 + 1}.png", folder / f"o{number}.png")
+            part += f"### {name}\n![](o{number}.png)\nWhat is different in {name[0]}.\n"
+        text = plain.replace("## Not checked", part + "\n## Not checked")
+        (folder / "report.md").write_text(text)
+
+    designs("A: one column", "B: two columns", "C: cards", "D: table")
+    project(phone)
+    phone.shot("b1-project")
+    phone.tap("Read the last one")
+    phone.see("more from this bulk run")
+    phone.shot("b2-report")
+    phone.scroll_to("Send pick")
+    phone.shot("b3-four")
+    designs("A: one column", "B: two columns")
+    until("two designs", lambda: not phone.find("C: cards"))
+    phone.scroll_to("Send pick")
+    phone.tap("B: two columns")
+    phone.shot("b4-two")
+    before = done_at()
+    phone.tap("Send pick")
+    phone.see("You picked B")
+    phone.shot("b5-picked")
+
+    def chat() -> bool:
+        files = laptop.vault.glob("phone/chats/walk/*.json")
+        return any('I pick \\"B: two columns' in f.read_text() for f in files)
+
+    until("the pick is in the chat", chat, 60)
+    until("102 runs again", lambda: step("102")["state"] == "doing" or done_at() != before, 60)
+    assert not phone.find("Which one?"), "the pick must stand while the step runs again"
+    until("102 ran again", lambda: done_at() != before, 60)
+    until("102 is done", lambda: step("102")["state"] == "done", 60)
+
+    read(phone, "102")
+    # The page comes back where it was left.
+    for _ in range(6):
+        adb("shell", "input", "swipe", "500", "800", "500", "1900", "150")
+    phone.last = []
+    time.sleep(1)
+    phone.tap("more from this bulk run")
+    phone.see("Read the dates")
+    phone.shot("b6-folded")
+    phone.tap("Check all 2")
+    phone.see("Checked 2 steps", 10)
+    phone.shot("b7-undo")
+    phone.tap("Undo")
+    time.sleep(12)
+    assert not step("101")["checked"] and not step("102")["checked"], "undo must send nothing"
+    assert not phone.inbox()
+    read(phone, "102")
+    phone.tap("Check all 2")
+    until("both are checked", lambda: step("101")["checked"] and step("102")["checked"], 60)
+    phone.shot("b8-after")
+    print("bulk: all of it worked")
+
+
 def signed(work: Path, tap_id: str, action: str, key: str = KEY, **fields: object) -> Path:
     at = datetime.now().astimezone().isoformat(timespec="seconds")
     payload = json.dumps({"version": 1, "id": tap_id, "made_at": at, "action": action} | fields)
@@ -552,7 +629,10 @@ def main() -> None:
             phone.fresh()
             sync.start()
             pair(phone)
-            walk(laptop, phone) if part == "walk" else bad(laptop, phone, sync)
+            if part == "bad":
+                bad(laptop, phone, sync)
+            else:
+                {"walk": walk, "bulk": bulk}[part](laptop, phone)
         except BaseException:
             phone.shot("failed")
             raise

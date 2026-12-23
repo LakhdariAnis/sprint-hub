@@ -57,7 +57,8 @@ private const val MOST = 100_000
 
 /** The report of one step, from the vault. It follows the files as Syncthing brings them. */
 @Composable
-fun ReportPage(folder: File?, none: Boolean = false, above: @Composable () -> Unit = {}) {
+/** [step]: the one whose options can be picked, null: none can, as in an old report. */
+fun ReportPage(folder: File?, none: Boolean = false, step: Step? = null, above: @Composable () -> Unit = {}) {
     var change by remember { mutableIntStateOf(0) }
     var read by remember(folder) { mutableStateOf<Read?>(null) }
     // Events are lost while the app is away.
@@ -83,7 +84,13 @@ fun ReportPage(folder: File?, none: Boolean = false, above: @Composable () -> Un
         } else {
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (block in now.blocks) Part(block, folder!!, now.change) { zoomed = it }
+                    for (block in now.blocks) {
+                        if (block is Block.Options) {
+                            PickPart(block.options, folder!!, now.change, step) { zoomed = it }
+                        } else {
+                            Part(block, folder!!, now.change) { zoomed = it }
+                        }
+                    }
                 }
             }
         }
@@ -160,6 +167,7 @@ fun Part(block: Block, folder: File, change: Int, onZoom: (String) -> Unit) {
         )
         is Block.Picture -> Picture(folder, block, change) { onZoom(block.name) }
         is Block.Video -> Video(folder, block, change)
+        is Block.Options -> Unit
     }
 }
 

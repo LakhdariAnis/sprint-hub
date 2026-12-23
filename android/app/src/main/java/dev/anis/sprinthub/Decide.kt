@@ -40,13 +40,13 @@ fun tapText(tap: Tap?): String? = when {
 }
 
 fun List<Tap>.lastFor(step: Step): Tap? = waitingFor(step.project, step.step, step.sprint)
-    ?: lastOrNull { it.decides && it.project == step.project && it.step == step.step }
+    ?: lastOrNull { it.decides && it.project == step.project && (it.step == step.step || step.step in it.steps) }
         // Done, and yet the step waits to be read: it ran again since, the tap was about its last result.
         ?.takeUnless { it.result == "done" && step.state == "done" && !step.checked }
 
 /** *Checked* and *Ask changes*, at the bottom of a report. */
 @Composable
-fun DecideBar(step: Step, eachStep: Boolean = false) {
+fun DecideBar(step: Step, eachStep: Boolean = false, bulk: BulkRead? = null, onChecked: () -> Unit = {}) {
     val phone = LocalPhone.current
     val tap = phone.taps.lastFor(step)
     val offer = choices(step, phone.link, phone.taps)
@@ -102,9 +102,24 @@ fun DecideBar(step: Step, eachStep: Boolean = false) {
                     main = true,
                 ) { phone.send("approve_step", stepFields(step)) }
             }
+            val all = bulk?.named?.takeIf { it.size >= 2 }
+            val left = bulk?.left ?: 0
+            if (left > 0) {
+                val text = if (left == 1) "1 report is not on this phone: it stays unchecked."
+                else "$left reports are not on this phone: they stay unchecked."
+                Words(text, color = Ink.soft, size = 13.sp)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (offer.checked) {
-                    Button("Checked", Modifier.weight(1f), main = true, color = Ink.green, mark = "[x]") { phone.send("checked", stepFields(step)) }
+                if (all != null) {
+                    Button("Check all ${all.size}", Modifier.weight(1f), main = true, color = Ink.green, mark = "[x]") {
+                        phone.check("checked_steps", checkedFields(step.project, all))
+                        onChecked()
+                    }
+                } else if (offer.checked) {
+                    Button("Checked", Modifier.weight(1f), main = true, color = Ink.green, mark = "[x]") {
+                        phone.check("checked", stepFields(step))
+                        onChecked()
+                    }
                 }
                 Button("Ask changes", Modifier.weight(1f), color = Ink.orange, mark = "[~]") { asking = true }
             }
