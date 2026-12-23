@@ -1,8 +1,14 @@
 // How a project looks on every screen: its colour and its short name. hubd decides (`Look`, on GET /projects);
 // `colorOf` and `shortOf` are the same rule for a hubd that does not send it. `ids` = every project's id (hub.names).
-export type Look = { color?: string; short?: string }
+export type Look = { color?: string; short?: string; icon?: string }
 export const colorFor = (project: string, ids: string[], look?: Look) => (look?.color ? `var(--${look.color})` : colorOf(project, ids))
 export const shortFor = (project: string, ids: string[], look?: Look) => look?.short || shortOf(project, ids)
+
+// An icon as hubd sends it (docs/phone-format.md): 9 rows of 9, `1` is a filled square. '' = none, or not that.
+export function pixelPath(icon?: string): string {
+  if (!icon || !/^[1.]{9}(\|[1.]{9}){8}$/.test(icon)) return ''
+  return icon.split('|').flatMap((row, y) => [...row.matchAll(/1+/g)].map((m) => `M${m.index} ${y}h${m[0].length}v1h-${m[0].length}z`)).join('')
+}
 
 const tints = ['--b', '--g', '--m', '--y', '--o', '--c']
 

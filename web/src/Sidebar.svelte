@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { hub, shortName, tintOf } from './hub.svelte'
+  import { hub, tintOf } from './hub.svelte'
   import { keys, toggleRail } from './keys.svelte'
   import { saved } from './chat.svelte'
   import { nav } from './nav.svelte'
@@ -7,6 +7,7 @@
   import { hashOf, rows } from './open.svelte'
   import { toReview } from './review'
   import { router } from './route.svelte'
+  import ProjectIcon from './ProjectIcon.svelte'
   import { steps, workspaceOf } from './store.svelte'
   import Workspace from './Workspace.svelte'
 
@@ -72,7 +73,7 @@
       {#if row.kind === 'step'}
         {@const n = sprintOf(row.project, row.key)}
         <a class="tb step" class:on={here === row.key} href={hashOf(row)} aria-label="{row.project}{n ? ` sprint ${n}` : ''} {row.id}" {...tipped([hub.names[row.project] ?? row.project, n && `sprint ${n}`, row.id, steps[row.key]?.title].filter(Boolean).join(' · '))}>
-          <span class="dot s-{steps[row.key]?.state}"></span><span class="pj mono" style="color: {tintOf(row.project)}">{shortName(row.project)}</span>{#if n}<span class="spr mono">s{n}</span>{/if}<b class="mono">{row.id}</b><span class="lbl">{steps[row.key]?.title ?? row.project}</span>
+          <span class="dot s-{steps[row.key]?.state}"></span><span class="pj mono" style="color: {tintOf(row.project)}"><ProjectIcon project={row.project} /></span>{#if n}<span class="spr mono">s{n}</span>{/if}<b class="mono">{row.id}</b><span class="lbl">{steps[row.key]?.title ?? row.project}</span>
           <Workspace n={workspaceOf(row.project)} />
           {#if i < 3}<span class="k">{i + 7}</span>{/if}
         </a>
@@ -145,7 +146,7 @@
   .rail .tb .bd { position: absolute; top: 3px; left: 20px; padding: 0 4px; font-size: 9.5px; line-height: 13px; }
   .rail .tb b { font-weight: 700; color: var(--fg); }
   .rail .tb > .dot { display: none; }
-  /* A step: short name over id, its state dot in the corner. A chat: icon over its first letters. */
+  /* A step: project icon over id, its state dot in the corner. A chat: icon over its first letters. */
   .rail .tb.step, .rail .tb.chat { flex-direction: column; justify-content: center; gap: 1px; padding: 0; line-height: 13px; }
   .rail .tb.step > .dot { display: block; position: absolute; top: 3px; right: 2px; width: 6px; height: 6px; margin: 0; }
   .rail .pj { font-size: 10.5px; line-height: 12px; }
