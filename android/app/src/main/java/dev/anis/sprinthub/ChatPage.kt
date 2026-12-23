@@ -46,6 +46,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import java.io.File
 import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -62,7 +63,7 @@ fun ChatButton(step: String, modifier: Modifier = Modifier, main: Boolean = fals
 
 /** The chat of one step: the checklist, the messages with the newest at the bottom, and the field. */
 @Composable
-fun ChatPage(vault: File, key: String, step: Step?, now: OffsetDateTime, modifier: Modifier = Modifier) {
+fun ChatPage(vault: File, key: String, step: Step?, state: State?, now: OffsetDateTime, modifier: Modifier = Modifier) {
     val phone = LocalPhone.current
     val file = remember(vault, key) { chatFile(vault, key.substringBefore('/'), key.substringAfter('/')) }
     var change by remember { mutableIntStateOf(0) }
@@ -83,13 +84,9 @@ fun ChatPage(vault: File, key: String, step: Step?, now: OffsetDateTime, modifie
     }
     Column(modifier.fillMaxSize()) {
         step?.let { Checklist(it) }
-        val note = when {
-            read == null -> null
-            step == null -> "This step is approved. Its chat is gone."
-            chat == null -> "This chat is not on this phone yet. It appears when Syncthing brings it."
-            !chat.readable -> "The laptop could not read this chat."
-            lines.isEmpty() -> "No messages yet."
-            else -> null
+        val needs = state?.needs.orEmpty().filter { "${it.project}/${it.step}" == key }
+        val note = read?.let {
+            chatNote(step, it.first, file?.isFile == true, lines.isEmpty(), needs, now, ZoneId.systemDefault())
         }
         Messages(vault, lines, note, chat?.cut == true, Modifier.weight(1f))
         step?.let { SayBar(it) }
@@ -152,6 +149,40 @@ fun chatLines(chat: Chat?, own: List<Tap>, now: OffsetDateTime, zone: ZoneId): L
         Line("$name #$times", said, if (said.from == "me") gotText(said.at, now, zone) else null)
     }
     return there + own.map { Line(it.id, Said("me", it.madeAt, it.text.orEmpty(), it.id), messageState(it, now, zone), it) }
+}
+
+/**
+ * What stands where the messages would: why there are none, never only "not here yet". [there]: the file is on the
+ * phone. [needs]: what the step waits for, shown under it.
+ */
+fun chatNote(
+    step: Step?,
+    chat: Chat?,
+    there: Boolean,
+    empty: Boolean,
+    needs: List<Need>,
+    now: OffsetDateTime,
+    zone: ZoneId,
+): String? {
+    if (step == null) return "This step is approved. Its chat is gone."
+    if (chat?.readable == true) return "No messages yet.".takeIf { empty }
+    if (needs.any { it.kind == "account" }) return "No chat yet. Claude cannot start, see below."
+    if (chat != null) return chat.why ?: "The laptop could not read this chat."
+    if (there) return "This phone cannot read the chat file. The next one from the laptop replaces it. If not, update this app."
+    if (step.chat != null) {
+        // A running step has no end, a finished one no start: either way the laptop has it since then.
+        val since = step.startedAt ?: step.doneAt?.let(::momentOrNull)
+        val has = since?.let { "The laptop has it since ${atText(it, now, zone)}" } ?: "The laptop has it"
+        return "This chat is not on this phone. $has. Syncthing did not bring it here."
+    }
+    val started = step.startedAt?.let { " at ${atText(it, now, zone)}" }.orEmpty()
+    return when {
+        needs.any { it.kind == "permission" } -> "No chat yet. Claude waits for a command to be answered at the laptop."
+        step.run == "gone" -> "No chat. Claude's terminal was closed before it wrote anything down."
+        step.run != null -> "No chat yet. Claude started$started and has written nothing down so far."
+        step.state == "todo" -> "No chat yet. Claude did not start this step."
+        else -> "The laptop has no chat for this step. A message starts Claude."
+    }
 }
 
 @Composable
@@ -284,4 +315,10 @@ fun chatBlocks(text: String): List<Block> = parseReport(text).map {
         is Block.Video -> Block.Para(listOf(Span(it.alt.ifEmpty { it.name })))
         else -> it
     }
+}
+
+private fun momentOrNull(text: String): OffsetDateTime? = try {
+    OffsetDateTime.parse(text)
+} catch (_: DateTimeParseException) {
+    null
 }
