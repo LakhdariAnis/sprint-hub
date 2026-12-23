@@ -486,3 +486,22 @@ def test_the_end_of_a_run_reads_the_peak_once_more(vault: Path, repo: Path, stat
     checklist(repo, "201")
     assert stop(hub, "201")
     assert ran(hub, "201").peak == 1.25
+
+
+def test_a_step_without_a_size_is_guessed_from_the_last_runs_of_its_project(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    for spec in (vault / "demo-repo" / "sprint").glob("20[23]-*.md"):
+        spec.write_text(spec.read_text().replace("Size: big", ""))
+    pc = Pc()
+    hub = new_hub(vault, state, pc)
+    assert hub._size(hub.entry("demo", "202")) == 3  # no measured run yet: medium
+    asyncio.run(hub.bulk("demo", 1))
+    pc.peak[session(hub, "demo", "201")] = 1.2
+    check(hub)
+    assert hub._size(hub.entry("demo", "202")) == 3  # 201 goes on: its peak may still grow
+    checklist(repo, "201")
+    assert stop(hub, "201")
+    assert hub._size(hub.entry("demo", "202")) == 1.5
+    assert hub._size(hub.entry("demo", "201")) == 6  # its `Size:` line
+    assert hub._size(hub.entry("other", "401")) == 6

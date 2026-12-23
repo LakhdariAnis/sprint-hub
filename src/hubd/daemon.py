@@ -1982,9 +1982,24 @@ class Hub:
             self.emit({"type": "step", **self.step_json(entry)})
             return new
 
+    def _size(self, entry: StepEntry) -> float:
+        """GB hubd counts for the step: its `Size:` line, else a guess from its project's runs."""
+        runs = sorted(
+            (
+                run
+                for e in self.index.steps
+                if e.project == entry.project
+                # A run that goes on has not had its peak yet.
+                for run in (e.step.runs[:-1] if e.step.state == State.doing else e.step.runs)
+                if run.peak is not None
+            ),
+            key=lambda run: run.started,
+        )
+        return room.size(spec_text(entry), [run.peak for run in runs])
+
     def _ram(self, entry: StepEntry) -> tuple[float, float]:
         """GB the kernel lets the step's run take, and all runs together."""
-        return room.limit(room.size(spec_text(entry))), room.together(self.limits.runs_ram_gb)
+        return room.limit(self._size(entry)), room.together(self.limits.runs_ram_gb)
 
     def _no_room(self, entry: StepEntry) -> str | None:
         """Why the step has to wait for RAM; None: it fits, or nobody can tell.
@@ -1994,7 +2009,7 @@ class Hub:
         if self.ram is None:
             return None
         runs = [  # (size, session): "" when it has none yet
-            (room.size(spec_text(e)), e.step.runs[-1].session if self._runs_now(e) else "")
+            (self._size(e), e.step.runs[-1].session if self._runs_now(e) else "")
             for e in self._on()
         ]
         now = self.ram([session for _, session in runs if session])
@@ -2002,7 +2017,7 @@ class Hub:
             log.warning("free RAM cannot be read: steps start without waiting for room")
         self.ram_error = now.free is None
         return room.wait_for(
-            room.size(spec_text(entry)),
+            self._size(entry),
             [(size, now.used.get(session)) for size, session in runs],
             now.free,
             self.limits.runs_ram_gb,
@@ -2122,7 +2137,7 @@ class Hub:
         ]
 
     def _too_big(self, entry: StepEntry) -> str | None:
-        return room.too_big(room.size(spec_text(entry)), self.limits.runs_ram_gb)
+        return room.too_big(self._size(entry), self.limits.runs_ram_gb)
 
     def _wait(self, holder: dict, step_id: str, why: tuple[str, str]) -> bool:
         """Note in the queue or lane that its next step waits, and since when. True: it is news."""

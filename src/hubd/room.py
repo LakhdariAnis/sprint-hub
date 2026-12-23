@@ -5,7 +5,7 @@ import math
 import os
 import re
 import shutil
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -13,6 +13,7 @@ from hubd import fence
 
 SIZES = {"small": 1.5, "medium": 3.0, "big": 6.0}
 MEDIUM = SIZES["medium"]
+LAST = 5  # runs a step without a `Size:` line is guessed from (1404)
 OVER = 1.5  # a run is stopped at its size plus half: a guess a bit low must not stop it
 GB = 1024**3
 
@@ -25,12 +26,26 @@ MEMINFO = Path("/proc/meminfo")
 CGROUPS = Path(f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service")
 
 
-def size(spec: str | None) -> float:
-    """The step file's `Size:` line. Without one, or with a word hubd does not know: medium, or big
-    when the step uses the emulator."""
+def said(spec: str | None) -> str | None:
+    """The word of the step file's `Size:` line; None: no line, or a word hubd does not know."""
     m = _SIZE.search(spec or "")
-    guess = SIZES["big"] if "emulator" in uses(spec) else MEDIUM
-    return SIZES.get(m.group(1).lower(), guess) if m else guess
+    return word if m and (word := m.group(1).lower()) in SIZES else None
+
+
+def size(spec: str | None, peaks: Sequence[float] = ()) -> float:
+    """The step file's `Size:` line. Without one: big when the step uses the emulator, else the
+    smallest size that holds the highest of the last `LAST` of `peaks` (measured runs of the
+    project, oldest first), else medium."""
+    if word := said(spec):
+        return SIZES[word]
+    if "emulator" in uses(spec):
+        return SIZES["big"]
+    return SIZES[fitting(max(peaks[-LAST:]))] if peaks else MEDIUM
+
+
+def fitting(peak: float) -> str:
+    """The smallest size that holds `peak` GB; `big` also for more than it."""
+    return next((word for word, gb in SIZES.items() if peak <= gb), "big")
 
 
 def uses(spec: str | None) -> set[str]:
