@@ -24,8 +24,17 @@ READ_BACK = 'cat "/sys/fs/cgroup$(cut -d: -f3- /proc/self/cgroup)/memory.max"'
 
 def unit(project: str, step: str, session_id: str) -> str:
     """`hubrun-<project>-<step>-<session>-<random>.scope`: a reopened chat gets a new scope."""
-    name = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{project[:80]}-{step[:40]}-{session_id[:8]}")
+    name = f"{_safe(project[:80])}-{_safe(step[:40])}-{_safe(session_id[:8])}"
     return f"hubrun-{name}-{secrets.token_hex(4)}.scope"
+
+
+def scopes(session_id: str) -> str:
+    """The glob that finds the scopes of a session's runs in the folder of `SLICE`."""
+    return f"hubrun-*-{_safe(session_id[:8])}-*.scope"
+
+
+def _safe(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", text)
 
 
 def _scope(name: str) -> list[str]:
