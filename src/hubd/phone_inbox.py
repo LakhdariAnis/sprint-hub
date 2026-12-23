@@ -101,9 +101,11 @@ class PlanLane(Tap):
     date: date
     project: str
     mode: Literal["with-me", "alone"]
-    goal: str
+    goal: str | None  # None: out of the day
 
-    def lane(self) -> DayProject:
+    def lane(self) -> DayProject | None:
+        if self.goal is None:
+            return None
         return DayProject(project=self.project, mode=self.mode, goal=self.goal)
 
 
@@ -300,7 +302,7 @@ class Inbox:
                 # Syncthing can bring the newer of two first: the older one is over then.
                 lane = _lane(tap)
                 if not any(k > tap.id and a.get("lane") == lane for k, a in self.done.items()):
-                    await self.hub.plan_lane(tap.date, tap.lane())
+                    await self.hub.plan_lane(tap.date, tap.project, tap.lane())
             case Message():  # only kept: Claude gets it later, `_follow` says when
                 written = tap.made_at.astimezone().replace(tzinfo=None)
                 await self.hub.message(tap.project, tap.step, tap.text, tap.id, written)
@@ -359,7 +361,8 @@ class Inbox:
             return any((d.date, d.text, d.done) == wanted for d in self.hub.index.deadlines)
         if isinstance(tap, PlanLane):
             plan = self.hub.index.days.get(tap.date)
-            return plan is not None and tap.lane() in plan.projects
+            lanes = [x for x in plan.projects if x.project == tap.project] if plan else []
+            return lanes == ([lane] if (lane := tap.lane()) else [])
         try:
             if isinstance(tap, ApproveSprint):
                 steps = [self.hub.entry(tap.project, s).step for s in tap.steps]

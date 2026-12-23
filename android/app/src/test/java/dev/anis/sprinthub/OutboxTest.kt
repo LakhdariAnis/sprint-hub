@@ -49,7 +49,7 @@ class OutboxTest {
     @Test
     fun `every example tap is written byte for byte`() {
         val files = File(fixtures, "inbox").listFiles()!!.sorted()
-        assertEquals(9, files.size)
+        assertEquals(10, files.size)
         for (file in files) {
             val text = file.readText()
             val body = JSONObject(JSONObject(text).getString("payload"))

@@ -206,7 +206,7 @@ The file has two fields and no others:
 | `approve_sprint` | `project`, `sprint`, `steps` | approves the sprint and merges it, never pushes. `steps`: step id → its `done_at`, for every step of the sprint in `state.json` |
 | `answer` | `project`, `step`, `question`, `answer` | answers an open question; `question` is its `text` |
 | `deadline` | `date`, `text` | ticks a deadline |
-| `plan` | `date`, `project`, `mode`, `goal` | sets one project's lane of today or tomorrow, or adds it at the end. As Save on the laptop, a lane whose goal can no longer be one is left out |
+| `plan` | `date`, `project`, `mode`, `goal` | sets one project's lane of today or tomorrow, or adds it at the end. `goal: null` takes the project out of that day: `mode` is sent all the same and means nothing then, and a step that runs goes on. As Save on the laptop, a lane whose goal can no longer be one is left out |
 | `message` | `project`, `step`, `text` | writes to the step's chat; `text` is not empty, 8000 characters at most |
 
 **`message`**: a step that Claude works on gets it between two tools or at the end of the turn, an idle chat wakes up, a

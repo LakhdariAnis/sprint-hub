@@ -97,7 +97,8 @@ def test_tap(path: Path) -> None:
 
 def test_every_action_has_an_example() -> None:
     taps = [json.loads(json.loads(p.read_text())["payload"]) for p in INBOX]
-    assert sorted(t["action"] for t in taps) == sorted(ACTIONS)
+    assert {t["action"] for t in taps} == set(ACTIONS)
+    assert {t["goal"] is None for t in taps if t["action"] == "plan"} == {True, False}
 
 
 def test_examples_need_the_exact_bytes() -> None:
@@ -227,7 +228,10 @@ def test_taps_match_the_state() -> None:
             assert (tap["date"], tap["text"]) in due
         if tap["action"] == "plan":
             day = next(d for d in state["plan"] if d["date"] == tap["date"])
-            assert tap["goal"] in day["goals"][tap["project"]]
+            if tap["goal"] is None:
+                assert tap["project"] in [x["project"] for x in day["lanes"]]
+            else:
+                assert tap["goal"] in day["goals"][tap["project"]]
 
 
 def test_chat() -> None:

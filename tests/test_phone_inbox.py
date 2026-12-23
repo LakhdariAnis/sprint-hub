@@ -870,7 +870,11 @@ TODAY, TOMORROW = "2026-12-22", "2026-12-23"
 
 
 def plans(
-    notes: Phone, day: str = TODAY, goal: str = "303", mode: str = "alone", project: str = "notes"
+    notes: Phone,
+    day: str = TODAY,
+    goal: str | None = "303",
+    mode: str = "alone",
+    project: str = "notes",
 ) -> tuple[str, str | None]:
     return send(notes, "plan", date=day, project=project, mode=mode, goal=goal)
 
@@ -910,6 +914,37 @@ def test_an_older_plan_that_comes_later_changes_nothing(notes: Phone) -> None:
     assert all(set(a) == {"result", "reason", "at"} for a in written(notes.hub)["acks"].values())
 
 
+def test_plan_takes_a_project_out_and_adds_it_again(notes: Phone) -> None:
+    path = notes.hub.vault / "days" / f"{TODAY}.md"
+    path.write_text(path.read_text() + "my `notes` → stay\n")
+    assert plans(notes, project="jobs", goal=None) == ("done", None)
+    assert lanes(notes, TODAY) == [("notes", "with-me", "302")]
+    assert plans(notes, project="jobs", goal=None) == ("done", None)  # out already: fine
+    assert plans(notes, goal=None) == ("done", None)
+    assert lanes(notes, TODAY) == written(notes.hub)["plan"][0]["lanes"] == []
+    assert "my `notes` → stay" in path.read_text()
+    assert plans(notes) == ("done", None)
+    assert lanes(notes, TODAY) == [("notes", "alone", "303")]
+
+
+def test_plan_takes_nothing_out_of_a_day_not_planned(notes: Phone) -> None:
+    assert plans(notes, TOMORROW, goal=None) == ("done", None)
+    assert not (notes.hub.vault / "days" / f"{TOMORROW}.md").exists()
+
+
+def test_an_older_add_does_not_undo_a_take_out(notes: Phone) -> None:
+    now = test_phone.NOW.astimezone(UTC)
+    ids = [f"{now - timedelta(seconds=n):%Y%m%dT%H%M%SZ}-0000000a" for n in (9, 5)]
+    for tap_id, goal in ((ids[1], None), (ids[0], "303")):  # the newer one first
+        tap = {"version": 1, "id": tap_id, "made_at": now.isoformat(), "action": "plan"}
+        tap |= {"date": TODAY, "project": "notes", "mode": "alone", "goal": goal}
+        write(notes.folder, tap, tap_id)
+        notes.hub.tapped, notes.writer.at = True, -100
+        notes.tick()
+        assert notes.ack(tap_id) == ("done", None)
+    assert [x[0] for x in lanes(notes, TODAY)] == ["jobs"]
+
+
 def test_plan_leaves_out_a_lane_that_cannot_be_saved(notes: Phone) -> None:
     """300 is approved: the whole day would be refused with it."""
     notes.hub.index.days[date.fromisoformat(TODAY)] = DayPlan(
@@ -926,6 +961,7 @@ def test_plan_leaves_out_a_lane_that_cannot_be_saved(notes: Phone) -> None:
         ({"day": "2026-12-24"}, "not today or tomorrow"),
         ({"goal": "300"}, "a goal is todo"),
         ({"goal": "999"}, "no step 999"),
+        ({"goal": ""}, "has no step"),  # only `null` takes it out
         ({"goal": "401"}, "parallel sprint"),
         ({"project": "nope"}, "no project nope"),
         ({"mode": "later"}, "`mode` has a wrong value"),
@@ -950,6 +986,7 @@ def test_plan_leaves_a_broken_day_file_alone(notes: Phone) -> None:
 def test_a_plan_that_is_saved_is_done(notes: Phone, monkeypatch) -> None:
     fails_after(notes, monkeypatch, "plan_lane")
     assert plans(notes) == ("done", None)
+    assert plans(notes, goal=None) == ("done", None)
 
 
 # Messages to a step chat (1214); how Claude gets them: `test_step_messages.py`
