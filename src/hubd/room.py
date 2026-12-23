@@ -5,7 +5,7 @@ import math
 import os
 import re
 import shutil
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -13,6 +13,7 @@ from hubd import fence
 
 SIZES = {"small": 1.5, "medium": 3.0, "big": 6.0}
 MEDIUM = SIZES["medium"]
+LAST = 5  # runs a step without a `Size:` line is guessed from (1404)
 OVER = 1.5  # a run is stopped at its size plus half: a guess a bit low must not stop it
 GB = 1024**3
 
@@ -25,12 +26,26 @@ MEMINFO = Path("/proc/meminfo")
 CGROUPS = Path(f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service")
 
 
-def size(spec: str | None) -> float:
-    """The step file's `Size:` line. Without one, or with a word hubd does not know: medium, or big
-    when the step uses the emulator."""
+def said(spec: str | None) -> str | None:
+    """The word of the step file's `Size:` line; None: no line, or a word hubd does not know."""
     m = _SIZE.search(spec or "")
-    guess = SIZES["big"] if "emulator" in uses(spec) else MEDIUM
-    return SIZES.get(m.group(1).lower(), guess) if m else guess
+    return word if m and (word := m.group(1).lower()) in SIZES else None
+
+
+def size(spec: str | None, peaks: Sequence[float] = ()) -> float:
+    """The step file's `Size:` line. Without one: big when the step uses the emulator, else the
+    smallest size that holds the highest of the last `LAST` of `peaks` (measured runs of the
+    project, oldest first), else medium."""
+    if word := said(spec):
+        return SIZES[word]
+    if "emulator" in uses(spec):
+        return SIZES["big"]
+    return SIZES[fitting(max(peaks[-LAST:]))] if peaks else MEDIUM
+
+
+def fitting(peak: float) -> str:
+    """The smallest size that holds `peak` GB; `big` also for more than it."""
+    return next((word for word, gb in SIZES.items() if peak <= gb), "big")
 
 
 def uses(spec: str | None) -> set[str]:
@@ -90,6 +105,28 @@ def no_disk(free: float, keep: float) -> str | None:
     return f"waiting for disk space: {_gb(free)} GB free, {keep:g} GB needed (Settings)"
 
 
+def stopped_line(step_id: str, at: float) -> str:
+    """What Anis is told when the kernel stopped a program of a run. `at`: as in `Ram.stopped`."""
+    if at:
+        return f"{step_id} went over {at:g} GB, a program in it was stopped"
+    return f"all runs together took too much RAM, a program in {step_id} was stopped"
+
+
+def notes(
+    step_id: str, spec: str | None, runs: Sequence[tuple[float | None, float | None]], on: bool
+) -> list[str]:
+    """What the Step page says about the step's RAM. `runs`: (peak, stopped) of each; `on`: the
+    last one goes on, so a low peak says nothing yet."""
+    lines = list(dict.fromkeys(stopped_line(step_id, at) for _, at in runs if at is not None))
+    peaks = [peak for peak, _ in runs if peak is not None]
+    if (word := said(spec)) and peaks:
+        peak, gb = max(peaks), SIZES[word]
+        # Far: over its size, or under half of it (nothing is smaller than small).
+        if peak > gb or (not on and word != "small" and peak < gb / 2):
+            lines.append(f"said {word}, took {peak:.1f} GB")
+    return lines
+
+
 def _gb(n: float) -> str:
     """`4.5`, `6`; rounded down, so a step never waits for what the text says is there."""
     return f"{math.floor(max(n, 0) * 10) / 10:g}"
@@ -99,12 +136,37 @@ def _gb(n: float) -> str:
 class Ram:
     free: float | None = None
     used: dict[str, float] = field(default_factory=dict)  # session -> its run, when in a fence
+    peak: dict[str, float] = field(default_factory=dict)  # session -> the most its run held
+    # session -> the kernel stopped a program there: at the run's limit in GB, 0 = at all runs'
+    stopped: dict[str, float] = field(default_factory=dict)
 
 
 def read(sessions: Collection[str]) -> Ram:
     """The RAM of this PC and of the runs of these sessions, now. A few small files of the kernel:
     fast enough for the event loop. What cannot be read is left out."""
-    return Ram(_free(), {s: used for s in sessions if (used := _used(s)) is not None})
+    ram = Ram(_free(), {s: used for s in sessions if (used := _used(s)) is not None})
+    for session in sessions:
+        for scope in _scopes(session):
+            _read_peak(ram, session, scope)
+    return ram
+
+
+def _scopes(session: str) -> Iterable[Path]:
+    return (CGROUPS / fence.SLICE).glob(fence.scopes(session))
+
+
+def _read_peak(ram: Ram, session: str, scope: Path) -> None:
+    """`memory.peak` and `memory.events` of a run's scope; both are gone with its last program."""
+    try:
+        peak = int((scope / "memory.peak").read_text()) / GB
+        events = _fields(scope / "memory.events")
+        # `oom`: the scope reached its own limit; without it, the slice or the PC ran out.
+        if events["oom_kill"]:
+            limit = int((scope / "memory.max").read_text()) / GB if events["oom"] else 0.0
+            ram.stopped[session] = round(limit, 2)
+    except (OSError, ValueError, KeyError):
+        return
+    ram.peak[session] = max(round(peak, 2), ram.peak.get(session, 0))
 
 
 def disk(folder: Path) -> tuple[int, float] | None:
@@ -126,7 +188,7 @@ def _used(session: str) -> float | None:
     """What the run's programs hold. File cache is left out: the kernel takes it back when needed,
     and `MemAvailable` counts it as free. A reopened chat can have two scopes for a moment."""
     found = []
-    for scope in (CGROUPS / fence.SLICE).glob(fence.scopes(session)):
+    for scope in _scopes(session):
         try:
             stat = _fields(scope / "memory.stat")
             held = int((scope / "memory.current").read_text())

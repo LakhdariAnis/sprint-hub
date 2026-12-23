@@ -133,6 +133,26 @@ def test_read(kernel: Path) -> None:
     assert room.read([SESSION, other]) == Ram(5, {SESSION: 2, other: 0.25})
 
 
+def peaks(folder: Path, peak: float, oom: int = 0, killed: int = 0, max_gb: float = 4.5) -> None:
+    (folder / "memory.peak").write_text(f"{int(peak * room.GB)}\n")
+    (folder / "memory.events").write_text(f"low 0\nhigh 0\nmax 9\noom {oom}\noom_kill {killed}\n")
+    (folder / "memory.max").write_text(f"{int(max_gb * room.GB)}\n")
+
+
+def test_read_the_peak_and_what_was_stopped(kernel: Path) -> None:
+    first = scope(kernel, SESSION, 1)
+    peaks(first, 1.234)
+    assert (room.read([SESSION]).peak, room.read([SESSION]).stopped) == ({SESSION: 1.23}, {})
+    peaks(scope(kernel, SESSION, 1), 0.5)  # reopened: the higher of the two
+    assert room.read([SESSION]).peak == {SESSION: 1.23}
+    peaks(first, 4.5, oom=1, killed=1)
+    assert room.read([SESSION]).stopped == {SESSION: 4.5}
+    peaks(first, 4, killed=1)  # not its own limit: all runs together
+    assert room.read([SESSION]).stopped == {SESSION: 0.0}
+    (first / "memory.peak").unlink()  # it ended while it was read
+    assert room.read([SESSION]).peak == {SESSION: 0.5}
+
+
 def test_read_what_is_not_there(kernel: Path) -> None:
     (scope(kernel, SESSION, 1) / "memory.current").unlink()  # ended while it was read
     (kernel / "meminfo").write_text("MemTotal: 1 kB\n")
@@ -153,3 +173,36 @@ def test_free_disk(tmp_path: Path) -> None:
     assert room.no_disk(10, 10) is None
     why = "waiting for disk space: 9.9 GB free, 10 GB needed (Settings)"
     assert room.no_disk(9.99, 10) == why
+
+
+@pytest.mark.parametrize(
+    ("spec", "peaks", "gb"),
+    [
+        ("", [], MEDIUM),
+        ("", [1.2], SMALL),
+        ("", [1.6], MEDIUM),
+        ("", [7.0], BIG),  # more than big: still big
+        ("", [5.0, 1, 1, 1, 1, 1], SMALL),  # only the last 5
+        ("", [1, 1, 5.0, 1, 1], BIG),  # the highest of them
+        ("Size: small", [5.0], SMALL),  # the line always wins
+        ("Size: huge", [1.2], SMALL),  # a word hubd does not know is no line
+        ("Uses: emulator", [1.2], BIG),
+    ],
+)
+def test_the_guess(spec: str, peaks: list[float], gb: float) -> None:
+    assert room.size(spec, peaks) == gb
+
+
+def test_the_lines_of_the_step_page() -> None:
+    notes = room.notes
+    assert notes("106", "Size: big", [(1.2, None)], False) == ["said big, took 1.2 GB"]
+    assert notes("106", "Size: big", [(1.2, None)], True) == []  # it may still grow
+    assert notes("106", "Size: big", [(1.2, None), (5.0, None)], False) == []  # the highest run
+    assert notes("106", "Size: small", [(0.1, None)], False) == []  # nothing is smaller
+    assert notes("106", "Size: small", [(2.0, None)], True) == ["said small, took 2.0 GB"]
+    assert notes("106", "", [(5.0, None)], False) == []  # no line, nothing said
+    assert notes("106", "Size: big", [(None, None)], False) == []  # no fence
+    assert notes("1402", "", [(4.5, 4.5), (None, 4.5), (2, 0.0)], True) == [
+        "1402 went over 4.5 GB, a program in it was stopped",
+        "all runs together took too much RAM, a program in 1402 was stopped",
+    ]
