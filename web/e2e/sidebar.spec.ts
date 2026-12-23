@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-// Step 1102: collapsed or not, every open step says its project (short name, colour) and every chat which it is.
+// Step 1102: collapsed or not, every open step says its project (icon, colour) and every chat which it is.
 // hubd's answers are narrowed or faked, so specs that add projects or swap today's plan beside this one change nothing here.
 const shots = '../sprint/shots/1102'
 const sizes = [{ width: 1440, height: 900 }, { width: 743, height: 730 }]
@@ -46,8 +46,9 @@ for (const size of sizes) {
   test(`${size.width}x${size.height}: rows told apart, expanded and collapsed, tooltips`, async ({ page }) => {
     await page.setViewportSize(size)
     await openRows(page)
-    await expect(step(page, 'notes 301').locator('.pj')).toHaveText('no')
-    await expect(step(page, 'demo 201').locator('.pj')).toHaveText('de')
+    const icon = (name: string) => step(page, name).locator('.pj svg path')
+    await expect(icon('notes 301')).toBeVisible()
+    expect(await icon('notes 301').getAttribute('d')).not.toBe(await icon('demo 201').getAttribute('d'))
     await page.screenshot({ path: `${shots}/expanded-${size.width}.png` })
     await step(page, 'demo 201').hover()
     await expect(tip(page)).toHaveCount(0)
@@ -100,4 +101,16 @@ test('a project has one colour in the sidebar, Projects, Tomorrow and Now', asyn
     await expect(card.locator('.tag')).toHaveCSS('background-color', want)
   }
   await page.screenshot({ path: `${shots}/tomorrow.png` })
+})
+
+test('a hubd that sends no icon: the short name, as before', async ({ page }) => {
+  await fake(page)
+  await page.route('**/projects', async (r) => {
+    const all: { icon?: string }[] = await (await r.fetch()).json()
+    await r.fulfill({ json: all.map(({ icon: _, ...p }) => p) })
+  })
+  await page.goto('/#/steps/demo/201')
+  await expect(step(page, 'demo 201').locator('.pj')).toHaveText('de')
+  await page.evaluate(() => (location.hash = '#/projects'))
+  await expect(page.locator('.lr.row', { has: page.getByText('demo', { exact: true }) }).locator('.ic')).toHaveText('de')
 })

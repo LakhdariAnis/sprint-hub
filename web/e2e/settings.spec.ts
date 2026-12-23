@@ -126,7 +126,7 @@ test('Settings that cannot load shows a line, not a blank screen', async ({ page
 })
 
 // Step 1207: a project's colour and short name, changed here, show on every screen.
-test('c takes the next colour, s edits the short name, both show in Projects, auto puts them back', async ({ page }) => {
+test('c takes the next colour, s edits the short name, the colour shows in Projects, auto puts them back', async ({ page }) => {
   const demo = async () => (await (await page.request.get('/projects')).json()).find((p: { id: string }) => p.id === 'demo')
   const was = await demo()
   await page.goto('/#/settings')
@@ -143,9 +143,11 @@ test('c takes the next colour, s edits the short name, both show in Projects, au
   await expect(row.getByRole('alert')).toContainText('1 or 2 letters')
   await box.fill('DX')
   await box.press('Enter')
-  await expect(row.locator('.ic')).toHaveText('DX')
+  const short = row.getByRole('button', { name: 'change the short name of demo' })
+  await expect(short).toHaveText('DX')
+  await expect(row.locator('.ic svg')).toBeVisible()
   await page.keyboard.press('4')
-  const card = page.locator('.ic', { hasText: 'DX' })
+  const card = page.locator('.lr.row', { has: page.getByText('demo', { exact: true }) }).locator('.ic')
   await expect(card).toHaveAttribute('style', /--r/)
   await page.keyboard.press('6')
   await moveTo(page, 'demo')
@@ -154,6 +156,6 @@ test('c takes the next colour, s edits the short name, both show in Projects, au
   await page.keyboard.press('Enter')
   await box.fill('')
   await box.press('Enter')
-  await expect(row.locator('.ic')).toHaveText(was.short)
+  await expect(short).toHaveText('auto')
   expect(await demo()).toMatchObject({ color: was.color, short: was.short, color_set: null, short_set: null })
 })

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from hubd.api import create_app
 from hubd.daemon import Hub
+from hubd.icons import ICONS
 from hubd.runners.fake import FakeRunner
 
 
@@ -36,6 +37,7 @@ def test_projects(hub: Hub) -> None:
             "short": "br",
             "color_set": None,
             "short_set": None,
+            "icon": ICONS["folder"],
             "repo_missing": False,
             "graph_status": None,
         },
@@ -62,6 +64,7 @@ def test_projects(hub: Hub) -> None:
             "short": "de",
             "color_set": None,
             "short_set": None,
+            "icon": ICONS["play"],
             "repo_missing": False,
             "graph_status": None,
         },

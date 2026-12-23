@@ -42,7 +42,11 @@ android {
         // These change when Google releases something, not when the code does.
         disable += setOf("AndroidGradlePluginVersion", "GradleDependency", "NewerVersionAvailable", "OldTargetApi")
     }
-    testOptions.unitTests.all { it.systemProperty("fixtures", rootDir.resolve("../tests/fixtures/phone").path) }
+    testOptions.unitTests.all {
+        val fixtures = rootDir.resolve("../tests/fixtures/phone")
+        it.systemProperty("fixtures", fixtures.path)
+        it.inputs.dir(fixtures) // else a changed example file does not run the tests again
+    }
 }
 
 // Speed comes first: only these two. JSON, pictures and file watching are part of Android.
