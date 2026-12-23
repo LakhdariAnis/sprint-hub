@@ -4,6 +4,8 @@ The app shows what needs you and what runs, and you approve, answer, plan and wr
 Syncthing copies the vault `~/Hub` between laptop and phone, from device to device: no cloud, no server.
 Plan about 30 minutes. Commands run on the laptop, in `~/Projects/sprint-hub`.
 
+**The app is on the phone already?** Only [the update](#5-build-the-app-and-install-it) and [the notifications](#9-notifications) are new.
+
 **Know this first**
 
 - **The laptop must be awake.** While it sleeps, nothing syncs and nothing you tap is done. Nothing is lost.
@@ -63,8 +65,13 @@ On the phone, open `Hub/sprint-hub.apk` in the Files app and allow that app to i
 `rm ~/Hub/sprint-hub.apk`. (With a USB cable instead: `adb install -r android/app/build/outputs/apk/release/app-release.apk`.)
 
 The first run of the script makes the signing key `~/.config/sprint-hub/apk.p12` and its password `apk.pass`.
-**Keep a copy of both.** An update installs over the app only when it is signed with the same key: run the same two
-commands again after an update.
+**Keep a copy of both.** An update installs over the app only when it is signed with the same key.
+
+**From 0.8.0 to 0.9.0**, or any later update:
+
+1. Restart hubd first (step 7, the last commands): the new app shows only what the new hubd sends.
+2. Run the two commands above again and open the file on the phone. Android says *Update*; the pairing stays.
+3. Turn the notifications on (step 9).
 
 ## 6. All files access
 

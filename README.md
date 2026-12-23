@@ -96,11 +96,16 @@ A native Android app (Kotlin, Compose) in `android/`. There is no server: Syncth
 `phone/state.json` for the app, and each tap in the app is a new signed file in `phone/inbox/` that hubd acts on. Set-up, about 30
 minutes: [docs/phone.md](docs/phone.md); `uv run hubd doctor` checks it. The files: [docs/phone-format.md](docs/phone-format.md).
 
-- **Now**: what needs you, with the answers of a question as buttons, and what runs.
-- **Review**: the finished steps with their report, pictures and video; *Checked*, *Ask changes*, *Approve sprint*.
-- **Plan**: the goal and the mode of each project for today and tomorrow, and the deadlines.
+- **A project is one page**, its open neighbours are tabs on top: the question it asks with the answers as buttons, the bulk run,
+  approve, the steps of the sprint, the next deadline, old reports. A swipe goes to the next tab.
+- **`+` is the list of everything**: what needs you in any project, the plan, all projects, and the wheel for the settings.
+- **A step opens what fits**: before it runs what it will do, while it runs its chat, after that its report with pictures and video.
+  There you tap *Checked*, *Ask changes* or one of the designs it lets you pick from. After a bulk run the last report checks all of its steps.
+- **Tomorrow**: the goal and the mode of each project for today and tomorrow, and the deadlines.
 - **Step chats**: read what Claude wrote and write back. Claude gets a message while it works, when it waits, or in a chat
   that is opened again for it, so a message can make a finished step run again.
+- **Notifications**, off until you turn them on: Claude asks, a run ended or stopped. A tap opens that chat or report. The app makes them
+  itself from the synced files; it has no internet permission.
 - **Limits**: a tap arrives with the next sync, and the laptop must be awake. Permission prompts, starting a step and starting the day
   stay on the laptop. The app says "waiting for the laptop" until hubd answered, and refuses to act on a result you have not seen.
 - **Off by default**: `phone = true` in `~/Hub/hub.toml` turns it on, `uv run hubd phone pair` shows the code to type in the app.
@@ -323,5 +328,5 @@ CI (`.github/workflows/ci.yml`) runs the first three on every push and pull requ
 ## Roadmap
 
 Versions and scope: [docs/ROADMAP.md](docs/ROADMAP.md). Long-term design: [docs/HUB-DESIGN.md](docs/HUB-DESIGN.md).
-Built, waiting for approve: 0.7.0 (reports and review) and 0.8.0 (two sprints at once, the phone app). Released: 0.6.0
-(focus: the sprint review, the day flow and the internship project). Next: 1.0.0, tokens per step and chat history. The v1 Textual app is on `main` (tag `v0.1.0`).
+Built, waiting for approve: 0.7.0 (reports and review), 0.8.0 (two sprints at once, the phone app) and 0.9.0 (the phone app in its
+new design). Released: 0.6.0 (focus: the sprint review, the day flow and the internship project). Next: 0.9.1, bulk runs that never fill the PC. The v1 Textual app is on `main` (tag `v0.1.0`).

@@ -174,13 +174,22 @@ class Ring(val post: List<Notice>, val stay: Set<String>, val told: Set<String>)
  * counts as told, so nothing old rings when it is not muted any more. What is gone is forgotten: it can come again.
  */
 fun ring(state: State, taps: List<Tap>, bells: Bells, told: Set<String>?, now: OffsetDateTime): Ring {
-    val news = news(state, taps, told.orEmpty(), now)
+    val news = news(state, taps.acked(state.acks), told.orEmpty(), now)
     val loud = news.notices.filter(bells::rings)
     return Ring(
         if (told == null) emptyList() else loud.filter { notice -> notice.keys.any { it !in told } },
         loud.map { it.tag }.toSet(),
         news.keys,
     )
+}
+
+/**
+ * With what the laptop says about them now. The outbox takes the acks in only while the app is open: without this a
+ * step sent back from the phone, or an answer the laptop refused, would never ring.
+ */
+fun List<Tap>.acked(acks: Map<String, Ack>): List<Tap> = map { tap ->
+    val ack = acks[tap.id]
+    if (ack == null || !tap.waiting) tap else tap.copy(result = ack.result, reason = ack.reason)
 }
 
 /** Whether a notification's [place] can be opened: anyone can send the app one. */
