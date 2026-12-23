@@ -4,12 +4,13 @@ import asyncio
 import json
 import subprocess
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from conftest import Recorder
 from fastapi.testclient import TestClient
 
-from hubd import install
+from hubd import fence, install
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.model import State
@@ -18,6 +19,8 @@ from hubd.runners.claude import ClaudeCodeRunner
 from hubd.states import InvalidTransition
 
 URL = "http://127.0.0.1:8765"
+POPEN = subprocess.Popen
+PROBLEM = fence.problem  # the real one: conftest turns it off for every test
 
 
 class Launched:
@@ -104,6 +107,36 @@ def test_good_start_opens_the_terminal(hub: Hub, repo: Path, spawned: list[list[
     assert "--remote-control" not in argv  # off unless the project or step asks
     assert argv[-3] == "--append-system-prompt" and "/reports/901/report.md" in argv[-2]
     assert "state: doing" in step_file(hub).read_text()
+
+
+def test_the_fence_knows_the_project_and_the_step(
+    hub: Hub, spawned: list[list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fence, "prefix", lambda *run: ["fence", *run])
+    step = asyncio.run(hub.start("try", "901"))
+    asyncio.run(hub.run_ended(step.runs[-1].session, "901"))
+    asyncio.run(hub.reopen("try", "901"))
+    run = ["fence", "try", "901", step.runs[-1].session, "claude"]
+    assert [argv[2:7] for argv in spawned] == [run, run]
+
+
+@pytest.mark.parametrize("systemd_run", [None, "#!/bin/sh\necho 'no bus' >&2\nexit 1\n"])
+def test_a_run_starts_without_a_fence_when_systemd_gives_none(
+    hub: Hub,
+    spawned: list[list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    systemd_run: str | None,
+) -> None:
+    if systemd_run:
+        (tmp_path / "bin" / "systemd-run").write_text(systemd_run)
+        (tmp_path / "bin" / "systemd-run").chmod(0o755)
+    monkeypatch.setattr(subprocess, "Popen", POPEN)  # the refusal is a real one
+    monkeypatch.setattr(ClaudeCodeRunner, "_spawn", spawn := AsyncMock())
+    monkeypatch.setattr(fence, "problem", PROBLEM)
+    step = asyncio.run(hub.start("try", "901"))
+    assert step.state == State.doing
+    assert spawn.await_args.args[0][2] == "claude"  # right after the terminal: as before
 
 
 def test_remote_control_true_names_the_run(hub: Hub, spawned: list[list[str]]) -> None:

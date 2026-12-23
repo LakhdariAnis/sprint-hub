@@ -63,6 +63,7 @@ class AgentRunner(Protocol):
         remote: str | None = None,
         rules: str | None = None,
         bulk: bool = False,
+        project: str = "",
     ) -> None:
         """`workspace`: the project's Hyprland workspace for the run's terminal; None = anywhere.
 
@@ -70,6 +71,7 @@ class AgentRunner(Protocol):
         `remote`: the name the phone app lists the run under; None = no Remote Control.
         `rules`: appended to the run's system prompt (the report's, 1105; a bulk run's too, 803).
         `bulk`: Anis is away, no permission prompts.
+        `project`: with the step's id in the name of the run's scope (`hubd.fence`).
         """
         ...
 
@@ -83,4 +85,5 @@ class AgentRunner(Protocol):
         account: str = "claude",
         remote: str | None = None,
         rules: str | None = None,
+        project: str = "",
     ) -> None: ...

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from hubd import doctor, install
+from hubd import doctor, fence, install
 from hubd.api import create_app
 
 THEME = Path(__file__).parent / "fixtures" / "theme" / "colors.toml"
@@ -70,6 +70,7 @@ def test_all_good(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> No
     ffmpeg = tmp_path / "bin" / "ffmpeg"
     ffmpeg.write_text("#!/bin/sh\n")
     ffmpeg.chmod(0o755)
+    monkeypatch.setattr(fence, "problem", lambda: None)
     path = settings(tmp_path, install.with_hook({}))
     assert doctor.main(path, THEME) == 0
     out = capsys.readouterr().out.splitlines()
@@ -79,7 +80,18 @@ def test_all_good(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> No
     assert "✔ version 9.9.9 (Claude Code)" in out
     assert f"✔ graphify 0.9.120 at {graphify}" in out
     assert f"✔ ffmpeg at {ffmpeg}" in out
-    assert len(out) == 15  # path, version, 4 flags, 5 hooks, theme, graphify, ffmpeg, terminal
+    assert "✔ runs have a RAM limit: 6G each, 9G together" in out
+    assert len(out) == 16  # path, version, 4 flags, 5 hooks, theme, graphify, ffmpeg, terminal, RAM
+
+
+def test_no_fence_is_a_warning_with_the_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    fake_claude(tmp_path, monkeypatch, HELP)
+    monkeypatch.setattr(fence, "problem", lambda: "systemd-run not on PATH")
+    assert doctor.main(settings(tmp_path, install.with_hook({})), THEME) == 0
+    out = capsys.readouterr().out
+    assert "⚠ warning: runs have no RAM limit: systemd-run not on PATH" in out
 
 
 def test_missing_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
@@ -104,6 +116,7 @@ def test_no_claude_and_no_hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
         "⚠ warning: graphify not on PATH: project graphs cannot be built",
         "⚠ warning: ffmpeg not on PATH: videos in step reports are not made smaller",
         "✘ terminal claude not on PATH",
+        "⚠ warning: runs have no RAM limit: off in tests",
         "⚠ warning: syncthing not on PATH: the vault is not synced (docs/phone.md)",
         "ℹ hubd service: not installed",
     ]
