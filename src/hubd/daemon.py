@@ -111,6 +111,8 @@ MESSAGE_EVERY = 2.0  # seconds between two looks at the messages that wait (1214
 ACCOUNT_EVERY = 5.0  # seconds between two looks at the Claude accounts (1305)
 CLOSED = 3.0  # seconds a chat's process is gone before it is resumed: its `SessionEnd` comes first
 STARTING = timedelta(minutes=2)  # a new run may have no process yet
+TURN = timedelta(minutes=30)  # a step that had no RAM this long goes before all others
+LAST = "~"  # sorts after every ISO time: a step that has not waited yet
 HEARD = 10.0  # seconds since the listening hook of an open chat asked: longer ago, it is not there
 
 
@@ -154,6 +156,10 @@ def spec_text(entry: StepEntry) -> str | None:
     return entry.spec.read_text() if entry.spec and entry.spec.is_file() else None
 
 
+def _uses(entry: StepEntry) -> set[str]:
+    return room.uses(spec_text(entry))
+
+
 class Hub:
     def __init__(
         self,
@@ -166,11 +172,12 @@ class Hub:
         internship: InternshipSource | None = None,
         folders: Path | None = None,
         ram: Callable[[Collection[str]], room.Ram] | None = None,
+        disk: Callable[[Path], tuple[int, float] | None] | None = None,
     ):
         """`state`: the file the bulk queues are kept in (None: memory only).
 
         `ram`: reads the RAM of the PC and of these sessions' runs (`room.read`); None, demo and
-        tests: no step waits for room.
+        tests: no step waits for room. `disk`: the same for the free space (`room.disk`).
 
         `folders`: where parallel sprints get their folder (None, demo and tests: in the vault).
         """
@@ -184,6 +191,8 @@ class Hub:
         self.limits = Settings()  # hub.toml: how much RAM the runs may take (`create_app` sets it)
         self.ram = ram
         self.ram_error = False  # logged once
+        self.disk = disk
+        self.full: dict[int, Path] = {}  # disks Anis was told are almost full -> a folder on it
         self.starting: set[tuple[str, str]] = set()  # in `start`, not `doing` yet: they count
         self.freed = asyncio.Event()  # a run ended: `bulk_loop` looks who can start now
         self.clock = time.monotonic  # tests move it
@@ -954,11 +963,13 @@ class Hub:
         if not (step_id := lane["next"]):
             return
         entry = self.entry(project, step_id)
-        if self.blocked_by(entry):
-            return  # it waits for its needs, `check_bulk` asks again each minute
+        if self.blocked_by(entry):  # it waits for its needs, `check_bulk` asks again each minute
+            if lane.pop("waiting", None):  # not for room: nobody waits for it
+                self._day_changed()
+            return
         due = entry.step.state in (State.todo, State.changes)
         never = self._too_big(entry) if due else None
-        if due and not never and (why := self._hold(entry, bool(lane.get("waiting")))):
+        if due and not never and (why := self._hold(entry, lane)):
             if self._wait(lane, step_id, why):  # as in `_bulk_next`
                 self._day_changed()
             return
@@ -1983,9 +1994,8 @@ class Hub:
         if self.ram is None:
             return None
         runs = [  # (size, session): "" when it has none yet
-            (room.size(spec_text(e)), e.step.runs[-1].session if on else "")
-            for e in self.index.steps
-            if (on := self._runs_now(e)) or (e.project, e.step.step) in self.starting
+            (room.size(spec_text(e)), e.step.runs[-1].session if self._runs_now(e) else "")
+            for e in self._on()
         ]
         now = self.ram([session for _, session in runs if session])
         if now.free is None and not self.ram_error:
@@ -1999,6 +2009,14 @@ class Hub:
             self.limits.free_ram_gb,
         )
 
+    def _on(self) -> list[StepEntry]:
+        """The steps that run or are about to: they take RAM, and have their `Uses:` words."""
+        return [
+            e
+            for e in self.index.steps
+            if (e.project, e.step.step) in self.starting or self._runs_now(e)
+        ]
+
     def _runs_now(self, entry: StepEntry) -> bool:
         """A run that takes RAM: not one whose terminal was closed and whose end never came."""
         step = entry.step
@@ -2007,29 +2025,118 @@ class Hub:
         last = step.runs[-1]
         return datetime.now() - last.started < STARTING or self.runner.running(last.session)
 
-    def _hold(self, entry: StepEntry, waited: bool) -> str | None:
-        """Why a step hubd starts by itself waits; None: start it.
+    def _hold(self, entry: StepEntry, holder: dict) -> tuple[str, str] | None:
+        """Why a step hubd starts by itself waits: for what (`folder`, `disk`, `uses` or
+        `ram`), and the reason in words. None: start it.
 
-        `waited`: it did so already. Anis can start a step in the same folder by hand meanwhile,
-        this one too: that would refuse the start and stop the queue, so it waits for that as well.
+        `holder`: its queue or lane, with `waiting` when it waited before. Anis can start a step in
+        the same folder by hand meanwhile, this one too: that would refuse the start and stop the
+        queue, so it waits for that as well.
         """
         step_id = entry.step.step
+        waited = holder.get("waiting") or {}
         if waited and entry.step.state == State.doing:
-            return f"{step_id} was started by hand and is not done yet"
+            return "folder", f"{step_id} was started by hand and is not done yet"
         if waited and (busy := self._running_in(entry)):
-            return f"waiting for step {busy}: it runs in the same folder"
-        return self._no_room(entry)
+            return "folder", f"waiting for step {busy}: it runs in the same folder"
+        if why := self._disk_low(entry, waited):
+            return "disk", why
+        if why := self._taken(entry, waited):
+            return "uses", why
+        why = self._turn(entry, waited) or self._no_room(entry)
+        return ("ram", why) if why else None
+
+    def _disk_low(self, entry: StepEntry, waited: dict) -> str | None:
+        """Why the disk of the step's repo has no space for it. Anis hears it once per disk, not
+        again after a restart of hubd: then the step waited for it already."""
+        folder = self.chat_dir(entry.project)
+        if self.disk is None or folder is None or (found := self.disk(folder)) is None:
+            return None  # no such folder: the start says so
+        disk, free = found
+        keep = self.limits.free_disk_gb
+        if (why := room.no_disk(free, keep)) and disk not in self.full:
+            self.full[disk] = folder
+            if waited.get("for") != "disk":
+                body = f"{free:.1f} GB free ({entry.project}). No step starts by itself until "
+                self.notifier.notify("Disk almost full", f"{body}{keep:g} GB are free")
+        return why
+
+    def _disks(self) -> None:
+        """Forget the full disks that have space again: the next time Anis is told again. 1 GB
+        over the limit, or a disk just around it would tell him each time."""
+        for disk, folder in list(self.full.items()):
+            found = self.disk(folder) if self.disk else None
+            if found is None or found[1] >= self.limits.free_disk_gb + 1:
+                del self.full[disk]
+
+    def _taken(self, entry: StepEntry, waited: dict) -> str | None:
+        """Why the step cannot have its `Uses:` words now: a running step has one, or it is free
+        and a step that waited longer takes it (else the queue that just had it takes it again)."""
+        if not (words := _uses(entry)):
+            return None
+        has = {w: e.step.step for e in self._on() if e is not entry for w in _uses(e)}
+        if taken := sorted(words & has.keys()):
+            return f"waiting for the {taken[0]}, {has[taken[0]]} has it"
+        me = (waited.get("since", LAST), entry.project, entry.step.step)
+        for w, e in self._waiters("uses"):
+            theirs = _uses(e)
+            # Not for one that lacks another word: it cannot start, so it holds nobody up.
+            if (w["since"], e.project, e.step.step) < me and not theirs & has.keys():
+                if both := sorted(words & theirs):
+                    return f"waiting for the {both[0]}, {e.step.step} is next"
+        return None
+
+    def _turn(self, entry: StepEntry, waited: dict) -> str | None:
+        """Whom the step lets go first, room or not: the one that waited longest for RAM, once that
+        is `TURN`. Else small steps take what gets free and a big one is passed over all night.
+
+        Only a step that waits for RAM now, not for a word or its folder, so nothing goes round in
+        a circle: the first in line waits for RAM alone.
+        """
+        long = (self.now() - TURN).isoformat(timespec="seconds")
+        me = (waited.get("ram_since", LAST), entry.project, entry.step.step)
+        ahead = min(
+            (
+                (w["ram_since"], e.project, e.step.step)
+                for w, e in self._waiters("ram")
+                if w.get("ram_since", LAST) <= long
+            ),
+            default=me,
+        )
+        if ahead >= me:
+            return None
+        minutes = int(TURN.total_seconds() // 60)
+        return f"waiting for {ahead[1]} {ahead[2]}: it is next, after {minutes} minutes without RAM"
+
+    def _waiters(self, what: str) -> list[tuple[dict, StepEntry]]:
+        """The steps of all queues and lanes that wait for `what` and could still start, with
+        their `waiting`."""
+        steps = {(e.project, e.step.step): e for e in self.index.steps}
+        lanes = self.day_run.get("lanes", {})
+        return [
+            (w, e)
+            for key, holder in [*self.bulks.items(), *lanes.items()]
+            if (w := holder.get("waiting")) and w.get("for") == what and not holder.get("stopped")
+            if (e := steps.get((key.partition("/")[0], w["step"])))
+            and e.step.state in (State.todo, State.changes)
+        ]
 
     def _too_big(self, entry: StepEntry) -> str | None:
         return room.too_big(room.size(spec_text(entry)), self.limits.runs_ram_gb)
 
-    def _wait(self, holder: dict, step_id: str, reason: str) -> bool:
+    def _wait(self, holder: dict, step_id: str, why: tuple[str, str]) -> bool:
         """Note in the queue or lane that its next step waits, and since when. True: it is news."""
-        old = holder.get("waiting") or {}
-        since = old["since"] if old.get("step") == step_id else None
-        since = since or self.now().isoformat(timespec="seconds")
-        holder["waiting"] = {"step": step_id, "reason": reason, "since": since}
-        return holder["waiting"] != old
+        before = holder.get("waiting") or {}
+        old = before if before.get("step") == step_id else {}
+        now = self.now().isoformat(timespec="seconds")
+        what, reason = why
+        new = {"step": step_id, "reason": reason, "since": old.get("since", now), "for": what}
+        # Its turn (`_turn`) counts from the first time it had no RAM, also when it waited for
+        # something else in between: else small steps with the same word could pass it for ever.
+        if ram_since := old.get("ram_since", now if what == "ram" else None):
+            new["ram_since"] = ram_since
+        holder["waiting"] = new
+        return new != before
 
     def bulk_status(self, project: str) -> dict:
         """The project's bulk queue, the step running from it, the one that waits for room, and
@@ -2044,7 +2151,7 @@ class Hub:
                 "running": q.get("running"),
                 "sprint": q.get("sprint"),
                 "stopped": q.get("stopped"),
-                "waiting": q.get("waiting"),  # {step, reason, since}: the first of `queue`
+                "waiting": q.get("waiting"),  # `_wait`: the first of `queue`
             }
 
         own = {k.partition("/")[2]: view(self.bulks[k]) for k in self._queues(project)}
@@ -2178,7 +2285,7 @@ class Hub:
             return
         entry = known.get(q["queue"][0])  # None: removed, its start says so
         never = self._too_big(entry) if entry else None
-        if entry and not never and (why := self._hold(entry, bool(q.get("waiting")))):
+        if entry and not never and (why := self._hold(entry, q)):
             if self._wait(q, entry.step.step, why):  # `check_bulk` tries again
                 q["running"] = None
                 self._bulk_changed(key)
@@ -2204,6 +2311,7 @@ class Hub:
         that waits for room starts if it fits now."""
         now = now or self.now()
         cap = timedelta(hours=bulk.CAP_HOURS)
+        self._disks()
         # shortcut: one queue after the other; a start whose folder needs its setup first (it waited
         # for room, or hubd stopped during one) holds the others up to 10 minutes. A task per queue
         # if that hurts.

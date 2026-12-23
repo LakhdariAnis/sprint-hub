@@ -24,6 +24,7 @@ def test_get_defaults(hub: Hub) -> None:
         "phone": False,
         "runs_ram_gb": 9,
         "free_ram_gb": 2,
+        "free_disk_gb": 10,
         "error": None,
         "comments": False,
         "restart": [],
@@ -53,6 +54,7 @@ def test_bad_values_are_refused_and_the_file_stays(hub: Hub) -> None:
         ({**GOOD, "runs_ram_gb": 1}, "runs_ram_gb: must be 1.5–1000 GB"),
         ({**GOOD, "free_ram_gb": -1}, "free_ram_gb: must be 0–1000 GB"),
         ({**GOOD, "free_ram_gb": ""}, "free_ram_gb: "),
+        ({**GOOD, "free_disk_gb": -1}, "free_disk_gb: must be 0–1000 GB"),
     ):
         response = client.put("/settings", json=bad)
         assert response.status_code == 422
@@ -124,11 +126,12 @@ def test_a_projects_colour_and_short_name_save_and_clear(hub: Hub) -> None:
 
 
 def test_a_save_keeps_what_the_page_does_not_send(hub: Hub) -> None:
-    toml(hub).write_text("phone = true\nruns_ram_gb = 12\n")
+    toml(hub).write_text("phone = true\nruns_ram_gb = 12\nfree_disk_gb = 20\n")
     client = TestClient(create_app(hub))
     assert client.put("/settings", json=GOOD).json()["phone"] is True
     saved = load_settings(toml(hub))
     assert (saved.phone, saved.runs_ram_gb, saved.free_ram_gb) == (True, 12, 2)
+    assert saved.free_disk_gb == 20
 
 
 def test_the_room_for_runs_saves_as_the_page_sends_it(hub: Hub) -> None:

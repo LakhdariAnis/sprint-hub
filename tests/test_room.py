@@ -27,6 +27,30 @@ def test_size_line(spec: str | None, size: float) -> None:
     assert room.size(spec) == size
 
 
+@pytest.mark.parametrize(
+    ("spec", "words"),
+    [
+        (None, set()),
+        ("# Step\n- `Uses: emulator` in the text\n", set()),
+        ("Uses: emulator\n", {"emulator"}),
+        ("Size: big\nuses:  GPU, robot-sim\n", {"gpu", "robot-sim"}),
+        ("Uses: gpu emulator", {"gpu", "emulator"}),
+        ("Uses: emulator (headless)\n", {"emulator"}),
+        ("Uses: gpu - for the model\n", {"gpu"}),
+        ("Uses:\nemulator\n", set()),
+        ("Uses: none\n", set()),
+    ],
+)
+def test_uses_line(spec: str | None, words: set[str]) -> None:
+    assert room.uses(spec) == words
+
+
+def test_the_emulator_makes_a_step_big_unless_it_says_its_size() -> None:
+    assert room.size("Uses: emulator\n") == BIG
+    assert room.size("Uses: gpu\n") == MEDIUM
+    assert room.size("Uses: emulator\nSize: small\n") == SMALL
+
+
 def test_a_run_may_take_its_size_plus_half() -> None:
     assert [room.limit(s) for s in SIZES.values()] == [2.25, 4.5, 9]
 
@@ -120,3 +144,12 @@ def test_read_what_is_not_there(kernel: Path) -> None:
 
 def test_read_this_pc() -> None:
     assert 0 < room.read([]).free < 10_000
+
+
+def test_free_disk(tmp_path: Path) -> None:
+    dev, free = room.disk(tmp_path)
+    assert dev == tmp_path.stat().st_dev and free > 0
+    assert room.disk(tmp_path / "gone") is None
+    assert room.no_disk(10, 10) is None
+    why = "waiting for disk space: 9.9 GB free, 10 GB needed (Settings)"
+    assert room.no_disk(9.99, 10) == why

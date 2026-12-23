@@ -190,6 +190,10 @@ comment:
 The spec files in the repo keep the current format (`sprint/<id>-<slug>.md`, `.claude/commands/sprint-<id>.md`,
 `sprint/progress/<id>.md`), so BenWhispers works without changes.
 
+hubd reads three lines in a spec file, each at the start of a line and all optional: `Bulk: no — <why>` (never in a bulk run),
+`Size: small | medium | big` (how much RAM the step takes) and `Uses: emulator` (what only one run at a time may have). Which one
+to use when: section 5, under "waits until there is room".
+
 ---
 
 ## 5. Architecture
@@ -222,9 +226,21 @@ The spec files in the repo keep the current format (`sprint/<id>-<slug>.md`, `.c
     - No `systemd-run`, or it refuses: the run starts without a limit, hubd logs why, and `hubd doctor` says it.
     - Not in the fence: Docker containers a run starts (they belong to the Docker service), chats in the app, and terminals I open myself.
   - A step that hubd starts by itself (a bulk queue, a lane of the day) waits until there is room (0.9.1, `src/hubd/room.py`). A step I start myself starts at once, and counts.
-    - A step file says `Size: small`, `Size: medium` or `Size: big`: 1.5, 3 or 6 GB. No line, or another word: medium.
-    - It fits when the sizes of all step runs plus its own are at most `runs_ram_gb` (9), and `free_ram_gb` (2) stays free on the PC when every run has grown to its size. A run that uses more than its size counts with what it uses. Both numbers are in `hub.toml` and on the Settings page.
-    - It stays first in its queue, with `waiting: {step, reason, since}` in `bulk.json` (a with-me lane: `day.json`). hubd tries again every minute and when a run ends.
+    - A step file says `Size: small`, `Size: medium` or `Size: big`: 1.5, 3 or 6 GB. No line, or another word: medium, and big when it uses the emulator. The line stands alone, at the start of a line, under the title:
+
+      | Line | When |
+      |---|---|
+      | `Size: small` | Code, docs and unit tests: no browser, no build that fills the RAM. |
+      | `Size: medium` | Playwright with up to 2 workers, or a web build. The default, so the line can be left out. |
+      | `Size: big` | The Android emulator, a Gradle build, a robot simulator, a model on the GPU, or more than one heavy thing at once. |
+      | `Uses: emulator` | The step starts the Android emulator (`android/emulator.sh`). |
+      | `Uses: <word>` | Anything else this PC has only once: `gpu`, `robot-sim`. The same word in every step that needs it; several with commas: `Uses: emulator, gpu`. |
+
+    - It fits when the sizes of all step runs plus its own are at most `runs_ram_gb` (9), and `free_ram_gb` (2) stays free on the PC when every run has grown to its size. A run that uses more than its size counts with what it uses. Both numbers, and `free_disk_gb`, are in `hub.toml` and on the Settings page.
+    - It stays first in its queue, with `waiting: {step, reason, since, for, ram_since}` in `bulk.json` (a with-me lane: `day.json`). hubd tries again every minute and when a run ends.
+    - Only one running step has a word of `Uses:`, in all projects together. The next one waits: "waiting for the emulator, 1312 has it". A word that gets free goes to the step that waited longest. A run whose terminal was closed has it no more, 2 minutes after its start at the earliest. A step I start myself does not wait for the word, but has it.
+    - A step that had no RAM for 30 minutes is next: until it runs, hubd starts no step of another queue or lane, also one that would fit. Several wait that long: the oldest first. A step that waits for a word or for disk space holds nobody up.
+    - Under `free_disk_gb` (10) free on the disk of the project's repo, none of its steps starts by itself. One notification per disk; the queues go on when there is space again. hubd never deletes anything for it.
     - A size over `runs_ram_gb` can never fit: the queue stops and says so. RAM that cannot be read: the step starts, hubd logs it once.
   - Started with `--remote-control <step-id>` (unless turned off), so the session can be followed and its permission prompts approved from the Claude mobile app. This goes through my Claude account, not through hubd.
   - A user-level hook (`~/.claude/settings.json`, so client repos stay clean) fires when the session ends and tells hubd on localhost. The hook only acts when the env variable from hubd is set.
