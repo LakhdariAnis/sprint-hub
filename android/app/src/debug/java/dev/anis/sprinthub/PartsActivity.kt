@@ -33,6 +33,7 @@ class PartsActivity : ComponentActivity() {
         Ink.palette = Palette.of(intent.getStringExtra("theme")) ?: Palette.FIRST
         val bars = if (Ink.palette.light) SystemBarStyle.light(TRANSPARENT, TRANSPARENT) else SystemBarStyle.dark(TRANSPARENT)
         enableEdgeToEdge(bars, bars)
+        glassOn = intent.getStringExtra("glass") == "on"
         val sheet = intent.getStringExtra("show") == "sheet"
         setContent {
             CompositionLocalProvider(LocalTint provides projectColor("m")) {
