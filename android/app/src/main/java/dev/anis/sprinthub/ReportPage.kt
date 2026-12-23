@@ -58,7 +58,7 @@ private const val MOST = 100_000
 
 /** The report of one step, from the vault. It follows the files as Syncthing brings them. */
 @Composable
-fun ReportPage(folder: File?, none: Boolean = false) {
+fun ReportPage(folder: File?, none: Boolean = false, above: @Composable () -> Unit = {}) {
     var change by remember { mutableIntStateOf(0) }
     var read by remember(folder) { mutableStateOf<Read?>(null) }
     // Events are lost while the app is away.
@@ -71,9 +71,10 @@ fun ReportPage(folder: File?, none: Boolean = false) {
     var zoomed by rememberSaveable(folder) { mutableStateOf<String?>(null) }
     zoomed?.let { name -> folder?.let { FullScreen(it, name, change) { zoomed = null } } }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(LocalBars.current).padding(14.dp),
         Arrangement.spacedBy(10.dp),
     ) {
+        above()
         if (now.blocks == null) {
             if (none) {
                 Words("This step has no report.", color = Ink.soft)
