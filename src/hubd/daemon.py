@@ -746,8 +746,9 @@ class Hub:
         self.index.errors = [e for e in self.index.errors if e.path != path]
         self.emit({"type": "day", "date": plan.date.isoformat()})
 
-    async def plan_lane(self, day: date, lane: DayProject) -> None:
+    async def plan_lane(self, day: date, project: str, lane: DayProject | None) -> None:
         """Set one project's lane of today or tomorrow, or add it at the end (the phone, 1212).
+        None: take it out (1304); as on the laptop, what already runs goes on.
 
         As Save on the plan page: a lane whose goal is not listed any more is left out.
         """
@@ -762,13 +763,16 @@ class Hub:
                 c["project"]: [s["step"] for s in c["steps"]]
                 for c in days.candidates(self.index, day)
             }
+            if lane is None and not any(x.project == project for x in plan.projects):
+                return  # no day file only to say that
             lanes = [
-                lane if x.project == lane.project else x
+                lane if x.project == project else x
                 for x in plan.projects
-                if x.project == lane.project or x.goal in listed.get(x.project, [])
+                if x.project == project or x.goal in listed.get(x.project, [])
             ]
             if lane not in lanes:
                 lanes.append(lane)
+            lanes = [x for x in lanes if x]
             await self._save_day(plan.model_copy(update={"projects": lanes}))
 
     def day_strip(self, day: date) -> list[dict]:
@@ -852,8 +856,9 @@ class Hub:
                         "done": 0,
                         "day": day.isoformat(),
                         "needs": ended,
+                        "past": bulk.past(old),
                     } | (
-                        {k: old[k] for k in ("running", "started", "wait") if k in old}
+                        {k: old[k] for k in ("running", "started", "wait", "ran") if k in old}
                         if running
                         else {}
                     )
@@ -956,16 +961,24 @@ class Hub:
     async def checked(self, project: str, step_id: str) -> Step:
         """Anis looked at a done step, it is OK: the flag, not approve. In a with-me lane of
         today it was the lane's step: the next one starts (inside a shift, else it waits)."""
+        await self.checked_steps(project, [step_id])
+        return self.entry(project, step_id).step
+
+    async def checked_steps(self, project: str, step_ids: Collection[str]) -> None:
+        """`checked` for several steps, a whole bulk run: one that is not done refuses them all."""
         async with self.lock:
-            entry = self.entry(project, step_id)
-            if entry.step.state != State.done:
-                raise InvalidTransition(
-                    f"step {step_id} is {entry.step.state}: only a done step is checked"
-                )
-            new = entry.step.model_copy(update={"checked": self.now().replace(microsecond=0)})
-            await asyncio.to_thread(save_step, entry.path, new)
-            entry.step = new
-            self.emit({"type": "step", **self.step_json(entry)})
+            entries = [self.entry(project, s) for s in step_ids]
+            for entry in entries:
+                if entry.step.state != State.done:
+                    raise InvalidTransition(
+                        f"step {entry.step.step} is {entry.step.state}: only a done step is checked"
+                    )
+            for entry in entries:
+                at = self.now().replace(microsecond=0)
+                new = entry.step.model_copy(update={"checked": at})
+                await asyncio.to_thread(save_step, entry.path, new)
+                entry.step = new
+                self.emit({"type": "step", **self.step_json(entry)})
             self.look(project)
             lane = self.day_run.get("lanes", {}).get(project)
             today = self.day_run.get("date") == self.now().date().isoformat()
@@ -974,9 +987,10 @@ class Hub:
                 and lane is not None
                 and lane["mode"] == "with-me"
                 and not lane["stopped"]
-                and lane.get("at") == step_id
+                and lane.get("at") in step_ids
             )
             if go:
+                step_id = lane["at"]
                 goal = DayProject(project=project, mode="with-me", goal=lane["goal"])
                 lane |= self._lane_at(goal)
                 lane["from"] = {"step": step_id, "next": lane["at"], "runs": 0}
@@ -985,7 +999,6 @@ class Hub:
                 self._day_changed()
         if go:
             await self._lane_go(project)
-        return new
 
     async def unchecked(self, project: str, step_id: str) -> Step:
         """Undo `checked` (the Review page's `u`); refused once the lane started its next step."""
@@ -1904,6 +1917,15 @@ class Hub:
         own = {k.partition("/")[2]: view(self.bulks[k]) for k in self._queues(project)}
         return view(self.bulks.get(project, {})) | {"parallel": {n: q for n, q in own.items() if n}}
 
+    def last_bulks(self, project: str) -> list[dict]:
+        """The last bulk run of each sprint (`bulk.last_run`), by sprint."""
+        found: dict[str, dict] = {}
+        for run in (r for k in self._queues(project) for r in bulk.past(self.bulks[k]).values()):
+            n = str(run["sprint"])  # in two queues when `parallel` was changed: the newer run
+            if n not in found or found[n]["at"] <= run["at"]:
+                found[n] = run
+        return sorted(found.values(), key=lambda run: run["sprint"])
+
     def _queues(self, project: str) -> list[str]:
         """The keys in `bulks` of the project's queues: its normal one, its parallel sprints'."""
         return [k for k in self.bulks if k.partition("/")[0] == project]
@@ -1953,7 +1975,12 @@ class Hub:
             queued, ended = self._bulk_list([e for e in todo if e.step.sprint == sprint][:count])
             if queued:
                 await asyncio.to_thread(bulk.prepare, repo)
-                self.bulks[key] = {"sprint": sprint, "queue": list(queued), "done": 0}
+                self.bulks[key] = {
+                    "sprint": sprint,
+                    "queue": list(queued),
+                    "done": 0,
+                    "past": bulk.past(self.bulks.get(key, {})),
+                }
         if queued:
             await self._bulk_next(key)
             if stopped := self.bulks[key].get("stopped"):
@@ -1986,6 +2013,7 @@ class Hub:
             q.pop("retry_at", None)
             if not q.get("running"):
                 q.pop("stopped", None)
+                q.pop("left", None)
             self._bulk_changed(key)
         return self.bulk_status(project)
 
@@ -2010,6 +2038,7 @@ class Hub:
             return
         step_id = q["queue"].pop(0)
         q["running"], q["started"] = step_id, self.now().isoformat(timespec="seconds")
+        q["ran"] = [*(s for s in q.get("ran", []) if s != step_id), step_id]
         self._bulk_changed(key)
         try:
             await self.start(project, step_id, in_bulk=True)
@@ -2059,6 +2088,7 @@ class Hub:
     def _bulk_stop(self, key: str, step_id: str, reason: str) -> None:
         """Empty the queue `key`, keep the reason, tell Anis. The project's others go on."""
         q, project = self.bulks[key], key.partition("/")[0]
+        q["left"] = q["queue"]  # the phone shows what did not run
         q.update(queue=[], running=None, stopped={"step": step_id, "reason": reason})
         self._bulk_changed(key)
         self.notifier.notify(f"Bulk stopped: {project}", f"Bulk stopped at {step_id}: {reason}")

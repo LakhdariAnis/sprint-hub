@@ -23,6 +23,7 @@ FIELDS = {
     "sprints": "project sprint parallel review total done checked branch base why_not",
     "steps": "project step title sprint state by run started_at done_at minutes checked tasks "
     "about blocked report chat",
+    "bulk": "project sprint state steps step why",
     "needs": "kind project step sprint text since",
     "questions": "project step text options recommended",
     "deadlines": "date text tags link tick",
@@ -30,6 +31,7 @@ FIELDS = {
 }
 ACTIONS = {
     "checked": "project step done_at",
+    "checked_steps": "project steps",
     "changes": "project step done_at comment",
     "approve_step": "project step done_at",
     "approve_sprint": "project sprint steps",
@@ -47,6 +49,7 @@ WORDS = {
     ("steps", "state"): {"todo", "doing", "done", "changes"},
     ("steps", "by"): {"claude", "me"},
     ("steps", "run"): {"running", "asks", "gone", None},
+    ("bulk", "state"): {"running", "done", "stopped"},
     ("needs", "kind"): {"check", "question", "permission", "stopped", "needs you", "mail"},
 }
 
@@ -65,9 +68,11 @@ def is_moment(text: str) -> bool:
 
 def test_every_example_file_is_known() -> None:
     names = {str(p.relative_to(PHONE)) for p in PHONE.rglob("*") if p.is_file()}
-    names = {n for n in names if not n.startswith("reports/")}  # the app's demo report
+    names = {n for n in names if not n.startswith("reports/demo/")}  # the app's demo report
     taps = {str(p.relative_to(PHONE)) for p in INBOX + BAD}
-    assert names == {*STATES, "key.json", "chats/notes/301.json"} | taps
+    old = {n for n in names if n.startswith("reports/") and n.endswith(".json")}
+    assert old == {"reports/robot-arm.json"}
+    assert names - old == {*STATES, "key.json", "chats/notes/301.json"} | taps
     assert len(BAD) == 1
 
 
@@ -94,7 +99,8 @@ def test_tap(path: Path) -> None:
 
 def test_every_action_has_an_example() -> None:
     taps = [json.loads(json.loads(p.read_text())["payload"]) for p in INBOX]
-    assert sorted(t["action"] for t in taps) == sorted(ACTIONS)
+    assert {t["action"] for t in taps} == set(ACTIONS)
+    assert {t["goal"] is None for t in taps if t["action"] == "plan"} == {True, False}
 
 
 def test_examples_need_the_exact_bytes() -> None:
@@ -174,6 +180,11 @@ def fits_together(state: dict) -> None:
             assert s["report"]["path"] == f"projects/{s['project']}/reports/{s['step']}/report.md"
         if s["chat"]:
             assert s["chat"] == f"phone/chats/{s['project']}/{s['step']}.json"
+    for run in state["bulk"]:
+        assert (run["project"], run["sprint"]) in sprints
+        assert run["steps"] and all((run["project"], s) in steps for s in run["steps"])
+        assert run["step"] is None or run["step"] in run["steps"]
+        assert bool(run["why"]) == (run["state"] == "stopped")
     for need in state["needs"]:
         assert is_moment(need["since"])
         assert need["step"] is None or (need["project"], need["step"]) in steps
@@ -201,6 +212,11 @@ def test_taps_match_the_state() -> None:
             step = steps[tap["project"], tap["step"]]
             assert step["state"] == "done"
             assert step["done_at"] == tap["done_at"]
+        if tap["action"] == "checked_steps":
+            assert tap["steps"]
+            for step_id, done_at in tap["steps"].items():
+                step = steps[tap["project"], step_id]
+                assert (step["state"], step["done_at"]) == ("done", done_at)
         if tap["action"] == "approve_sprint":
             of = (tap["project"], tap["sprint"])
             sprint = next(s for s in state["sprints"] if (s["project"], s["sprint"]) == of)
@@ -214,7 +230,30 @@ def test_taps_match_the_state() -> None:
             assert (tap["date"], tap["text"]) in due
         if tap["action"] == "plan":
             day = next(d for d in state["plan"] if d["date"] == tap["date"])
-            assert tap["goal"] in day["goals"][tap["project"]]
+            if tap["goal"] is None:
+                assert tap["project"] in [x["project"] for x in day["lanes"]]
+            else:
+                assert tap["goal"] in day["goals"][tap["project"]]
+
+
+def is_old_reports(file: dict) -> None:
+    """Also for the files hubd writes: `test_phone.py`."""
+    assert set(file) == {"version", "project", "reports"}
+    assert file["version"] == 1 and file["reports"]
+    for r in file["reports"]:
+        assert set(r) == {"step", "title", "sprint", "done_at", "path", "pictures", "videos"}
+        assert r["path"] == f"projects/{file['project']}/reports/{r['step']}/report.md"
+    dated = [r["done_at"] is not None for r in file["reports"]]
+    assert dated == sorted(dated, reverse=True)
+    moments = [datetime.fromisoformat(r["done_at"]) for r in file["reports"] if r["done_at"]]
+    assert moments == sorted(moments, reverse=True)
+
+
+def test_old_reports() -> None:
+    file = load("reports/robot-arm.json")
+    is_old_reports(file)
+    steps = {(s["project"], s["step"]) for s in load("state.json")["steps"]}
+    assert not {("robot-arm", r["step"]) for r in file["reports"]} & steps
 
 
 def test_chat() -> None:

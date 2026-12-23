@@ -128,6 +128,17 @@ def test_each_sprint_has_its_own_queue(both: Hub, repo: Path, trees: Path, state
             asyncio.run(both.bulk("demo", 1, sprint))
 
 
+def test_both_sprints_have_their_last_run(both: Hub, repo: Path) -> None:
+    def last() -> list[tuple]:
+        return [(r["sprint"], r["state"], r["steps"]) for r in both.last_bulks("demo")]
+
+    assert last() == [(2, "running", ["201", "202"]), (3, "running", ["301", "302"])]
+    asyncio.run(both.bulk_cancel("demo", 3))
+    work(both, repo, "301")
+    asyncio.run(turn_ends(both, "301"))
+    assert last() == [(2, "running", ["201", "202"]), (3, "done", ["301"])]
+
+
 def test_no_sprint_named_never_takes_a_parallel_one(vault: Path, repo: Path, trees: Path) -> None:
     hub = new_hub(vault, trees)
     hub.index.projects["demo"].parallel = [2]

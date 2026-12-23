@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from test_phone_format import ICON, fits_together, has_every_field
+from test_phone_format import ICON, fits_together, has_every_field, is_old_reports
 
-from hubd import phone
+from hubd import bulk, phone
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.demo import demo_app
@@ -241,7 +241,7 @@ def test_a_ready_sprint_has_no_why_not(hub: Hub) -> None:
     assert by(phone.state(hub)["sprints"], sprint=3)["why_not"] is None
     readme = hub.vault / REPO / "README.md"
     readme.write_text(readme.read_text().replace("current", "closed"))
-    assert "already closed" in by(phone.state(hub)["sprints"], sprint=3)["why_not"]
+    assert not [s for s in phone.state(hub)["sprints"] if s["sprint"] == 3]  # old: it left
 
 
 def test_review_step_is_approved_step_by_step(hub: Hub) -> None:
@@ -249,6 +249,87 @@ def test_review_step_is_approved_step_by_step(hub: Hub) -> None:
     sprint = phone.state(hub)["sprints"][0]
     assert (sprint["review"], sprint["branch"]) == ("step", None)
     assert sprint["why_not"]
+
+
+def add_done(hub: Hub, step: str, sprint: int | None, report: bool = False) -> None:
+    line = "" if sprint is None else f"sprint: {sprint}\n"
+    path = hub.vault / f"projects/notes/steps/{step}.md"
+    path.write_text(f"---\nstep: '{step}'\ntitle: Old {step}\nstate: done\nby: claude\n{line}---\n")
+    if report:
+        where = hub.vault / f"projects/notes/reports/{step}/report.md"
+        where.parent.mkdir(parents=True)
+        where.write_text("# Old\n")
+
+
+def shown_steps(hub: Hub) -> list[str]:
+    state = {"written_at": at("2026-12-22T14:35:10")} | phone.state(hub)
+    has_every_field(state)
+    fits_together(state)
+    return [s["step"] for s in state["steps"] if s["project"] == "notes"]
+
+
+def test_400_old_steps_stay_out_and_nothing_changes_in_the_vault(hub: Hub) -> None:
+    before = shown_steps(hub)
+    table = hub.vault / REPO / "README.md"
+    table.write_text(
+        table.read_text().replace("| 3 | work", "| 1 | work | Old | 9 h | closed |\n| 3 | work")
+    )
+    for n in range(200):
+        add_done(hub, f"1{n:03}", 1, report=n < 20)  # closed: also those with a report
+        add_done(hub, f"2{n:03}", 2)  # not closed, no report
+    add_done(hub, "2900", 2, report=True)  # he can still read and check this one
+    add_done(hub, "3900", 3)  # the current sprint
+    add_done(hub, "4900", 4)  # a parallel one
+    add_done(hub, "x9", None)
+    hub._reload_all()
+    files = {p: p.read_bytes() for p in hub.vault.rglob("*") if p.is_file()}
+    assert set(shown_steps(hub)) == {*before, "2900", "3900", "4900"}
+    assert {p: p.read_bytes() for p in hub.vault.rglob("*") if p.is_file()} == files
+    old = by(phone.state(hub)["sprints"], project="notes", sprint=2)
+    assert (old["total"], old["done"]) == (201, 201)  # the hidden ones count
+
+
+def test_a_sprint_that_can_be_approved_stays_whole(hub: Hub, monkeypatch) -> None:
+    add_done(hub, "2001", 2)
+    hub._reload_all()
+    assert "2001" not in shown_steps(hub)
+    monkeypatch.setattr(phone, "_why_not", lambda *_: None)
+    assert "2001" in shown_steps(hub)
+
+
+def test_a_step_that_needs_him_stays(hub: Hub, monkeypatch) -> None:
+    add_done(hub, "2001", 2)
+    hub._reload_all()
+    view = hub.now_view()
+    need = {"kind": "check", "project": "notes", "step": "2001", "why": "look", "since": str(NOW)}
+    monkeypatch.setattr(hub, "now_view", lambda: view | {"needs": [need]})
+    assert "2001" in shown_steps(hub)
+
+
+def test_bulk_and_its_steps_until_the_sprint_is_closed(hub: Hub) -> None:
+    add_done(hub, "2001", 2)
+    add_done(hub, "2002", 2)
+    hub._reload_all()
+    run = {"sprint": 2, "queue": [], "ran": ["2001", "300"], "left": ["2002"]}
+    run |= {"started": "2026-12-22T10:00:00", "stopped": {"step": "300", "reason": "no net"}}
+    hub.bulks["notes"] = {"sprint": 3, "queue": ["303"], "past": bulk.past(run)}
+    assert {"2001", "2002"} <= set(shown_steps(hub))  # no report, but he has to look at the run
+    assert phone.state(hub)["bulk"] == [
+        {
+            "project": "notes",
+            "sprint": 2,
+            "state": "stopped",
+            "steps": ["2001", "2002"],  # 300 is approved
+            "step": None,
+            "why": "no net",
+        }
+    ]
+    table = hub.vault / REPO / "README.md"
+    table.write_text(
+        table.read_text().replace("| 3 | work", "| 2 | work | Old | 9 h | closed |\n| 3 | work")
+    )
+    assert "2001" not in shown_steps(hub)
+    assert phone.state(hub)["bulk"] == []
 
 
 def test_needs_and_questions(hub: Hub) -> None:
@@ -539,6 +620,67 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient
         yield client
 
 
+def test_old_reports_in_their_own_file(clock: Clock, hub: Hub) -> None:
+    folder = hub.vault / "phone" / "reports"
+    assert not folder.exists()  # 300 is approved but has no report
+    ends = {"2001": "2026-12-20 10:00", "2002": "2026-12-21 10:00", "2003": "2026-12-19 10:00"}
+    for step in ("2000", *ends, "300"):
+        add_done(hub, step, 2, report=True)
+        path = hub.vault / f"projects/notes/steps/{step}.md"
+        text = path.read_text().replace("state: done", "state: approved")
+        if step in ends:
+            text += f"\n## Runs\n- {ends[step]} · sonnet · session s · 5 min · task all\n"
+        path.write_text(text)
+    for project in ("jobs", "old"):  # the internship one, and an archived one
+        path = hub.vault / f"projects/{project}/steps/101.md"
+        path.write_text(re.sub("state: .*", "state: approved", path.read_text()))
+        report = hub.vault / f"projects/{project}/reports/101/report.md"
+        report.parent.mkdir(parents=True)
+        report.write_text("# Secret GmbH\n")
+    hub._reload_all()
+    clock.run(10)
+    assert [p.name for p in folder.iterdir()] == ["notes.json"]
+    file = json.loads((folder / "notes.json").read_text())
+    is_old_reports(file)
+    assert [r["step"] for r in file["reports"]] == ["2002", "2001", "2003", "2000", "300"]
+    assert "2002" not in shown_steps(hub)
+
+    before = (folder / "notes.json").stat().st_mtime_ns
+    clock.run(600)  # `state.json` is written again meanwhile
+    change(hub, "x")
+    clock.run(10)
+    assert (folder / "notes.json").stat().st_mtime_ns == before
+    hub.index.projects["notes"].type = "internship"
+    hub.emit({"type": "reload"})
+    clock.run(10)
+    assert list(folder.iterdir()) == []
+
+
+def test_a_link_in_place_of_the_reports_folder_is_left_alone(
+    clock: Clock, hub: Hub, tmp_path: Path
+) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "mine.json").write_text("{}")
+    (hub.vault / "phone" / "reports").symlink_to(other)
+    clock.writer.reports = None
+    change(hub, "x")
+    clock.run(10)
+    assert [p.name for p in other.iterdir()] == ["mine.json"]
+
+
+def test_a_closed_sprint_never_approved_keeps_its_reports(hub: Hub) -> None:
+    add_done(hub, "2001", 2, report=True)
+    hub._reload_all()
+    assert phone.old_reports(hub) == {}  # it is still in the lists
+    table = hub.vault / REPO / "README.md"
+    table.write_text(
+        table.read_text().replace("| 3 | work", "| 2 | work | Old | 9 h | closed |\n| 3 | work")
+    )
+    assert "2001" not in shown_steps(hub)
+    assert [r["step"] for r in phone.old_reports(hub)["notes"]] == ["2001"]
+
+
 def test_the_demo_file_follows_a_run(demo: TestClient) -> None:
     vault = Path(demo.get("/health").json()["vault"])
     path = vault / "phone" / "state.json"
@@ -564,3 +706,23 @@ def test_the_demo_file_follows_a_run(demo: TestClient) -> None:
     assert len({s[2] for s in seen if s[0] == "doing"}) > 1  # the checklist moves
     assert step()["done_at"]
     assert step()["report"]["videos"] == 1
+
+
+def test_a_bulk_run_of_the_demo_ends_in_the_file(demo: TestClient) -> None:
+    path = Path(demo.get("/health").json()["vault"]) / "phone" / "state.json"
+    wait(path.exists)
+    assert demo.post("/projects/notes/bulk", json={"count": 1}).json()["queued"] == ["301"]
+    seen: list[str] = []
+
+    def ended() -> bool:
+        runs = [r for r in json.loads(path.read_text())["bulk"] if r["project"] == "notes"]
+        if runs and runs[0]["state"] not in seen:
+            seen.append(runs[0]["state"])
+        return "done" in seen
+
+    wait(ended)
+    assert seen == ["running", "done"]
+    state = json.loads(path.read_text())
+    has_every_field(state)
+    fits_together(state)
+    assert by(state["bulk"], project="notes")["steps"] == ["301"]

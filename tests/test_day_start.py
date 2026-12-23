@@ -243,6 +243,8 @@ def test_pause_stops_one_lane_and_start_goes_on(vault: Path, repo: Path, state: 
     assert hub.bulk_status("demo")["queue"] == [] and hub.bulk_status("demo")["running"] == "201"
     asyncio.run(hub.start_day(DAY))  # resume: only the paused lane is refilled
     assert lanes(hub)["demo"]["state"] != "stopped"
+    [last] = hub.last_bulks("demo")  # one run, for the phone
+    assert (last["state"], last["steps"], last["step"]) == ("running", ["201", "202", "203"], "201")
     asyncio.run(hub.check_bulk())  # the run going on keeps its start, for the cap
 
 
