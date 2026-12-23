@@ -15,7 +15,12 @@ class ListPageTest {
     fun `a project says what waits, else what is left`() {
         val lines = waiting(state.projects, emptyList(), Link.READY)
         assertEquals("104 wants to run a command", listLine(project("demo"), lines))
-        assertEquals("301 running", listLine(project("notes"), emptyList()))
+        // Claude waits for him there: that comes before the run that waits for room.
+        assertEquals("302 asks you", listLine(project("notes"), lines.filter { it.project == "notes" && it.text == "302 asks you" }))
+        assertEquals("303 waits for RAM", listLine(project("notes"), emptyList()))
+        // Something to read does not: it is in *Needs you* above.
+        val read = listOf(Waiting("notes", false, "301 is done, to read", "", null))
+        assertEquals("303 waits for RAM", listLine(project("notes"), read))
     }
 
     @Test
