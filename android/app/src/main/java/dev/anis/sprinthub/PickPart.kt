@@ -31,15 +31,23 @@ fun pickText(name: String?): String =
         "About the options in your report: I pick \"$name\"."
     }
 
-/** Under which name a pick is kept: a step that ran again asks again. */
-fun pickKey(step: Step): String = "pick:${step.key}:${step.doneAt}"
+/** Under which name the pick of a step is kept. */
+fun pickKey(step: Step): String = "pick:${step.key}"
 
-/** What Anis picked for this result and the laptop did not refuse; null: he can pick. */
+/** What is kept: the result it was picked on, then the name. */
+fun keptPick(step: Step, name: String?): String = "${step.doneAt}\n${name ?: NEITHER}"
+
+/**
+ * The pick that still stands; null: he can pick. It stands while the step runs again, and on the result it was made
+ * on, unless the laptop refused it.
+ */
 fun picked(step: Step, kept: String, taps: List<Tap>): String? {
-    if (kept.isEmpty()) return null
-    val text = pickText(kept.takeIf { it != NEITHER })
+    if ('\n' !in kept) return null
+    val name = kept.substringAfter('\n')
+    if (step.state == "done" && kept.substringBefore('\n') != step.doneAt.toString()) return null
+    val text = pickText(name.takeIf { it != NEITHER })
     val tap = taps.lastOrNull { it.isMessage && "${it.project}/${it.step}" == step.key && it.text == text }
-    return kept.takeIf { tap?.result != "refused" }
+    return name.takeIf { tap?.result != "refused" }
 }
 
 /** The designs side by side, two in a row, and the buttons that send the pick. */
@@ -47,7 +55,7 @@ fun picked(step: Step, kept: String, taps: List<Tap>): String? {
 fun PickPart(options: List<Option>, folder: File, change: Int, step: Step?, onZoom: (String) -> Unit) = DisableSelection {
     val phone = LocalPhone.current
     val open = step != null && step.state != "todo" && phone.link == Link.READY
-    var kept by remember(step?.key, step?.doneAt) { mutableStateOf(step?.let { phone.draft(pickKey(it)) }.orEmpty()) }
+    var kept by remember(step?.key) { mutableStateOf(step?.let { phone.draft(pickKey(it)) }.orEmpty()) }
     val done = step?.let { picked(it, kept, phone.taps) }
     var chosen by rememberSaveable(step?.key, step?.doneAt) { mutableStateOf<String?>(null) }
     var missing by remember { mutableStateOf(false) }
@@ -60,7 +68,7 @@ fun PickPart(options: List<Option>, folder: File, change: Int, step: Step?, onZo
         phone.say(at.project, at.step, pickText(name)) { written ->
             sending = false
             if (written) {
-                kept = name ?: NEITHER
+                kept = keptPick(at, name)
                 phone.saveDraft(pickKey(at), kept)
             }
         }

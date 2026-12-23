@@ -42,24 +42,29 @@ class OptionsTest {
 }
 
 class PickTest {
-    private fun step(doneAt: String) = Step(
-        "demo", "101", "t", 1, "done", null, null, false, 0, 0, null, null, doneAt, null, emptyList(), null,
+    private fun step(doneAt: String, state: String = "done") = Step(
+        "demo", "101", "t", 1, state, null, null, false, 0, 0, null, null, doneAt, null, emptyList(), null,
     )
 
     private fun message(text: String, result: String?) = Tap(
         "1", "message", "demo", "101", null, java.time.OffsetDateTime.parse("2026-12-23T10:00:00+01:00"), result, text = text,
     )
 
+    private val kept = keptPick(step("a"), "A")
+
     @Test
     fun `a pick stays, unless the laptop refused it`() {
         assertEquals(null, picked(step("a"), "", emptyList()))
-        assertEquals("A", picked(step("a"), "A", emptyList()))
-        assertEquals("A", picked(step("a"), "A", listOf(message(pickText("A"), "done"))))
-        assertEquals(null, picked(step("a"), "A", listOf(message(pickText("A"), "refused"))))
+        assertEquals("A", picked(step("a"), kept, emptyList()))
+        assertEquals("A", picked(step("a"), kept, listOf(message(pickText("A"), "done"))))
+        assertEquals(null, picked(step("a"), kept, listOf(message(pickText("A"), "refused"))))
     }
 
     @Test
-    fun `a step that ran again asks again`() = assert(pickKey(step("a")) != pickKey(step("b")))
+    fun `it stands while the step runs again, and a new result asks again`() {
+        assertEquals("A", picked(step("b", "doing"), kept, emptyList()))
+        assertEquals(null, picked(step("b"), kept, emptyList()))
+    }
 }
 
 class CheckedStepsTest {
