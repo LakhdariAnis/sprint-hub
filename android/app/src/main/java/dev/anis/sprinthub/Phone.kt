@@ -74,8 +74,8 @@ class Phone(
     /** The text of *Ask changes*, kept until the laptop has it: per step key. */
     val draft: (step: String) -> String = { "" },
     val saveDraft: (step: String, text: String) -> Unit = { _, _ -> },
-    /** Writes a message to a step's chat; [sent] runs only when it is written. */
-    val say: (project: String, step: String, text: String, sent: () -> Unit) -> Unit = { _, _, _, _ -> },
+    /** Writes a message to a step's chat; [sent] says whether it could be written. */
+    val say: (project: String, step: String, text: String, sent: (written: Boolean) -> Unit) -> Unit = { _, _, _, _ -> },
     /** The deadlines that are ticked and not sent yet. */
     val held: Set<String> = emptySet(),
     val tick: (Deadline) -> Unit = {},
