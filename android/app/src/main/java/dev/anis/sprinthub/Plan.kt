@@ -17,6 +17,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -102,6 +104,7 @@ private fun LaneCard(state: State, date: String, row: PlanRow) {
             Column {
                 for (goal in row.goals) {
                     val on = goal == lane?.goal
+                    val name = "$goal ${stepTitle(state, project.id, goal).orEmpty()}"
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -115,9 +118,11 @@ private fun LaneCard(state: State, date: String, row: PlanRow) {
                         Alignment.CenterStart,
                     ) {
                         Words(
-                            "${if (on) "●" else "○"} $goal ${stepTitle(state, project.id, goal).orEmpty()}",
+                            "${if (on) "(o)" else "( )"} $name",
+                            Modifier.clearAndSetSemantics { contentDescription = name },
                             color = if (on) Ink.accent else Ink.text,
-                            size = 15.sp,
+                            size = 14.sp,
+                            mono = true,
                         )
                     }
                 }

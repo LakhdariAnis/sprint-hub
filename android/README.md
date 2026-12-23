@@ -8,5 +8,7 @@ Shows `phone/state.json` from the vault that Syncthing copies to the phone (`doc
 - Try it without a phone: `./emulator.sh start`, `app`, `files`, `stop`. No window opens.
 - Only Compose and `activity-compose`: the app has to start fast. No internet permission.
 - The app opens on Now: what needs Anis, then what runs.
+- The look: colours come from `theme` in `state.json` (`Theme.kt`), the parts are in `Look.kt` and `Marks.kt`, the bars in
+  `Glass.kt`. Every part on one page: install the debug build and start `PartsActivity` (its manifest says how).
 - A question is answered on its card. Plan sets tomorrow's goals; a deadline is sent 5 seconds after its tick.
 - A step with a report opens it from its card. `Markdown.kt` reads only what reports use; other markdown stays text.

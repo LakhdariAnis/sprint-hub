@@ -4,8 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +43,7 @@ fun DeadlineCard(deadline: Deadline, today: LocalDate) {
     val late = deadline.date < today
     val can = deadline.tick && phone.link == Link.READY && !held && !waiting
     val tick = if (can) {
-        Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClickLabel = "Tick", role = Role.Button) { phone.tick(deadline) }
+        Modifier.clip(Corner).clickable(onClickLabel = "Tick", role = Role.Button) { phone.tick(deadline) }
     } else {
         Modifier.semantics(mergeDescendants = true) {}
     }
@@ -61,7 +59,7 @@ fun DeadlineCard(deadline: Deadline, today: LocalDate) {
                 }
             }
             when {
-                held -> Button("Undo", Modifier.width(96.dp), main = true) { phone.undo(key) }
+                held -> Chip("ticked", Ink.green)
                 waiting -> Chip("sent", Ink.soft)
                 late -> Chip("late", projectColor("r"))
                 else -> Chip("open", Ink.yellow)

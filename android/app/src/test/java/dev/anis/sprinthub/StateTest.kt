@@ -248,7 +248,7 @@ class VaultTest {
     fun `a question card has its answers, a refused answer is never lost`() {
         val needs = parseState(example).needs.filter { it.kind == "question" }
         assertEquals(listOf(null, "`drafts/`"), needs.map { it.question?.recommended })
-        assertTrue(sideBySide(needs[0].question!!.options))
+        assertTrue(sideBySide(needs[0].question!!.options, 411f, 1f))
         fun answer(question: String) = Tap(
             "1", "answer", "notes", "302", null, OffsetDateTime.parse("2026-12-22T14:40:00+01:00"),
             result = "refused", reason = "no", question = question,

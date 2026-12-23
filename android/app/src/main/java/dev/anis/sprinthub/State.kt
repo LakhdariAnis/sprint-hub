@@ -23,6 +23,8 @@ class State(
     val deadlines: List<Deadline>,
     /** Today and tomorrow as the laptop saw them. */
     val plan: List<Day>,
+    /** The colours of the PC as JSON for [Palette], null: none, or not a theme this app can use. */
+    val theme: String?,
 )
 
 /** [options] are the answers the question names itself, [recommended] is one of them or null. */
@@ -102,6 +104,8 @@ class Project(
     val name: String,
     val short: String,
     val color: String,
+    /** For [pixels]. Null: a laptop before 0.9.0. */
+    val icon: String?,
     val state: String,
     val sprint: Int?,
     val hoursLeft: Double?,
@@ -173,6 +177,8 @@ fun parseState(text: String): State = try {
             }
         },
         questions = questions,
+        // Only looks: a broken one, or none from an older laptop, never hides the rest.
+        theme = root.optJSONObject("theme")?.toString()?.takeIf { Palette.of(it) != null },
         deadlines = root.objects("deadlines")
             .map { Deadline(LocalDate.parse(it.getString("date")), it.getString("text"), it.getBoolean("tick")) }
             .sortedBy { it.date }
@@ -201,6 +207,7 @@ fun parseState(text: String): State = try {
                 name = it.getString("name"),
                 short = it.getString("short"),
                 color = it.getString("color"),
+                icon = it.opt("icon") as? String,
                 state = it.getString("state"),
                 sprint = sprint,
                 hoursLeft = it.orNull("hours_left") { key -> getDouble(key) },

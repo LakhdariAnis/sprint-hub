@@ -1,10 +1,14 @@
 package dev.anis.sprinthub
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.OffsetDateTime
 
@@ -24,7 +28,6 @@ fun ProjectPage(
     item(key = "project") {
         Card(Modifier.semantics(mergeDescendants = true) {}) {
             Head(project, project.name, leftText(project), project.state, stateColor(project.state))
-            project.done?.let { Bar(it, projectColor(project.color)) }
         }
     }
     if (project.needs.isNotEmpty()) {
@@ -32,7 +35,7 @@ fun ProjectPage(
         items(project.needs, key = { "need:${it.key}" }) { NeedCard(it, project, now, onReport) }
     }
     for (group in project.groups) {
-        heading(groupTitle(group), groupText(group))
+        heading(groupTitle(group), groupText(group)) { if (group.total != null) SprintBar(group) }
         items(group.steps, key = { "step:${it.key}" }) { StepCard(it, project, onReport) }
     }
     if (project.groups.isEmpty()) {
@@ -46,11 +49,15 @@ private fun StepCard(step: Step, project: Project, onReport: (String) -> Unit) =
     Modifier.opens(if (step.report != null || step.state == "done") ({ onReport(step.key) }) else null),
 ) {
     val tap = LocalPhone.current.taps.lastFor(step)
-    Column {
-        Words("${step.step} ${step.title}", bold = true)
-        Words(stepText(step), color = Ink.soft, size = 14.sp)
-        if (tap != null && tap.result != "done") {
-            Words(tapText(tap)!!, color = if (tap.waiting) Ink.yellow else Ink.orange, size = 14.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+        MarkText(markOf(step))
+        Words(step.step, color = Ink.soft, size = 13.sp, mono = true)
+        Column {
+            Words(step.title)
+            Words(stepText(step), color = Ink.soft, size = 13.sp, mono = true)
+            if (tap != null && tap.result != "done") {
+                Words(tapText(tap)!!, color = if (tap.waiting) Ink.yellow else Ink.orange, size = 13.sp, mono = true)
+            }
         }
     }
     if (step.run != null && step.tasks > 0) Bar(step.tasksDone.toFloat() / step.tasks, projectColor(project.color))

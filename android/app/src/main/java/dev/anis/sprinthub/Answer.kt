@@ -10,6 +10,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -27,8 +29,14 @@ fun lostAnswers(taps: List<Tap>, needs: List<Need>): List<Tap> = taps.filter { t
         needs.none { it.question != null && taps.answerTo(it.question)?.id == tap.id }
 }
 
-/** The buttons of a question stand side by side only when they are short. */
-fun sideBySide(options: List<String>) = options.size <= 3 && options.all { plain(it).length <= 9 }
+/** The buttons of a question and *Write* stand side by side only when each fits on one line. [width] in dp. */
+fun sideBySide(options: List<String>, width: Float, fontScale: Float): Boolean {
+    val buttons = options.size + 1
+    // Beside a button: the page and the panel. In it: its own edge, and "[ " and " ]". A letter is 0.6 of the font.
+    val room = (width - 56 - 8 * (buttons - 1)) / buttons - 12
+    val letters = (options.map(::plain) + "Write").maxOf { it.length } + 4
+    return letters * 14.5f * 0.6f * fontScale <= room
+}
 
 fun plain(text: String) = text.replace("`", "")
 
@@ -73,8 +81,8 @@ fun AnswerBox(question: Question) {
     if (options.isNotEmpty() && !writing) {
         @Composable
         fun choice(option: String, modifier: Modifier = Modifier) =
-            Button(plain(option), modifier, main = option == question.recommended) { send(option) }
-        if (sideBySide(options)) {
+            Button(plain(option), modifier, main = option == question.recommended, asIs = true) { send(option) }
+        if (sideBySide(options, LocalWindowInfo.current.containerDpSize.width.value, LocalDensity.current.fontScale)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (option in options) choice(option, Modifier.weight(1f))
                 Button("Write", Modifier.weight(1f)) { writing = true }
