@@ -8,6 +8,7 @@
   import { stopSprint } from '../BulkLine.svelte'
   import Header from '../Header.svelte'
   import NoProjects from '../NoProjects.svelte'
+  import Room from '../Room.svelte'
   import { hub, loadPush, tintOf } from '../hub.svelte'
   import { jump, keys, openPush, say, toggleRail, useKeys } from '../keys.svelte'
   import { internship, pushes } from '../store.svelte'
@@ -213,6 +214,7 @@
 </Header>
 
 <NoProjects />
+{#if v?.room && v.profile}<Room room={v.room} profile={v.profile} />{/if}
 {#if hub.deadlines.length || hub.conflicts.length || pushes.rows.length}
   <div class="top" aria-label="Deadlines and warnings">
     {#if hub.deadlines.length}
