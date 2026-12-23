@@ -1754,16 +1754,17 @@ class Hub:
         return f"sprint/{entry.step.sprint}"
 
     def step_json(self, entry: StepEntry) -> dict:
+        spec = spec_text(entry)
         return {
             **step_json(entry),
             "ram_notes": room.notes(
                 entry.step.step,
-                spec_text(entry),
+                spec,
                 [(r.peak, r.stopped) for r in entry.step.runs],
                 entry.step.state == State.doing,
             ),
             "sprint_branch": self.sprint_branch(entry),
-            "bulk_no": bulk.bulk_no(spec_text(entry)),
+            "bulk_no": bulk.bulk_no(spec),
             "blocked_by": self.blocked_by(entry),
             "blocked_why": self.blocked_why(entry),
             "folder": self._own_folder(entry),
@@ -1823,9 +1824,11 @@ class Hub:
 
     def blocked_why(self, entry: StepEntry, ahead: Collection[str] = ()) -> str | None:
         """`needs 1105 (todo)`: why the step cannot start; None when it can."""
+        if not (needs := self.blocked_by(entry, ahead)):
+            return None
         steps = {e.step.step: e for e in self.index.steps if e.project == entry.project}
         why = []
-        for n in self.blocked_by(entry, ahead):
+        for n in needs:
             if n not in steps:
                 why.append(f"needs {n}, which does not exist")
             elif circle := _circle(steps, entry.step.step, n):

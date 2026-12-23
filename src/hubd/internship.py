@@ -16,6 +16,7 @@ import shutil
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 from typing import Protocol
 
@@ -218,7 +219,11 @@ class FolderInternship:
         out = self.root / "outreach"
         return [
             parse_mail(
-                path, folder, path.relative_to(out / folder).as_posix(), rows, self.root.name
+                path,
+                folder,
+                path.name if path.parent.name == folder else f"followups/{path.name}",
+                rows,
+                self.root.name,
             )
             for folder in FOLDERS
             for path in sorted(
@@ -427,9 +432,14 @@ def link(to: str, rows: list[Row]) -> int | None:
         return None
     to = to.lower()
     return next(
-        (i for i, r in enumerate(rows) if to in _EMAIL.findall(r.cells.get("contact", "").lower())),
+        (i for i, r in enumerate(rows) if to in _emails(r.cells.get("contact", ""))),
         None,
     )
+
+
+@lru_cache(maxsize=4096)  # Now asks for every mail and every row each time
+def _emails(contact: str) -> list[str]:
+    return _EMAIL.findall(contact.lower())
 
 
 def row_of(cells: dict[str, str]) -> Row:
