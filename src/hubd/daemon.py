@@ -1716,18 +1716,31 @@ class Hub:
         ]
 
     def _is_in(self, need: StepEntry, sprint: str | None) -> bool:
-        """The step is approved, or done and merged into `sprint`, the branch of both steps."""
+        """The step is approved, or done and in `sprint`: merged into it, or into an older sprint
+        it starts from."""
         s = need.step
         if s.state == State.approved:
             return True
-        if s.state != State.done or sprint is None or self.sprint_branch(need) != sprint:
+        theirs = self.sprint_branch(need)
+        if s.state != State.done or sprint is None or theirs is None:
             return False
-        if review.merged(need):
+        if review.merged(need) and (theirs == sprint or not s.sprint_commit):
             return True
+        if theirs != sprint:
+            return self._starts_with(need, sprint)
         # Not merged when its run ended (a conflict): by hand since?
         repo = self.repo(need.project)
         ahead = git(repo, "rev-list", "--count", f"{sprint}..{s.branch}") if repo else ""
         return ahead == "0"
+
+    def _starts_with(self, need: StepEntry, sprint: str) -> bool:
+        """The work of `need`, a step of another sprint, is in `sprint`, or will be once made."""
+        repo, settings = self.repo(need.project), self.index.projects[need.project]
+        if not repo:
+            return False
+        if not git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{sprint}"):
+            sprint = _stack_on(repo, settings.base, sprint, settings.parallel)
+        return git(repo, "rev-list", "--count", f"{sprint}..{need.step.branch}") == "0"
 
     def blocked_why(self, entry: StepEntry, ahead: Collection[str] = ()) -> str | None:
         """`needs 1105 (todo)`: why the step cannot start; None when it can."""
