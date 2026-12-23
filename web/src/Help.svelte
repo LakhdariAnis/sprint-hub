@@ -20,6 +20,7 @@
     ['0', 'Review: the finished steps to check, with their reports (on the Internship project and in Tomorrow’s strip, 0 keeps its own meaning)'],
     ['7 … 9', 'the steps and chats under OPEN in the sidebar, newest first'],
     ['b', 'hide / show the sidebar labels'],
+    ['v', 'how much the runs may take, from any screen: Auto, Away, Laptop in turn (Auto follows who is at the PC); also the buttons on Now and `Runs:` in the palette'],
     ['h  l  ← →', 'Project: focus the Sprints / Steps column; Enter on a step opens it'],
     ['s', 'start the step (Step screen)'],
     ['w', 'jump to the Hyprland workspace of this project (Project, Step); `W` on Project sets it (2 to 9, empty = none), its number shows as a chip'],
