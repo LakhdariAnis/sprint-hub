@@ -2,9 +2,14 @@
 
 import json
 import os
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 CONFIG_DIRS = [
     Path("~/.local/state/syncthing").expanduser(),
@@ -24,47 +29,78 @@ STIGNORE = """\
 
 # What must be there: an app on the phone could write a `hub.toml` with its own `terminal`.
 NEEDED = ("/phone/**.tmp", "/hub.toml")
+LATE = 60  # seconds Syncthing gets to notice a change; its watcher waits 10
 
 
 class Unreachable(Exception):
     """Syncthing is installed but its REST API does not answer."""
 
 
-def fetch(config_dirs: list[Path] = CONFIG_DIRS) -> dict:
-    """`{"me": id, "devices": {id: name}, "folders": {path: [ids]}}` from the running Syncthing.
-
-    The key and the address come from `config.xml`. Raises Unreachable, never anything else.
-    """
+@contextmanager
+def _api(config_dirs: list[Path]) -> Iterator[Callable[[str], Any]]:
+    """GET on the running Syncthing's REST API; the key and the address come from `config.xml`.
+    Raises Unreachable, never anything else, also for an answer that is not as expected."""
     try:
-        gui = next(
-            ET.parse(d / "config.xml").getroot().find("gui")
-            for d in config_dirs
-            if (d / "config.xml").is_file()
-        )
+        found = [d / "config.xml" for d in config_dirs if (d / "config.xml").is_file()]
+        gui = ET.parse(found[0]).getroot().find("gui")
         key = gui.findtext("apikey", "")
         address = gui.findtext("address", "127.0.0.1:8384")
         tls = gui.get("tls") == "true"
         base = f"http{'s' if tls else ''}://{address}"
 
-        def get(path: str) -> dict:
+        def get(path: str) -> Any:
             request = urllib.request.Request(base + path, headers={"X-API-Key": key})
             with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310
                 return json.load(response)
 
+        yield get
+    except (LookupError, TypeError, AttributeError, OSError, ValueError, ET.ParseError) as exc:
+        # LookupError / AttributeError: no config.xml or no <gui>. ssl and URL errors are OSError.
+        raise Unreachable(str(exc) or type(exc).__name__) from None
+
+
+def _path(folder: dict) -> str:
+    return os.path.normpath(os.path.expanduser(folder["path"]))
+
+
+def fetch(config_dirs: list[Path] = CONFIG_DIRS) -> dict:
+    """`{"me": id, "devices": {id: name}, "folders": {path: [ids]}}` from the running Syncthing.
+    Raises Unreachable."""
+    with _api(config_dirs) as get:
         config, status = get("/rest/config"), get("/rest/system/status")
         return {
             "me": status["myID"],
             "devices": {d["deviceID"]: d.get("name", "") for d in config["devices"]},
-            "folders": {
-                os.path.normpath(os.path.expanduser(f["path"])): [
-                    d["deviceID"] for d in f["devices"]
-                ]
-                for f in config["folders"]
-            },
+            "folders": {_path(f): [d["deviceID"] for d in f["devices"]] for f in config["folders"]},
         }
-    except (StopIteration, AttributeError, KeyError, OSError, ValueError, ET.ParseError) as exc:
-        # StopIteration / AttributeError: no config.xml or no <gui>. ssl and URL errors are OSError.
-        raise Unreachable(str(exc) or type(exc).__name__) from None
+
+
+def late_chats(vault: Path, now: float, config_dirs: list[Path] = CONFIG_DIRS) -> list[str]:
+    """The phone's chat files that changed over `LATE` seconds ago and that Syncthing still has an
+    older copy of, or none: it does not watch their folder. `<project>/<step>.json`.
+    Raises Unreachable.
+
+    shortcut: a chat that changed less than `LATE` ago is not judged, so one that Claude writes in
+    all the time shows up at its first quiet minute. Remember the times between two looks if hubd
+    ever checks this by itself."""
+    changed = {}
+    for path in (vault / "phone" / "chats").glob("*/*.json"):
+        with suppress(OSError):  # hubd just removed it
+            if now - (at := path.stat().st_mtime) > LATE:
+                changed[f"{path.parent.name}/{path.name}"] = at
+    if not changed:
+        return []
+    with _api(config_dirs) as get:
+        ids = {_path(f): f["id"] for f in get("/rest/config")["folders"]}
+        folder = ids[os.path.normpath(vault)]
+        query = urllib.parse.urlencode({"folder": folder, "prefix": "phone/chats"})
+        has = {
+            f"{project['name']}/{file['name']}": datetime.fromisoformat(file["modTime"]).timestamp()
+            for project in get(f"/rest/db/browse?{query}")
+            for file in project.get("children", [])
+        }
+    # A second apart is the same: the two do not keep the same fractions.
+    return sorted(name for name, at in changed.items() if at - has.get(name, 0.0) > 1)
 
 
 def missing_ignores(vault: Path) -> list[str]:

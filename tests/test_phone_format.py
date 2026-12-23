@@ -16,6 +16,7 @@ DOC = (ROOT.parent / "docs" / "phone-format.md").read_text()
 KEY = json.loads((PHONE / "key.json").read_text())
 INBOX = sorted((PHONE / "inbox").glob("*.json"))
 BAD = sorted((PHONE / "bad").glob("*.json"))
+CHATS = ["chats/notes/301.json", "chats/robot-arm/12.json"]
 STATES = ["state.json", "state-empty.json"]
 
 FIELDS = {
@@ -50,7 +51,15 @@ WORDS = {
     ("steps", "by"): {"claude", "me"},
     ("steps", "run"): {"running", "asks", "gone", None},
     ("bulk", "state"): {"running", "done", "stopped"},
-    ("needs", "kind"): {"check", "question", "permission", "stopped", "needs you", "mail"},
+    ("needs", "kind"): {
+        "check",
+        "question",
+        "permission",
+        "account",
+        "stopped",
+        "needs you",
+        "mail",
+    },
 }
 
 
@@ -72,7 +81,7 @@ def test_every_example_file_is_known() -> None:
     taps = {str(p.relative_to(PHONE)) for p in INBOX + BAD}
     old = {n for n in names if n.startswith("reports/") and n.endswith(".json")}
     assert old == {"reports/robot-arm.json"}
-    assert names - old == {*STATES, "key.json", "chats/notes/301.json"} | taps
+    assert names - old == {*STATES, "key.json", *CHATS} | taps
     assert len(BAD) == 1
 
 
@@ -256,11 +265,19 @@ def test_old_reports() -> None:
     assert not {("robot-arm", r["step"]) for r in file["reports"]} & steps
 
 
-def test_chat() -> None:
-    chat = load("chats/notes/301.json")
-    top = {"version", "project", "step", "written_at", "readable", "cut", "messages"}
+@pytest.mark.parametrize("name", CHATS)
+def test_chat_has_every_field(name: str) -> None:
+    chat = load(name)
+    top = {"version", "project", "step", "written_at", "readable", "why", "cut", "messages"}
     assert set(chat) == top
     assert is_moment(chat["written_at"])
+    assert name == f"chats/{chat['project']}/{chat['step']}.json"
+    assert bool(chat["why"]) != chat["readable"]
+    assert chat["readable"] or not chat["messages"]
+
+
+def test_chat() -> None:
+    chat = load("chats/notes/301.json")
     assert {m["from"] for m in chat["messages"]} == {"claude", "me", "work"}
     acks = load("state.json")["acks"]
     for m in chat["messages"]:

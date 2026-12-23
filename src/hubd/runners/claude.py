@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from hubd import install, session
+from hubd import accounts, install, session
 from hubd.model import Step
 from hubd.runners.base import Unavailable
 from hubd.states import InvalidTransition
@@ -68,6 +68,12 @@ class ClaudeCodeRunner:
         own = session.config_dir(account)
         settings = own / "settings.json" if own else self.settings
         return install.hook_problem(settings)
+
+    def missing(self, cwd: Path, account: str, session_id: str | None) -> dict[str, str]:
+        found = accounts.missing(account, cwd)
+        if "trust" in found and session_id and accounts.started(account, session_id):
+            del found["trust"]
+        return found
 
     def has_remote_control(self) -> bool:
         """Does this `claude` list the flag? An older one would exit on it."""

@@ -106,6 +106,7 @@ NOW_EVENTS = (
 )  # events that may change `/now`
 WAIT_GAP = 30.0  # seconds between two "waits for you" popups of one session and kind
 MESSAGE_EVERY = 2.0  # seconds between two looks at the messages that wait (1214)
+ACCOUNT_EVERY = 5.0  # seconds between two looks at the Claude accounts (1305)
 CLOSED = 3.0  # seconds a chat's process is gone before it is resumed: its `SessionEnd` comes first
 STARTING = timedelta(minutes=2)  # a new run may have no process yet
 HEARD = 10.0  # seconds since the listening hook of an open chat asked: longer ago, it is not there
@@ -177,6 +178,10 @@ class Hub:
         self.clock = time.monotonic  # tests move it
         self.waited: dict[tuple[str, str], float] = {}  # (session, kind) -> last popup
         self.asking: set[str] = set()  # sessions whose permission prompt is open (903)
+        # What each step's Claude account lacks (1305): of the running ones and the next to start.
+        self.lacks: dict[tuple[str, str], dict[str, str]] = {}
+        self.asked: set[tuple[str, str]] = set()  # to start, also when that was refused
+        self.account_error = ""  # logged once
         self.rc_warned = False  # the "no --remote-control" popup is sent once
         # Now's needs (906): when each was first seen, so the list is oldest first.
         # shortcut: memory only, a restart dates them all anew; keep them in day.json if it matters
@@ -1227,7 +1232,8 @@ class Hub:
         two: set[str] = set(),  # noqa: B006
     ) -> list[dict]:
         """What waits for Anis, oldest first: a with-me step done (check it), an open question
-        or permission prompt of a running step, a lane that needs him or stopped, the @ mails."""
+        or permission prompt of a running step, a Claude account that cannot start (1305), a lane
+        that needs him or stopped, the @ mails."""
         letters = {x["project"]: x["lane"] for x in lanes}
         found: list[tuple[tuple[str, ...], dict]] = []
 
@@ -1258,6 +1264,17 @@ class Hub:
                     need("question", e.project, e.step.step, q.text, "answer")
             if e.step.runs and e.step.runs[-1].session in self.asking:
                 need("permission", e.project, e.step.step, "Claude asks for a permission", "open")
+        said = set()
+        for (p, step), lacks in self.lacks.items():  # those that run come first
+            entry = next(
+                (e for e in self.index.steps if (e.project, e.step.step) == (p, step)), None
+            )
+            if entry is None or entry.step.state in (State.done, State.approved):
+                continue  # until the next look
+            why = ". ".join(lacks.values())
+            if entry.step.state == State.doing or (p, why) not in said:
+                need("account", p, step, why, "open")
+            said.add((p, why))
         if mail:  # one item while mails wait: its text changes, its age does not
             item = {"kind": "mail", "lane": "@", "project": mail["project"], "step": None}
             item |= {"title": "Mails", "why": mail["why"], "action": "open", "mail": mail}
@@ -1775,6 +1792,8 @@ class Hub:
 
         `in_bulk`: a bulk run (803), with the bulk rules and no permission prompts.
         """
+        self.asked.add((project, step_id))
+        await self.check_accounts()
         return await self._set_up(lambda: self._start(project, step_id, fresh, in_bulk))
 
     async def _set_up(self, launch: Callable[[], Awaitable[Step]]) -> Step:
@@ -2237,6 +2256,57 @@ class Hub:
         line with the same session, so `run_ended` and `finish` match it and its minutes count.
         """
         return await self._set_up(lambda: self._reopen(project, step_id))
+
+    def _to_look_at(self) -> list[tuple[StepEntry, str | None]]:
+        """The steps whose account matters now, each with its chat: those that run first, then what
+        a queue or a lane starts next, and what was asked to start."""
+        runs = [
+            (e, e.step.runs[-1].session)
+            for e in self.index.steps
+            if e.step.state == State.doing
+            and e.step.by == "claude"
+            and e.step.runs
+            and not e.run_gone
+        ]
+        due = [
+            (k.partition("/")[0], s) for k, q in self.bulks.items() for s in q.get("queue", [])[:1]
+        ]
+        due += [(p, x["next"]) for p, x in self.day_run.get("lanes", {}).items() if x.get("next")]
+        ready = [
+            e
+            for e in self.index.steps
+            if (e.project, e.step.step) in {*due, *self.asked}
+            and e.step.state in (State.todo, State.changes)
+        ]
+        return runs + [(e, None) for e in ready]
+
+    async def check_accounts(self) -> None:
+        """Look at the Claude account of each step that runs or is next; Now changes with it."""
+        found = {}
+        for entry, chat in self._to_look_at():
+            where, settings = self._tree(entry), self.index.projects.get(entry.project)
+            if settings and where and where.is_dir():
+                look = (self.runner.missing, where, settings.account, chat)
+                try:
+                    lacks = await asyncio.to_thread(*look)
+                except Exception as exc:  # an odd file of Claude never stops hubd, or a start
+                    if repr(exc) != self.account_error:
+                        log.exception("the account %s was not looked at", settings.account)
+                    self.account_error = repr(exc)
+                    continue
+                if lacks:
+                    found[entry.project, entry.step.step] = lacks
+        self.asked &= found.keys()  # a start with nothing missing needs no second look
+        if found != self.lacks:
+            self.lacks = found
+            self._now_changed()
+
+    async def account_loop(self, stop: asyncio.Event) -> None:
+        """Anis logs in or trusts a folder outside hubd: look again and again, until `stop`."""
+        while not stop.is_set():
+            await self.check_accounts()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), ACCOUNT_EVERY)
 
     async def _reopen(self, project: str, step_id: str, give: bool = False) -> Step:
         """`give`: with the messages that wait as the prompt (1214); none can go: nothing opens."""

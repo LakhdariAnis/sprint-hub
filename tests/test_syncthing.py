@@ -1,5 +1,8 @@
 import json
+import os
 import threading
+import time
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -44,6 +47,46 @@ def test_fetch_reads_key_and_folders(tmp_path: Path) -> None:
     with pytest.raises(syncthing.Unreachable):  # wrong key: 403
         syncthing.fetch(config_xml(tmp_path, f"127.0.0.1:{server.server_port}", "bad"))
     server.shutdown()
+
+
+def test_late_chats(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    now = time.time()
+    # file -> seconds since it changed, and since the change Syncthing knows of (None: no copy)
+    chats = {
+        "a/same.json": (300, 300),
+        "a/old.json": (300, 3000),
+        "a/just.json": (20, 3000),  # its watcher may still be waiting
+        "b/none.json": (300, None),
+        "b/new.json": (5, None),
+    }
+    vault, known = tmp_path / "Hub", {"a": [], "b": []}
+    for name, (changed, seen) in chats.items():
+        path = vault / "phone" / "chats" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+        os.utime(path, (now - changed, now - changed))
+        if seen:
+            at = datetime.fromtimestamp(now - seen).astimezone().isoformat()
+            known["a"].append({"name": path.name, "modTime": at.replace("+", "123+")})  # 9 digits
+    tree = [{"name": p, "children": files} if files else {"name": p} for p, files in known.items()]
+    config = {"folders": [{"id": "h 1", "path": f"{vault}/", "devices": []}]}
+    answers = {"/rest/config": config, "/rest/db/browse?folder=h+1&prefix=phone%2Fchats": tree}
+
+    class Browse(Fake):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(answers[self.path]).encode())
+
+    server = HTTPServer(("127.0.0.1", 0), Browse)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    dirs = config_xml(tmp_path, f"127.0.0.1:{server.server_port}")
+    assert syncthing.late_chats(vault, now, dirs) == ["a/old.json", "b/none.json"]
+    config["folders"] = []
+    with pytest.raises(syncthing.Unreachable):  # not a folder of Syncthing
+        syncthing.late_chats(vault, now, dirs)
+    server.shutdown()
+    assert syncthing.late_chats(tmp_path, now, []) == []  # no chats: nothing is asked
 
 
 def test_fetch_unreachable(tmp_path: Path) -> None:
