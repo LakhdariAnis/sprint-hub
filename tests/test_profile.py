@@ -9,12 +9,14 @@ from pathlib import Path
 
 import pytest
 from conftest import Recorder
+from fastapi.testclient import TestClient
 from test_bulk import checklist
 from test_sprint_branch import repo as repo
 from test_turns import ends, later, spec
 from test_wait_for_room import NOON, Pc, check, doing, lane, session, start_day, waits
 from test_wait_for_room import state as state  # `demo` 201-203 and `other` 401-402, all big
 
+from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.idle import FakeIdle
 from hubd.runners.fake import FakeRunner
@@ -240,6 +242,41 @@ def test_a_lane_of_the_day_waits_for_away_too(vault: Path, repo: Path, state: Pa
     hub.gone = True
     check(hub)
     assert doing(hub) == ["201"]
+
+
+def test_the_api_and_the_screens(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state)
+    with TestClient(create_app(hub)) as client, hub.subscribe() as events:
+        laptop = {"choice": "auto", "now": "laptop", "gb": 4.5}
+        assert client.get("/profile").json() == laptop == client.get("/now").json()["profile"]
+        assert client.put("/profile", json={"choice": "away"}).json() == {
+            "choice": "away",
+            "now": "away",
+            "gb": 9,
+        }
+        said = [events.get_nowait() for _ in range(events.qsize())]
+        assert {"type": "profile", "choice": "away", "now": "away", "gb": 9} in said
+        assert "now" in [e["type"] for e in said]  # the Now screen asks again
+        assert client.get("/now").json()["profile"]["now"] == "away"
+
+        client.put("/profile", json={"choice": "away"})
+        assert events.empty()  # no news
+        for bad in ({"choice": "night"}, {"choice": None}, {}):
+            assert client.put("/profile", json=bad).status_code == 422
+        assert client.get("/profile").json()["choice"] == "away"
+
+        client.put("/settings", json={"runs_ram_gb": 10})  # the number of the profile now
+        assert events.get_nowait() == {"type": "profile", "choice": "away", "now": "away", "gb": 10}
+    assert new_hub(vault, state).choice == "away"
+
+
+def test_more_ram_in_the_settings_is_used_at_once(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault, state)
+    with TestClient(create_app(hub)) as client:
+        client.post("/projects/demo/bulk", json={"count": 1})
+        assert waits(hub, "demo") == f"201: {BIG}"
+        client.put("/settings", json={"laptop_ram_gb": 6})
+        client.portal.call(until, lambda: doing(hub) == ["201"])
 
 
 def test_the_cpu_share_is_tried_again(

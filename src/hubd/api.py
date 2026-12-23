@@ -114,6 +114,10 @@ class HookTook(RunEnded):
     ids: list[str]
 
 
+class ProfileChoice(BaseModel):
+    choice: Literal["auto", "away", "laptop"]
+
+
 class Presence(BaseModel):
     window: str
     focused: bool
@@ -719,7 +723,7 @@ def create_app(
         return settings_json()
 
     @app.put("/settings", response_model=None)
-    def put_settings(body: dict) -> JSONResponse | dict:
+    async def put_settings(body: dict) -> JSONResponse | dict:
         try:
             # What a page does not send stays: the Settings screen has no `phone`, and an older
             # page does not know the newest settings.
@@ -728,12 +732,21 @@ def create_app(
             return JSONResponse({"detail": reason(exc)}, status_code=422)
         save_settings(hub.vault / "hub.toml", new)
         current.settings, current.error = new, None
-        hub.limits = new
+        before, hub.limits = hub.profile_view(), new
+        hub.profile_changed(before)  # its GB
         if hour[0] is not None:
             hour[0] = new.reminder_hour  # the reminder loop reads it on its next check
         if hasattr(hub.runner, "terminal"):
             hub.runner.terminal = new.terminal  # the next start opens it
         return settings_json()
+
+    @app.get("/profile")
+    async def get_profile() -> dict:
+        return hub.profile_view()
+
+    @app.put("/profile")
+    async def put_profile(body: ProfileChoice) -> dict:
+        return hub.choose(body.choice)
 
     @app.get("/events")
     async def events() -> StreamingResponse:

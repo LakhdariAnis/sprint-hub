@@ -1252,6 +1252,7 @@ class Hub:
             "two": sorted(two),
             "needs": self._needs(lanes, mail := self._mail(), parallel, two),
             "mail": mail,
+            "profile": self.profile_view(),
         }
 
     def _mail(self) -> dict | None:
