@@ -25,6 +25,8 @@ class Settings(BaseModel):
     runs_ram_gb: float = 9
     # GB of RAM that stay free on the PC after such a start.
     free_ram_gb: float = 2
+    # Under this many GB free on the disk of a project's repo, none of its steps starts by itself.
+    free_disk_gb: float = 10
 
     @field_validator("terminal")
     @classmethod
@@ -47,7 +49,7 @@ class Settings(BaseModel):
             raise ValueError("must be 1.5–1000 GB: a small step takes 1.5")
         return gb
 
-    @field_validator("free_ram_gb")
+    @field_validator("free_ram_gb", "free_disk_gb")
     @classmethod
     def _free(cls, gb: float) -> float:
         if not 0 <= gb <= 1000:
@@ -104,6 +106,7 @@ def save_settings(path: Path, settings: Settings) -> None:
         f"phone = {json.dumps(settings.phone)}\n"
         f"runs_ram_gb = {settings.runs_ram_gb}\n"
         f"free_ram_gb = {settings.free_ram_gb}\n"
+        f"free_disk_gb = {settings.free_disk_gb}\n"
     )
     if path.exists():
         _write_atomic(path, text.encode())

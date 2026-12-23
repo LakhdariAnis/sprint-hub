@@ -265,3 +265,98 @@ def test_no_queue_blocks_another_for_ever(vault: Path, repo: Path, state: Path, 
             break
     done = [e.step.step for e in hub.index.steps if e.step.state == "done"]
     assert sorted(done) == sorted(s for step_ids in queues.values() for s in step_ids)
+
+
+class Disks:
+    """`room.disk` with made-up numbers: GB free, on one disk or on two."""
+
+    def __init__(self, free: float) -> None:
+        self.free = free
+        self.other: float | None = None  # `other-repo` on a disk of its own
+
+    def __call__(self, folder: Path) -> tuple[int, float]:
+        if self.other is not None and folder.name == "other-repo":
+            return 2, self.other
+        return 1, self.free
+
+
+FULL_DISK = "waiting for disk space: 8.5 GB free, 10 GB needed (Settings)"
+TOLD = "8.5 GB free (demo). No step starts by itself until 10 GB are free"
+
+
+def test_nothing_starts_on_a_full_disk(vault: Path, repo: Path, state: Path) -> None:
+    for step_id in ("201", "202", "401"):
+        spec(vault, step_id, "Size: small")
+    hub = new_hub(vault, state)
+    hub.disk = disks = Disks(50)
+    asyncio.run(hub.bulk("demo", 3))
+    disks.free = 8.5
+    ends(hub, vault, "201")
+    asyncio.run(hub.bulk("other", 1))
+    for _ in range(3):
+        later(hub, 1)
+        check(hub)
+    assert doing(hub) == []
+    assert waits(hub, "demo") == f"202: {FULL_DISK}" and waits(hub, "other") == f"401: {FULL_DISK}"
+    assert hub.notifier.sent == [("Disk almost full", TOLD)]
+
+    now, hub = hub.now, new_hub(vault, state)  # a restart is no news either
+    hub.now, hub.disk = now, disks
+    check(hub)
+    assert hub.notifier.sent == [] and doing(hub) == []
+
+    disks.free = 10
+    check(hub)
+    assert doing(hub) == ["202", "401"] and hub.notifier.sent == []
+
+
+def test_a_disk_around_the_limit_is_told_once_and_a_new_time_again(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    for step_id in ("201", "202", "203"):
+        spec(vault, step_id, "Size: small")
+    hub = new_hub(vault, state)
+    hub.disk = disks = Disks(8.5)
+    asyncio.run(hub.bulk("demo", 3))
+    disks.free = 10.1
+    check(hub)
+    assert doing(hub) == ["201"]
+    disks.free = 8.5
+    ends(hub, vault, "201")
+    assert waits(hub, "demo") == f"202: {FULL_DISK}"
+    assert hub.notifier.sent == [("Disk almost full", TOLD)]
+    disks.free = 30
+    check(hub)
+    assert doing(hub) == ["202"]
+    disks.free = 8.5
+    ends(hub, vault, "202")
+    assert hub.notifier.sent == [("Disk almost full", TOLD)] * 2
+
+
+def test_only_the_disk_of_the_repo_counts_and_a_start_by_hand_goes(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    spec(vault, "201", "Size: small")
+    spec(vault, "401", "Size: small")
+    hub = new_hub(vault, state)
+    hub.disk = disks = Disks(8.5)
+    disks.other = 50
+    asyncio.run(hub.bulk("demo", 1))
+    asyncio.run(hub.bulk("other", 1))
+    check(hub)
+    assert doing(hub) == ["401"] and len(hub.notifier.sent) == 1
+    hub.limits = Settings(free_disk_gb=60)
+    asyncio.run(hub.start("demo", "201"))
+    assert doing(hub) == ["201", "401"]
+
+
+def test_a_full_disk_gives_no_turn(vault: Path, repo: Path, state: Path) -> None:
+    """401 waits an hour for space on its own disk: that is not RAM, `demo` goes on."""
+    spec(vault, "201", "Size: small")
+    hub = new_hub(vault, state)
+    hub.disk = disks = Disks(50)
+    disks.other = 1
+    asyncio.run(hub.bulk("other", 1))
+    later(hub, 60)
+    asyncio.run(hub.bulk("demo", 1))
+    assert doing(hub) == ["201"]

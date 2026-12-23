@@ -10,7 +10,7 @@
   import { loadSettings, saveSettings, sx, type Check } from '../settings.svelte'
   import { lists } from '../store.svelte'
 
-  type Name = 'terminal' | 'reminder_hour' | 'notify_waiting' | 'runs_ram_gb' | 'free_ram_gb'
+  type Name = 'terminal' | 'reminder_hour' | 'notify_waiting' | 'runs_ram_gb' | 'free_ram_gb' | 'free_disk_gb'
   type R =
     | { group: string; kind: 'check'; c: Check }
     | { group: string; kind: 'info'; label: string; value: string }
@@ -28,8 +28,8 @@
     { group: 'Settings', kind: 'set', name: 'terminal' },
     { group: 'Settings', kind: 'set', name: 'reminder_hour' },
     { group: 'Settings', kind: 'set', name: 'notify_waiting' },
-    // A hubd before 0.9.1 does not send these two.
-    ...(['runs_ram_gb', 'free_ram_gb'] as const).filter((n) => settings[n] !== undefined).map((name): R => ({ group: 'Settings', kind: 'set', name })),
+    // A hubd before 0.9.1 does not send these.
+    ...(['runs_ram_gb', 'free_ram_gb', 'free_disk_gb'] as const).filter((n) => settings[n] !== undefined).map((name): R => ({ group: 'Settings', kind: 'set', name })),
     ...(lists.projects ?? []).map((p): R => ({ group: 'Projects', kind: 'project', p })),
   ])
   const hint: Record<Name, string> = {
@@ -38,6 +38,7 @@
     notify_waiting: 'Notify when Claude waits: its turn ended or it needs a permission',
     runs_ram_gb: 'GB of RAM for all runs together: a bulk step waits until it fits',
     free_ram_gb: 'GB of RAM that stay free on the PC when a bulk step starts',
+    free_disk_gb: 'GB of free disk: with less, no step starts by itself',
   }
   const shown = (n: Name) => (n === 'terminal' ? settings.terminal.join(' ') : String(settings[n]))
 
