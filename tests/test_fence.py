@@ -60,8 +60,21 @@ def test_prefix_limits_the_run_and_all_runs(monkeypatch: pytest.MonkeyPatch) -> 
     ]
     assert calls[-1] == [
         *("systemctl", "--user", "set-property", "--runtime", "hubruns.slice"),
-        *("MemoryMax=12288M", "MemorySwapMax=2G", "CPUWeight=50"),
+        *("MemoryMax=12288M", "MemorySwapMax=2G"),  # the CPU share follows the profile: `weigh`
     ]
+
+
+def test_a_profile_changes_the_cpu_share_and_no_ram_limit(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(fence, "SLICE", "hubruns.slice")  # nothing runs: `run` is faked
+    calls = answers(monkeypatch, said())
+    assert fence.weigh("laptop") and fence.weigh("away")
+    command = ["systemctl", "--user", "set-property", "--runtime", "hubruns.slice"]
+    assert calls == [[*command, "CPUWeight=20"], [*command, "CPUWeight=50"]]
+    answers(monkeypatch, said(1, err="no bus\n"))
+    assert not fence.weigh("laptop")
+    assert "the runs keep their CPU share: no bus" in caplog.text
 
 
 def test_no_systemd_run_means_no_prefix(monkeypatch: pytest.MonkeyPatch) -> None:

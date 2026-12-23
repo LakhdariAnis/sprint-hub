@@ -38,6 +38,7 @@ from hubd.context import Context, build, graph_block
 from hubd.explainer import FILE as EXPLAINER_FILE
 from hubd.explainer import refresh_weakspots, weakspots
 from hubd.graph import Built, FakeGraph, GraphSource
+from hubd.idle import Idle
 from hubd.importer import git
 from hubd.internship import CHECK_REPLIES, FolderInternship, InternshipSource
 from hubd.model import (
@@ -105,6 +106,7 @@ NOW_EVENTS = (
     "bulk",
     "removed",
     "internship",
+    "profile",
 )  # events that may change `/now`
 WAIT_GAP = 30.0  # seconds between two "waits for you" popups of one session and kind
 MESSAGE_EVERY = 2.0  # seconds between two looks at the messages that wait (1214)
@@ -113,6 +115,7 @@ CLOSED = 3.0  # seconds a chat's process is gone before it is resumed: its `Sess
 STARTING = timedelta(minutes=2)  # a new run may have no process yet
 TURN = timedelta(minutes=30)  # a step that had no RAM this long goes before all others
 LAST = "~"  # sorts after every ISO time: a step that has not waited yet
+CHOICES = ("auto", "away", "laptop")  # who sets how much RAM the runs may take (1405)
 HEARD = 10.0  # seconds since the listening hook of an open chat asked: longer ago, it is not there
 
 
@@ -160,6 +163,14 @@ def _uses(entry: StepEntry) -> set[str]:
     return room.uses(spec_text(entry))
 
 
+async def _any_of(*events: asyncio.Event) -> None:
+    """Until one is set, a minute at most."""
+    waits = [asyncio.create_task(e.wait()) for e in events]
+    await asyncio.wait(waits, timeout=60, return_when=asyncio.FIRST_COMPLETED)
+    for wait in waits:
+        wait.cancel()
+
+
 class Hub:
     def __init__(
         self,
@@ -173,11 +184,16 @@ class Hub:
         folders: Path | None = None,
         ram: Callable[[Collection[str]], room.Ram] | None = None,
         disk: Callable[[Path], tuple[int, float] | None] | None = None,
+        idle: Idle | None = None,
+        weigh: Callable[[str], bool] | None = None,
     ):
         """`state`: the file the bulk queues are kept in (None: memory only).
 
         `ram`: reads the RAM of the PC and of these sessions' runs (`room.read`); None, demo and
         tests: no step waits for room. `disk`: the same for the free space (`room.disk`).
+
+        `idle`: says whether somebody is at the PC; None: Auto is Laptop. `weigh`: gives the runs
+        the CPU share of a profile (`fence.weigh`).
 
         `folders`: where parallel sprints get their folder (None, demo and tests: in the vault).
         """
@@ -234,6 +250,16 @@ class Hub:
         self.working: set[str] = set()
         self.closed: dict[str, float] = {}  # session -> `clock` when its process was first missed
         self.now = datetime.now  # tests move it: the day's shifts (902)
+        self.idle, self.weigh = idle, weigh
+        self.gone = False  # nobody is at the PC, as `idle` said last
+        self.turned = asyncio.Event()  # the profile changed: `profile_loop` sets the CPU share
+        self.weighed: str | None = None  # the profile whose CPU share the runs have
+        self.profile_path = state.with_name("profile.json") if state else None
+        kept = bulk.load(self.profile_path)  # Anis's choice and when he made it (1405)
+        self.choice = c if (c := kept.get("choice")) in CHOICES else "auto"
+        self.chosen: datetime | None = None
+        with suppress(TypeError, ValueError):
+            self.chosen = datetime.fromisoformat(kept.get("at")).astimezone()
         self.day_path = state.with_name("day.json") if state else None
         self.day_run = bulk.load(self.day_path)  # the day started: its date and lanes (902)
         for project, settings in self.index.projects.items():
@@ -1988,6 +2014,59 @@ class Hub:
             self.emit({"type": "step", **self.step_json(entry)})
             return new
 
+    def profile(self) -> str:
+        """`away`: the runs may use the PC fully. `laptop`: Anis is at it, they leave him room."""
+        if self.choice != "auto":
+            return self.choice
+        return "away" if self.gone else "laptop"
+
+    def profile_view(self) -> dict:
+        """As the screens get it: what Anis chose, the profile now, and its GB for the runs."""
+        return {"choice": self.choice, "now": self.profile(), "gb": self._budget()}
+
+    def _budget(self) -> float:
+        """GB for all step runs together now. Only starts look at it: what runs goes on."""
+        away = self.limits.runs_ram_gb
+        return away if self.profile() == "away" else min(self.limits.laptop_ram_gb, away)
+
+    def choose(self, choice: str, at: datetime | None = None) -> dict:
+        """Set one of `CHOICES`, kept across restarts. `at`: when Anis tapped it on the phone: the
+        tap can come hours later, and what he chose after it stands."""
+        now = self.now().astimezone()
+        at = min(at, now) if at else now
+        if at < now and self.chosen and at < self.chosen:
+            raise InvalidTransition(f"{self.choice.capitalize()} was chosen after this tap")
+        before = self.profile_view()
+        bulk.save(self.profile_path, {"choice": choice, "at": at.isoformat()})
+        self.choice, self.chosen = choice, at
+        self.profile_changed(before)
+        return self.profile_view()
+
+    def _seen(self, gone: bool) -> None:
+        before, self.gone = self.profile_view(), gone
+        self.profile_changed(before)
+
+    def profile_changed(self, before: dict) -> None:
+        """Tell the screens, and have what waits tried at once. `before`: the `profile_view`."""
+        if (view := self.profile_view()) != before:
+            self.turned.set()
+            self.freed.set()
+            self.emit({"type": "profile", **view})
+
+    async def profile_loop(self, stop: asyncio.Event) -> None:
+        """Hear whether Anis is at the PC, and give the runs the CPU share of the profile (again
+        each minute while systemd refuses), until `stop`."""
+        watch = asyncio.create_task(self.idle.watch(self._seen)) if self.idle else None
+        while not stop.is_set():
+            self.turned.clear()
+            if self.weigh and self.weighed != (profile := self.profile()):
+                if await asyncio.to_thread(self.weigh, profile):
+                    self.weighed = profile
+            await _any_of(stop, self.turned)
+        if watch:
+            watch.cancel()
+            await asyncio.gather(watch, return_exceptions=True)
+
     def _size(self, entry: StepEntry) -> float:
         """GB hubd counts for the step: its `Size:` line, else a guess from its project's runs."""
         runs = sorted(
@@ -2004,8 +2083,12 @@ class Hub:
         return room.size(spec_text(entry), [run.peak for run in runs])
 
     def _ram(self, entry: StepEntry) -> tuple[float, float]:
-        """GB the kernel lets the step's run take, and all runs together."""
+        """GB the kernel lets the step's run take, and all runs together. Away's number also on
+        Laptop: a start then must not lower the limit of what runs already."""
         return room.limit(self._size(entry)), room.together(self.limits.runs_ram_gb)
+
+    def _needs_away(self, entry: StepEntry) -> str | None:
+        return room.needs_away(self._size(entry), self._budget()) if self.ram is not None else None
 
     def _no_room(self, entry: StepEntry) -> str | None:
         """Why the step has to wait for RAM; None: it fits, or nobody can tell.
@@ -2026,7 +2109,7 @@ class Hub:
             self._size(entry),
             [(size, now.used.get(session)) for size, session in runs],
             now.free,
-            self.limits.runs_ram_gb,
+            self._budget(),
             self.limits.free_ram_gb,
         )
 
@@ -2047,7 +2130,7 @@ class Hub:
         return datetime.now() - last.started < STARTING or self.runner.running(last.session)
 
     def _hold(self, entry: StepEntry, holder: dict) -> tuple[str, str] | None:
-        """Why a step hubd starts by itself waits: for what (`folder`, `disk`, `uses` or
+        """Why a step hubd starts by itself waits: for what (`folder`, `disk`, `away`, `uses` or
         `ram`), and the reason in words. None: start it.
 
         `holder`: its queue or lane, with `waiting` when it waited before. Anis can start a step in
@@ -2062,6 +2145,9 @@ class Hub:
             return "folder", f"waiting for step {busy}: it runs in the same folder"
         if why := self._disk_low(entry, waited):
             return "disk", why
+        # Before the words and the turn: it cannot start all day, so it must hold nobody up.
+        if why := self._needs_away(entry):
+            return "away", why
         if why := self._taken(entry, waited):
             return "uses", why
         why = self._turn(entry, waited) or self._no_room(entry)
@@ -2140,6 +2226,7 @@ class Hub:
             if (w := holder.get("waiting")) and w.get("for") == what and not holder.get("stopped")
             if (e := steps.get((key.partition("/")[0], w["step"])))
             and e.step.state in (State.todo, State.changes)
+            and not self._needs_away(e)  # Anis came back since it was looked at
         ]
 
     def _too_big(self, entry: StepEntry) -> str | None:
@@ -2398,14 +2485,12 @@ class Hub:
         return step.model_copy(update={"runs": [*step.runs[:-1], last.model_copy(update=seen)]})
 
     async def bulk_loop(self, stop: asyncio.Event) -> None:
-        """`check_bulk` every minute, and at once when a run ended, until `stop`."""
+        """`check_bulk` every minute, and at once when a run ended or the profile changed, until
+        `stop`."""
         while not stop.is_set():
             self.freed.clear()
             await self.check_bulk()
-            events = [asyncio.create_task(e.wait()) for e in (stop, self.freed)]
-            await asyncio.wait(events, timeout=60, return_when=asyncio.FIRST_COMPLETED)
-            for event in events:
-                event.cancel()
+            await _any_of(stop, self.freed)
 
     def _bulk_stop(self, key: str, step_id: str, reason: str) -> None:
         """Empty the queue `key`, keep the reason, tell Anis. The project's others go on."""

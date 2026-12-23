@@ -140,6 +140,15 @@ def test_the_kernel_stops_the_child_and_claude_goes_on(
         # What `claude` holds itself: the 200 MB of its child are given back (1402).
         assert 0 < room.read([session]).used[session] < 0.1
 
+        # Anis comes back and leaves again: the share follows, the RAM limits stay (1405).
+        runs = Path("/sys/fs/cgroup" + said["cgroup"].partition("::")[2])
+        limits = [(d / "memory.max").read_text() for d in (runs, runs.parent)]
+        for profile, share in (("laptop", "20"), ("away", "50")):
+            assert fence.weigh(profile)
+            assert (runs.parent / "cpu.weight").read_text().strip() == share
+            assert [(d / "memory.max").read_text() for d in (runs, runs.parent)] == limits
+        assert runner.running(session) is True
+
         # `claude` is the terminal's own child: no systemd-run in between, so all of these find it.
         terminal = Path(f"/proc/{said['ppid']}/cmdline").read_bytes()
         assert terminal.startswith(b"sh\0")

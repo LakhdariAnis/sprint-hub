@@ -72,7 +72,7 @@ class HyprlandIdle:
         while True:
             try:
                 await self._listen(said)
-            except (OSError, EOFError, ValueError, struct.error) as exc:
+            except Exception as exc:  # whatever Hyprland sends or not: hubd goes on
                 if self.error != (error := str(exc)):
                     self.error = error
                     log.warning("nobody tells if the PC is used, Auto is Laptop: %s", error)

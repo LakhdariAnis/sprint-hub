@@ -13,8 +13,10 @@ log = logging.getLogger(__name__)
 # All runs together. No dash in the name: `hub-runs.slice` would be a child of `hub.slice`.
 SLICE = "hubruns.slice"
 # Swap is zram here: it lives in RAM and `MemoryMax` does not count it, so it has its own limit.
-# `CPUWeight` works between neighbours: on the slice it lets the browser (100) go first.
-ALL = {"MemorySwapMax": "2G", "CPUWeight": "50"}
+ALL = {"MemorySwapMax": "2G"}
+# `CPUWeight` of the slice by profile (`weigh`). It works between neighbours: the browser has 100
+# and goes first, more so while Anis is at the PC (1405).
+WEIGHTS = {"away": 50, "laptop": 20}
 # `OOMPolicy=continue`: the kernel stops the biggest program of the run, not the whole run.
 RUN = {"MemorySwapMax": "1G", "CPUWeight": "50", "OOMPolicy": "continue"}
 # `MemoryMax`, in GB: a medium run, all runs together. hubd gives each run its own (1402).
@@ -64,6 +66,24 @@ def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
+def weigh(profile: str) -> bool:
+    """Give all runs together, also those that go on, the CPU share of the profile. Only that: a
+    lower `MemoryMax` would have the kernel stop programs at once."""
+    error = _set_slice([f"CPUWeight={WEIGHTS[profile]}"])
+    if error is not None:
+        log.warning("the runs keep their CPU share: %s", error)
+    return error is None
+
+
+def _set_slice(properties: list[str]) -> str | None:
+    """Set them on `SLICE`, until the PC restarts; returns why not. It may have no run yet."""
+    try:
+        done = _run(["systemctl", "--user", "set-property", "--runtime", SLICE, *properties])
+    except (OSError, subprocess.SubprocessError) as exc:
+        return str(exc)
+    return done.stderr.strip() if done.returncode else None
+
+
 def problem() -> str | None:
     """Why a run gets no limit on this machine; None = it gets one. Tried with a tiny scope."""
     if shutil.which("systemd-run") is None:
@@ -87,11 +107,6 @@ def prefix(project: str, step: str, session_id: str, ram: tuple[float, float] = 
         log.warning("%s %s runs without a RAM limit: %s", project, step, why)
         return []
     limits = [_max(ram[1]), *(f"{k}={v}" for k, v in ALL.items())]
-    try:
-        done = _run(["systemctl", "--user", "set-property", "--runtime", SLICE, *limits])
-        error = done.stderr.strip() if done.returncode else None
-    except (OSError, subprocess.SubprocessError) as exc:
-        error = str(exc)
-    if error is not None:  # the run's own limit still holds
+    if (error := _set_slice(limits)) is not None:  # the run's own limit still holds
         log.warning("no RAM limit for all runs together: %s", error)
     return _scope(unit(project, step, session_id), ram[0])
