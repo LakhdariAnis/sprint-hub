@@ -184,10 +184,10 @@ fun ring(state: State, taps: List<Tap>, bells: Bells, told: Set<String>?, now: O
 }
 
 /** Whether a notification's [place] can be opened: anyone can send the app one. */
-fun canOpen(place: String, projects: List<Project>): Boolean = place == DAY ||
+fun canOpen(place: String, projects: List<Project>): Boolean = place == DAY || place == LIST ||
     place.substringBefore(':') in setOf(PROJECT, CHAT, REPORT) &&
     projects.any { it.id == place.substringAfter(':', "").substringBefore('/') }
 
 /** From a notification: back goes to the project it is about. */
 fun List<String>.goFromBell(place: String): List<String> =
-    if (place == DAY) goTo(place) else goTo("$PROJECT:${place.substringAfter(':').substringBefore('/')}").goTo(place)
+    if (place == DAY || place == LIST) goTo(place) else goTo("$PROJECT:${place.substringAfter(':').substringBefore('/')}").goTo(place)
