@@ -23,6 +23,7 @@ def test_now_tells_the_room_and_what_waits(vault: Path) -> None:
 
 def test_bulk_sizes_say_what_runs_alone_or_waits(vault: Path) -> None:
     spec = vault / "demo-repo" / "sprint" / "101-scaffold.md"
+    spec.write_text("# Step 101\n")  # there before hubd reads the vault
     hub = Hub(vault, FakeRunner, NullNotifier())
     for size, note in (("small", ""), ("medium", ""), ("big", "waits for Away")):
         spec.write_text(f"# Step 101\n\nSize: {size}\n")
