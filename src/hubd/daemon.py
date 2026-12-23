@@ -114,6 +114,7 @@ MESSAGE_EVERY = 2.0  # seconds between two looks at the messages that wait (1214
 ACCOUNT_EVERY = 5.0  # seconds between two looks at the Claude accounts (1305)
 CLOSED = 3.0  # seconds a chat's process is gone before it is resumed: its `SessionEnd` comes first
 STARTING = timedelta(minutes=2)  # a new run may have no process yet
+MINUTE = 60.0  # seconds until the queues and the profile are looked at again; an event is sooner
 TURN = timedelta(minutes=30)  # a step that had no RAM this long goes before all others
 LAST = "~"  # sorts after every ISO time: a step that has not waited yet
 CHOICES = ("auto", "away", "laptop")  # who sets how much RAM the runs may take (1405)
@@ -165,9 +166,9 @@ def _uses(entry: StepEntry) -> set[str]:
 
 
 async def _any_of(*events: asyncio.Event) -> None:
-    """Until one is set, a minute at most."""
+    """Until one is set, a `MINUTE` at most."""
     waits = [asyncio.create_task(e.wait()) for e in events]
-    await asyncio.wait(waits, timeout=60, return_when=asyncio.FIRST_COMPLETED)
+    await asyncio.wait(waits, timeout=MINUTE, return_when=asyncio.FIRST_COMPLETED)
     for wait in waits:
         wait.cancel()
 
