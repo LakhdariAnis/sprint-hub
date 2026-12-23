@@ -18,7 +18,13 @@ ALL = {"MemorySwapMax": "2G"}
 # and goes first, more so while Anis is at the PC (1405).
 WEIGHTS = {"away": 50, "laptop": 20}
 # `OOMPolicy=continue`: the kernel stops the biggest program of the run, not the whole run.
-RUN = {"MemorySwapMax": "1G", "CPUWeight": "50", "OOMPolicy": "continue"}
+# `TimeoutStopSec`: seconds its programs get to end by themselves (`stop`).
+RUN = {
+    "MemorySwapMax": "1G",
+    "CPUWeight": "50",
+    "OOMPolicy": "continue",
+    "TimeoutStopSec": "10",
+}
 # `MemoryMax`, in GB: a medium run, all runs together. hubd gives each run its own (1402).
 RAM = (4.5, 9.0)
 WAIT = 5  # seconds systemd gets to answer
@@ -64,6 +70,14 @@ def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
         text=True,
         timeout=WAIT,
     )
+
+
+def stop(scopes: list[str]) -> bool:
+    """End all programs in these scopes; the kernel kills what does not listen. Does not wait."""
+    try:
+        return _run(["systemctl", "--user", "stop", "--no-block", *scopes]).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def weigh(profile: str) -> bool:

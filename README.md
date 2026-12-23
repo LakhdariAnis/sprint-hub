@@ -222,10 +222,12 @@ Start a bulk run in as many projects as you like: hubd starts what fits in the R
   and the desktop go on. This needs a systemd user session; `uv run hubd doctor` says whether runs have a limit.
 - **Size**: a line in the step file, under its title: `Size: small`, `Size: medium` or `Size: big` (1.5, 3 or 6 GB). Without it hubd
   guesses from the project's last runs. `Uses: emulator` (or another word, like `gpu`): only one run at a time has it.
-- **Waiting**: Now says what waits and why. After 30 minutes without RAM a step is next. With less than 10 GB free on the disk
+- **Waiting**: Now says what waits and why. After 30 minutes without RAM a step is next (unless your browser holds
+  the RAM: then the others go on, one at a time). With less than 10 GB free on the disk
   nothing starts by itself. A step you start with `s` never waits.
 - **Away and Laptop**: with nobody at the PC the runs may take 9 GB, else 4.5 GB. `v` sets it: Auto, Away or Laptop. The numbers
   are on the Settings page.
+- **A finished step closes** by itself, with every program it started, a Gradle daemon or a server too. `o` opens its chat again.
 - **The next morning**: a step's page shows how much RAM each run took at most, under its runs, and whether a program was stopped.
 
 ### Two sprints at once
@@ -332,6 +334,7 @@ outside hubd still goes through review.
     uv run pytest                  # API, model, runner and hook tests; no Claude needed
     uv run ruff check              # lint
     uv run python scripts/night.py # three bulk runs at once, 1 to 30: real RAM limits, 300 MB, half a minute (needs systemd)
+    HUBD_REAL=1 uv run pytest tests/test_fence_real.py   # one run over its RAM limit; both show an `Out of memory` popup, on purpose
     cd web && npm run build && npm run e2e   # browser tests on the demo (Playwright), about 6 minutes
     cd android && ./gradlew testDebugUnitTest lintDebug assembleRelease   # the phone app; needs an Android SDK
     uv run python scripts/phone-walk.py      # laptop and app together, on the emulator (android/emulator.sh start, then app)

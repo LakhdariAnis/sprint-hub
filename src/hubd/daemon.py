@@ -2126,6 +2126,7 @@ class Hub:
             now.free,
             self._budget(),
             self.limits.free_ram_gb,
+            now.rest,
         )
 
     def _ram_now(self) -> tuple[list[tuple[float, float | None]], room.Ram]:
@@ -2148,7 +2149,7 @@ class Hub:
                 step = holder["waiting"]["step"]
                 waits[project, step] = {"project": project, "step": step, "reason": why}
         return {
-            "used": round(sum(max(size, used or 0) for size, used in runs), 1),
+            "used": round(now.rest + sum(max(size, used or 0) for size, used in runs), 1),
             "free": None if now.free is None else round(now.free, 1),
             "running": [{"project": e.project, "step": e.step.step} for e in self._on()],
             "waiting": list(waits.values()),
@@ -2243,15 +2244,17 @@ class Hub:
         is `TURN`. Else small steps take what gets free and a big one is passed over all night.
 
         Only a step that waits for RAM now, not for a word or its folder, so nothing goes round in
-        a circle: the first in line waits for RAM alone.
+        a circle: the first in line waits for RAM alone. While no step runs, other programs hold
+        that RAM, and to wait for it frees nothing: then it lets the others go.
         """
+        idle = not self._on()
         long = (self.now() - TURN).isoformat(timespec="seconds")
         me = (waited.get("ram_since", LAST), entry.project, entry.step.step)
         ahead = min(
             (
                 (w["ram_since"], e.project, e.step.step)
                 for w, e in self._waiters("ram")
-                if w.get("ram_since", LAST) <= long
+                if w.get("ram_since", LAST) <= long and not (idle and self._no_room(e))
             ),
             default=me,
         )
@@ -3238,6 +3241,7 @@ class Hub:
                     "Run ended",
                     f"{entry.project} {step_id} {new.title}: review it, or o reopens the chat",
                 )
+                self._close_soon(entry, quit=True)
                 return new
             new, why = await self._bulk_end(key, entry)
         await self._bulk_after(key, step_id, why)
@@ -3358,20 +3362,30 @@ class Hub:
         await self._bulk_after(key, step_id, why)
         return new
 
-    def _close_soon(self, entry: StepEntry) -> None:
-        """Close the terminal of a step that is done: an idle Claude keeps its RAM. A message, or
-        `o`, opens the same chat again. One that stopped stays open: Anis has to look at it."""
-        task = asyncio.create_task(self._close_chat(entry))
+    def _close_soon(self, entry: StepEntry, quit: bool = False) -> None:
+        """Close a step that is done, and all it started: they keep their RAM. A message, or `o`,
+        opens the same chat again. One that stopped stays open: Anis has to look at it.
+        `quit`: Claude said its session ended. After `/clear` it still runs: Anis goes on there."""
+        task = asyncio.create_task(self._close_chat(entry, quit))
         self.closing.add(task)
         task.add_done_callback(self.closing.discard)
 
-    async def _close_chat(self, entry: StepEntry) -> None:
+    async def _close_chat(self, entry: StepEntry, quit: bool) -> None:
         session_id = entry.step.runs[-1].session
-        await asyncio.sleep(CLOSE_AFTER)
+        stopping = False
+        try:
+            await asyncio.sleep(CLOSE_AFTER)
+        except asyncio.CancelledError:  # hubd stops: close it now, the next hubd forgot it
+            stopping = True
         async with self.lock:  # no message or reopen starts in between
-            busy = session_id in self.working or self._to_give(entry)
-            if entry.step.state != State.doing and not busy:
-                await asyncio.to_thread(self.runner.close, session_id)
+            if entry.step.state == State.doing or self._to_give(entry):
+                return
+            if (quit or session_id in self.working) and self.runner.running(session_id):
+                return
+            await asyncio.to_thread(self.runner.close, session_id)
+        if not stopping:
+            await asyncio.sleep(1)  # by then its RAM is free
+            self.freed.set()
 
     def _cut_off(self, entry: StepEntry, error: str) -> Step:
         """Claude's last answer was an API error: not `done`, the step stays `doing` with its run
@@ -3448,7 +3462,8 @@ class Hub:
                     self.notifier.notify("Video not made smaller", f"{where} {path.name}: {exc}")
 
     async def close(self) -> None:
-        """hubd stops: end the ffmpeg still running; its video stays as it was. So do terminals."""
+        """hubd stops: end the ffmpeg still running; its video stays as it was. Steps
+        that are done close now."""
         tasks = [*self.shrinks, *self.closing]
         for task in tasks:
             task.cancel()

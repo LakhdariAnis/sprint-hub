@@ -95,6 +95,11 @@ def test_what_a_run_may_still_take_is_not_free() -> None:
     assert room.wait_for(MEDIUM, [(MEDIUM, None)], 7.5, BUDGET, KEEP)  # not known: all of it
 
 
+def test_what_a_step_left_open_counts() -> None:
+    assert room.wait_for(BIG, [(SMALL, 1)], 100, BUDGET, KEEP, 1.5) is None
+    assert "5.5 GB more" in room.wait_for(BIG, [(SMALL, 1)], 100, BUDGET, KEEP, 2)
+
+
 def test_a_run_over_its_size_counts_with_what_it_uses() -> None:
     assert room.wait_for(MEDIUM, [(BIG, 6)], 5, BUDGET, KEEP) is None
     assert "2.5 GB more" in room.wait_for(MEDIUM, [(BIG, 6.5)], 5, BUDGET, KEEP)
@@ -127,10 +132,10 @@ def test_read(kernel: Path) -> None:
     other = "1234…abc"
     scope(kernel, SESSION, 1.5, cache=room.GB)  # the cache is not counted
     scope(kernel, "99999999-0000", 4)
-    assert room.read([SESSION, other]) == Ram(5, {SESSION: 1.5})
+    assert room.read([SESSION, other]) == Ram(5, {SESSION: 1.5}, rest=4)
     scope(kernel, SESSION, 0.5)  # reopened, the old scope is not gone yet
     scope(kernel, other, 0.25)
-    assert room.read([SESSION, other]) == Ram(5, {SESSION: 2, other: 0.25})
+    assert room.read([SESSION, other]) == Ram(5, {SESSION: 2, other: 0.25}, rest=4)
 
 
 def peaks(folder: Path, peak: float, oom: int = 0, killed: int = 0, max_gb: float = 4.5) -> None:

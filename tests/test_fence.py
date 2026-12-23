@@ -57,6 +57,7 @@ def test_prefix_limits_the_run_and_all_runs(monkeypatch: pytest.MonkeyPatch) -> 
         "--property=MemorySwapMax=1G",
         "--property=CPUWeight=50",
         "--property=OOMPolicy=continue",
+        "--property=TimeoutStopSec=10",
     ]
     assert calls[-1] == [
         *("systemctl", "--user", "set-property", "--runtime", "hubruns.slice"),
