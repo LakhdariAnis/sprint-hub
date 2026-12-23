@@ -28,6 +28,12 @@ class HeldTest {
     }
 
     @Test
+    fun `its rows do not say sent before it is sent`() {
+        val step = Step("demo", "101", "t", 1, "done", null, null, false, 0, 0, null, null, "a", null, emptyList(), null)
+        assertEquals("checked", rowEnd(step, listOf(tap)))
+    }
+
+    @Test
     fun `without undo it is sent once, also when he leaves the app`() {
         held.hold(tap.id, 5_000) { sent++ }
         held.flush()
