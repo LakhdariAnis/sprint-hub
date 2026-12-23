@@ -112,7 +112,7 @@ fun App(
             Top(
                 when {
                     page == PAIR -> "Pair this phone"
-                    page == DAY -> "Plan"
+                    page == DAY -> if (dayOffset == 0) "Today" else "Tomorrow"
                     page == LIST -> "Everything"
                     page == SETTINGS -> "Settings"
                     page == OLD_REPORTS -> "Old reports"
@@ -128,6 +128,7 @@ fun App(
                     step != null -> reportLine(step, project?.name)
                     page == OLD_REPORTS -> project?.name.orEmpty()
                     unsent -> "Saved here, waiting for the laptop"
+                    page == DAY -> dateText(now.toLocalDate().plusDays(dayOffset.toLong()))
                     else -> seenText(state.writtenAt, now)
                 },
                 warn = state != null && (isOld(state.writtenAt, now) || unsent),
