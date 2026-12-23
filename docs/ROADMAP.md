@@ -248,7 +248,11 @@ A RAM limit per run, a queue that waits until there is room, and two profiles: A
   guesses the size of a step without `Size:` from it: `docs/HUB-DESIGN.md`, section 5.
 - **Away and Laptop** (1405–1407): how much the runs may take, and what waits and why, on the laptop and on the phone.
   Since 1405 hubd knows the two profiles: 9 GB when nobody is at the PC, 4.5 GB when Anis is, by itself or by his choice.
-  Hyprland says whether somebody is there: `docs/HUB-DESIGN.md`, section 5. The screens follow in 1406 and 1407.
+  Hyprland says whether somebody is there: `docs/HUB-DESIGN.md`, section 5. Now shows it on the laptop (1406), the project
+  page and the settings on the phone (1407).
+- **Checked together** (1408): `scripts/night.py` runs three bulk runs at once against a real hubd, everything 1 to 30, with
+  stand-ins for `claude` that take RAM: the budget is never passed, the big step gets its turn, one run at a time has the
+  emulator, a program that goes wild is stopped alone, and a restart of hubd in the middle loses nothing. Not a real night yet.
 - No new tool: systemd already runs hubd.
 
 ### 1.0.0 — Insight (Sprints 15–16)
