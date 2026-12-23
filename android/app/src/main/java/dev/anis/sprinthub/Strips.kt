@@ -71,6 +71,21 @@ fun strips(project: Project, taps: List<Tap>, link: Link): List<Strip> {
         project.groups.mapNotNull { group -> approval(project.id, group, taps, link)?.let { Strip.Approve(group, it) } }
 }
 
+/** What stands at the end of a step's chat: its questions, its waiting command, why it cannot go on. */
+fun chatAsks(project: Project, step: String, taps: List<Tap>, link: Link): List<Strip> =
+    strips(project, taps, link).mapNotNull { strip ->
+        when (strip) {
+            // It is in the chat already: no button to it.
+            is Strip.Ask -> Strip.Ask(strip.question, chat = false).takeIf { strip.question.step == step }
+            is Strip.Command -> strip.takeIf { it.need.step == step }
+            is Strip.Stuck -> strip.takeIf { it.need.step == step }
+            // An answer the laptop refused, whose question is gone.
+            is Strip.Told -> strip.taps.filter { it.step == step && it.action == "answer" }
+                .takeIf { it.isNotEmpty() }?.let(Strip::Told)
+            else -> null
+        }
+    }
+
 /** Refused ones until he has seen why, and an approval from the tap to its answer: what it is about can be gone. */
 private fun told(project: Project, taps: List<Tap>): List<Tap> {
     val own = taps.filter { it.project == project.id }
@@ -130,10 +145,10 @@ private fun Note(
 }
 
 @Composable
-fun StripPanel(strip: Strip, project: Project, go: (String) -> Unit) {
-    // A tap on a panel goes to the step it is about, if the laptop sent it.
+fun StripPanel(strip: Strip, project: Project, go: (String) -> Unit, here: String? = null) {
+    // A tap on a panel goes to the step it is about, if the laptop sent it and Anis is not on it: [here].
     fun to(step: String?): (() -> Unit)? =
-        project.groups.flatMap { it.steps }.find { it.step == step }?.let { { go(placeOf(it)) } }
+        project.groups.flatMap { it.steps }.find { it.step == step && step != here }?.let { { go(placeOf(it)) } }
     when (strip) {
         is Strip.Told -> ToldCard(strip.taps)
         is Strip.Stuck -> with(strip.need) {

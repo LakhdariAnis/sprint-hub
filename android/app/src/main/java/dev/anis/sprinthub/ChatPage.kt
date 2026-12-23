@@ -88,7 +88,11 @@ fun ChatPage(vault: File, key: String, step: Step?, state: State?, now: OffsetDa
         val note = read?.let {
             chatNote(step, it.first, file?.isFile == true, lines.isEmpty(), needs, now, ZoneId.systemDefault())
         }
-        Messages(vault, lines, note, chat?.cut == true, Modifier.weight(1f))
+        val project = state?.projects?.find { it.id == step?.project }
+        val asks = if (project != null && step != null) chatAsks(project, step.step, phone.taps, phone.link) else emptyList()
+        Messages(vault, lines, note, chat?.cut == true, asks.map { it.key }, Modifier.weight(1f)) { key ->
+            asks.find { it.key == key }?.let { StripPanel(it, project!!, {}, here = step!!.step) }
+        }
         step?.let { SayBar(it) }
     }
 }
@@ -232,16 +236,25 @@ fun checklistLine(step: Step): String {
 private fun LazyListState.atBottom() = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset < 40
 
 @Composable
-private fun Messages(vault: File, lines: List<Line>, note: String?, cut: Boolean, modifier: Modifier) {
+private fun Messages(
+    vault: File,
+    lines: List<Line>,
+    note: String?,
+    cut: Boolean,
+    /** What waits for Anis, by key, under the messages; [ask] draws one. */
+    asks: List<String>,
+    modifier: Modifier,
+    ask: @Composable (String) -> Unit,
+) {
     // Upside down: item 0 is the newest, so the list opens at the bottom and the keyboard does not move it.
     val list = rememberLazyListState()
     val atBottom by remember { derivedStateOf { list.atBottom() } }
     val newest = lines.lastOrNull()
     // Asked before the list has moved for the new one: was Anis at the bottom?
-    val follow = remember(newest?.key) {
+    val follow = remember(newest?.key, asks) {
         Snapshot.withoutReadObservation { list.atBottom() } || (newest?.tap != null && newest.tap.result == null)
     }
-    LaunchedEffect(newest?.key) { if (follow) list.scrollToItem(0) }
+    LaunchedEffect(newest?.key, asks) { if (follow) list.scrollToItem(0) }
     val scope = rememberCoroutineScope()
     Box(modifier.fillMaxWidth()) {
         LazyColumn(
@@ -251,6 +264,7 @@ private fun Messages(vault: File, lines: List<Line>, note: String?, cut: Boolean
             reverseLayout = true,
             verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Top),
         ) {
+            items(asks.asReversed(), key = { "ask $it" }) { ask(it) }
             items(lines.asReversed(), key = { it.key }) { Bubble(vault, it) }
             if (cut) item(key = "cut") { Words("Older messages are on the laptop.", color = Ink.soft, size = 13.sp) }
             if (note != null) item(key = "note") { Words(note, color = Ink.soft, size = 14.sp) }
