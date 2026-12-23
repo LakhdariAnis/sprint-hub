@@ -177,6 +177,10 @@ chat of the last run, so a run in a new chat starts the list anew. hubd looks ev
 message changed, so `written_at` is not "laptop seen": that is in `state.json`. The last message can still change: `work`
 counts on.
 
+**The folder of a project** is there before its first chat and stays when its last one goes: Syncthing does not watch a
+folder that was removed and made again, so a chat in it would come with its full scan, once an hour. `hubd doctor` names
+the chats that Syncthing has an old copy of.
+
 The file is at most 100 KB. The title, the state and the checklist of the step are in `state.json`.
 
 ## `reports/<project>.json`: old reports

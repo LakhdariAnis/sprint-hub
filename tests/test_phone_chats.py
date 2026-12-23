@@ -91,7 +91,12 @@ def test_which_steps_have_one(clock: Clock, hub: Hub, sessions: Path) -> None:
         say(sessions, session, claude(f"chat {session}"))
     clock.run(1)
     found = sorted((hub.vault / "phone" / "chats").rglob("*"))
-    assert [p.name for p in found] == ["notes", "301.json", "302.json"]  # not the internship's
+    # not the internship's; a project gets its folder before its first chat
+    empty = [p.name for p in found if p.is_dir() and not any(p.iterdir())]
+    assert [p.name for p in found if p.name not in empty] == ["notes", "301.json", "302.json"]
+    assert set(empty) == {
+        p for p, s in hub.index.projects.items() if not s.archived and s.type != "internship"
+    } - {"notes"}
     assert {s: texts(hub, s) for s in LAST} == {"301": ["chat b"], "302": ["chat d"]}
 
 
@@ -105,7 +110,9 @@ def test_it_goes_when_the_step_is_approved(clock: Clock, hub: Hub, sessions: Pat
     assert file(hub, "302").exists()
     hub.entry("notes", "302").step.state = State.approved
     clock.run(10)
-    assert list((hub.vault / "phone" / "chats").iterdir()) == []
+    # Syncthing does not watch a folder that was removed and made again: it stays (1305).
+    folder = hub.vault / "phone" / "chats" / "notes"
+    assert folder.is_dir() and list(folder.iterdir()) == []
     assert not [s for s in written(hub)["steps"] if s["chat"]]
 
 

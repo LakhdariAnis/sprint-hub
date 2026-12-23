@@ -5,7 +5,6 @@ import asyncio
 import json
 import logging
 import re
-from contextlib import suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -46,10 +45,16 @@ class ChatFiles:
         if self.sessions is None or now - self.at < EVERY:
             return False
         self.at = now
-        wanted = self._wanted()
+        # The internship project's chats can name companies and hold mails.
+        shown = {
+            p
+            for p, s in self.hub.index.projects.items()
+            if not s.archived and s.type != "internship"
+        }
+        wanted = self._wanted(shown)
         self.sent = self._sent()
         try:
-            changed = await asyncio.to_thread(self._sync, wanted)  # hubd goes on meanwhile
+            changed = await asyncio.to_thread(self._sync, wanted, shown)  # hubd goes on meanwhile
         except Exception as exc:  # the phone's files never stop hubd; tried again in `EVERY`
             if repr(exc) != self.error:
                 log.error("phone: the chats were not written", exc_info=exc)
@@ -58,14 +63,8 @@ class ChatFiles:
         self.error = ""
         return changed
 
-    def _wanted(self) -> dict[Key, tuple[str, bool]]:
+    def _wanted(self, shown: set[str]) -> dict[Key, tuple[str, bool]]:
         """Each step's session, and whether its run has just started."""
-        # The internship project's chats can name companies and hold mails.
-        shown = {
-            p
-            for p, s in self.hub.index.projects.items()
-            if not s.archived and s.type != "internship"
-        }
         return {
             (e.project, e.step.step): (
                 e.step.runs[-1].session,
@@ -89,7 +88,12 @@ class ChatFiles:
                 sent.setdefault(m["session"], []).append(message)
         return sent
 
-    def _sync(self, wanted: dict[Key, tuple[str, bool]]) -> bool:
+    def _sync(self, wanted: dict[Key, tuple[str, bool]], shown: set[str]) -> bool:
+        # Made before the first chat and never removed: Syncthing does not watch a folder that was
+        # removed and made again, so its chats came once an hour (1305).
+        for project in shown:
+            if _own(self.folder / project):
+                (self.folder / project).mkdir(parents=True, exist_ok=True)
         there = {
             (p.parent.name, p.stem): p
             for p in self.folder.glob("*/*.json")
@@ -98,8 +102,6 @@ class ChatFiles:
         changed = False
         for key in there.keys() - wanted.keys():
             there[key].unlink(missing_ok=True)
-            with suppress(OSError):  # the project has other chats
-                there[key].parent.rmdir()
             changed = True
         for key in (self.said.keys() | self.wrote.keys()) - wanted.keys():
             self.said.pop(key, None)

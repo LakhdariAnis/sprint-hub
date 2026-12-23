@@ -13,6 +13,7 @@ from hubd.runners import claude
 from hubd.settings import load_settings
 from hubd.vault import load_vault, vault_path
 
+RESTART = "systemctl --user restart syncthing"  # it watches every folder again
 WARNING = "warning:"  # a line that is not a failure, but is not fine either
 
 
@@ -127,6 +128,7 @@ def _syncthing(
     vault: Path,
     fetch: Callable[[], dict] = syncthing.fetch,
     exe: str | None = None,
+    late: Callable[[Path, float], list[str]] = syncthing.late_chats,
 ) -> list[tuple[bool, str]]:
     """Opt-in like graphify: no Syncthing is one hint, not a failure (the demo has none)."""
     exe = exe or shutil.which("syncthing")
@@ -148,6 +150,7 @@ def _syncthing(
             )
         if not any(d != info["me"] for d in ids):
             results.append((True, f"{WARNING} {vault} is shared with no other device"))
+        results += _late_chats(vault, late)
     stignore = vault / ".stignore"
     if not stignore.is_file():
         results.append((False, f"no {stignore}: run hubd doctor --fix"))
@@ -156,6 +159,23 @@ def _syncthing(
     else:
         results.append((True, f".stignore at {stignore}"))
     return results
+
+
+def _late_chats(vault: Path, late: Callable[[Path, float], list[str]]) -> list[tuple[bool, str]]:
+    """Chats the phone does not get (1305); no line when there is none."""
+    try:
+        if not (names := late(vault, time.time())):
+            return []
+    except syncthing.Unreachable as exc:
+        return [(False, f"syncthing did not say which chats it has: {exc}")]
+    some = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    return [
+        (
+            False,
+            f"syncthing has an old copy of {len(names)} chat(s), over a minute behind: {some}. "
+            f"Run {RESTART}",
+        )
+    ]
 
 
 def _phone(vault: Path, key: Path | None = None) -> list[tuple[bool, str]]:
@@ -190,6 +210,8 @@ def _phone(vault: Path, key: Path | None = None) -> list[tuple[bool, str]]:
 
 def fix_for(text: str) -> str | None:
     """The command that fixes a failed line, when there is one."""
+    if RESTART in text:
+        return RESTART
     if "run hubd phone pair" in text:
         return "uv run hubd phone pair"
     if "run hubd doctor --fix" in text:
