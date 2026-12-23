@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
     @Volatile private lateinit var vault: Vault
     private var theme: String? = null
     private var folder by mutableStateOf("")
+    private var tabs by mutableStateOf(Tabs(emptyList(), null))
     private var seen by mutableStateOf(Seen(null, null))
     private var allowed by mutableStateOf(false)
     private var now by mutableStateOf(OffsetDateTime.now())
@@ -78,6 +79,7 @@ class MainActivity : ComponentActivity() {
         seen = vault.last()
         theme = seen.state?.theme ?: prefs.getString("theme", null)
         wear()
+        prefs.getString("tabs", null)?.let { tabs = Tabs.of(it) } ?: openFirst()
         allowed = mayRead()
         key = secret.load()
         taps = outbox.all()
@@ -103,6 +105,8 @@ class MainActivity : ComponentActivity() {
                     tick = ::tick,
                     undo = held::undo,
                 ),
+                tabs = tabs,
+                onTabs = ::keep,
                 onPair = ::pair,
             )
         }
@@ -136,6 +140,16 @@ class MainActivity : ComponentActivity() {
         window.setBackgroundDrawable(Ink.bg.toArgb().toDrawable())
     }
 
+    private fun keep(new: Tabs) {
+        tabs = new
+        prefs.edit { putString("tabs", new.text) }
+    }
+
+    /** Anis has not opened or closed a project yet. */
+    private fun openFirst() {
+        seen.state?.let { Tabs.first(it.projects) }?.let(::keep)
+    }
+
     private fun open(folder: File) {
         vault = Vault(folder, File(filesDir, "state.json"))
         this.folder = folder.path
@@ -151,6 +165,7 @@ class MainActivity : ComponentActivity() {
         val there = generateSequence(phone) { it.parentFile }.first { it.isDirectory }
         observer = object : FileObserver(there, CREATE or CLOSE_WRITE or MOVED_TO or DELETE or DELETE_SELF or MOVE_SELF) {
             override fun onEvent(event: Int, path: String?) {
+                if (!isChange(event)) return
                 if (there == phone && path != null && path != "state.json") return
                 // The event comes about 2 ms before the renamed file can be read: at once would give the old one.
                 main.removeCallbacks(again)
@@ -167,6 +182,7 @@ class MainActivity : ComponentActivity() {
         main.post {
             if (from !== vault) return@post // another folder was picked meanwhile
             seen = new
+            if (!prefs.contains("tabs")) openFirst()
             // None in the file: the last ones stay.
             new.state?.theme?.takeIf { it != theme }?.let {
                 theme = it
@@ -201,6 +217,9 @@ class MainActivity : ComponentActivity() {
         val old = vault
         open(path)
         seen = Seen(null, null)
+        // Another vault has other projects.
+        tabs = Tabs(emptyList(), null)
+        prefs.edit { remove("tabs") }
         taps = emptyList()
         disk.execute {
             old.forget()
