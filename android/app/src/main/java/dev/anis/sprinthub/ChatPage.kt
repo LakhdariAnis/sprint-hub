@@ -1,6 +1,7 @@
 package dev.anis.sprinthub
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,8 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -150,7 +153,8 @@ fun chatLines(chat: Chat?, own: List<Tap>, now: OffsetDateTime, zone: ZoneId): L
         val name = if (said.from == "work") "work after $before" else "${said.from} ${said.at} ${said.text}"
         before = name
         val times = seen.merge(name, 1, Int::plus)
-        Line("$name #$times", said, if (said.from == "me") gotText(said.at, now, zone) else null)
+        val state = if (said.from == "me") gotText(said.at, now, zone) else said.at?.let { atText(it, now, zone) }
+        Line("$name #$times", said, state)
     }
     return there + own.map { Line(it.id, Said("me", it.madeAt, it.text.orEmpty(), it.id), messageState(it, now, zone), it) }
 }
@@ -195,16 +199,25 @@ private fun Checklist(step: Step) {
     if (tasks.isEmpty()) return
     var open by rememberSaveable(step.key) { mutableStateOf(false) }
     Column(Modifier.padding(10.dp, 8.dp, 10.dp, 0.dp).fillMaxWidth().panel()) {
-        Box(
+        Row(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .clickable(role = Role.Button) { open = !open }
-                .semantics { stateDescription = if (open) "open" else "closed" }
+                // It names the task Claude is on, which the closed row has no room for.
+                .clearAndSetSemantics {
+                    role = Role.Button
+                    contentDescription = checklistLine(step)
+                    stateDescription = if (open) "open" else "closed"
+                    onClick { open = !open; true }
+                }
                 .padding(horizontal = 14.dp, vertical = 8.dp),
-            Alignment.CenterStart,
+            Arrangement.spacedBy(9.dp),
+            Alignment.CenterVertically,
         ) {
-            Words("${if (open) "[-]" else "[+]"} ${checklistLine(step)}", Modifier.clearAndSetSemantics { contentDescription = checklistLine(step) }, size = 14.sp, lines = 1, mono = true)
+            Words(if (open) "[-]" else "[+]", color = Ink.blue, size = 14.sp, bold = true, mono = true)
+            Words("Checklist", Modifier.weight(1f))
+            Words("${step.tasksDone} of ${step.tasks}", color = Ink.blue, size = 13.sp, mono = true)
         }
         if (open) {
             Column(
@@ -300,9 +313,13 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
                 for (block in blocks) Part(block, vault, 0) {}
             }
         }
+        line.state?.let { Words(it, color = Ink.soft, size = 13.sp, mono = true) }
     }
     "me" -> Box(Modifier.fillMaxWidth().padding(start = 40.dp), Alignment.CenterEnd) {
-        Column(Modifier.background(lerp(Ink.bg, LocalTint.current.takeOrElse { Ink.accent }, 0.24f), Corner).padding(12.dp)) {
+        val tint = LocalTint.current.takeOrElse { Ink.accent }
+        Column(
+            Modifier.background(lerp(Ink.bg, tint, 0.24f), Corner).border(1.dp, lerp(Ink.bg, tint, 0.45f), Corner).padding(12.dp),
+        ) {
             SelectionContainer { Words(line.said.text) }
             val refused = line.tap?.result == "refused"
             line.state?.let {
@@ -311,7 +328,7 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
                     line.tap?.waiting == true -> Ink.yellow
                     else -> Ink.soft
                 }
-                Words(it, color = color, size = 13.sp)
+                Words(it, color = color, size = 13.sp, mono = true)
             }
             if (refused) {
                 val phone = LocalPhone.current
@@ -319,7 +336,7 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
             }
         }
     }
-    else -> Words(line.said.text, color = Ink.soft, size = 13.sp, mono = true)
+    else -> Words("── ${line.said.text} ──", color = Ink.soft, size = 13.sp, mono = true)
 }
 
 /** As a report, but a picture named in a message is only its words: the chat has no files. */

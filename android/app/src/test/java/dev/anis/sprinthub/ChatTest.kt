@@ -128,7 +128,7 @@ class ChatLinesTest {
         assertEquals("Skip the export", lines.last().said.text)
         assertEquals("Waiting for the laptop", lines.last().state)
         assertEquals("Claude got it, 14:32", lines[2].state)
-        assertNull(lines[1].state)
+        assertEquals("14:29", lines[1].state)
     }
 
     @Test

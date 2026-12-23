@@ -109,6 +109,3 @@ fun rowUnder(step: Step): String? = when (val mark = markOf(step)) {
     Mark.WAITS -> step.blocked
     else -> null
 }
-
-/** Under the title of a chat: "Running, checklist 2 of 3". */
-fun chatTopLine(step: Step): String = stepText(step).replaceFirstChar { it.uppercase() }
