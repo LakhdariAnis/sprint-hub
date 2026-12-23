@@ -19,3 +19,15 @@ def test_now_tells_the_room_and_what_waits(vault: Path) -> None:
     ]
     hub.bulks["demo"]["stopped"] = {"step": "103", "reason": "no"}
     assert hub.now_view()["room"]["waiting"] == []
+
+
+def test_bulk_sizes_say_what_runs_alone_or_waits(vault: Path) -> None:
+    spec = vault / "demo-repo" / "sprint" / "101-scaffold.md"
+    hub = Hub(vault, FakeRunner, NullNotifier())
+    for size, note in (("small", ""), ("medium", ""), ("big", "waits for Away")):
+        spec.write_text(f"# Step 101\n\nSize: {size}\n")
+        assert hub.bulk_sizes("demo")["101"]["note"] == note  # Laptop: 4.5 GB
+    hub.choice = "away"
+    assert hub.bulk_sizes("demo")["101"] == {"size": "big", "gb": 6.0, "note": ""}
+    hub.limits.runs_ram_gb = 6
+    assert hub.bulk_sizes("demo")["101"]["note"] == "runs alone"

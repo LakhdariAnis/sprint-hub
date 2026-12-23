@@ -660,6 +660,10 @@ def create_app(
     def bulk_status(project: str) -> dict:
         return hub.bulk_status(project)
 
+    @app.get("/projects/{project}/bulk/sizes")
+    async def bulk_sizes(project: str) -> dict:
+        return hub.bulk_sizes(project)
+
     @app.delete("/projects/{project}/bulk")
     async def bulk_cancel(project: str, sprint: int | None = None) -> dict:
         return await hub.bulk_cancel(project, sprint)

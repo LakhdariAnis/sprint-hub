@@ -65,6 +65,10 @@ const reason = async (r: Response) => {
 
 export const loadBulk = (project: string): Promise<Bulk> => fetch(url(project)).then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
 
+// Each todo step's size and what it means now (1406); none from an older hubd.
+export type Size = { size: string; gb: number; note: string }
+export const loadSizes = (project: string): Promise<Record<string, Size>> => fetch(`${url(project)}/sizes`).then((r) => (r.ok ? r.json() : {}), () => ({}))
+
 // Queue the next `count` steps; the reason when hubd refuses, else null.
 export async function queueBulk(project: string, count: number, sprint?: number): Promise<string | null> {
   try {
