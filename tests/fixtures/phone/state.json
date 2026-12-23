@@ -24,6 +24,10 @@
       "m": "#d699b6"
     }
   },
+  "profile": {
+    "choice": "auto",
+    "now": "laptop"
+  },
   "projects": [
     {
       "id": "demo",

@@ -73,6 +73,13 @@ def too_big(size: float, budget: float) -> str | None:
     return f"needs {_gb(size)} GB, all runs together may take {_gb(budget)} GB (Settings)"
 
 
+def needs_away(size: float, budget: float) -> str | None:
+    """Why a step waits until Anis leaves the PC: Laptop's `budget` never has room for it."""
+    if size <= budget:
+        return None
+    return f"waiting for Away: needs {_gb(size)} GB, on Laptop the runs may take {_gb(budget)} GB"
+
+
 def wait_for(
     size: float,
     runs: Iterable[tuple[float, float | None]],

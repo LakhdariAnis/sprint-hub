@@ -16,6 +16,7 @@ from hubd.api import create_app
 from hubd.daemon import Hub, MergeConflict, _into_sprint
 from hubd.explainer import page, refresh_weakspots, weakspots, write
 from hubd.graph import FAKE_REPORT, FakeGraph
+from hubd.idle import FakeIdle
 from hubd.internship import FakeInternship
 from hubd.model import DayPlan
 from hubd.notify import Click, NullNotifier
@@ -302,7 +303,13 @@ class RecordingNotifier(NullNotifier):
 def demo_app() -> FastAPI:
     vault = demo_vault()
     internship = FakeInternship(vault / "internship")
-    hub = Hub(vault, lambda ended: FakeRunner(ended), RecordingNotifier(), internship=internship)
+    hub = Hub(
+        vault,
+        lambda ended: FakeRunner(ended),
+        RecordingNotifier(),
+        internship=internship,
+        idle=FakeIdle(),
+    )
     app = create_app(hub, demo=True, current=Current(Settings(phone=True)))
     serve = app.router.lifespan_context
 

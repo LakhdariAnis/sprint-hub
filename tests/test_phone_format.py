@@ -40,6 +40,7 @@ ACTIONS = {
     "deadline": "date text",
     "plan": "date project mode goal",
     "message": "project step text",
+    "profile": "choice",
 }
 COLORS = "bg dk dkr lt sel mu fg fg2 fg3 ac r y o g c b m"
 ICON = re.compile(r"[1.]{9}(\|[1.]{9}){8}")
@@ -134,7 +135,10 @@ def test_state_has_every_field(name: str) -> None:
 
 def has_every_field(state: dict) -> None:
     """Also for the file hubd writes: `test_phone.py`."""
-    assert set(state) == {"version", "written_at", "key_check", "theme", "acks", *FIELDS}
+    assert set(state) == {
+        *("version", "written_at", "key_check", "theme", "profile", "acks"),
+        *FIELDS,
+    }
     assert state["version"] == 1
     assert is_moment(state["written_at"])
     for part, fields in FIELDS.items():
@@ -147,6 +151,9 @@ def has_every_field(state: dict) -> None:
         assert theme["mode"] in ("dark", "light")
         assert set(theme["colors"]) == set(COLORS.split())
         assert all(re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in theme["colors"].values())
+    assert set(state["profile"]) == {"choice", "now"}
+    assert state["profile"]["choice"] in ("auto", "away", "laptop")
+    assert state["profile"]["now"] in ("away", "laptop")
     assert len(state["plan"]) == 2
     for ack in state["acks"].values():
         assert set(ack) == {"result", "reason", "at"}
@@ -289,6 +296,6 @@ def test_chat() -> None:
 def test_the_document_names_every_field_and_action() -> None:
     words = set(re.findall(r"[a-z_][a-z_0-9]*", " ".join(re.findall(r"`[^`\n]+`", DOC))))
     named = " ".join(
-        [*FIELDS, *FIELDS.values(), *ACTIONS, *ACTIONS.values(), COLORS, "theme"]
+        [*FIELDS, *FIELDS.values(), *ACTIONS, *ACTIONS.values(), COLORS, "theme profile"]
     ).split()
     assert not {n for n in named if n not in words}
