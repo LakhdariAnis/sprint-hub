@@ -363,13 +363,18 @@ def project(phone: Phone) -> None:
     """Open `walk`: its tab, or the list behind the + when it has none yet."""
     while not phone.find("All projects"):  # a chat or a report is open
         phone.back()
-    if at := phone.find("walk", phone.last):
+    if at := phone.find("walk", phone.last):  # its tab: the bar is above all else
         adb("shell", "input", "tap", *map(str, at))
         phone.last = []
         return
     phone.tap("All projects")
-    phone.scroll_to("walk")
-    phone.tap("walk")
+    # “needs you” names it too, and comes first: the row of the project is the last one.
+    for _ in range(3):
+        adb("shell", "input", "swipe", "500", "1700", "500", "600", "250")
+    rows = [at for text, label, at in phone.nodes() if "walk" in (text, label)]
+    adb("shell", "input", "tap", *map(str, rows[-1]))
+    phone.last = []
+    time.sleep(0.6)
 
 
 def read(phone: Phone, step: str) -> None:
@@ -476,8 +481,8 @@ def bad(laptop: Laptop, phone: Phone, sync: Sync) -> None:
 
     print("-- files in the wrong order")
     phone.tap("All projects")
-    phone.tap("Plan")
-    phone.tap("Tomorrow")
+    phone.tap("Tomorrow")  # the row of the list
+    phone.tap("Tomorrow")  # the day of the plan
     phone.scroll_to("Change goal")
     before = lane()
     sync.on = False
