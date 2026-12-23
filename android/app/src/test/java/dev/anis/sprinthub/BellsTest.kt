@@ -215,6 +215,7 @@ class BellsTest {
         val projects = state().projects
         assertTrue(canOpen("chat:notes/302", projects))
         assertTrue(canOpen(DAY, projects))
+        assertTrue(canOpen(LIST, projects))
         assertFalse(canOpen("chat:other/1", projects))
         assertFalse(canOpen("settings", projects))
         assertEquals(

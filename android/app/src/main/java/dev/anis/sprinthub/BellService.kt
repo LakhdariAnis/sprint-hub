@@ -92,8 +92,10 @@ class BellService : Service() {
         if (!bells.on) return
         val told = prefs.getStringSet(TOLD, null)?.toSet()
         val ring = ring(state, Outbox(File(filesDir, "outbox")).all(), bells, told, OffsetDateTime.now())
-        for (old in shade.activeNotifications) if (old.id == NOTICE && old.tag !in ring.stay) shade.cancel(old.tag, NOTICE)
+        val (stay, gone) = shade.activeNotifications.filter { it.id == NOTICE }.partition { it.tag in ring.stay }
+        for (old in gone) shade.cancel(old.tag, NOTICE)
         for (notice in ring.post) shade.notify(notice.tag, NOTICE, shown(notice))
+        if (ring.post.isNotEmpty()) shade.notify(GROUP, bundle()) else if (stay.isEmpty()) shade.cancel(GROUP)
         if (ring.told != told) prefs.edit { putStringSet(TOLD, ring.told) }
     }
 
@@ -111,6 +113,16 @@ class BellService : Service() {
         .setOngoing(true)
         .build()
 
+    /** Around two or more. Without it Android makes its own, and a tap on that opens no page. */
+    private fun bundle() = Notification.Builder(this, "news")
+        .setSmallIcon(R.drawable.bell)
+        .setContentTitle("News from the laptop")
+        .setContentIntent(open(LIST))
+        .setGroup("news")
+        .setGroupSummary(true)
+        .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+        .build()
+
     private fun shown(notice: Notice): Notification {
         val locked = Notification.Builder(this, "news").setSmallIcon(R.drawable.bell).setContentTitle(notice.title).build()
         val mutes = listOfNotNull(
@@ -122,6 +134,7 @@ class BellService : Service() {
             .setContentTitle(notice.title)
             .setContentText(notice.text)
             .setContentIntent(open(notice.place))
+            .setGroup("news")
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(locked)
             .apply { for ((name, id) in mutes) addAction(Notification.Action.Builder(null, "Mute $name", mute(id)).build()) }
@@ -150,6 +163,7 @@ class BellService : Service() {
         const val PLACE = "place"
         private const val MUTE = "mute"
         private const val NOTICE = 2
+        private const val GROUP = 3
         private const val FIXED = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
         /** Starts it, or lets it look again: the switches, the taps or the folder changed. */
