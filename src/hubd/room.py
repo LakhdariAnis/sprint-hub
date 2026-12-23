@@ -90,6 +90,13 @@ def no_disk(free: float, keep: float) -> str | None:
     return f"waiting for disk space: {_gb(free)} GB free, {keep:g} GB needed (Settings)"
 
 
+def stopped_line(step_id: str, at: float) -> str:
+    """What Anis is told when the kernel stopped a program of a run. `at`: as in `Ram.stopped`."""
+    if at:
+        return f"{step_id} went over {at:g} GB, a program in it was stopped"
+    return f"all runs together took too much RAM, a program in {step_id} was stopped"
+
+
 def _gb(n: float) -> str:
     """`4.5`, `6`; rounded down, so a step never waits for what the text says is there."""
     return f"{math.floor(max(n, 0) * 10) / 10:g}"
@@ -99,12 +106,37 @@ def _gb(n: float) -> str:
 class Ram:
     free: float | None = None
     used: dict[str, float] = field(default_factory=dict)  # session -> its run, when in a fence
+    peak: dict[str, float] = field(default_factory=dict)  # session -> the most its run held
+    # session -> the kernel stopped a program there: at the run's limit in GB, 0 = at all runs'
+    stopped: dict[str, float] = field(default_factory=dict)
 
 
 def read(sessions: Collection[str]) -> Ram:
     """The RAM of this PC and of the runs of these sessions, now. A few small files of the kernel:
     fast enough for the event loop. What cannot be read is left out."""
-    return Ram(_free(), {s: used for s in sessions if (used := _used(s)) is not None})
+    ram = Ram(_free(), {s: used for s in sessions if (used := _used(s)) is not None})
+    for session in sessions:
+        for scope in _scopes(session):
+            _read_peak(ram, session, scope)
+    return ram
+
+
+def _scopes(session: str) -> Iterable[Path]:
+    return (CGROUPS / fence.SLICE).glob(fence.scopes(session))
+
+
+def _read_peak(ram: Ram, session: str, scope: Path) -> None:
+    """`memory.peak` and `memory.events` of a run's scope; both are gone with its last program."""
+    try:
+        peak = int((scope / "memory.peak").read_text()) / GB
+        events = _fields(scope / "memory.events")
+        # `oom`: the scope reached its own limit; without it, the slice or the PC ran out.
+        if events["oom_kill"]:
+            limit = int((scope / "memory.max").read_text()) / GB if events["oom"] else 0.0
+            ram.stopped[session] = round(limit, 2)
+    except (OSError, ValueError, KeyError):
+        return
+    ram.peak[session] = max(round(peak, 2), ram.peak.get(session, 0))
 
 
 def disk(folder: Path) -> tuple[int, float] | None:
@@ -126,7 +158,7 @@ def _used(session: str) -> float | None:
     """What the run's programs hold. File cache is left out: the kernel takes it back when needed,
     and `MemAvailable` counts it as free. A reopened chat can have two scopes for a moment."""
     found = []
-    for scope in (CGROUPS / fence.SLICE).glob(fence.scopes(session)):
+    for scope in _scopes(session):
         try:
             stat = _fields(scope / "memory.stat")
             held = int((scope / "memory.current").read_text())
