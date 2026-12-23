@@ -47,6 +47,8 @@ export default defineConfig({
   webServer: {
     command: 'uv run hubd --demo',
     cwd: '..',
+    // The demo's step that waits for room (1406) is off: the specs' runs must go. room.spec turns room on.
+    env: { ...process.env, HUBD_DEMO_ROOM: '0' } as Record<string, string>,
     url: `http://127.0.0.1:${port}/health`,
     reuseExistingServer: false,
     timeout: 60_000,
