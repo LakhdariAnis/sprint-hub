@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import re
+import shutil
 import time
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta
@@ -20,6 +22,7 @@ from hubd.model import State, TaskState
 from hubd.phone import Writer, answers
 from hubd.runners.fake import FakeRunner
 from hubd.settings import Current, Settings
+from hubd.theme import OmarchyTheme, for_phone
 
 NOW = datetime(2026, 12, 22, 14, 35, 10)
 REPO = "notes-repo/sprint"
@@ -353,6 +356,43 @@ def test_hubd_writes_it_only_with_the_setting(hub: Hub) -> None:
     assert not path.exists()
     with TestClient(create_app(hub, current=Current(Settings(phone=True)))):
         wait(path.exists)
+
+
+THEME = (Path(__file__).parent / "fixtures" / "theme" / "colors.toml").read_text()
+LIGHT = THEME.replace('"#020800"', '"#fafafa"').replace('mode = "dark"', 'mode = "light"')
+
+
+def test_a_theme_change_writes_the_file_again(hub: Hub, tmp_path: Path) -> None:
+    current = tmp_path / "current"
+    (current / "theme").mkdir(parents=True)
+    (current / "theme" / "colors.toml").write_text(THEME)
+    source = OmarchyTheme(current / "theme" / "colors.toml")
+    path = hub.vault / "phone" / "state.json"
+    on = Current(Settings(phone=True))
+    with TestClient(create_app(hub, current=on, theme=source)):
+        wait(path.exists)
+        assert written(hub)["theme"]["mode"] == "dark"
+        assert written(hub)["theme"]["colors"]["bg"] == "#020800"
+        has_every_field(written(hub))
+        time.sleep(0.3)  # let the watcher start
+        # as omarchy-theme-set does: a new folder takes the place of the old one
+        (current / "next-theme").mkdir()
+        (current / "next-theme" / "colors.toml").write_text(LIGHT)
+        shutil.rmtree(current / "theme")
+        (current / "next-theme").rename(current / "theme")
+        wait(lambda: (written(hub)["theme"] or {}).get("mode") == "light")
+        assert written(hub)["theme"]["colors"]["bg"] == "#fafafa"
+        has_every_field(written(hub))
+
+
+def test_a_theme_that_is_missing_broken_or_not_complete(tmp_path: Path) -> None:
+    path = tmp_path / "colors.toml"
+    assert for_phone(OmarchyTheme(path)) is None
+    path.write_text("background = \n")
+    assert for_phone(OmarchyTheme(path)) is None
+    path.write_text(re.sub(r"(?m)^red .*$", "", LIGHT))
+    theme = for_phone(OmarchyTheme(path))
+    assert (theme["mode"], theme["colors"]["r"]) == ("light", "#e67e80")  # as in theme.css
 
 
 def wait(done, seconds: float = 20) -> None:  # noqa: ANN001

@@ -18,6 +18,7 @@ from hubd.daemon import Hub
 from hubd.model import Run, State, TaskState, looks
 from hubd.sprint_table import Sprint
 from hubd.states import InvalidTransition
+from hubd.theme import ThemeSource, for_phone
 from hubd.vault import StepEntry, _write_atomic
 
 log = logging.getLogger(__name__)
@@ -38,7 +39,8 @@ _YES_NO = re.compile(
 
 
 def state(hub: Hub) -> dict:
-    """The whole file but `written_at`; `Writer` fills in `key_check` and `acks`."""
+    """The whole file but `written_at`; `Writer` fills in the parts that are `None` or
+    empty here: `key_check`, `theme` and `acks`."""
     now = hub.now_view()
     index = hub.index
     # The internship project shows counts only: its steps and questions can name companies.
@@ -297,11 +299,13 @@ class Writer:
         key: Path | None = None,
         done: Path | None = None,
         sessions: Path | None = None,
+        theme: ThemeSource | None = None,
     ):
         """`key`: the file `hubd phone pair` writes (None, demo and tests: never paired).
         `done`: where the ids of the taps are kept (None: memory only).
-        `sessions`: where Claude keeps its session files (None, demo and tests: no chats)."""
-        self.hub, self.on, self.key = hub, on, key
+        `sessions`: where Claude keeps its session files (None, demo and tests: no chats).
+        `theme`: the PC's colours (None: the file has none)."""
+        self.hub, self.on, self.key, self.theme = hub, on, key, theme
         self.inbox = phone_inbox.Inbox(hub, done, lambda entry: done_at(hub, entry))
         self.chats = phone_chats.ChatFiles(hub, sessions)
         self.path = hub.vault / FOLDER / "state.json"
@@ -338,6 +342,8 @@ class Writer:
             # reads files: hubd goes on meanwhile
             new = await asyncio.to_thread(state, self.hub)
             new |= {"key_check": check, "acks": self.inbox.acks()}
+            if self.theme:
+                new["theme"] = await asyncio.to_thread(for_phone, self.theme)
             if refresh or acked or new != self.last:
                 await asyncio.to_thread(self._write, new)
                 self.last, self.wrote = new, now

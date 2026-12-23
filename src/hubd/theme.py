@@ -177,6 +177,16 @@ def read(source: ThemeSource) -> tuple[dict, list[str]]:
     return {"vars": css, "mode": mode}, warnings
 
 
+def for_phone(source: ThemeSource) -> dict | None:
+    """`theme` in `phone/state.json`: every colour, a left out one as in theme.css. None: the theme
+    cannot be read, and the app keeps its last colours."""
+    found = read(source)[0]
+    if not found["vars"]:
+        return None
+    css = read(FakeTheme())[0]["vars"] | found["vars"]
+    return {"mode": found["mode"], "colors": {k.removeprefix("--"): v for k, v in css.items()}}
+
+
 async def watch(source: OmarchyTheme, emit: Callable[[dict], None], stop: asyncio.Event) -> None:
     """Emit a `theme` event when the colours change, until `stop`."""
     # omarchy-theme-set does `rm -rf current/theme; mv next-theme current/theme`: the file is
