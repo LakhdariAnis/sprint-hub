@@ -10,7 +10,7 @@
   import { loadSettings, saveSettings, sx, type Check } from '../settings.svelte'
   import { lists } from '../store.svelte'
 
-  type Name = 'terminal' | 'reminder_hour' | 'notify_waiting'
+  type Name = 'terminal' | 'reminder_hour' | 'notify_waiting' | 'runs_ram_gb' | 'free_ram_gb'
   type R =
     | { group: string; kind: 'check'; c: Check }
     | { group: string; kind: 'info'; label: string; value: string }
@@ -28,14 +28,18 @@
     { group: 'Settings', kind: 'set', name: 'terminal' },
     { group: 'Settings', kind: 'set', name: 'reminder_hour' },
     { group: 'Settings', kind: 'set', name: 'notify_waiting' },
+    // A hubd before 0.9.1 does not send these two.
+    ...(['runs_ram_gb', 'free_ram_gb'] as const).filter((n) => settings[n] !== undefined).map((name): R => ({ group: 'Settings', kind: 'set', name })),
     ...(lists.projects ?? []).map((p): R => ({ group: 'Projects', kind: 'project', p })),
   ])
   const hint: Record<Name, string> = {
     terminal: 'argv split on spaces, must contain {cwd}',
     reminder_hour: '0–23, local time',
     notify_waiting: 'Notify when Claude waits: its turn ended or it needs a permission',
+    runs_ram_gb: 'GB of RAM for all runs together: a bulk step waits until it fits',
+    free_ram_gb: 'GB of RAM that stay free on the PC when a bulk step starts',
   }
-  const shown = (n: Name) => (n === 'terminal' ? settings.terminal.join(' ') : String(settings.reminder_hour))
+  const shown = (n: Name) => (n === 'terminal' ? settings.terminal.join(' ') : String(settings[n]))
 
   let sel = $state(0)
   const at = $derived(Math.min(sel, rows.length - 1))
@@ -62,7 +66,7 @@
     if (busy) return
     busy = true
     try {
-      const value = name === 'terminal' ? { terminal: text.split(/\s+/).filter(Boolean) } : { reminder_hour: text.trim() as unknown as number }
+      const value = name === 'terminal' ? { terminal: text.split(/\s+/).filter(Boolean) } : { [name]: text.trim() }
       const why = await saveSettings(value)
       if (why) note = { name, ok: false, text: why }
       else {

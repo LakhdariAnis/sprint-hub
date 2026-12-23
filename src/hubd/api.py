@@ -715,8 +715,9 @@ def create_app(
     @app.put("/settings", response_model=None)
     def put_settings(body: dict) -> JSONResponse | dict:
         try:
-            # The Settings screen has no `phone` yet: a save must not turn it off.
-            new = Settings.model_validate({"phone": current.settings.phone} | body)
+            # What a page does not send stays: the Settings screen has no `phone`, and an older
+            # page does not know the newest settings.
+            new = Settings.model_validate(current.settings.model_dump() | body)
         except ValidationError as exc:  # nothing written
             return JSONResponse({"detail": reason(exc)}, status_code=422)
         save_settings(hub.vault / "hub.toml", new)
