@@ -215,6 +215,12 @@ The spec files in the repo keep the current format (`sprint/<id>-<slug>.md`, `.c
 - **UI**: Svelte single-page app served by hubd, opened as an app window (`omarchy-launch-webapp`). Talks only to hubd.
 - **Claude Code**:
   - Started by hubd in a new terminal (`xdg-terminal-exec`), with a session id chosen up front (`--session-id`), so the run is linked before it starts.
+  - Every step run (start, resume, reopen) lives in a fence (0.9.1, `src/hubd/fence.py`): in the terminal, `claude` starts through `systemd-run --user --scope`, in a scope of its own, `hubrun-<project>-<step>-<session>-<random>.scope`. `systemd-run --scope` turns into `claude`, so its pid, folder and environment stay the same.
+    - The kernel keeps the limits: 6 GB RAM and 1 GB swap for a run, 9 GB and 2 GB for all runs together (`hubruns.slice`, set when a run starts). Swap has its own limit because it is zram: it lives in RAM and is not counted in the first one.
+    - Over the limit, the kernel stops the biggest program (a test, the emulator). `claude` normally goes on and sees that its command failed.
+    - `CPUWeight` is 50 for the slice, the default is 100: when all cores are busy, the browser goes first.
+    - No `systemd-run`, or it refuses: the run starts without a limit, hubd logs why, and `hubd doctor` says it.
+    - Not in the fence: Docker containers a run starts (they belong to the Docker service), chats in the app, and terminals I open myself.
   - Started with `--remote-control <step-id>` (unless turned off), so the session can be followed and its permission prompts approved from the Claude mobile app. This goes through my Claude account, not through hubd.
   - A user-level hook (`~/.claude/settings.json`, so client repos stay clean) fires when the session ends and tells hubd on localhost. The hook only acts when the env variable from hubd is set.
   - Writes the live checklist and its questions as it does today.

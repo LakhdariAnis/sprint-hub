@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from hubd import install, phone_inbox, service, syncthing, theme
+from hubd import fence, install, phone_inbox, service, syncthing, theme
 from hubd.model import State
 from hubd.runners import claude
 from hubd.settings import load_settings
@@ -72,6 +72,14 @@ def _ffmpeg() -> tuple[bool, str]:
     if exe := shutil.which("ffmpeg"):
         return True, f"ffmpeg at {exe}"
     return True, f"{WARNING} ffmpeg not on PATH: videos in step reports are not made smaller"
+
+
+def _fence() -> tuple[bool, str]:
+    """Not a failure when missing: runs start without it too (1401)."""
+    if why := fence.problem():
+        return True, f"{WARNING} runs have no RAM limit: {why}"
+    each, together = fence.RUN["MemoryMax"], fence.ALL["MemoryMax"]
+    return True, f"runs have a RAM limit: {each} each, {together} together"
 
 
 def _terminal(vault: Path) -> tuple[bool, str]:
@@ -229,6 +237,7 @@ def report(
         _graphify(),
         _ffmpeg(),
         _terminal(vault),
+        _fence(),
         *_commands(vault),
         *_workspaces(vault),
         *_syncthing(vault),
