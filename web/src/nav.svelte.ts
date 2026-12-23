@@ -26,16 +26,18 @@ export const loadProject = (p: string) =>
 const cached = (have: unknown, load: () => Promise<unknown>) => (have ? (load().catch(() => {}), Promise.resolve()) : load())
 
 const projects = () => cached(lists.projects, () => loadProjects().then((d) => (lists.projects = d)))
+// A project or step only needs its row, and events keep that fresh: reading every project's steps again here held up each switch for a second.
+const projectRow = () => (lists.projects ? Promise.resolve() : projects())
 
 function data(r: Route): Promise<unknown> {
   if (r.name === 'projects' || r.name === 'archived' || r.name === 'graph') return projects()
   if (r.name === 'tomorrow') return loadDay(r.date)
   if (r.name === 'now') return loadNow()
   // The workspace chip of a project and of its steps comes from the project rows.
-  if (r.name === 'project' || r.name === 'sprintreview') return Promise.all([cached(lists.steps[r.project], () => loadProject(r.project)), projects()])
+  if (r.name === 'project' || r.name === 'sprintreview') return Promise.all([cached(lists.steps[r.project], () => loadProject(r.project)), projectRow()])
   if (r.name === 'step') {
     const s = steps[key(r.project, r.id)]
-    return Promise.all([cached(s && 'spec' in s, () => loadStep(r.project, r.id).then((d) => put(r.project, d))), projects()])
+    return Promise.all([cached(s && 'spec' in s, () => loadStep(r.project, r.id).then((d) => put(r.project, d))), projectRow()])
   }
   if (r.name === 'settings') return cached(sx.settings && sx.doctor, () => Promise.all([loadSettings(), projects()]))
   return Promise.resolve()
