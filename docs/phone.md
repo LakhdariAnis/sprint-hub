@@ -98,6 +98,22 @@ On the phone tap **Pair this phone**, type the code, tap **Pair**. Without this 
 `uv run hubd doctor` also checks that the key is there, that only you can read it, and that no tap from the phone
 waits in the vault for more than an hour.
 
+## 9. Notifications
+
+In the app: + → the wheel → *Notify me*. Android asks once. Each kind has its own switch, and a project, a step or the
+notification itself can be muted. A tap opens the chat or the report it is about.
+
+The app has no internet: nothing is pushed. A small service watches the folder Syncthing writes and shows one fixed
+notification while it does (hide it in Android's settings, under *Watches for news*).
+
+- **Why not a check every 15 minutes**: that is the shortest Android allows, and it stretches it when the phone lies
+  still. A question would come 15 minutes late or more.
+- **Battery**: the app itself has no timer and no wake lock. It reads one small file when Syncthing writes one, and
+  wakes once a day at 20:00 for the plan. Syncthing costs more: it has to stay connected.
+- **What stops it**: *Stop* in Android's list of active apps (open the app once), *Force stop* (open the app once), or
+  the battery saver of some makers. Set the battery of this app **and of Syncthing** to *Unrestricted*: when Android
+  stops Syncthing, no file comes and nothing can ring.
+
 ## Lost phone
 
 1. `uv run hubd phone pair`. The old phone's taps are refused from now on, also without a restart.
@@ -112,6 +128,7 @@ What was already synced is still on the lost phone.
 | The app's numbers are old | Wake the laptop. Away from home, check "Run on mobile data" in Syncthing-Fork. |
 | The app finds no folder or no file | Step 4 path, then step 7. "Change folder" in the app picks another one. |
 | "This phone only reads" | Step 8. |
+| No notifications | Step 9: the switch, the kinds, the muted ones, then the battery setting of both apps. |
 | Doctor: "syncthing is not running" | `systemctl --user enable --now syncthing` |
 | Doctor: "older than an hour" | hubd is not running, or runs without `phone = true`: step 7. |
 | Now: "N sync conflicts in the vault" | Two sides edited one file. Keep what you want in the original, delete the `.sync-conflict-` copy. |
