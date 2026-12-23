@@ -43,5 +43,5 @@ def test_start_through_service_or_fallback(tmp_path: Path, service: bool) -> Non
 
 
 def test_opens_at_a_screen(tmp_path: Path) -> None:
-    lines = run_app(tmp_path, True, "#/step/demo/102")
-    assert lines[-1] == "window sprint-hub-app http://127.0.0.1:8765/#/step/demo/102"
+    lines = run_app(tmp_path, True, "#/steps/demo/102")
+    assert lines[-1] == "window sprint-hub-app http://127.0.0.1:8765/#/steps/demo/102"

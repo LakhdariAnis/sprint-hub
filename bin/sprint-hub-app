@@ -1,7 +1,7 @@
 #!/bin/bash
 # Open sprint-hub as its own app window (a small WebKit window, no browser). Starts hubd first if it is down: via its service if installed.
 # No flag: focus the open window. `--new`: always open one more window (same hubd, own screen and cursor).
-# `#/step/<project>/<id>`: open the app at that screen (an open window is only focused, it keeps its screen).
+# `#/steps/<project>/<id>`: open the app at that screen (an open window is only focused, it keeps its screen).
 repo=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 url=http://127.0.0.1:8765
 

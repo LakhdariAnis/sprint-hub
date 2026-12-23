@@ -65,7 +65,7 @@ def open_run(session_id: str, project: str, step: str, workspace: int | None = N
                 timeout=5,
             )
         else:
-            subprocess.Popen([str(APP), f"#/step/{project}/{step}"], env=env)
+            subprocess.Popen([str(APP), f"#/steps/{project}/{step}"], env=env)
     except (OSError, subprocess.SubprocessError):
         pass  # a click that does nothing must never stop the hub
 
