@@ -136,6 +136,8 @@ todo ──start──▶ doing ──run ends──▶ done ──approve──
 - `blocked` is not stored. It is computed: a `needs:` step is not approved yet, nor (`review: sprint`) done and in the step's `sprint/<n>`: merged into it, or into the older sprint it starts from.
 - Task states: `[ ]` todo, `[~]` doing, `[x]` done (same as the current checklist format).
 - Only the daemon moves a step to `doing` and `done`. Only I move it to `approved` or `changes`.
+- `done` closes the step's terminal 5 seconds later (0.9.1), so an idle Claude does not keep its RAM: after a bulk step, `f`, and the
+  answer to a message. It stays open when the queue stopped there, or while Claude still works. What Claude started stays. `o` or a message opens the same chat again.
 - `reopen` (daemon): the step's terminal was closed, so the run ended; the last run's chat opens again
   (`claude --resume <session>`) and the step goes back to `doing` with a new run line, same session.
   A `doing` step whose run is gone (hubd found no session) reopens too and stays `doing`.
