@@ -1,5 +1,6 @@
 package dev.anis.sprinthub
 
+import android.os.FileObserver
 import java.io.File
 import java.io.IOException
 
@@ -53,6 +54,12 @@ class Vault(val folder: File, private val copy: File) {
         }
     }
 }
+
+/**
+ * Android also tells an observer that it was stopped, whatever it asked for. Taken as a change it would start a new one,
+ * stop that, and so on for ever.
+ */
+fun isChange(event: Int) = event and FileObserver.ALL_EVENTS != 0
 
 /**
  * The path of a folder picked in Android's own folder screen, or null when it is not a folder in the phone's storage.

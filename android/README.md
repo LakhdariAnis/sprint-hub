@@ -7,8 +7,9 @@ Shows `phone/state.json` from the vault that Syncthing copies to the phone (`doc
 - The APK for a real phone: `../scripts/release-apk.sh` (own key in `~/.config/sprint-hub/`, see `docs/phone.md`).
 - Try it without a phone: `./emulator.sh start`, `app`, `files`, `stop`. No window opens.
 - Only Compose and `activity-compose`: the app has to start fast. No internet permission.
-- The app opens on Now: what needs Anis, then what runs.
+- The app opens on the project used last (`ProjectPage.kt`). Open projects are tabs on top, + has all projects and the plan.
+  `Tabs.kt` knows which project opens, where back goes and who gets a dot; `Strips.kt` what stands above the steps.
 - The look: colours come from `theme` in `state.json` (`Theme.kt`), the parts are in `Look.kt` and `Marks.kt`, the bars in
   `Glass.kt`. Every part on one page: install the debug build and start `PartsActivity` (its manifest says how).
-- A question is answered on its card. Plan sets tomorrow's goals; a deadline is sent 5 seconds after its tick.
-- A step with a report opens it from its card. `Markdown.kt` reads only what reports use; other markdown stays text.
+- A question is answered on the project page. Plan sets tomorrow's goals; a deadline is sent 5 seconds after its tick.
+- A tap on a step opens its plan, its chat or its report, whichever fits. `Markdown.kt` reads only what reports use; other markdown stays text.

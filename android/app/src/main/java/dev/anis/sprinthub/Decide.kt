@@ -31,6 +31,19 @@ fun choices(step: Step, link: Link, taps: List<Tap>): Choices {
 fun stepFields(step: Step): Map<String, Any?> =
     linkedMapOf("project" to step.project, "step" to step.step, "done_at" to step.doneAt)
 
+/** What became of the last tap on a step; null: nothing was sent. */
+fun tapText(tap: Tap?): String? = when {
+    tap == null -> null
+    tap.waiting -> "Waiting for the laptop"
+    tap.result == "done" -> "Done on the laptop"
+    else -> "Refused: ${tap.reason}"
+}
+
+fun List<Tap>.lastFor(step: Step): Tap? = waitingFor(step.project, step.step, step.sprint)
+    ?: lastOrNull { it.decides && it.project == step.project && it.step == step.step }
+        // Done, and yet the step waits to be read: it ran again since, the tap was about its last result.
+        ?.takeUnless { it.result == "done" && step.state == "done" && !step.checked }
+
 /** *Checked* and *Ask changes*, at the bottom of a report. */
 @Composable
 fun DecideBar(step: Step, eachStep: Boolean = false) {

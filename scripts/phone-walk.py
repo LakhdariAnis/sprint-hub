@@ -225,6 +225,8 @@ class Phone:
 
     def nodes(self) -> list[tuple[str, str, tuple[int, int]]]:
         """(text, description, centre) of all that is on the screen, from the top."""
+        # Removed first: a dump that fails must not give the screen of before.
+        adb("shell", "rm", "-f", "/sdcard/ui.xml")
         adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
         out = []
         for node in re.findall(r"<node[^>]*>", adb("shell", "cat", "/sdcard/ui.xml")):
@@ -357,9 +359,22 @@ def pair(phone: Phone) -> None:
     until("the phone is paired", lambda: not phone.find("Pair this phone"))
 
 
+def project(phone: Phone) -> None:
+    """Open `walk`: its tab, or the list behind the + when it has none yet."""
+    while not phone.find("All projects"):  # a chat or a report is open
+        phone.back()
+    if at := phone.find("walk", phone.last):
+        adb("shell", "input", "tap", *map(str, at))
+        phone.last = []
+        return
+    phone.tap("All projects")
+    phone.scroll_to("walk")
+    phone.tap("walk")
+
+
 def read(phone: Phone, step: str) -> None:
-    """Open the report of a finished step from the Review tab."""
-    phone.tap("Review")
+    """Open the report of a finished step from its project."""
+    project(phone)
     phone.scroll_to(TITLES[step])
     phone.tap(TITLES[step])
     phone.see("What changed")
@@ -372,12 +387,10 @@ def walk(laptop: Laptop, phone: Phone) -> None:
     (laptop.work / "slow").touch()
     laptop.post("/steps/walk/101/start")
     (laptop.work / "slow").unlink()
-    phone.scroll_to("walk 101 Read the dates")
-    phone.shot("1-now")
-    phone.tap("Projects")
-    phone.scroll_to("walk")
-    phone.tap("walk")
-    phone.tap("Open chat")
+    project(phone)
+    phone.scroll_to(TITLES["101"])
+    phone.shot("1-project")
+    phone.tap(TITLES["101"])  # it runs: its chat opens
     phone.see("I start with the test.")
     phone.write("Message to 101", "Also accept 22.12.2026")
     phone.tap("Send")
@@ -406,9 +419,9 @@ def walk(laptop: Laptop, phone: Phone) -> None:
     read(phone, "102")
     phone.tap("Checked")
     until("102 is checked", lambda: laptop_step("102")["checked"])
-    phone.tap("Review")
+    project(phone)
     phone.scroll_to("Approve sprint 1")
-    phone.shot("4-review")
+    phone.shot("4-ready")
     phone.tap("Approve sprint 1")
     phone.shot("5-approve")
     phone.tap("Approve")
@@ -440,10 +453,7 @@ def bad(laptop: Laptop, phone: Phone, sync: Sync) -> None:
     laptop.off()
     phone.tap("Checked")
     phone.see("Waiting for the laptop")
-    phone.back()
-    phone.tap("Projects")
-    phone.scroll_to("walk")
-    phone.tap("walk")
+    project(phone)
     phone.scroll_to(TITLES["102"])
     phone.tap(TITLES["102"])
     phone.tap("Open chat")
@@ -465,6 +475,7 @@ def bad(laptop: Laptop, phone: Phone, sync: Sync) -> None:
     until("the inbox is empty", lambda: not phone.inbox())
 
     print("-- files in the wrong order")
+    phone.tap("All projects")
     phone.tap("Plan")
     phone.tap("Tomorrow")
     phone.scroll_to("Change goal")
@@ -506,7 +517,7 @@ def bad(laptop: Laptop, phone: Phone, sync: Sync) -> None:
     assert tap_id not in acks()
     assert laptop.log("rev-parse", "main") == merged
     assert laptop.step("walk", "101")["state"] == "done"
-    phone.tap("Now")
+    project(phone)
     phone.shot("8-after")
     print("bad: all of it worked")
 

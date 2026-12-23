@@ -3,64 +3,146 @@ package dev.anis.sprinthub
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.OffsetDateTime
 
-/** One project: what needs Anis, then its open sprints and steps. */
+/** Everything of one project. [project] null: none is open, or there is none. */
 @Composable
 fun ProjectPage(
     seen: Seen,
     project: Project?,
     now: OffsetDateTime,
     folder: String,
-    onReport: (String) -> Unit,
-) = Screen(seen, folder) {
-    if (project == null) {
-        item(key = "gone") { Words("This project is not there any more.", color = Ink.soft) }
-        return@Screen
-    }
-    item(key = "project") {
-        Card(Modifier.semantics(mergeDescendants = true) {}) {
-            Head(project, project.name, leftText(project), project.state, stateColor(project.state))
+    pickProblem: Boolean,
+    onPick: () -> Unit,
+    onClose: () -> Unit,
+    go: (String) -> Unit,
+) {
+    val phone = LocalPhone.current
+    val state = seen.state
+    Screen(seen, folder) {
+        // Without a folder or a file, the way out is here too.
+        if (seen.trouble == Trouble.NO_FOLDER || seen.trouble == Trouble.NO_FILE) {
+            item(key = "folder") { Folder(folder, pickProblem, onPick) }
         }
-    }
-    if (project.needs.isNotEmpty()) {
-        heading("Needs you")
-        items(project.needs, key = { "need:${it.key}" }) { NeedCard(it, project, now, onReport) }
-    }
-    for (group in project.groups) {
-        heading(groupTitle(group), groupText(group)) { if (group.total != null) SprintBar(group) }
-        items(group.steps, key = { "step:${it.key}" }) { StepCard(it, project, onReport) }
-    }
-    if (project.groups.isEmpty()) {
-        item(key = "no steps") { Words("No open step to show.", color = Ink.soft) }
+        if (state == null) return@Screen
+        if (isOld(state.writtenAt, now)) item(key = "old") { Warn(seenText(state.writtenAt, now)) }
+        if (project == null) {
+            item(key = "none") { NoProject(state.projects.isEmpty()) { go(LIST) } }
+            return@Screen
+        }
+        val first = project.groups.firstOrNull()
+        if (project.mails == null) item(key = "sprint") { SprintHead(project, first) }
+        items(strips(project, phone.taps, phone.link), key = { it.key }) { StripPanel(it, project, go) }
+        project.mails?.let { item(key = "mails") { MailPanel(it) } }
+        for (group in project.groups) {
+            if (group !== first) heading(groupTitle(group), groupText(group)) { if (group.total != null) SprintBar(group) }
+            item(key = "steps ${group.sprint}") { StepsPanel(group, phone.taps, go) }
+        }
+        if (first == null && project.mails == null) {
+            item(key = "no steps") { Words("No open step now.", color = Ink.soft) }
+        }
+        state.deadlines.find { it.project == project.id }?.let { due ->
+            item(key = "due") {
+                ItemRow(plain(due.text), number = "due", end = dueText(due.date, now.toLocalDate()), last = true) { go(DAY) }
+            }
+        }
+        heading("More")
+        item(key = "more") {
+            Rows {
+                // Its reports can name companies: the laptop never sends them.
+                if (project.mails == null) ItemRow("Old reports") { go("$OLD_REPORTS:${project.id}") }
+                ItemRow("Close this tab", end = "work goes on", last = true, onClick = onClose)
+            }
+        }
     }
 }
 
 @Composable
-private fun StepCard(step: Step, project: Project, onReport: (String) -> Unit) = Card(
-    // A finished step opens also without a report: there it is checked.
-    Modifier.opens(if (step.report != null || step.state == "done") ({ onReport(step.key) }) else null),
-) {
-    val tap = LocalPhone.current.taps.lastFor(step)
-    Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-        MarkText(markOf(step))
-        Words(step.step, color = Ink.soft, size = 13.sp, mono = true)
-        Column {
-            Words(step.title)
-            Words(stepText(step), color = Ink.soft, size = 13.sp, mono = true)
-            if (tap != null && tap.result != "done") {
-                Words(tapText(tap)!!, color = if (tap.waiting) Ink.yellow else Ink.orange, size = 13.sp, mono = true)
-            }
+fun Rows(content: @Composable () -> Unit) =
+    Column(Modifier.fillMaxWidth().panel().padding(horizontal = 14.dp)) { content() }
+
+/** The sprint, what is left and the bar. A screen reader gets the numbers in words. */
+@Composable
+private fun SprintHead(project: Project, group: Group?) {
+    val title = when {
+        group != null -> groupTitle(group)
+        project.sprint != null -> "Sprint ${project.sprint}"
+        else -> "No sprint now"
+    }
+    // The hours are those of the current sprint.
+    val left = project.hoursLeft?.takeIf { group == null || group.sprint == project.sprint }?.let(::hoursText)
+    val words = listOfNotNull(title, group?.let(::groupText), left).joinToString(", ")
+    Column(
+        Modifier.padding(horizontal = 2.dp).clearAndSetSemantics {
+            contentDescription = words
+            heading()
+        },
+        Arrangement.spacedBy(6.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Words(title, Modifier.weight(1f), size = 15.sp, bold = true, mono = true)
+            if (left != null) Words(left, color = Ink.soft, size = 14.sp, mono = true)
+        }
+        if (group?.total != null) SprintBar(group)
+    }
+}
+
+@Composable
+private fun StepsPanel(group: Group, taps: List<Tap>, go: (String) -> Unit) = Rows {
+    for (step in group.steps) {
+        ItemRow(
+            step.title,
+            markOf(step),
+            step.step,
+            end = rowEnd(step, taps),
+            under = rowUnder(step),
+            last = step === group.steps.last(),
+        ) { go(placeOf(step)) }
+    }
+}
+
+/** Counts only: who wrote stays on the laptop. */
+@Composable
+private fun MailPanel(mails: Mails) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Headline("Mails")
+    Rows {
+        val counts = listOf("To check" to mails.check, "To send" to mails.send, "To answer" to mails.reply)
+        for ((name, count) in counts) {
+            ItemRow(
+                name,
+                end = if (count > 0) "$count" else "none",
+                endColor = if (count > 0) Ink.yellow else Ink.soft,
+                last = name == counts.last().first,
+            )
         }
     }
-    if (step.run != null && step.tasks > 0) Bar(step.tasksDone.toFloat() / step.tasks, projectColor(project.color))
-    if (step.report != null) ReadIt()
-    if (step.chat != null) ChatButton(step.key)
+    Words("Read, answer and send them on the laptop.", color = Ink.soft, size = 14.sp)
+}
+
+@Composable
+private fun NoProject(none: Boolean, onList: () -> Unit) = Column(
+    Modifier.fillMaxWidth().padding(12.dp, 56.dp),
+    Arrangement.spacedBy(14.dp),
+    Alignment.CenterHorizontally,
+) {
+    Words("[   ]", Modifier.clearAndSetSemantics {}, Ink.soft, 22.sp, mono = true)
+    Words(if (none) "No project yet" else "No project is open", size = 19.sp, bold = true, align = TextAlign.Center)
+    Words(
+        if (none) "A project you make on the laptop shows up here." else "Closed projects are in the list.",
+        color = Ink.soft,
+        align = TextAlign.Center,
+    )
+    if (!none) Button("Open the list", onClick = onList)
 }

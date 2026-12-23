@@ -13,6 +13,9 @@ import org.junit.rules.TemporaryFolder
 
 private val fixtures = File(System.getProperty("fixtures")!!)
 
+private val steps =
+    parseState(File(fixtures, "state.json").readText()).projects.flatMap { it.groups }.flatMap { it.steps }
+
 class ChatFileTest {
     private val text = File(fixtures, "chats/notes/301.json").readText()
 
@@ -42,11 +45,9 @@ class ChatFileTest {
 
     @Test
     fun `a running step has its checklist and its chat`() {
-        val state = parseState(File(fixtures, "state.json").readText())
-        val step = state.running.first { it.key == "notes/301" }
+        val step = steps.first { it.key == "notes/301" }
         assertEquals(listOf("done", "done", "doing"), step.checklist.map { it.state })
         assertEquals("phone/chats/notes/301.json", step.chat)
-        assertTrue(state.needs.any { it.chat })
     }
 }
 
@@ -149,7 +150,7 @@ class ChatLinesTest {
 class SayTest {
     @Test
     fun `only a finished step says that a message starts Claude again`() {
-        val step = parseState(File(fixtures, "state.json").readText()).running.first()
+        val step = steps.first { it.run != null }
         assertNull(saysAgain(step))
         fun of(state: String) =
             Step("demo", "1", "t", 1, state, null, null, false, 0, 0, null, null, null, null, emptyList(), null)
