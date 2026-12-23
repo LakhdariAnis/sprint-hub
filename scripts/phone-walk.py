@@ -487,17 +487,16 @@ def bad(laptop: Laptop, phone: Phone, sync: Sync) -> None:
     phone.tap("All projects")
     phone.tap("Tomorrow")  # the row of the list
     phone.tap("Tomorrow")  # the day of the plan
-    phone.scroll_to("Change goal")
+    phone.scroll_to("Take demo out")
     before = lane()
     sync.on = False
     time.sleep(1)
-    phone.tap("Alone")
-    phone.tap("Change goal")
-    nodes = phone.nodes()
-    now = next(t for t, _, _ in nodes if t.startswith("Goal: ")).split()[1]
-    other = next(d for _, d, _ in nodes if re.match(r"\d+ ", d) and d.split()[0] != now)
-    phone.tap(other)
-    goal = other.split()[0]
+    phone.tap("with me")  # demo's, the first lane: the tap makes it "alone"
+    state = laptop.state()
+    goals = next(d["goals"]["demo"] for d in state["plan"] if d["date"] == tomorrow)
+    goal = next(g for g in goals[:3] if g != before[1])
+    steps = state["steps"]
+    phone.tap(next(s["title"] for s in steps if (s["project"], s["step"]) == ("demo", goal)))
     older, newer = until("two taps", lambda: len(n := phone.inbox()) == 2 and n)
     sync.pull(newer)
     until("the newer is done", lambda: newer[:-5] in acks())

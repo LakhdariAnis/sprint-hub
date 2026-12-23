@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
                     held = ticked,
                     tick = ::tick,
                     undo = held::undo,
+                    takeOut = ::takeOut,
                     check = ::check,
                 ),
                 tabs = tabs,
@@ -263,6 +264,11 @@ class MainActivity : ComponentActivity() {
     /** Sent only after a few seconds, longer for someone who needs longer to reach Undo. */
     private fun tick(deadline: Deadline) =
         held.hold(deadlineKey(deadline), undoMillis()) { send("deadline", deadlineFields(deadline)) }
+
+    private fun takeOut(date: String, project: String) = held.hold(takeOutKey(date, project), undoMillis()) {
+        // The laptop wants a mode here too; it means nothing.
+        send("plan", planFields(date, project, "alone", null))
+    }
 
     private fun check(action: String, fields: Map<String, Any?>) {
         val tap = heldCheck(action, fields, OffsetDateTime.now())
