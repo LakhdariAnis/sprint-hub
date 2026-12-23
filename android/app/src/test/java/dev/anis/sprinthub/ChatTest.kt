@@ -193,6 +193,43 @@ class NoChatTest {
     }
 }
 
+class ChatAsksTest {
+    private val notes = parseState(File(fixtures, "state.json").readText()).projects.first { it.id == "notes" }
+    private val question = notes.needs.mapNotNull { it.question }.first()
+
+    private fun asks(taps: List<Tap> = emptyList(), project: Project = notes) =
+        chatAsks(project, question.step, taps, Link.READY)
+
+    private fun answer(result: String?) = Tap(
+        "a", "answer", question.project, question.step, null, OffsetDateTime.parse("2026-12-22T14:35:00+01:00"),
+        question = question.text, text = "Yes", result = result, reason = "it changed",
+    )
+
+    @Test
+    fun `the question of the step stands in its chat, without a button to the chat`() {
+        val asked = asks().filterIsInstance<Strip.Ask>()
+        assertTrue(asked.any { it.question.text == question.text })
+        assertTrue(asked.none { it.chat })
+        assertTrue(chatAsks(notes, "999", emptyList(), Link.READY).isEmpty())
+    }
+
+    @Test
+    fun `a question answered on the project page waits here too`() {
+        val taps = listOf(answer(null))
+        assertEquals(taps.single(), taps.answerTo(asks(taps).filterIsInstance<Strip.Ask>().first { it.question.text == question.text }.question))
+    }
+
+    @Test
+    fun `a question answered at the laptop goes, and a refused answer to it is said`() {
+        val gone = Project(
+            notes.id, notes.name, notes.short, notes.color, notes.icon, notes.state, notes.sprint, notes.hoursLeft,
+            notes.mails, notes.done, notes.needs.filter { it.question == null }, notes.groups, notes.bulk,
+        )
+        assertTrue(asks(project = gone).none { it is Strip.Ask })
+        assertEquals(1, asks(listOf(answer("refused")), gone).filterIsInstance<Strip.Told>().size)
+    }
+}
+
 class SayTest {
     @Test
     fun `only a finished step says that a message starts Claude again`() {
