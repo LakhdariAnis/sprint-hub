@@ -3,6 +3,7 @@ package dev.anis.sprinthub
 import android.os.FileObserver
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** What the screens draw: the last good state, and what is wrong now, if anything. */
 class Seen(val state: State?, val trouble: Trouble?)
@@ -56,16 +57,52 @@ class Vault(val folder: File, private val copy: File) {
 }
 
 /** Calls [tell] when something is written in `phone/`, not on the main thread. The watch on a folder that is gone is over: start it anew. */
-fun watchPhone(phone: File, tell: () -> Unit): FileObserver {
+fun watchPhone(phone: File, tell: () -> Unit): Watching {
     // Before the first sync there is no phone/ yet: wait for it in the nearest folder that is there.
     val there = generateSequence(phone) { it.parentFile }.first { it.isDirectory }
-    val events = FileObserver.CREATE or FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.DELETE or
-        FileObserver.DELETE_SELF or FileObserver.MOVE_SELF
-    return object : FileObserver(there, events) {
-        override fun onEvent(event: Int, path: String?) {
-            if (isChange(event) && (there != phone || path == null || path == "state.json")) tell()
+    return watchFolder(there) { path -> if (there != phone || path == null || path == "state.json") tell() }
+}
+
+/**
+ * One watch per folder for the whole app. Android keeps one observer per folder in a process: with a second one, of the
+ * notifications beside the screen, the first hears nothing any more, and when one stops both can be over.
+ */
+private class FolderWatch(val folder: File) : FileObserver(folder, CHANGES) {
+    val tells = CopyOnWriteArrayList<(String?) -> Unit>()
+
+    override fun onEvent(event: Int, path: String?) {
+        // The folder is gone or moved: who asks again gets a new watch.
+        if (event and OVER != 0) synchronized(watches) { if (watches[folder] === this) watches.remove(folder) }
+        if (isChange(event)) tells.forEach { it(path) }
+    }
+
+    companion object {
+        const val CHANGES = CREATE or CLOSE_WRITE or MOVED_TO or DELETE or DELETE_SELF or MOVE_SELF
+        const val OVER = DELETE_SELF or MOVE_SELF or 0x8000 // Android's word that the watch ended
+    }
+}
+
+private val watches = HashMap<File, FolderWatch>()
+
+/** Ends the part of one listener. */
+fun interface Watching {
+    fun stopWatching()
+}
+
+/** Calls [tell] with the name of what changed in [folder], not on the main thread. */
+fun watchFolder(folder: File, tell: (String?) -> Unit): Watching = synchronized(watches) {
+    val watch = watches.getOrPut(folder) { FolderWatch(folder) }
+    watch.tells += tell
+    watch.startWatching() // does nothing when it runs already
+    Watching {
+        synchronized(watches) {
+            watch.tells -= tell
+            if (watch.tells.isEmpty()) {
+                watch.stopWatching()
+                if (watches[folder] === watch) watches.remove(folder)
+            }
         }
-    }.apply { startWatching() }
+    }
 }
 
 /**

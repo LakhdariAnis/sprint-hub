@@ -5,7 +5,8 @@ copies `phone/` and the reports both ways. It taps through the app and checks wh
     android/emulator.sh start && android/emulator.sh app     # once, with the release build
     uv run python scripts/phone-walk.py [walk] [bad] [bulk] [--shots DIR]
 
-`walk`: a step runs, a message, the report, changes, the rerun, checked, approve the sprint.
+`walk`: a step runs, a question answered, a message, the report, changes, the rerun with the app
+closed and its notification, checked, tomorrow planned, approve the sprint.
 `bad`: laptop off, files in the wrong order, a file twice, a forged one.
 `bulk`: a bulk run, a pick between designs in its last report, undo, check all.
 Throwaway vault and key, port 8766; never `~/Hub`.
@@ -34,6 +35,7 @@ KEY = "DEM0DEM0DEM0DEM0DEM0"
 APP = "dev.anis.sprinthub"
 ON_PHONE = "/sdcard/Hub"
 TITLES = {"101": "Read the dates", "102": "Show the dates"}
+ASKS = "Should the oldest come first?"
 NEW = "I also accept 22.12.2026 now."
 
 
@@ -98,7 +100,7 @@ def serve(vault: Path, work: Path) -> None:
 
         async def _run(self, session_id, step, cwd) -> None:
             # `slow`: a run long enough to tap through the app meanwhile.
-            self.delay = 10 if (work / "slow").exists() else 1
+            self.delay = 8 if (work / "slow").exists() else 1
             if step.branch:
                 git(cwd, "switch", "-q", step.branch)
                 with (cwd / f"dates-{step.step}.txt").open("a") as f:
@@ -221,6 +223,7 @@ class Phone:
         adb("shell", "rm", "-rf", ON_PHONE)
         adb("shell", "mkdir", "-p", ON_PHONE)
         adb("shell", "appops", "set", "--uid", APP, "MANAGE_EXTERNAL_STORAGE", "allow")
+        adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
         self.open()
 
     def open(self) -> None:
@@ -281,6 +284,12 @@ class Phone:
             (self.shots / f"{name}.png").write_bytes(
                 adb("exec-out", "screencap", "-p", binary=True)
             )
+
+    def told(self) -> list[str]:
+        """The titles of the notifications of the app."""
+        shade = adb("shell", "dumpsys", "notification", "--noredact")
+        mine = [r for r in shade.split("NotificationRecord(")[1:] if f"pkg={APP} " in r]
+        return [t for r in mine for t in re.findall(r"android\.title=String \((.*)\)", r)]
 
     def inbox(self) -> list[str]:
         names = adb("shell", "ls", f"{ON_PHONE}/phone/inbox").split()
@@ -389,14 +398,21 @@ def read(phone: Phone, step: str) -> None:
     phone.see("What changed")
 
 
-def walk(laptop: Laptop, phone: Phone) -> None:
+def walk(laptop: Laptop, phone: Phone, sync: Sync) -> None:
     def laptop_step(step: str = "101") -> dict:
         return laptop.step("walk", step)
 
     (laptop.work / "slow").touch()
     laptop.post("/steps/walk/101/start")
     (laptop.work / "slow").unlink()
+    questions = laptop.vault / "walk-repo" / "sprint" / "questions"
+    questions.mkdir()
+    (questions / "101.md").write_text(f"# Step 101\n- [ ] {ASKS} (recommended: yes)\n")
     project(phone)
+    phone.see("101 asks you")
+    phone.shot("0-question")
+    phone.tap("Yes")
+    until("the answer is in the file", lambda: "→ Yes" in (questions / "101.md").read_text())
     phone.scroll_to(TITLES["101"])
     phone.shot("1-project")
     phone.tap(TITLES["101"])  # it runs: its chat opens
@@ -411,16 +427,38 @@ def walk(laptop: Laptop, phone: Phone) -> None:
     phone.back()
     until("101 is done", lambda: laptop_step()["state"] == "done", 60)
 
+    project(phone)
+    phone.tap("All projects")
+    phone.tap("Settings")
+    phone.scroll_to("Notify me")
+    phone.tap("Notify me")
+    phone.scroll_to("A step is done")
+    phone.tap("A step is done")  # off by itself
+    phone.back()
     read(phone, "101")
     phone.shot("3-report")
     phone.tap("Ask changes")
     phone.write("What to change", "Sort them by day")
+    # The ack must come while the app is closed: only its service sees it.
+    sync.on = False
+    time.sleep(1)
     phone.tap("Send changes")
+    until("the changes are on their way", phone.inbox)
+    adb("shell", "input", "keyevent", "HOME")
+    phone.last = []
+    time.sleep(1)
+    assert "walk 101" not in phone.told(), "what waited when it was turned on is no news"
+    sync.on = True
     until("hubd has the changes", lambda: laptop_step()["state"] == "changes")
     laptop.post("/steps/walk/101/start")
     until("the rerun is done", lambda: laptop_step()["state"] == "done", 60)
     assert "step 101, run 2" in laptop.log("log", "--oneline", "sprint/1")
-    read(phone, "101")
+    until("it is told with the app closed", lambda: "walk 101" in phone.told())
+    adb("shell", "cmd", "statusbar", "expand-notifications")
+    time.sleep(1)
+    phone.shot("3b-notification")
+    phone.tap("walk 101")
+    phone.see("What changed")
     phone.tap("Checked")
     until("101 is checked", lambda: laptop_step()["checked"])
 
@@ -428,6 +466,23 @@ def walk(laptop: Laptop, phone: Phone) -> None:
     read(phone, "102")
     phone.tap("Checked")
     until("102 is checked", lambda: laptop_step("102")["checked"])
+
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+
+    def lane() -> dict | None:
+        lanes = next(d["lanes"] for d in laptop.state()["plan"] if d["date"] == tomorrow)
+        return next((x for x in lanes if x["project"] == "notes"), None)
+
+    project(phone)
+    phone.tap("All projects")
+    phone.tap("Tomorrow")  # the row of the list
+    phone.tap("Tomorrow")  # the day of the plan
+    had = lane()
+    phone.scroll_to("Take notes out" if had else "Add notes")
+    phone.tap("Take notes out" if had else "Add notes")
+    until("tomorrow is planned", lambda: bool(lane()) != bool(had))
+    phone.shot("3c-tomorrow")
+
     project(phone)
     phone.scroll_to("Approve sprint 1")
     phone.shot("4-ready")
@@ -628,10 +683,10 @@ def main() -> None:
             phone.fresh()
             sync.start()
             pair(phone)
-            if part == "bad":
-                bad(laptop, phone, sync)
+            if part == "bulk":
+                bulk(laptop, phone)
             else:
-                {"walk": walk, "bulk": bulk}[part](laptop, phone)
+                {"walk": walk, "bad": bad}[part](laptop, phone, sync)
         except BaseException:
             phone.shot("failed")
             raise

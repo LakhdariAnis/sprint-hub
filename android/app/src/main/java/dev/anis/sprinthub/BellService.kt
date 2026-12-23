@@ -10,7 +10,6 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.edit
@@ -27,7 +26,7 @@ import java.time.OffsetDateTime
  */
 class BellService : Service() {
     private val main = Handler(Looper.getMainLooper())
-    private var observer: FileObserver? = null // only the disk thread touches it
+    private var observer: Watching? = null // only the disk thread touches it
     private val again = Runnable { watch() }
 
     @Volatile private var over = false

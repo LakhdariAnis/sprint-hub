@@ -1,6 +1,5 @@
 package dev.anis.sprinthub
 
-import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.background
@@ -122,17 +121,12 @@ fun Watch(folder: File, change: Int, onChange: () -> Unit) = DisposableEffect(fo
     val again = Runnable(onChange)
     val there = generateSequence(folder) { it.parentFile }.firstOrNull { it.isDirectory }
     val observer = there?.let {
-        val events = FileObserver.CREATE or FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.DELETE
-        object : FileObserver(it, events) {
-            override fun onEvent(event: Int, path: String?) {
-                if (!isChange(event)) return
-                // As for the state file: at once would be too early.
-                main.removeCallbacks(again)
-                main.postDelayed(again, 200)
-            }
+        watchFolder(it) {
+            // As for the state file: at once would be too early.
+            main.removeCallbacks(again)
+            main.postDelayed(again, 200)
         }
     }
-    observer?.startWatching()
     onDispose {
         observer?.stopWatching()
         main.removeCallbacks(again)
