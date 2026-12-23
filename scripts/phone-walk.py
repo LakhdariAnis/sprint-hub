@@ -32,6 +32,7 @@ URL = f"http://127.0.0.1:{PORT}"
 KEY = "DEM0DEM0DEM0DEM0DEM0"
 APP = "dev.anis.sprinthub"
 ON_PHONE = "/sdcard/Hub"
+TITLES = {"101": "Read the dates", "102": "Show the dates"}
 NEW = "I also accept 22.12.2026 now."
 
 
@@ -57,7 +58,7 @@ def make(work: Path) -> Path:
     git(repo, "config", "user.email", "demo@hubd.invalid")
     git(repo, "add", ".")
     git(repo, "commit", "-q", "-m", "base")
-    for step, title in (("101", "Read the dates"), ("102", "Show the dates")):
+    for step, title in TITLES.items():
         tasks = "".join(f"- {t}\n" for t in ("Write the test", "Write the code", "Try it"))
         (repo / "sprint" / f"{step}-dates.md").write_text(f"# {title}\n\n## Tasks\n{tasks}")
         (project / "steps" / f"{step}.md").write_text(
@@ -96,7 +97,7 @@ def serve(vault: Path, work: Path) -> None:
 
         async def _run(self, session_id, step, cwd) -> None:
             # `slow`: a run long enough to tap through the app meanwhile.
-            self.delay = 7 if (work / "slow").exists() else 1
+            self.delay = 10 if (work / "slow").exists() else 1
             if step.branch:
                 git(cwd, "switch", "-q", step.branch)
                 with (cwd / f"dates-{step.step}.txt").open("a") as f:
@@ -359,8 +360,8 @@ def pair(phone: Phone) -> None:
 def read(phone: Phone, step: str) -> None:
     """Open the report of a finished step from the Review tab."""
     phone.tap("Review")
-    phone.scroll_to(f"{step} ")
-    phone.tap(f"{step} ")
+    phone.scroll_to(TITLES[step])
+    phone.tap(TITLES[step])
     phone.see("What changed")
 
 
@@ -443,8 +444,8 @@ def bad(laptop: Laptop, phone: Phone, sync: Sync) -> None:
     phone.tap("Projects")
     phone.scroll_to("walk")
     phone.tap("walk")
-    phone.scroll_to("102 Show the dates")
-    phone.tap("102 Show the dates")
+    phone.scroll_to(TITLES["102"])
+    phone.tap(TITLES["102"])
     phone.tap("Open chat")
     phone.write("Message to 102", "Also sort them")
     phone.tap("Send")
