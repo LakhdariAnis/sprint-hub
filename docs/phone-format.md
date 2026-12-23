@@ -40,6 +40,7 @@ tests of hubd and of the app read the same ones.
 | `written_at` | when hubd wrote it. With no change hubd writes it again every 5 minutes, so this is "laptop seen" |
 | `key_check` | which key the laptop holds (→ Key), `null`: not paired, no tap is accepted |
 | `theme` | the colours of the PC, `null`: hubd cannot read them now, the app keeps the last ones |
+| `profile` | how much of the PC the runs may use (→ `profile`). New in 0.9.1: a file of an older hubd has none |
 | `projects` | every project that is not archived |
 | `sprints` | every sprint with a step in `steps` |
 | `steps` | every step that is not approved, but the old finished ones (→ Old finished steps) |
@@ -61,6 +62,13 @@ The lists of the app are filters on `steps`. Running: `run` is not `null`. To re
 
 They are the colours the PC app shows, already corrected where a theme's text or state colour is too faint. When the theme
 changes on the PC, hubd writes the file again.
+
+**`profile`**
+
+| Field | What |
+|---|---|
+| `choice` | what Anis set: `auto`, `away` or `laptop` |
+| `now` | what holds now: `away`, the runs may use the PC fully, or `laptop`, they leave room for him. With `auto` it is `away` after 10 minutes without keyboard or mouse, or while the screen is locked |
 
 **`projects[]`**
 
@@ -221,7 +229,7 @@ The file has two fields and no others:
 - `id`: `<time>-<random>`, the time in UTC as `YYYYMMDDTHHMMSSZ` and 8 random hex digits, small letters. It is the file
   name without `.json`. Two taps of one phone never have the same second: the later one takes the next. A file whose name and `id` differ is refused.
 - `made_at`: the moment of the tap.
-- `action`: one of the nine below. Nothing else is accepted.
+- `action`: one of the ten below. Nothing else is accepted.
 
 | `action` | Its fields | What it does |
 |---|---|---|
@@ -234,6 +242,7 @@ The file has two fields and no others:
 | `deadline` | `date`, `text` | ticks a deadline |
 | `plan` | `date`, `project`, `mode`, `goal` | sets one project's lane of today or tomorrow, or adds it at the end. `goal: null` takes the project out of that day: `mode` is sent all the same and means nothing then, and a step that runs goes on. As Save on the laptop, a lane whose goal can no longer be one is left out |
 | `message` | `project`, `step`, `text` | writes to the step's chat; `text` is not empty, 8000 characters at most |
+| `profile` | `choice` | sets `profile`: `auto`, `away` or `laptop`. Only later starts depend on it: a step that runs goes on. New in 0.9.1: an older hubd refuses it |
 
 **`message`**: a step that Claude works on gets it between two tools or at the end of the turn, an idle chat wakes up, a
 closed one is opened again with it. A `done` step is `doing` until Claude answered, then `done` again with a new `done_at`;
@@ -247,6 +256,7 @@ The phone can show a state that is hours old. So a tap says what Anis was lookin
 - `done_at` is not the same as now: the step ran again and he has not seen that result. In `checked_steps` one such step
   is enough: nothing is checked, and `reason` names it.
 - `question`, or `date` with `text`, is not there any more exactly as sent: someone changed or answered it.
+- a `profile` made before the last choice, on the laptop or in a later tap: that one stands, and `reason` says it.
 
 ### Key
 

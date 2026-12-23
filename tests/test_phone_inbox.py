@@ -1047,3 +1047,60 @@ def test_a_message_begun_when_hubd_stopped_is_there_once(
     notes.hub.tapped = True
     assert later(notes, tap_id) == ("waiting", None)
     assert len(notes.hub.messages) == 1
+
+
+def sets(notes: Phone, choice: object, ago: timedelta = timedelta()) -> tuple[str, str | None]:
+    made = test_phone.NOW.astimezone() - ago
+    return send(notes, "profile", choice=choice, made_at=made.isoformat())
+
+
+def test_profile(notes: Phone) -> None:
+    assert sets(notes, "away") == ("done", None)
+    assert notes.hub.profile_view()["choice"] == "away"
+    assert written(notes.hub)["profile"] == {"choice": "away", "now": "away"}  # with its ack
+    assert sets(notes, "auto") == ("done", None)
+    assert written(notes.hub)["profile"] == {"choice": "auto", "now": "laptop"}
+
+
+@pytest.mark.parametrize("choice", ["night", "Away", "", None, 1, ["away"]])
+def test_profile_an_unknown_word_is_refused(notes: Phone, choice: object) -> None:
+    assert sets(notes, choice) == ("refused", "`choice` has a wrong value")
+    assert notes.hub.choice == "auto"
+
+
+def test_profile_an_old_tap_is_refused(notes: Phone) -> None:
+    assert sets(notes, "away", timedelta(days=8)) == ("refused", "older than 7 days")
+    notes.hub.choose("laptop")  # on the laptop, while the phone had no network
+    why = "Laptop was chosen after this tap"
+    assert sets(notes, "away", timedelta(hours=9)) == ("refused", why)
+    assert notes.hub.choice == "laptop"
+
+
+def test_profile_with_a_wrong_signature_is_dropped(notes: Phone) -> None:
+    tap = {"version": 1, "id": ID, "made_at": test_phone.NOW.astimezone().isoformat()}
+    write(notes.folder, tap | {"action": "profile", "choice": "away"}, key="0" * 20)
+    notes.hub.tapped = True
+    notes.tick()
+    assert notes.waiting() == [] and ID not in written(notes.hub)["acks"]
+    assert notes.hub.choice == "auto"
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_profile_killed_in_the_middle(notes: Phone, monkeypatch, when: str) -> None:
+    choose = notes.hub.choose
+
+    def killed(*args: object) -> None:
+        if when == "after":
+            choose(*args)
+        raise Killed
+
+    monkeypatch.setattr(notes.hub, "choose", killed)
+    with pytest.raises(Killed):
+        sets(notes, "away")
+    [name] = notes.waiting()
+    notes.restart()
+    notes.hub.now = lambda: test_phone.NOW
+    notes.hub.tapped = True
+    notes.tick()
+    assert notes.ack(name.removesuffix(".json")) == ("done", None)
+    assert notes.hub.choice == "away"
