@@ -19,7 +19,7 @@ from hubd.model import Run, State, TaskState, looks, pixels
 from hubd.sprint_table import Sprint
 from hubd.states import InvalidTransition
 from hubd.theme import ThemeSource, for_phone
-from hubd.vault import StepEntry, _write_atomic, split_sections
+from hubd.vault import StepEntry, _write_atomic, split_sections, synced
 
 log = logging.getLogger(__name__)
 
@@ -262,6 +262,35 @@ def _step(hub: Hub, entry: StepEntry) -> dict:
     }
 
 
+def old_reports(hub: Hub) -> dict[str, list[dict]]:
+    """Per project the reports of its approved steps, newest first. Those of a closed sprint's
+    finished steps too: `hidden` takes them off the other lists.
+
+    Not the internship project: they can name companies. A project with none is not there."""
+    tables, _ = hub.sprint_tables()
+    closed = {(p, s.number) for p, rows in tables.items() for s in rows if s.status == "closed"}
+    out = {}
+    for p, settings in sorted(hub.index.projects.items()):
+        if settings.archived or settings.type == "internship":
+            continue
+        rows = []
+        for e in days.project_steps(hub.index, p):
+            done = e.step.state == State.done and (p, e.step.sprint) in closed
+            if (e.step.state == State.approved or done) and (report := _report(hub, e)):
+                step = {"step": e.step.step, "title": e.step.title, "sprint": e.step.sprint}
+                rows.append(step | {"done_at": done_at(hub, e), **report})
+        # stable: with no moment the later step is first, and all of those come last
+        rows.reverse()
+        rows.sort(key=_when, reverse=True)
+        if rows:
+            out[p] = rows
+    return out
+
+
+def _when(row: dict) -> float:
+    return datetime.fromisoformat(row["done_at"]).timestamp() if row["done_at"] else 0.0
+
+
 def _tasks(entry: StepEntry) -> list[dict]:
     """Not of a finished step with all of it ticked: that says nothing, and hundreds of them can
     wait for a review."""
@@ -432,6 +461,7 @@ class Writer:
         self.chats = phone_chats.ChatFiles(hub, sessions)
         self.path = hub.vault / FOLDER / "state.json"
         self.last: dict | None = None  # what the file says; None: not written since the start
+        self.reports: dict[str, list[dict]] | None = None  # what `phone/reports/` says
         self.at = -REFRESH  # `hub.clock` of the last build, and of the last write
         self.wrote = -REFRESH
         self.seen: int | None = None  # `hub.changes` of the last build
@@ -469,6 +499,7 @@ class Writer:
             if refresh or acked or new != self.last:
                 await asyncio.to_thread(self._write, new)
                 self.last, self.wrote = new, now
+            await asyncio.to_thread(self._write_reports)
         except Exception as exc:  # the phone's file never stops hubd; tried again in `EVERY`
             self._failed(exc, f"{self.path.name} not written", again=bool(acked))
             return
@@ -502,6 +533,22 @@ class Writer:
         if len(text) >= LIMIT:
             text = _dump(data | {"steps": _fit(data["steps"], len(text) - LIMIT + 1)})
         _write_atomic(self.path, text)
+
+    def _write_reports(self) -> None:
+        """`phone/reports/<project>.json`, each only when it changed."""
+        new, folder = old_reports(self.hub), self.path.parent / "reports"
+        if new == self.reports or folder.is_symlink():  # a link: hubd would empty another folder
+            return
+        for project, reports in new.items():
+            path = folder / f"{project}.json"
+            data = {"version": VERSION, "project": project, "reports": reports}
+            if not path.is_file() or path.read_bytes() != _dump(data):  # by the hubd before
+                path.parent.mkdir(parents=True, exist_ok=True)
+                _write_atomic(path, _dump(data))
+        for path in folder.glob("*.json"):
+            if path.stem not in new and synced(path):
+                path.unlink(missing_ok=True)
+        self.reports = new
 
     async def loop(self, stop: asyncio.Event) -> None:
         while not stop.is_set():

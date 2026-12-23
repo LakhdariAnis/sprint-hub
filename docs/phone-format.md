@@ -10,6 +10,7 @@ tests of hubd and of the app read the same ones.
 |---|---|---|---|
 | `phone/state.json` | hubd | nobody | everything the app's lists show |
 | `phone/chats/<project>/<step>.json` | hubd | hubd, when the step is approved | the last messages of a step chat |
+| `phone/reports/<project>.json` | hubd | hubd, when the project has none any more | the reports of its approved steps |
 | `phone/inbox/<id>.json` | the app | hubd, after its ack is in `state.json` | one tap |
 
 - **One writer per file**, so Syncthing never makes a conflict copy. The app never changes a file that exists: not these,
@@ -178,6 +179,21 @@ counts on.
 
 The file is at most 100 KB. The title, the state and the checklist of the step are in `state.json`.
 
+## `reports/<project>.json`: old reports
+
+| Field | What |
+|---|---|
+| `version`, `project` | `1`, and whose reports |
+| `reports` | the approved steps that have a report, newest first; those with no `done_at` are last |
+
+**`reports[]`**: `step`, `title`, `sprint`, `done_at`, `path`, `pictures`, `videos`, as in `steps[]` and its `report`.
+
+- A finished step of a closed sprint that was never approved is here too, because it is not in `steps` (→ Old finished
+  steps).
+- No file: the project has no old report. The internship project and an archived one never have a file.
+- hubd writes a file only when it changed, so it has no `written_at`. The app reads it only on the page of old reports.
+- The videos of a closed sprint move to the laptop, so `videos` can be 0 where the report names one.
+
 ## `inbox/<id>.json`: one tap
 
 The file has two fields and no others:
@@ -299,6 +315,7 @@ The screens of the first draft, and the field behind each value that is not fixe
 | Projects | sprint 1, 3 h left; needs you, running, quiet | `projects`: `sprint`, `hours_left`, `state` |
 | Projects | the bar | `sprints`: `done`, `total` of the current sprint |
 | Projects | 3 mails to check | `projects`: `mails` |
+| Old reports | the list | `reports/<project>.json` |
 | Project | 5 steps are done; it stopped at 304 and why | `bulk`: `steps`, `state`, `step`, `why` |
 | all | the colours | `theme` |
 | all | the project's icon | `projects`: `icon` |
