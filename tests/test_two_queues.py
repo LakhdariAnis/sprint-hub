@@ -11,7 +11,7 @@ from conftest import Recorder
 from fastapi.testclient import TestClient
 from test_parallel import Where, git
 
-from hubd import bulk, days
+from hubd import bulk, daemon, days
 from hubd.api import create_app
 from hubd.daemon import Hub, MergeConflict
 from hubd.model import DayPlan, DayProject, State
@@ -193,6 +193,54 @@ def test_a_parallel_run_whose_process_is_gone_stops_its_queue_only(both: Hub, re
     normal, own = queues(both)
     assert own["stopped"] == {"step": "301", "reason": "checklist not done"}
     assert normal["running"] == "201" and normal["stopped"] is None
+
+
+def test_a_run_whose_end_was_never_heard_does_not_hold_its_queue(
+    both: Hub, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """hubd was down when it ended, or the kernel stopped Claude itself: no hook came."""
+    for step_id, mark in (("201", "x"), ("301", " ")):
+        work(both, repo, step_id, mark)
+        both.runner.ended.add(session(both, step_id))
+    asyncio.run(both.check_bulk())
+    assert [q["running"] for q in queues(both)] == ["201", "301"]  # maybe no process yet
+    monkeypatch.setattr(daemon, "STARTING", timedelta(0))
+    asyncio.run(both.check_bulk())
+    normal, own = queues(both)
+    assert (normal["running"], normal["stopped"]) == ("202", None)
+    assert own["stopped"] == {"step": "301", "reason": "checklist not done"}
+
+
+def test_an_odd_error_stops_one_queue_and_not_the_loop(
+    both: Hub, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*_: object, **__: object) -> None:
+        raise OSError("no such disk")
+
+    work(both, repo, "201")
+    monkeypatch.setattr(both, "start", broken)
+    asyncio.run(turn_ends(both, "201"))
+    normal, own = queues(both)
+    assert normal["stopped"] == {"step": "202", "reason": "hubd failed: OSError('no such disk')"}
+    assert own["running"] == "301"
+
+    looks: list[int] = []
+
+    async def loop() -> None:
+        stop = asyncio.Event()
+
+        async def check() -> None:
+            looks.append(1)
+            both.freed.set()
+            if len(looks) == 2:
+                stop.set()
+            raise ValueError("odd")
+
+        monkeypatch.setattr(both, "check_bulk", check)
+        await both.bulk_loop(stop)
+
+    asyncio.run(loop())
+    assert len(looks) == 2
 
 
 def test_cancel_empties_only_the_queue_of_its_sprint(both: Hub) -> None:
