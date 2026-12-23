@@ -115,7 +115,7 @@ fun App(
     val screen = remember(phone) { phone.with { go(PAIR) } }
     val bottom = @Composable {
         if (chat == null) {
-            Column(bottomEdge.padding(horizontal = 10.dp).padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.bottomEdge().padding(horizontal = 10.dp).padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
                 state?.deadlines?.lastOrNull { deadlineKey(it) in phone.held }?.let {
                     Toast("Ticked: ${plain(it.text)}") { phone.undo(deadlineKey(it)) }
                 }
@@ -161,8 +161,9 @@ private const val PAIR = "pair"
 
 private val sides @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
 
-private val bottomEdge
-    @Composable get() = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+@Composable
+private fun Modifier.bottomEdge() =
+    windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
 
 @Composable
 private fun Top(
@@ -217,7 +218,7 @@ private fun Welcome(folder: String, pickProblem: Boolean, onAllow: () -> Unit, o
         .fillMaxSize()
         .verticalScroll(rememberScrollState())
         .padding(LocalBars.current)
-        .then(bottomEdge)
+        .bottomEdge()
         .padding(16.dp),
     Arrangement.spacedBy(14.dp),
 ) {
