@@ -87,6 +87,14 @@ fun App(
     val project = remember(state, of) { projects.find { it.id == of } }
     // Null: the place is not about a step, or its step is approved.
     val step = remember(state, key) { project?.groups?.flatMap { it.steps }?.find { it.key == key } }
+    // Null: not the report to read after a bulk run.
+    val bulk = if (page == REPORT && step != null && project != null) {
+        bulkRead(project, step, phone.taps) { other ->
+            reportFolder(File(folder), other.project, other.step)?.let { File(it, "report.md").isFile } == true
+        }
+    } else {
+        null
+    }
     // Each place keeps its own scroll position.
     val saved = rememberSaveableStateHolder()
     // A plan or a tick that is on its way is said at the top of its page.
@@ -144,8 +152,15 @@ fun App(
                 state?.deadlines?.lastOrNull { deadlineKey(it) in phone.held }?.let {
                     Toast("Ticked: ${plain(it.text)}") { phone.undo(deadlineKey(it)) }
                 }
+                phone.taps.lastOrNull { it.action.startsWith("checked") && it.id in phone.held }?.let {
+                    val what = if (it.step != null) it.step else "${it.steps.size} steps"
+                    Toast("Checked $what") { phone.undo(it.id) }
+                }
                 if (page == REPORT && step != null) {
-                    DecideBar(step, eachStep = project?.groups?.find { it.sprint == step.sprint }?.review == "step")
+                    DecideBar(step, eachStep = project?.groups?.find { it.sprint == step.sprint }?.review == "step", bulk = bulk) {
+                        // Back to where he was. Never past the first place.
+                        if (places.size > 1) back()
+                    }
                 }
             }
         }
@@ -170,7 +185,11 @@ fun App(
                 REPORT -> ReportPage(
                     reportFolder(File(folder), of.orEmpty(), key.orEmpty().substringAfter('/')),
                     none = step != null && step.report == null,
-                ) { if (step?.chat != null) ChatButton(step.key) }
+                    step = step,
+                ) {
+                    bulk?.let { BulkPart(it, ::go) }
+                    if (step?.chat != null) ChatButton(step.key)
+                }
                 PLAN_OF_STEP -> StepPage(seen, step, folder)
                 OLD_REPORTS -> OldReports(seen, project, folder, ::go)
                 DAY -> PlanPage(seen, now, folder)

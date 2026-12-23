@@ -93,7 +93,11 @@ fun groupText(group: Group): String? =
 /** At the end of the row of a step. */
 fun rowEnd(step: Step, taps: List<Tap>): String? = when (val mark = markOf(step)) {
     Mark.CHECKED, Mark.READ, Mark.CHANGES ->
-        if (taps.waitingFor(step.project, step.step, step.sprint) != null) "sent" else mark.words.takeIf { mark != Mark.CHANGES }
+        when (val tap = taps.waitingFor(step.project, step.step, step.sprint)) {
+            null -> mark.words.takeIf { mark != Mark.CHANGES }
+            // In its Undo time nothing is sent yet.
+            else -> if (tap.id.startsWith("check:")) "checked" else "sent"
+        }
     Mark.ASKS -> mark.words
     Mark.RUNS -> if (step.tasks > 0) "${step.tasksDone} of ${step.tasks}" else mark.words
     Mark.GONE, Mark.WAITS -> null

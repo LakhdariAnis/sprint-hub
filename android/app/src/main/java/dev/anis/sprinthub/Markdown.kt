@@ -12,7 +12,13 @@ sealed interface Block {
     data class Code(val text: String) : Block
     data class Picture(val alt: String, val name: String) : Block
     data class Video(val alt: String, val name: String) : Block
+    data class Options(val options: List<Option>) : Block
 }
+
+/** One design to choose from: its name, its picture and a line about it. */
+data class Option(val name: String, val picture: String, val line: List<Span>)
+
+private const val PICK = "Pick one"
 
 data class Span(val text: String, val bold: Boolean = false, val code: Boolean = false)
 
@@ -87,7 +93,29 @@ fun parseReport(text: String): List<Block> {
         i++
     }
     close()
-    return blocks
+    return options(blocks)
+}
+
+/** Cuts the `## Pick one` part into one block. A part with any other shape stays as it is written. */
+private fun options(blocks: List<Block>): List<Block> {
+    val start = blocks.indexOfFirst {
+        it is Block.Heading && it.level == 2 && it.text.joinToString("") { span -> span.text }.equals(PICK, true)
+    }
+    if (start < 0) return blocks
+    var end = start + 1
+    while (end < blocks.size && !(blocks[end] as? Block.Heading).let { it != null && it.level <= 2 }) end++
+    val part = blocks.subList(start + 1, end)
+    val found = mutableListOf<Option>()
+    var i = 0
+    while (i < part.size) {
+        val head = part[i] as? Block.Heading ?: return blocks
+        val picture = part.getOrNull(i + 1) as? Block.Picture ?: return blocks
+        val line = part.getOrNull(i + 2) as? Block.Para
+        found.add(Option(head.text.joinToString("") { it.text }, picture.name, line?.text.orEmpty()))
+        i += if (line == null) 2 else 3
+    }
+    if (found.size !in 2..4 || found.distinctBy { it.name }.size != found.size) return blocks
+    return blocks.take(start) + Block.Options(found) + blocks.drop(end)
 }
 
 /** A run of text with its pictures and videos cut out, each on its own. */
