@@ -19,12 +19,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+/** The terminal font: numbers, marks, names of buttons and commands. Long text keeps the phone's own. */
+val Mono = FontFamily(Font(R.font.mono_regular), Font(R.font.mono_bold, FontWeight.SemiBold))
 
 @Composable
 fun Words(
@@ -35,6 +40,7 @@ fun Words(
     bold: Boolean = false,
     align: TextAlign = TextAlign.Start,
     lines: Int = Int.MAX_VALUE,
+    mono: Boolean = false,
 ) = BasicText(
     text,
     modifier,
@@ -45,6 +51,7 @@ fun Words(
         fontSize = size,
         lineHeight = size * 1.4f,
         fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
+        fontFamily = if (mono) Mono else null,
         textAlign = align,
     ),
 )

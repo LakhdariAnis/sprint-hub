@@ -37,7 +37,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
@@ -158,7 +157,7 @@ fun Part(block: Block, folder: File, change: Int, onZoom: (String) -> Unit) {
                 .background(Ink.darker, RoundedCornerShape(8.dp))
                 .horizontalScroll(rememberScrollState())
                 .padding(10.dp),
-            TextStyle(color = Ink.text, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
+            TextStyle(color = Ink.text, fontSize = 13.sp, fontFamily = Mono),
         )
         is Block.Picture -> Picture(folder, block, change) { onZoom(block.name) }
         is Block.Video -> Video(folder, block, change)
@@ -176,7 +175,7 @@ private fun Rich(
     buildAnnotatedString {
         for (span in spans) {
             val style = when {
-                span.code -> SpanStyle(fontFamily = FontFamily.Monospace, fontSize = size * 0.9f, background = Ink.darker)
+                span.code -> SpanStyle(fontFamily = Mono, fontSize = size * 0.9f, background = Ink.darker)
                 span.bold -> SpanStyle(fontWeight = FontWeight.Bold)
                 else -> SpanStyle()
             }
