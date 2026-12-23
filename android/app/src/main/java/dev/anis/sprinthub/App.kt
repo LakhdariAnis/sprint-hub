@@ -178,6 +178,7 @@ fun App(
                     File(folder),
                     key.orEmpty(),
                     step,
+                    state,
                     now,
                     // With the keyboard open this is its height: the field stays above it.
                     Modifier.padding(LocalBars.current).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),

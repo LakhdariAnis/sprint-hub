@@ -11,7 +11,13 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** The chat of one step, `phone/chats/<project>/<step>.json` (docs/phone-format.md). */
-class Chat(val readable: Boolean, val cut: Boolean, val messages: List<Said>)
+class Chat(
+    val readable: Boolean,
+    val cut: Boolean,
+    val messages: List<Said>,
+    /** Why it is not [readable], in the laptop's words. New in 0.9.0. */
+    val why: String? = null,
+)
 
 /** [from] is `claude`, `me` or `work`. [action] is the tap it came from, when the phone sent it. */
 data class Said(val from: String, val at: OffsetDateTime?, val text: String, val action: String?)
@@ -33,6 +39,7 @@ fun parseChat(text: String): Chat? = try {
                     action = it.orNull("action") { key -> getString(key) },
                 )
             },
+            why = if (root.isNull("why")) null else root.getString("why"),
         )
     }
 } catch (_: JSONException) {
@@ -58,9 +65,14 @@ fun messageState(tap: Tap, now: OffsetDateTime, zone: ZoneId): String = when (ta
 /** "Claude got it, 14:32", with the day when it was not today. */
 fun gotText(at: OffsetDateTime?, now: OffsetDateTime, zone: ZoneId): String {
     if (at == null) return "Claude got it"
+    return "Claude got it, ${atText(at, now, zone)}"
+}
+
+/** "14:32", with the day when it was not today. */
+fun atText(at: OffsetDateTime, now: OffsetDateTime, zone: ZoneId): String {
     val then = at.atZoneSameInstant(zone)
     val today = then.toLocalDate() == now.atZoneSameInstant(zone).toLocalDate()
-    return "Claude got it, ${(if (today) TIME else DAY_TIME).format(then)}"
+    return (if (today) TIME else DAY_TIME).format(then)
 }
 
 private val TIME = DateTimeFormatter.ofPattern("HH:mm")

@@ -147,6 +147,52 @@ class ChatLinesTest {
     }
 }
 
+class NoChatTest {
+    private val now = OffsetDateTime.parse("2026-12-22T14:35:00+01:00")
+    private val zone = ZoneOffset.ofHours(1)
+
+    private fun step(run: String? = null, chat: String? = null, state: String = "doing", doneAt: String? = null) = Step(
+        "demo", "1", "t", 1, state, run, run?.let { now.minusMinutes(37) }, false, 0, 0, null, null, doneAt, null,
+        emptyList(), chat,
+    )
+
+    private fun need(kind: String) = Need(kind, "demo", "1", 1, "Log in", now, null)
+
+    private fun note(step: Step?, chat: Chat? = null, there: Boolean = false, vararg needs: Need) =
+        chatNote(step, chat, there, chat?.messages.isNullOrEmpty(), needs.toList(), now, zone)
+
+    @Test
+    fun `each missing chat has its own reason`() {
+        assertEquals("This step is approved. Its chat is gone.", note(null))
+        assertEquals(
+            "This chat is not on this phone. The laptop has it since 13:58. Syncthing did not bring it here.",
+            note(step("running", "c.json")),
+        )
+        assertTrue(note(step(chat = "c.json", state = "done", doneAt = "2026-12-21T09:00:00+01:00"))!!.contains("since 21 Dec, 09:00"))
+        assertTrue(note(step(chat = "c.json"))!!.contains("The laptop has it. Syncthing"))
+        assertTrue(note(step(), there = true)!!.contains("cannot read the chat file"))
+        assertTrue(note(step("running"))!!.contains("started at 13:58"))
+        assertTrue(note(step("gone"))!!.contains("terminal was closed"))
+        assertTrue(note(step("asks"), needs = arrayOf(need("permission")))!!.contains("at the laptop"))
+        assertTrue(note(step("running"), needs = arrayOf(need("account")))!!.contains("cannot start"))
+        assertTrue(note(step(state = "todo"))!!.contains("did not start"))
+        assertTrue(note(step(state = "done"))!!.contains("A message starts Claude"))
+    }
+
+    @Test
+    fun `a chat the laptop could not read says the laptop's reason`() {
+        assertEquals("Trust the folder", note(step(), Chat(false, false, emptyList(), "Trust the folder"), true))
+        assertEquals("The laptop could not read this chat.", note(step(), Chat(false, false, emptyList()), true))
+        assertEquals("No messages yet.", note(step(), Chat(true, false, emptyList()), true))
+    }
+
+    @Test
+    fun `why is read from the file`() {
+        val chat = parseChat(File(fixtures, "chats/robot-arm/12.json").readText())!!
+        assertEquals(JSONObject(File(fixtures, "chats/robot-arm/12.json").readText()).getString("why"), chat.why)
+    }
+}
+
 class SayTest {
     @Test
     fun `only a finished step says that a message starts Claude again`() {
