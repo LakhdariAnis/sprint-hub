@@ -576,6 +576,8 @@ def bulk(laptop: Laptop, phone: Phone) -> None:
         return any('I pick \\"B: two columns' in f.read_text() for f in files)
 
     until("the pick is in the chat", chat, 60)
+    until("102 runs again", lambda: step("102")["state"] == "doing" or done_at() != before, 60)
+    assert not phone.find("Which one?"), "the pick must stand while the step runs again"
     until("102 ran again", lambda: done_at() != before, 60)
     until("102 is done", lambda: step("102")["state"] == "done", 60)
 
