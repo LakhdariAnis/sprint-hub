@@ -38,6 +38,16 @@ class OutboxTest {
     }
 
     @Test
+    fun `the choice of a profile is sent, and a new one drops the refusal of an old one`() {
+        val outbox = Outbox(own)
+        val first = outbox.send(vault, key, "profile", mapOf("choice" to "away"), now)!!
+        assertEquals("away" to "profile", first.text to first.target)
+        outbox.update(vault, mapOf(first.id to Ack("refused", "an older hubd")), now)
+        val second = outbox.send(vault, key, "profile", mapOf("choice" to "laptop"), now)!!
+        assertEquals(listOf(second.id), outbox.all().map { it.id })
+    }
+
+    @Test
     fun `the typed code gives the key`() {
         assertEquals(key, keyFromCode(example.getString("typed")))
         assertEquals(key, keyFromCode(example.getString("code")))

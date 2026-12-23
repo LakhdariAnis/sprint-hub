@@ -41,4 +41,13 @@ class RoomTest {
         assertNull(state.profile)
         assertNull(state.projects.flatMap { it.bulk }.firstNotNullOfOrNull { it.wait })
     }
+
+    @Test
+    fun `a tap on its way is what he chose, a refused one is not`() {
+        val profile = parseState(example).profile!!
+        assertEquals("auto", chosen(profile, emptyList()))
+        val tap = Tap("1", "profile", "", null, null, OffsetDateTime.parse("2026-12-22T14:00:00Z"), text = "away")
+        assertEquals("away", chosen(profile, listOf(tap)))
+        assertEquals("auto", chosen(profile, listOf(tap.copy(result = "refused"))))
+    }
 }

@@ -170,6 +170,8 @@ fun ItemRow(
     last: Boolean = false,
     /** A row that turns something on or off says `[x]` or `[ ]` at its end. */
     on: Boolean? = null,
+    /** What a screen reader calls a row with [on]. */
+    role: Role = Role.Switch,
     onClick: (() -> Unit)? = null,
 ) {
     val line = Ink.line
@@ -180,7 +182,7 @@ fun ItemRow(
                 when {
                     onClick == null -> Modifier
                     on == null -> Modifier.clickable(role = Role.Button, onClick = onClick)
-                    else -> Modifier.toggleable(on, role = Role.Switch) { onClick() }
+                    else -> Modifier.toggleable(on, role = role) { onClick() }
                 },
             )
             .semantics(mergeDescendants = true) {}

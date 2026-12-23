@@ -1,6 +1,11 @@
 package dev.anis.sprinthub
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.time.Duration
 import java.time.OffsetDateTime
 
@@ -18,6 +23,48 @@ fun laptopRow(link: Link, writtenAt: OffsetDateTime?, now: OffsetDateTime): Pair
         Link.UNPAIRED -> seen to "not paired"
         Link.NOTHING_TO_ANSWER -> seen to "only reads"
         Link.READY -> seen to if (writtenAt != null && isOld(writtenAt, now)) "waits" else "paired"
+    }
+}
+
+private val CHOICES = listOf(
+    Triple("away", "Away", "The runs may use the whole PC"),
+    Triple("laptop", "Laptop", "The runs leave room for you"),
+    Triple("auto", "Auto", "Away when you leave the PC"),
+)
+
+/** What Anis chose last: a tap on its way counts before what the laptop says. */
+fun chosen(profile: Profile, taps: List<Tap>): String =
+    taps.lastOrNull { it.action == "profile" && it.waiting }?.text ?: profile.choice
+
+@Composable
+private fun ProfileRows(profile: Profile) {
+    val phone = LocalPhone.current
+    val on = chosen(profile, phone.taps)
+    val ready = phone.link == Link.READY
+    val tap = phone.taps.lastOrNull { it.action == "profile" }
+    Rows {
+        for ((choice, name, says) in CHOICES) {
+            // Which of the two Auto is, as far as the laptop said.
+            val now = if (choice == "auto" && profile.choice == "auto") {
+                ", now " + CHOICES.firstOrNull { it.first == profile.now }?.second.orEmpty()
+            } else {
+                ""
+            }
+            ItemRow(
+                name,
+                under = says + now,
+                // Without a way to send there is no button, so the choice is said in words.
+                end = "chosen".takeIf { !ready && choice == on },
+                last = choice == CHOICES.last().first,
+                on = (choice == on).takeIf { ready },
+                role = Role.RadioButton,
+                onClick = if (ready) ({ if (choice != on) phone.send("profile", mapOf("choice" to choice)) }) else null,
+            )
+        }
+    }
+    if (tap != null) {
+        Words(tapText(tap)!!, color = if (tap.waiting) Ink.yellow else if (tap.result == "done") Ink.green else Ink.orange, size = 14.sp)
+        if (tap.result == "refused") Button("OK") { phone.dismiss(tap.id) }
     }
 }
 
@@ -50,6 +97,12 @@ fun SettingsPage(
             }
         }
         item(key = "folder") { Folder(folder, pickProblem, onPick) }
+        seen.state?.profile?.let { profile ->
+            heading("Room for the runs")
+            item(key = "profile") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { ProfileRows(profile) }
+            }
+        }
         heading("Notifications")
         item(key = "bells") { BellRows() }
         val muted = ring.bells.muted.sorted()
