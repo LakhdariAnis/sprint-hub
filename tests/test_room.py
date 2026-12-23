@@ -1,0 +1,122 @@
+from pathlib import Path
+
+import pytest
+
+from hubd import fence, room
+from hubd.room import SIZES, Ram
+
+SMALL, MEDIUM, BIG = SIZES.values()
+BUDGET, KEEP = 9, 2
+SESSION = "550e8400-e29b-41d4-a716-446655440000"
+
+
+@pytest.mark.parametrize(
+    ("spec", "size"),
+    [
+        ("# x\nSize: small\n", SMALL),
+        ("Size: medium", MEDIUM),
+        ("# x\n\nSize:  Big — the emulator\n\n## Tasks\n", BIG),
+        ("# x\n", MEDIUM),
+        ("Size: huge\n", MEDIUM),
+        ("Size:\n\nsmall steps\n", MEDIUM),
+        ("The line `Size: big` in a text\n", MEDIUM),
+        (None, MEDIUM),
+    ],
+)
+def test_size_line(spec: str | None, size: float) -> None:
+    assert room.size(spec) == size
+
+
+def test_a_run_may_take_its_size_plus_half() -> None:
+    assert [room.limit(s) for s in SIZES.values()] == [2.25, 4.5, 9]
+
+
+def fits(sizes: list[float], free: float = 100) -> bool:
+    """Started one after the other, each run still at 0 GB."""
+    return all(
+        room.wait_for(size, [(s, None) for s in sizes[:i]], free, BUDGET, KEEP) is None
+        for i, size in enumerate(sizes)
+    )
+
+
+def test_what_fits_in_the_budget() -> None:
+    assert fits([BIG, MEDIUM])
+    assert fits([BIG, SMALL, SMALL])
+    assert fits([MEDIUM] * 3)
+    assert not fits([BIG, BIG])
+    assert not fits([MEDIUM] * 3 + [SMALL])
+
+
+def test_a_step_over_the_budget_never_fits() -> None:
+    assert room.too_big(BIG, 9) is None
+    assert room.too_big(BIG, 6) is None
+    assert room.too_big(BIG, 4.5) == "needs 6 GB, all runs together may take 4.5 GB (Settings)"
+
+
+def test_the_budget_is_full() -> None:
+    why = room.wait_for(BIG, [(MEDIUM, 1), (MEDIUM, 1)], 100, BUDGET, KEEP)
+    assert why == "waiting for RAM: needs 6 GB, the runs may take 3 GB more"
+
+
+def test_the_budget_is_free_but_ram_is_not() -> None:
+    assert room.wait_for(MEDIUM, [], 5, BUDGET, KEEP) is None
+    why = room.wait_for(MEDIUM, [], 4.99, BUDGET, KEEP)
+    assert why == "waiting for RAM: needs 3 GB, 2.9 GB free for it"  # not "needs 3 GB, 3 GB free"
+    assert "0 GB free" in room.wait_for(SMALL, [], 1, BUDGET, KEEP)
+
+
+def test_what_a_run_may_still_take_is_not_free() -> None:
+    assert room.wait_for(MEDIUM, [(MEDIUM, 0.5)], 7, BUDGET, KEEP)  # it still takes 2.5 GB
+    assert room.wait_for(MEDIUM, [(MEDIUM, 0.5)], 7.5, BUDGET, KEEP) is None
+    assert room.wait_for(MEDIUM, [(MEDIUM, None)], 7.5, BUDGET, KEEP)  # not known: all of it
+
+
+def test_a_run_over_its_size_counts_with_what_it_uses() -> None:
+    assert room.wait_for(MEDIUM, [(BIG, 6)], 5, BUDGET, KEEP) is None
+    assert "2.5 GB more" in room.wait_for(MEDIUM, [(BIG, 6.5)], 5, BUDGET, KEEP)
+    assert room.wait_for(SMALL, [(BIG, 6.5)], 3.5, BUDGET, KEEP) is None  # and takes no more
+
+
+def test_no_number_for_free_ram_checks_nothing() -> None:
+    assert room.wait_for(BIG, [(BIG, None)] * 3, None, BUDGET, KEEP) is None
+
+
+@pytest.fixture
+def kernel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The kernel's files, with 5 GB available and an empty slice."""
+    monkeypatch.setattr(room, "MEMINFO", tmp_path / "meminfo")
+    monkeypatch.setattr(room, "CGROUPS", tmp_path)
+    (tmp_path / "meminfo").write_text("MemTotal: 16777216 kB\nMemAvailable:  5242880 kB\nHuge: 0\n")
+    (tmp_path / fence.SLICE).mkdir()
+    return tmp_path
+
+
+def scope(kernel: Path, session: str, gb: float, cache: int = 0) -> Path:
+    folder = kernel / fence.SLICE / fence.unit("my demo", "106", session)
+    folder.mkdir()
+    (folder / "memory.current").write_text(f"{int(gb * room.GB) + 2 * cache}\n")
+    (folder / "memory.stat").write_text(f"anon 1\ninactive_file {cache}\nactive_file {cache}\n")
+    return folder
+
+
+def test_read(kernel: Path) -> None:
+    other = "1234…abc"
+    scope(kernel, SESSION, 1.5, cache=room.GB)  # the cache is not counted
+    scope(kernel, "99999999-0000", 4)
+    assert room.read([SESSION, other]) == Ram(5, {SESSION: 1.5})
+    scope(kernel, SESSION, 0.5)  # reopened, the old scope is not gone yet
+    scope(kernel, other, 0.25)
+    assert room.read([SESSION, other]) == Ram(5, {SESSION: 2, other: 0.25})
+
+
+def test_read_what_is_not_there(kernel: Path) -> None:
+    (scope(kernel, SESSION, 1) / "memory.current").unlink()  # ended while it was read
+    (kernel / "meminfo").write_text("MemTotal: 1 kB\n")
+    assert room.read([SESSION]) == Ram(None, {})
+    (kernel / "meminfo").unlink()
+    (kernel / fence.SLICE / "x").parent.rename(kernel / "gone")
+    assert room.read([SESSION]) == Ram(None, {})
+
+
+def test_read_this_pc() -> None:
+    assert 0 < room.read([]).free < 10_000
