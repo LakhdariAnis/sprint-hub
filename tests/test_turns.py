@@ -63,7 +63,7 @@ def test_the_word_is_free_when_the_terminal_was_closed(
     for step_id in ("201", "401"):
         spec(vault, step_id, "Size: small", "Uses: emulator")
     hub = new_hub(vault, state)
-    asyncio.run(hub.bulk("demo", 1))
+    asyncio.run(hub.start("demo", "201"))  # by hand: a queue ends its own
     asyncio.run(hub.bulk("other", 1))
     hub.runner.running = lambda s: False  # its end never came
     hub.entry("demo", "201").step.runs[-1].started -= timedelta(minutes=5)

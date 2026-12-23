@@ -21,6 +21,7 @@ from typing import TextIO
 # SessionEnd hooks get 1.5 s in total by default; Stop holds Claude while it runs.
 TIMEOUT = 1.0
 TOOK_TIMEOUT = 5.0  # hubd counts the message as given: do not lose its answer
+RESTART = 20.0  # seconds the end of a turn waits for a hubd that is down: a bulk queue hangs on it
 EVERY = 2.0  # seconds between two looks of `listen`
 WAKE = 2  # the exit code that wakes Claude up
 # `notification_type` -> kind; other types (auth, elicitation, ...) send nothing.
@@ -54,6 +55,19 @@ def post(env: Mapping[str, str], path: str, body: dict, timeout: float = TIMEOUT
     )
     with urllib.request.urlopen(req, timeout=timeout) as answer:
         return json.loads(answer.read() or b"{}")
+
+
+def post_turn(env: Mapping[str, str], path: str, body: dict) -> dict:
+    """`post`, again and again while hubd restarts."""
+    end = time.monotonic() + RESTART
+    while True:
+        try:
+            return post(env, path, body)
+        except OSError as exc:  # only when nobody listens: a slow hubd has it already
+            down = isinstance(getattr(exc, "reason", exc), ConnectionError)
+            if not down or time.monotonic() >= end:
+                raise
+        time.sleep(1)
 
 
 def take(env: Mapping[str, str], body: dict, answer: dict) -> str | None:
@@ -107,7 +121,8 @@ def main(
         if sent is None:
             return 0
         path, body = sent
-        answer = post(env, path, body)
+        turn = event.get("hook_event_name") == "Stop"
+        answer = (post_turn if turn else post)(env, path, body)
         if path != "/runs/ended" and (text := take(env, body, answer)):
             print(json.dumps(output(event, text)))
     except (OSError, ValueError, KeyError, AttributeError, TypeError):

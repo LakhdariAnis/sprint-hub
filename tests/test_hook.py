@@ -127,7 +127,8 @@ def test_new_events_outside_a_hub_run(posts: list[urllib.request.Request], name:
     assert posts == []
 
 
-def test_new_events_with_hubd_down() -> None:
+def test_new_events_with_hubd_down(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hook, "RESTART", 0)
     env = {"HUB_RUN": "106", "HUB_URL": "http://127.0.0.1:1"}
     assert hook.main(event(hook_event_name="Stop"), env) == 0
     assert (
@@ -217,6 +218,18 @@ def test_listen_waits_through_a_restart_and_wakes_claude(
     assert hook.main(event(hook_event_name="Stop"), ENV, ("listen",)) == hook.WAKE
     assert capsys.readouterr().err == "Hi\n"
     assert len(hubd.asked) == 7
+
+
+def test_the_end_of_a_turn_waits_for_a_restart(monkeypatch: pytest.MonkeyPatch) -> None:
+    down = urllib.error.URLError(ConnectionRefusedError())
+    hubd = Hubd(
+        monkeypatch, waiting=[down, ConnectionResetError(), NONE, http(409), TimeoutError()]
+    )
+    assert hook.main(event(hook_event_name="Stop"), ENV) == 0
+    assert len(hubd.asked) == 3
+    for _ in range(2):  # hubd is there: it said no, or is slow and has it already
+        assert hook.main(event(hook_event_name="Stop"), ENV) == 0
+    assert len(hubd.asked) == 5
 
 
 @pytest.mark.parametrize("answer", [http(404), {**ONE, "listen": False}])

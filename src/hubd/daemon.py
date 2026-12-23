@@ -114,6 +114,7 @@ MESSAGE_EVERY = 2.0  # seconds between two looks at the messages that wait (1214
 ACCOUNT_EVERY = 5.0  # seconds between two looks at the Claude accounts (1305)
 CLOSED = 3.0  # seconds a chat's process is gone before it is resumed: its `SessionEnd` comes first
 STARTING = timedelta(minutes=2)  # a new run may have no process yet
+MINUTE = 60.0  # seconds until the queues and the profile are looked at again; an event is sooner
 TURN = timedelta(minutes=30)  # a step that had no RAM this long goes before all others
 LAST = "~"  # sorts after every ISO time: a step that has not waited yet
 CHOICES = ("auto", "away", "laptop")  # who sets how much RAM the runs may take (1405)
@@ -165,9 +166,9 @@ def _uses(entry: StepEntry) -> set[str]:
 
 
 async def _any_of(*events: asyncio.Event) -> None:
-    """Until one is set, a minute at most."""
+    """Until one is set, a `MINUTE` at most."""
     waits = [asyncio.create_task(e.wait()) for e in events]
-    await asyncio.wait(waits, timeout=60, return_when=asyncio.FIRST_COMPLETED)
+    await asyncio.wait(waits, timeout=MINUTE, return_when=asyncio.FIRST_COMPLETED)
     for wait in waits:
         wait.cancel()
 
@@ -2472,6 +2473,9 @@ class Hub:
             await self.start(project, step_id, in_bulk=True)
         except (InvalidTransition, NotFound) as exc:
             self._bulk_stop(key, step_id, getattr(exc, "reason", str(exc)))
+        except Exception as exc:  # an odd file, git: only this queue stops, and Anis hears why
+            log.exception("bulk start of %s %s", project, step_id)
+            self._bulk_stop(key, step_id, f"hubd failed: {exc!r}")
         except asyncio.CancelledError:  # hubd stops during a setup: its next start goes on here
             q["queue"].insert(0, step_id)
             q.update(running=None, retry_at=self.now().isoformat(timespec="seconds"))
@@ -2553,7 +2557,10 @@ class Hub:
         `stop`."""
         while not stop.is_set():
             self.freed.clear()
-            await self.check_bulk()
+            try:
+                await self.check_bulk()
+            except Exception:  # the next look may go well: a night of queues hangs on this loop
+                log.exception("the bulk queues were not looked at")
             await _any_of(stop, self.freed)
 
     def _bulk_stop(self, key: str, step_id: str, reason: str) -> None:
@@ -3286,24 +3293,29 @@ class Hub:
         return True
 
     async def _wait_over(self, key: str, now: datetime) -> None:
-        """End the queue's run if it waits (`run_stopped`) for something that will not come:
-        its process is gone, or Claude is quiet. Open tasks and work in the background: a long
-        test says nothing until it is done, so only `CAP_HOURS` ends that wait."""
+        """End the queue's run when its end will not come any more: its process is gone (the kernel
+        stopped Claude itself, or hubd was down when it ended), or it waits (`run_stopped`) and
+        Claude is quiet. Open tasks and work in the background: a long test says nothing until it
+        is done, so only `CAP_HOURS` ends that wait."""
         q, project = self.bulks[key], key.partition("/")[0]
-        if not (wait := q.get("wait")) or not (step_id := q.get("running")):
+        if not (step_id := q.get("running")):
             return
         with suppress(NotFound, InvalidTransition):  # removed, or another run by now
-            entry, session_id = self.entry(project, step_id), wait["session"]
-            if entry.step.state != State.doing or entry.step.runs[-1].session != session_id:
+            entry = self.entry(project, step_id)
+            if entry.step.state != State.doing or not entry.step.runs:
                 return
-            if self.runner.running(session_id):
-                if not bulk.quiet(wait, now):
+            last = entry.step.runs[-1]
+            wait = w if (w := q.get("wait")) and w["session"] == last.session else None
+            if self.runner.running(last.session):
+                if not wait or not bulk.quiet(wait, now):
                     return
                 repo = self.repo(project)
                 ticked = repo and await asyncio.to_thread(bulk.ticked, repo, step_id)
                 if wait["background"] and not ticked:
                     return
-            await self.run_ended(session_id, step_id)
+            elif not wait and datetime.now() - last.started < STARTING:
+                return
+            await self.run_ended(last.session, step_id)
 
     async def _bulk_end(
         self, key: str, entry: StepEntry, ended_now: bool = True

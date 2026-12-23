@@ -214,6 +214,20 @@ When Claude ends a turn while a command still runs in the background, the step i
 wakes up and ends it. Open tasks with nothing in the background: the queue stops after 15 minutes without a sign of Claude, or
 when its process is gone. All tasks ticked but something still runs, a dev server say: the step ends after 15 quiet minutes.
 
+### Bulk runs at night
+
+Start a bulk run in as many projects as you like: hubd starts what fits in the RAM, the rest waits and starts by itself.
+
+- **Limits**: each run has a RAM limit that the kernel keeps. A run that takes too much loses the program that took it, the others
+  and the desktop go on. This needs a systemd user session; `uv run hubd doctor` says whether runs have a limit.
+- **Size**: a line in the step file, under its title: `Size: small`, `Size: medium` or `Size: big` (1.5, 3 or 6 GB). Without it hubd
+  guesses from the project's last runs. `Uses: emulator` (or another word, like `gpu`): only one run at a time has it.
+- **Waiting**: Now says what waits and why. After 30 minutes without RAM a step is next. With less than 10 GB free on the disk
+  nothing starts by itself. A step you start with `s` never waits.
+- **Away and Laptop**: with nobody at the PC the runs may take 9 GB, else 4.5 GB. `v` sets it: Auto, Away or Laptop. The numbers
+  are on the Settings page.
+- **The next morning**: a step's page shows how much RAM each run took at most, under its runs, and whether a program was stopped.
+
 ### Two sprints at once
 
 For two sprints of one project that have nothing to do with each other. The project needs `review: sprint`. On its Project page:
@@ -317,6 +331,7 @@ outside hubd still goes through review.
 
     uv run pytest                  # API, model, runner and hook tests; no Claude needed
     uv run ruff check              # lint
+    uv run python scripts/night.py # three bulk runs at once, 1 to 30: real RAM limits, 300 MB, half a minute (needs systemd)
     cd web && npm run build && npm run e2e   # browser tests on the demo (Playwright), about 6 minutes
     cd android && ./gradlew testDebugUnitTest lintDebug assembleRelease   # the phone app; needs an Android SDK
     uv run python scripts/phone-walk.py      # laptop and app together, on the emulator (android/emulator.sh start, then app)
@@ -328,5 +343,5 @@ CI (`.github/workflows/ci.yml`) runs the first three on every push and pull requ
 ## Roadmap
 
 Versions and scope: [docs/ROADMAP.md](docs/ROADMAP.md). Long-term design: [docs/HUB-DESIGN.md](docs/HUB-DESIGN.md).
-Built, waiting for approve: 0.7.0 (reports and review), 0.8.0 (two sprints at once, the phone app) and 0.9.0 (the phone app in its
-new design). Released: 0.6.0 (focus: the sprint review, the day flow and the internship project). Next: 0.9.1, bulk runs that never fill the PC. The v1 Textual app is on `main` (tag `v0.1.0`).
+Built, waiting for approve: 0.7.0 (reports and review), 0.8.0 (two sprints at once, the phone app), 0.9.0 (the phone app in its
+new design) and 0.9.1 (bulk runs that never fill the PC). Released: 0.6.0 (focus: the sprint review, the day flow and the internship project). Next: 0.10.0 (start and stop runs from the phone). The v1 Textual app is on `main` (tag `v0.1.0`).
