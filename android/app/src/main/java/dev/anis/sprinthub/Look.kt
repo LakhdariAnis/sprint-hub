@@ -225,6 +225,7 @@ enum class Sign(path: String) {
     CLOSE("M7 7l10 10M17 7L7 17"),
     SEND("M5 12h14M13 6l6 6-6 6"),
     PLUS("M12 5v14M5 12h14"),
+    REPORT("M7 3h7l4 4v14H7zM14 3v5h4M10 12h5M10 16h5"),
     SETTINGS("M4 7h9M17 7h3M4 17h3M11 17h9M13 4v6M7 14v6"),
     ;
 

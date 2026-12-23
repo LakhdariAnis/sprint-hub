@@ -113,7 +113,7 @@ fun App(
                     page == LIST -> "Everything"
                     page == SETTINGS -> "Settings"
                     page == OLD_REPORTS -> "Old reports"
-                    page == CHAT -> "${project?.name ?: of} ${key?.substringAfter('/')}"
+                    page == CHAT -> step?.title ?: "${project?.name ?: of} ${key?.substringAfter('/')}"
                     step != null -> "${step.step} ${step.title}"
                     else -> "Report ${key?.substringAfter('/')}, ${project?.name ?: of}"
                 },
@@ -121,7 +121,7 @@ fun App(
                     state == null -> "Nothing from the laptop yet"
                     // An old state is said before what is in it.
                     isOld(state.writtenAt, now) -> seenText(state.writtenAt, now)
-                    page == CHAT && step != null -> chatTopLine(step)
+                    page == CHAT && step != null -> "${step.step}, ${stepText(step)}"
                     step != null -> reportLine(step, project?.name)
                     page == OLD_REPORTS -> project?.name.orEmpty()
                     unsent -> "Saved here, waiting for the laptop"
@@ -132,6 +132,9 @@ fun App(
                 // The list closes with its x, on the right.
                 onBack = if (page == LIST) null else ::back,
             ) {
+                if (page == CHAT && step?.report != null) {
+                    SignButton(Sign.REPORT, "Open the report") { go("$REPORT:${step.key}") }
+                }
                 if (page == LIST) {
                     SignButton(Sign.SETTINGS, "Settings") { go(SETTINGS) }
                     SignButton(Sign.CLOSE, "Close the list", onClick = ::back)
