@@ -133,6 +133,26 @@ def test_read(kernel: Path) -> None:
     assert room.read([SESSION, other]) == Ram(5, {SESSION: 2, other: 0.25})
 
 
+def peaks(folder: Path, peak: float, oom: int = 0, killed: int = 0, max_gb: float = 4.5) -> None:
+    (folder / "memory.peak").write_text(f"{int(peak * room.GB)}\n")
+    (folder / "memory.events").write_text(f"low 0\nhigh 0\nmax 9\noom {oom}\noom_kill {killed}\n")
+    (folder / "memory.max").write_text(f"{int(max_gb * room.GB)}\n")
+
+
+def test_read_the_peak_and_what_was_stopped(kernel: Path) -> None:
+    first = scope(kernel, SESSION, 1)
+    peaks(first, 1.234)
+    assert (room.read([SESSION]).peak, room.read([SESSION]).stopped) == ({SESSION: 1.23}, {})
+    peaks(scope(kernel, SESSION, 1), 0.5)  # reopened: the higher of the two
+    assert room.read([SESSION]).peak == {SESSION: 1.23}
+    peaks(first, 4.5, oom=1, killed=1)
+    assert room.read([SESSION]).stopped == {SESSION: 4.5}
+    peaks(first, 4, killed=1)  # not its own limit: all runs together
+    assert room.read([SESSION]).stopped == {SESSION: 0.0}
+    (first / "memory.peak").unlink()  # it ended while it was read
+    assert room.read([SESSION]).peak == {SESSION: 0.5}
+
+
 def test_read_what_is_not_there(kernel: Path) -> None:
     (scope(kernel, SESSION, 1) / "memory.current").unlink()  # ended while it was read
     (kernel / "meminfo").write_text("MemTotal: 1 kB\n")
