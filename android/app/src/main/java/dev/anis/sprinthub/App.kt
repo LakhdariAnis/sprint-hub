@@ -147,7 +147,9 @@ fun App(
                     reportFolder(File(folder), report.substringBefore('/'), report.substringAfter('/')),
                     none = step != null && step.report == null,
                 ) { if (step?.chat != null) ChatButton(step.key) }
-                id != null -> ProjectPage(seen, project, now, folder, open)
+                id != null -> ProjectPage(seen, project, now, folder, pickProblem, onPick, {}) {
+                    if (it.startsWith(REPORT) || it.startsWith(CHAT)) go(it)
+                }
                 tab == Tab.NOW -> Now(seen, now, folder, pickProblem, onPick, open)
                 tab == Tab.REVIEW -> Review(seen, folder, open)
                 tab == Tab.PLAN -> PlanPage(seen, now, folder)

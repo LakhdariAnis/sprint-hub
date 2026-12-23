@@ -35,9 +35,11 @@ fun leftText(project: Project): String {
             else -> "No mails wait"
         }
     }
-    val hours = project.hoursLeft?.let { "${if (it % 1 == 0.0) it.toInt().toString() else it.toString()} h left" }
+    val hours = project.hoursLeft?.let(::hoursText)
     return listOfNotNull(project.sprint?.let { "sprint $it" }, hours).joinToString(", ").ifEmpty { "No sprint now" }
 }
+
+fun hoursText(hours: Double) = "${if (hours % 1 == 0.0) hours.toInt().toString() else hours.toString()} h left"
 
 fun troubleText(trouble: Trouble, folder: String): String = when (trouble) {
     Trouble.NO_FOLDER -> "The folder $folder is not on this phone. Check Syncthing, or choose another folder."
@@ -122,6 +124,22 @@ fun groupTitle(group: Group): String = when {
 
 fun groupText(group: Group): String? =
     group.total?.let { "${group.done} of ${count(it, "step")} done, ${group.checked} checked" }
+
+/** At the end of the row of a step. */
+fun rowEnd(step: Step, taps: List<Tap>): String? = when (val mark = markOf(step)) {
+    Mark.CHECKED, Mark.READ, Mark.CHANGES ->
+        if (taps.waitingFor(step.project, step.step, step.sprint) != null) "sent" else mark.words.takeIf { mark != Mark.CHANGES }
+    Mark.ASKS -> mark.words
+    Mark.RUNS -> if (step.tasks > 0) "${step.tasksDone} of ${step.tasks}" else mark.words
+    Mark.GONE, Mark.WAITS -> null
+}
+
+/** Under the title of the row: what is too long for its end. */
+fun rowUnder(step: Step): String? = when (val mark = markOf(step)) {
+    Mark.GONE, Mark.CHANGES -> mark.words
+    Mark.WAITS -> step.blocked
+    else -> null
+}
 
 /** Under the title of a chat: "Running, checklist 2 of 3". */
 fun chatTopLine(step: Step): String = stepText(step).replaceFirstChar { it.uppercase() }
