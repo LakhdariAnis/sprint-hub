@@ -53,6 +53,9 @@ fun App(
     onPair: (String) -> String?,
     follow: Boolean,
     onFollow: (Boolean) -> Unit,
+    /** Where a notification leads. It waits until the state has its project. */
+    open: String? = null,
+    onOpened: () -> Unit = {},
 ) {
     if (!allowed) {
         Frame({ Top("Sprint Hub", "One step before it can start") }, {}) { Welcome(folder, pickProblem, onAllow, onPick) }
@@ -102,6 +105,16 @@ fun App(
     // Today or tomorrow. Null: Anis has not chosen, the clock does.
     var chosenDay by rememberSaveable { mutableStateOf<Int?>(null) }
     val dayOffset = chosenDay ?: opensOn(now)
+    LaunchedEffect(open, state) {
+        if (open == null || state == null) return@LaunchedEffect
+        if (canOpen(open, projects)) {
+            if (open == DAY) chosenDay = null // the clock knows which day it asks about
+            show(places.goFromBell(open))
+        } else if (isOld(state.writtenAt, OffsetDateTime.now())) {
+            return@LaunchedEffect // the copy from last time: the new state is on its way
+        }
+        onOpened()
+    }
     // Each place keeps its own scroll position.
     val saved = rememberSaveableStateHolder()
     // A plan or a tick that is on its way is said at the top of its page.
@@ -146,6 +159,16 @@ fun App(
             ) {
                 if (page == CHAT && step?.report != null) {
                     SignButton(Sign.REPORT, "Open the report") { go("$REPORT:${step.key}") }
+                }
+                val ring = LocalBells.current
+                // A muted project has it on its own page.
+                if (page == CHAT && step != null && ring.bells.on && step.project !in ring.bells.muted) {
+                    val muted = step.key in ring.bells.muted
+                    SignButton(
+                        if (muted) Sign.BELL_OFF else Sign.BELL,
+                        if (muted) "Notify about ${step.step} again" else "Mute ${step.step}",
+                        color = if (muted) Ink.soft else Ink.text,
+                    ) { ring.change(ring.bells.turned(step.key)) }
                 }
                 if (page == LIST) {
                     SignButton(Sign.SETTINGS, "Settings") { go(SETTINGS) }
