@@ -18,6 +18,7 @@ from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, Valid
 from hubd import (
     client_report,
     doctor,
+    fence,
     phone,
     phone_inbox,
     reminders,
@@ -32,6 +33,7 @@ from hubd.daemon import Hub, MergeConflict, NotFound, spec_text
 from hubd.explainer import FILE as EXPLAINER_FILE
 from hubd.explainer import Explainers
 from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
+from hubd.idle import HyprlandIdle
 from hubd.importer import git
 from hubd.init import PROJECTS
 from hubd.internship import FakeInternship, FolderInternship, InternshipSource, Mail
@@ -235,6 +237,7 @@ def create_app(
         stop = asyncio.Event()
         tasks = [asyncio.create_task(hub.watch(stop)), asyncio.create_task(chats.loop(stop))]
         tasks.append(asyncio.create_task(hub.bulk_loop(stop)))
+        tasks.append(asyncio.create_task(hub.profile_loop(stop)))
         tasks.append(asyncio.create_task(hub.message_loop(stop)))
         tasks.append(asyncio.create_task(hub.account_loop(stop)))
         done = hub.bulk_path.with_name("phone.json") if hub.bulk_path else None
@@ -1043,6 +1046,8 @@ def serve_app() -> FastAPI:
         folders=worktree.ROOT,
         ram=room.read,
         disk=room.disk,
+        idle=HyprlandIdle(),
+        weigh=fence.weigh,
     )
     return create_app(
         hub,
