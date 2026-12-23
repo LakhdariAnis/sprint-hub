@@ -97,6 +97,8 @@ fun App(
     } else {
         null
     }
+    // The step a swipe to the left asked changes for: its report opens with the text field.
+    var changesFor by rememberSaveable { mutableStateOf<String?>(null) }
     // Today or tomorrow. Null: Anis has not chosen, the clock does.
     var chosenDay by rememberSaveable { mutableStateOf<Int?>(null) }
     val dayOffset = chosenDay ?: opensOn(now)
@@ -172,7 +174,13 @@ fun App(
                     Toast("Checked $what") { phone.undo(it.id) }
                 }
                 if (page == REPORT && step != null) {
-                    DecideBar(step, eachStep = project?.groups?.find { it.sprint == step.sprint }?.review == "step", bulk = bulk) {
+                    DecideBar(
+                        step,
+                        eachStep = project?.groups?.find { it.sprint == step.sprint }?.review == "step",
+                        bulk = bulk,
+                        askNow = changesFor == step.key,
+                        onAsked = { changesFor = null },
+                    ) {
                         // Back to where he was. Never past the first place.
                         if (places.size > 1) back()
                     }
@@ -220,7 +228,10 @@ fun App(
                 else -> ProjectPage(seen, project, now, folder, pickProblem, onPick, onClose = {
                     been = emptyList() // else a project from before would come up, not the next tab
                     project?.let { onTabs(tabs.closed(it.id)) }
-                }, ::go)
+                }, ::go) {
+                    changesFor = it
+                    go("$REPORT:$it")
+                }
             }
         } }
     } }
