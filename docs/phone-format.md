@@ -10,6 +10,7 @@ tests of hubd and of the app read the same ones.
 |---|---|---|---|
 | `phone/state.json` | hubd | nobody | everything the app's lists show |
 | `phone/chats/<project>/<step>.json` | hubd | hubd, when the step is approved | the last messages of a step chat |
+| `phone/reports/<project>.json` | hubd | hubd, when the project has none any more | the reports of its approved steps |
 | `phone/inbox/<id>.json` | the app | hubd, after its ack is in `state.json` | one tap |
 
 - **One writer per file**, so Syncthing never makes a conflict copy. The app never changes a file that exists: not these,
@@ -40,8 +41,9 @@ tests of hubd and of the app read the same ones.
 | `key_check` | which key the laptop holds (→ Key), `null`: not paired, no tap is accepted |
 | `theme` | the colours of the PC, `null`: hubd cannot read them now, the app keeps the last ones |
 | `projects` | every project that is not archived |
-| `sprints` | every sprint with a step that is not approved |
-| `steps` | every step that is not approved |
+| `sprints` | every sprint with a step in `steps` |
+| `steps` | every step that is not approved, but the old finished ones (→ Old finished steps) |
+| `bulk` | the last bulk run of each sprint, as one thing to check |
 | `needs` | what waits for Anis, oldest first |
 | `questions` | every open question |
 | `deadlines` | every open deadline: all late ones, and up to 30 days ahead; by day |
@@ -103,6 +105,28 @@ changes on the PC, hubd writes the file again.
 | `report` | `{"path", "pictures", "videos"}`: the path from the vault's root and how many of each, or `null`: no report in the vault |
 | `chat` | the path of its chat file, or `null` |
 
+**Old finished steps** are left out, with their questions, so that the lists hold only what Anis can still act on. A `done`
+step is old when
+- its sprint is `closed` in the project's sprint table, or
+- it has no report, and its sprint is not the current one, not a parallel one, and cannot be approved now (`why_not` is a
+  text). A step with no sprint counts as one of these.
+
+A step that `needs` or `plan` names always stays, and one of a run in `bulk` too, unless its sprint is closed. This changes only `state.json`: the step file, its state and the laptop's
+screens stay as they are. `total`, `done` and `checked` of a sprint count its left out steps too.
+
+**`bulk[]`**
+
+| Field | What |
+|---|---|
+| `project`, `sprint` | whose run it is. A sprint that never had one is not here, and it goes when the sprint is approved |
+| `state` | `running` (also between two steps, or while it waits for a shift), `done` or `stopped` |
+| `steps` | the ids of its steps in the order of the run, those that did not start yet, or did not because it stopped, at the end. Each is in `steps`, where its state is |
+| `step` | the one that runs now, or the one it stopped at, else `null` |
+| `why` | why it stopped, else `null` |
+
+The report to read after a run is that of the last of its `steps` that is `done`. A step can be missing from a run that was
+going when hubd was updated to 0.9.0.
+
 **`needs[]`**: `kind`, `project`, `step`, `sprint`, `text`, `since`. `step` and `sprint` can be `null`. Kinds: `check` (a
 finished step), `question`, `permission` (only the laptop can answer it), `stopped` (a queue stopped, `text` says why),
 `needs you` (any other thing that waits in a lane), `mail`.
@@ -155,6 +179,21 @@ counts on.
 
 The file is at most 100 KB. The title, the state and the checklist of the step are in `state.json`.
 
+## `reports/<project>.json`: old reports
+
+| Field | What |
+|---|---|
+| `version`, `project` | `1`, and whose reports |
+| `reports` | the approved steps that have a report, newest first; those with no `done_at` are last |
+
+**`reports[]`**: `step`, `title`, `sprint`, `done_at`, `path`, `pictures`, `videos`, as in `steps[]` and its `report`.
+
+- A finished step of a closed sprint that was never approved is here too, because it is not in `steps` (→ Old finished
+  steps).
+- No file: the project has no old report. The internship project and an archived one never have a file.
+- hubd writes a file only when it changed, so it has no `written_at`. The app reads it only on the page of old reports.
+- The videos of a closed sprint move to the laptop, so `videos` can be 0 where the report names one.
+
 ## `inbox/<id>.json`: one tap
 
 The file has two fields and no others:
@@ -172,17 +211,18 @@ The file has two fields and no others:
 - `id`: `<time>-<random>`, the time in UTC as `YYYYMMDDTHHMMSSZ` and 8 random hex digits, small letters. It is the file
   name without `.json`. Two taps of one phone never have the same second: the later one takes the next. A file whose name and `id` differ is refused.
 - `made_at`: the moment of the tap.
-- `action`: one of the eight below. Nothing else is accepted.
+- `action`: one of the nine below. Nothing else is accepted.
 
 | `action` | Its fields | What it does |
 |---|---|---|
 | `checked` | `project`, `step`, `done_at` | Anis looked at a finished step, it is OK |
+| `checked_steps` | `project`, `steps` | the same for several steps, such as a run in `bulk`: all of them or none. `steps`: step id → its `done_at` |
 | `changes` | `project`, `step`, `done_at`, `comment` | asks for changes; `comment` is not empty |
 | `approve_step` | `project`, `step`, `done_at` | approves one step of a project with `review: step` |
 | `approve_sprint` | `project`, `sprint`, `steps` | approves the sprint and merges it, never pushes. `steps`: step id → its `done_at`, for every step of the sprint in `state.json` |
 | `answer` | `project`, `step`, `question`, `answer` | answers an open question; `question` is its `text` |
 | `deadline` | `date`, `text` | ticks a deadline |
-| `plan` | `date`, `project`, `mode`, `goal` | sets one project's lane of today or tomorrow, or adds it at the end. As Save on the laptop, a lane whose goal can no longer be one is left out |
+| `plan` | `date`, `project`, `mode`, `goal` | sets one project's lane of today or tomorrow, or adds it at the end. `goal: null` takes the project out of that day: `mode` is sent all the same and means nothing then, and a step that runs goes on. As Save on the laptop, a lane whose goal can no longer be one is left out |
 | `message` | `project`, `step`, `text` | writes to the step's chat; `text` is not empty, 8000 characters at most |
 
 **`message`**: a step that Claude works on gets it between two tools or at the end of the turn, an idle chat wakes up, a
@@ -194,7 +234,8 @@ an answer of the person at the keyboard: it follows it, but it does not count as
 ### Taps on something old
 
 The phone can show a state that is hours old. So a tap says what Anis was looking at, and hubd refuses it when that is gone:
-- `done_at` is not the same as now: the step ran again and he has not seen that result.
+- `done_at` is not the same as now: the step ran again and he has not seen that result. In `checked_steps` one such step
+  is enough: nothing is checked, and `reason` names it.
 - `question`, or `date` with `text`, is not there any more exactly as sent: someone changed or answered it.
 
 ### Key
@@ -274,6 +315,8 @@ The screens of the first draft, and the field behind each value that is not fixe
 | Projects | sprint 1, 3 h left; needs you, running, quiet | `projects`: `sprint`, `hours_left`, `state` |
 | Projects | the bar | `sprints`: `done`, `total` of the current sprint |
 | Projects | 3 mails to check | `projects`: `mails` |
+| Old reports | the list | `reports/<project>.json` |
+| Project | 5 steps are done; it stopped at 304 and why | `bulk`: `steps`, `state`, `step`, `why` |
 | all | the colours | `theme` |
 | all | the project's icon | `projects`: `icon` |
 | Step before it runs | what it will do | the step's `about` |

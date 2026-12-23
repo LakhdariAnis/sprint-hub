@@ -113,6 +113,32 @@ def load(path: Path | None) -> dict[str, dict]:
     return data if isinstance(data, dict) else {}
 
 
+def last_run(q: dict) -> dict | None:
+    """What a queue's run did, for the phone: its `steps` in order, the `step` that runs or stopped
+    it, and `why`. `ran` has those that started, `left` those a stop kept from it.
+
+    None: no step of it started, or a hubd before 0.9.0 ran it."""
+    if not q.get("ran") or q.get("sprint") is None:
+        return None
+    ahead = [*q.get("queue", []), *q.get("left", [])]
+    stopped = q.get("stopped") or {}
+    going = q.get("running") or q.get("queue") or q.get("retry_at")
+    return {
+        "sprint": q["sprint"],
+        "state": "stopped" if stopped else "running" if going else "done",
+        "steps": [s for s in q["ran"] if s not in ahead] + ahead,  # one cut off is ahead again
+        "step": stopped.get("step") or q.get("running"),
+        "why": stopped.get("reason"),
+        "at": q["started"],
+    }
+
+
+def past(old: dict) -> dict[str, dict]:
+    """Sprint -> its last run, to keep in the queue that takes the place of `old`."""
+    run = last_run(old)
+    return old.get("past", {}) | ({str(run["sprint"]): run} if run else {})
+
+
 def save(path: Path | None, state: dict[str, dict]) -> None:
     if path is None:
         return  # demo and most tests: kept in memory only

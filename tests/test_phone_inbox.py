@@ -19,7 +19,7 @@ from test_phone import Clock, wait, written
 from test_phone_format import BAD, INBOX, KEY
 
 from hubd import __main__ as cli
-from hubd import phone, phone_inbox
+from hubd import daemon, phone, phone_inbox
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.model import DayPlan, DayProject, State
@@ -308,6 +308,79 @@ def test_checked_starts_the_next_step_of_the_lane_as_in_the_web_app(app: Phone) 
     app.hub.tapped = True
     app.tick()
     assert calls == ["demo"]
+
+
+def is_checked(app: Phone, *steps: str) -> list[bool]:
+    return [app.hub.entry("demo", s).step.checked is not None for s in steps]
+
+
+def test_checked_steps_checks_them_all_once(sprint_app: Phone) -> None:
+    app = sprint_app
+    seen = {s: app.done_at(s) for s in STEPS}
+    calls = counted(app, "checked_steps")
+    tap = app.tap("checked_steps", steps=seen)
+    text = (app.folder / f"{tap}.json").read_text()
+    app.tick()
+    assert app.ack(tap) == ("done", None)
+    assert all(is_checked(app, *STEPS))
+    asyncio.run(app.hub.unchecked("demo", STEPS[0]))
+    (app.folder / f"{tap}.json").write_text(text)  # the same tap twice
+    app.hub.tapped = True
+    app.tick()
+    assert (len(calls), app.waiting(), is_checked(app, STEPS[0])) == (1, [], [False])
+
+
+@pytest.mark.parametrize("again", ["ran", "runs"])
+def test_checked_steps_with_one_that_ran_again_checks_none(sprint_app: Phone, again: str) -> None:
+    app = sprint_app
+    tap = app.tap("checked_steps", steps={s: app.done_at(s) for s in STEPS})
+    step = app.hub.entry("demo", STEPS[-1]).step
+    if again == "ran":
+        step.runs[-1].minutes = (step.runs[-1].minutes or 0) + 30
+    else:
+        step.state = State.doing
+    app.tick()
+    result, why = app.ack(tap)
+    assert result == "refused"
+    assert why.startswith(f"{STEPS[-1]} changed since, nothing is checked")
+    assert not any(is_checked(app, *STEPS))
+
+
+def test_checked_steps_refused_or_dropped(sprint_app: Phone) -> None:
+    app = sprint_app
+    seen = {s: app.done_at(s) for s in STEPS}
+    for steps, why in (({}, "no step is named"), (seen | {"999": None}, "no step demo/999")):
+        tap = app.tap("checked_steps", steps=steps)
+        app.writer.at = -100
+        app.tick()
+        assert app.ack(tap) == ("refused", why)
+    forged = app.tap("checked_steps", steps=seen)
+    path = app.folder / f"{forged}.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"sig": "0" * 64}))
+    app.tick()
+    assert app.waiting() == [] and forged not in written(app.hub)["acks"]
+    assert not any(is_checked(app, *STEPS))
+
+
+def test_checked_steps_killed_between_two_steps(sprint_app: Phone, monkeypatch) -> None:
+    app = sprint_app
+    tap = app.tap("checked_steps", steps={s: app.done_at(s) for s in STEPS})
+    real, saved = daemon.save_step, []
+
+    def save(path: Path, step: object) -> None:
+        if saved:
+            raise Killed
+        saved.append(path)
+        real(path, step)
+
+    monkeypatch.setattr(daemon, "save_step", save)
+    with pytest.raises(Killed):
+        app.tick()
+    monkeypatch.setattr(daemon, "save_step", real)
+    app.restart()
+    app.tick()
+    assert app.ack(tap) == ("done", None)
+    assert all(is_checked(app, *STEPS))
 
 
 def test_changes(app: Phone) -> None:
@@ -797,7 +870,11 @@ TODAY, TOMORROW = "2026-12-22", "2026-12-23"
 
 
 def plans(
-    notes: Phone, day: str = TODAY, goal: str = "303", mode: str = "alone", project: str = "notes"
+    notes: Phone,
+    day: str = TODAY,
+    goal: str | None = "303",
+    mode: str = "alone",
+    project: str = "notes",
 ) -> tuple[str, str | None]:
     return send(notes, "plan", date=day, project=project, mode=mode, goal=goal)
 
@@ -837,6 +914,37 @@ def test_an_older_plan_that_comes_later_changes_nothing(notes: Phone) -> None:
     assert all(set(a) == {"result", "reason", "at"} for a in written(notes.hub)["acks"].values())
 
 
+def test_plan_takes_a_project_out_and_adds_it_again(notes: Phone) -> None:
+    path = notes.hub.vault / "days" / f"{TODAY}.md"
+    path.write_text(path.read_text() + "my `notes` → stay\n")
+    assert plans(notes, project="jobs", goal=None) == ("done", None)
+    assert lanes(notes, TODAY) == [("notes", "with-me", "302")]
+    assert plans(notes, project="jobs", goal=None) == ("done", None)  # out already: fine
+    assert plans(notes, goal=None) == ("done", None)
+    assert lanes(notes, TODAY) == written(notes.hub)["plan"][0]["lanes"] == []
+    assert "my `notes` → stay" in path.read_text()
+    assert plans(notes) == ("done", None)
+    assert lanes(notes, TODAY) == [("notes", "alone", "303")]
+
+
+def test_plan_takes_nothing_out_of_a_day_not_planned(notes: Phone) -> None:
+    assert plans(notes, TOMORROW, goal=None) == ("done", None)
+    assert not (notes.hub.vault / "days" / f"{TOMORROW}.md").exists()
+
+
+def test_an_older_add_does_not_undo_a_take_out(notes: Phone) -> None:
+    now = test_phone.NOW.astimezone(UTC)
+    ids = [f"{now - timedelta(seconds=n):%Y%m%dT%H%M%SZ}-0000000a" for n in (9, 5)]
+    for tap_id, goal in ((ids[1], None), (ids[0], "303")):  # the newer one first
+        tap = {"version": 1, "id": tap_id, "made_at": now.isoformat(), "action": "plan"}
+        tap |= {"date": TODAY, "project": "notes", "mode": "alone", "goal": goal}
+        write(notes.folder, tap, tap_id)
+        notes.hub.tapped, notes.writer.at = True, -100
+        notes.tick()
+        assert notes.ack(tap_id) == ("done", None)
+    assert [x[0] for x in lanes(notes, TODAY)] == ["jobs"]
+
+
 def test_plan_leaves_out_a_lane_that_cannot_be_saved(notes: Phone) -> None:
     """300 is approved: the whole day would be refused with it."""
     notes.hub.index.days[date.fromisoformat(TODAY)] = DayPlan(
@@ -853,6 +961,7 @@ def test_plan_leaves_out_a_lane_that_cannot_be_saved(notes: Phone) -> None:
         ({"day": "2026-12-24"}, "not today or tomorrow"),
         ({"goal": "300"}, "a goal is todo"),
         ({"goal": "999"}, "no step 999"),
+        ({"goal": ""}, "has no step"),  # only `null` takes it out
         ({"goal": "401"}, "parallel sprint"),
         ({"project": "nope"}, "no project nope"),
         ({"mode": "later"}, "`mode` has a wrong value"),
@@ -877,6 +986,7 @@ def test_plan_leaves_a_broken_day_file_alone(notes: Phone) -> None:
 def test_a_plan_that_is_saved_is_done(notes: Phone, monkeypatch) -> None:
     fails_after(notes, monkeypatch, "plan_lane")
     assert plans(notes) == ("done", None)
+    assert plans(notes, goal=None) == ("done", None)
 
 
 # Messages to a step chat (1214); how Claude gets them: `test_step_messages.py`

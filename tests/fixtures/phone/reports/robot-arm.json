@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "project": "robot-arm",
+  "reports": [
+    {
+      "step": "03",
+      "title": "Talk to the board",
+      "sprint": 0,
+      "done_at": "2026-12-18T17:40:00+01:00",
+      "path": "projects/robot-arm/reports/03/report.md",
+      "pictures": 2,
+      "videos": 0
+    },
+    {
+      "step": "02",
+      "title": "Order the parts",
+      "sprint": 0,
+      "done_at": "2026-12-17T11:05:00+01:00",
+      "path": "projects/robot-arm/reports/02/report.md",
+      "pictures": 0,
+      "videos": 0
+    },
+    {
+      "step": "01",
+      "title": "Draw the arm",
+      "sprint": 0,
+      "done_at": null,
+      "path": "projects/robot-arm/reports/01/report.md",
+      "pictures": 1,
+      "videos": 0
+    }
+  ]
+}

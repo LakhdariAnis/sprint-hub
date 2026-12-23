@@ -19,7 +19,7 @@ from hubd.model import Run, State, TaskState, looks, pixels
 from hubd.sprint_table import Sprint
 from hubd.states import InvalidTransition
 from hubd.theme import ThemeSource, for_phone
-from hubd.vault import StepEntry, _write_atomic, split_sections
+from hubd.vault import StepEntry, _write_atomic, split_sections, synced
 
 log = logging.getLogger(__name__)
 
@@ -52,25 +52,38 @@ def state(hub: Hub) -> dict:
     entries = [e for p in sorted(full) for e in days.project_steps(index, p)]
     open_ = [e for e in entries if e.step.state != State.approved]
     tables, _ = hub.sprint_tables()
+    sprints = _sprints(hub, entries, tables)
+    needs = [
+        {
+            "kind": n["kind"],
+            "project": n["project"],
+            "step": n["step"],
+            "sprint": hub.entry(n["project"], n["step"]).step.sprint if n["step"] else None,
+            "text": n["why"],
+            "since": _moment(datetime.fromisoformat(n["since"])),
+        }
+        for n in now["needs"]
+        if n["project"] in full or (n["kind"] == "mail" and n["project"] in shown)
+    ]
+    plan = _plan(hub, now, full)
+    wanted = {(n["project"], n["step"]) for n in needs}
+    wanted |= {(p, s) for day in plan for p, goals in day["goals"].items() for s in goals}
+    bulks = {p: hub.last_bulks(p) for p in sorted(full)}
+    ran = {(p, s): run["sprint"] for p, runs in bulks.items() for run in runs for s in run["steps"]}
+    closed = {(p, s.number) for p, rows in tables.items() for s in rows if s.status == "closed"}
+    wanted |= {key for key, sprint in ran.items() if (key[0], sprint) not in closed}
+    old = hidden(hub, open_, sprints, closed, wanted)
+    open_ = [e for e in open_ if (e.project, e.step.step) not in old]
+    left = {(e.project, e.step.sprint) for e in open_}
     return {
         "version": VERSION,
         "key_check": None,
         "theme": None,
         "projects": _projects(hub, now, sorted(shown), tables),
-        "sprints": _sprints(hub, entries, tables),
+        "sprints": [s for s in sprints if (s["project"], s["sprint"]) in left],
         "steps": [_step(hub, e) for e in open_],
-        "needs": [
-            {
-                "kind": n["kind"],
-                "project": n["project"],
-                "step": n["step"],
-                "sprint": hub.entry(n["project"], n["step"]).step.sprint if n["step"] else None,
-                "text": n["why"],
-                "since": _moment(datetime.fromisoformat(n["since"])),
-            }
-            for n in now["needs"]
-            if n["project"] in full or (n["kind"] == "mail" and n["project"] in shown)
-        ],
+        "bulk": _bulk(bulks, {(e.project, e.step.step) for e in open_}),
+        "needs": needs,
         "questions": [
             {"project": e.project, "step": e.step.step, "text": q.text, **answers(q.text)}
             for e in open_
@@ -78,9 +91,47 @@ def state(hub: Hub) -> dict:
             if not q.answered
         ],
         "deadlines": _deadlines(hub, counts),
-        "plan": _plan(hub, now, full),
+        "plan": plan,
         "acks": {},
     }
+
+
+def hidden(
+    hub: Hub,
+    entries: list[StepEntry],
+    sprints: list[dict],
+    closed: set[tuple[str, int]],
+    wanted: set[tuple[str, str | None]],
+) -> dict[tuple[str, str], str]:
+    """The finished steps that only fill the phone's lists, and the rule that hides each: `closed`
+    (its sprint is) or `no report` (and its sprint is over). Only the phone's file leaves them out.
+
+    Never a step in `wanted`, which the file points at, nor one of a sprint that can be approved
+    now: `approve_sprint` names every step."""
+    going = {(p, days.current_sprint(hub.index, p)) for p in {e.project for e in entries}}
+    going |= {(s["project"], s["sprint"]) for s in sprints if s["parallel"] or not s["why_not"]}
+    out = {}
+    for e in entries:
+        key, sprint = (e.project, e.step.step), (e.project, e.step.sprint)
+        if e.step.state != State.done or key in wanted:
+            continue
+        if sprint in closed:
+            out[key] = "closed"
+        elif (e.step.sprint is None or sprint not in going) and not _report(hub, e):
+            out[key] = "no report"
+    return out
+
+
+def _bulk(bulks: dict[str, list[dict]], shown: set[tuple[str, str]]) -> list[dict]:
+    """Each run with the steps the file has: an approved sprint has none, so its run goes."""
+    out = []
+    for project, runs in bulks.items():
+        for run in runs:
+            if steps := [s for s in run["steps"] if (project, s) in shown]:
+                step = run["step"] if run["step"] in steps else None
+                item = {"project": project, "sprint": run["sprint"], "state": run["state"]}
+                out.append(item | {"steps": steps, "step": step, "why": run["why"]})
+    return out
 
 
 def _moment(at: datetime) -> str:
@@ -209,6 +260,35 @@ def _step(hub: Hub, entry: StepEntry) -> dict:
         "report": _report(hub, entry),
         "chat": chat if (hub.vault / chat).is_file() else None,
     }
+
+
+def old_reports(hub: Hub) -> dict[str, list[dict]]:
+    """Per project the reports of its approved steps, newest first. Those of a closed sprint's
+    finished steps too: `hidden` takes them off the other lists.
+
+    Not the internship project: they can name companies. A project with none is not there."""
+    tables, _ = hub.sprint_tables()
+    closed = {(p, s.number) for p, rows in tables.items() for s in rows if s.status == "closed"}
+    out = {}
+    for p, settings in sorted(hub.index.projects.items()):
+        if settings.archived or settings.type == "internship":
+            continue
+        rows = []
+        for e in days.project_steps(hub.index, p):
+            done = e.step.state == State.done and (p, e.step.sprint) in closed
+            if (e.step.state == State.approved or done) and (report := _report(hub, e)):
+                step = {"step": e.step.step, "title": e.step.title, "sprint": e.step.sprint}
+                rows.append(step | {"done_at": done_at(hub, e), **report})
+        # stable: with no moment the later step is first, and all of those come last
+        rows.reverse()
+        rows.sort(key=_when, reverse=True)
+        if rows:
+            out[p] = rows
+    return out
+
+
+def _when(row: dict) -> float:
+    return datetime.fromisoformat(row["done_at"]).timestamp() if row["done_at"] else 0.0
 
 
 def _tasks(entry: StepEntry) -> list[dict]:
@@ -381,6 +461,7 @@ class Writer:
         self.chats = phone_chats.ChatFiles(hub, sessions)
         self.path = hub.vault / FOLDER / "state.json"
         self.last: dict | None = None  # what the file says; None: not written since the start
+        self.reports: dict[str, list[dict]] | None = None  # what `phone/reports/` says
         self.at = -REFRESH  # `hub.clock` of the last build, and of the last write
         self.wrote = -REFRESH
         self.seen: int | None = None  # `hub.changes` of the last build
@@ -418,6 +499,7 @@ class Writer:
             if refresh or acked or new != self.last:
                 await asyncio.to_thread(self._write, new)
                 self.last, self.wrote = new, now
+            await asyncio.to_thread(self._write_reports)
         except Exception as exc:  # the phone's file never stops hubd; tried again in `EVERY`
             self._failed(exc, f"{self.path.name} not written", again=bool(acked))
             return
@@ -451,6 +533,22 @@ class Writer:
         if len(text) >= LIMIT:
             text = _dump(data | {"steps": _fit(data["steps"], len(text) - LIMIT + 1)})
         _write_atomic(self.path, text)
+
+    def _write_reports(self) -> None:
+        """`phone/reports/<project>.json`, each only when it changed."""
+        new, folder = old_reports(self.hub), self.path.parent / "reports"
+        if new == self.reports or folder.is_symlink():  # a link: hubd would empty another folder
+            return
+        for project, reports in new.items():
+            path = folder / f"{project}.json"
+            data = {"version": VERSION, "project": project, "reports": reports}
+            if not path.is_file() or path.read_bytes() != _dump(data):  # by the hubd before
+                path.parent.mkdir(parents=True, exist_ok=True)
+                _write_atomic(path, _dump(data))
+        for path in folder.glob("*.json"):
+            if path.stem not in new and synced(path):
+                path.unlink(missing_ok=True)
+        self.reports = new
 
     async def loop(self, stop: asyncio.Event) -> None:
         while not stop.is_set():

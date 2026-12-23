@@ -60,6 +60,12 @@ class Checked(StepTap):
     action: Literal["checked"]
 
 
+class CheckedSteps(Tap):
+    action: Literal["checked_steps"]
+    project: str
+    steps: dict[str, AwareDatetime | None]
+
+
 class Changes(StepTap):
     action: Literal["changes"]
     comment: str
@@ -95,9 +101,11 @@ class PlanLane(Tap):
     date: date
     project: str
     mode: Literal["with-me", "alone"]
-    goal: str
+    goal: str | None  # None: out of the day
 
-    def lane(self) -> DayProject:
+    def lane(self) -> DayProject | None:
+        if self.goal is None:
+            return None
         return DayProject(project=self.project, mode=self.mode, goal=self.goal)
 
 
@@ -110,6 +118,7 @@ class Message(Tap):
 
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
+    "checked_steps": CheckedSteps,
     "changes": Changes,
     "approve_step": ApproveStep,
     "approve_sprint": ApproveSprint,
@@ -277,6 +286,8 @@ class Inbox:
         match tap:
             case Checked():
                 await self.hub.checked(tap.project, tap.step)
+            case CheckedSteps():
+                await self.hub.checked_steps(tap.project, tap.steps)
             case Changes():
                 await self.hub.request_changes(tap.project, tap.step, tap.comment)
             case ApproveStep():
@@ -291,7 +302,7 @@ class Inbox:
                 # Syncthing can bring the newer of two first: the older one is over then.
                 lane = _lane(tap)
                 if not any(k > tap.id and a.get("lane") == lane for k, a in self.done.items()):
-                    await self.hub.plan_lane(tap.date, tap.lane())
+                    await self.hub.plan_lane(tap.date, tap.project, tap.lane())
             case Message():  # only kept: Claude gets it later, `_follow` says when
                 written = tap.made_at.astimezone().replace(tzinfo=None)
                 await self.hub.message(tap.project, tap.step, tap.text, tap.id, written)
@@ -316,6 +327,18 @@ class Inbox:
             # Not `done`: the hub refuses it, and says what it is now.
             if entry.step.state == State.done and self._done_at(entry) != tap.done_at:
                 raise Refused(f"step {tap.step} ran again since: look at its new result first")
+        if isinstance(tap, CheckedSteps):
+            if not tap.steps:
+                raise Refused("no step is named")
+            entries = {s: self.hub.entry(tap.project, s) for s in tap.steps}
+            if new := sorted(
+                s
+                for s, e in entries.items()
+                if e.step.state != State.done or self._done_at(e) != tap.steps[s]
+            ):
+                raise Refused(
+                    f"{', '.join(new)} changed since, nothing is checked: look at it first"
+                )
         if isinstance(tap, ApproveSprint):
             now = {
                 e.step.step: self._done_at(e)
@@ -338,11 +361,18 @@ class Inbox:
             return any((d.date, d.text, d.done) == wanted for d in self.hub.index.deadlines)
         if isinstance(tap, PlanLane):
             plan = self.hub.index.days.get(tap.date)
-            return plan is not None and tap.lane() in plan.projects
+            lanes = [x for x in plan.projects if x.project == tap.project] if plan else []
+            return lanes == ([lane] if (lane := tap.lane()) else [])
         try:
             if isinstance(tap, ApproveSprint):
                 steps = [self.hub.entry(tap.project, s).step for s in tap.steps]
                 return bool(steps) and all(s.state == State.approved for s in steps)
+            if isinstance(tap, CheckedSteps):
+                entries = {s: self.hub.entry(tap.project, s) for s in tap.steps}
+                return bool(entries) and all(
+                    e.step.checked is not None and self._done_at(e) == tap.steps[s]
+                    for s, e in entries.items()
+                )
             entry = self.hub.entry(tap.project, tap.step)
         except NotFound:
             return False
