@@ -22,6 +22,8 @@ def test_get_defaults(hub: Hub) -> None:
         "reminder_hour": 9,
         "notify_waiting": True,
         "phone": False,
+        "runs_ram_gb": 9,
+        "free_ram_gb": 2,
         "error": None,
         "comments": False,
         "restart": [],
@@ -48,6 +50,9 @@ def test_bad_values_are_refused_and_the_file_stays(hub: Hub) -> None:
         ({**GOOD, "terminal": ["foot"]}, "terminal: must contain {cwd}"),
         ({**GOOD, "terminal": "foot {cwd}"}, "terminal: "),
         ({**GOOD, "reminder_hour": "late"}, "reminder_hour: "),
+        ({**GOOD, "runs_ram_gb": 1}, "runs_ram_gb: must be 1.5–1000 GB"),
+        ({**GOOD, "free_ram_gb": -1}, "free_ram_gb: must be 0–1000 GB"),
+        ({**GOOD, "free_ram_gb": ""}, "free_ram_gb: "),
     ):
         response = client.put("/settings", json=bad)
         assert response.status_code == 422
@@ -118,8 +123,16 @@ def test_a_projects_colour_and_short_name_save_and_clear(hub: Hub) -> None:
     assert file.read_text() == before
 
 
-def test_a_save_without_phone_keeps_it(hub: Hub) -> None:
-    toml(hub).write_text("phone = true\n")
+def test_a_save_keeps_what_the_page_does_not_send(hub: Hub) -> None:
+    toml(hub).write_text("phone = true\nruns_ram_gb = 12\n")
     client = TestClient(create_app(hub))
     assert client.put("/settings", json=GOOD).json()["phone"] is True
-    assert load_settings(toml(hub)).phone is True
+    saved = load_settings(toml(hub))
+    assert (saved.phone, saved.runs_ram_gb, saved.free_ram_gb) == (True, 12, 2)
+
+
+def test_the_room_for_runs_saves_as_the_page_sends_it(hub: Hub) -> None:
+    client = TestClient(create_app(hub))
+    answer = client.put("/settings", json={"runs_ram_gb": "4.5", "free_ram_gb": "0"}).json()
+    assert (answer["runs_ram_gb"], answer["free_ram_gb"]) == (4.5, 0)
+    assert load_settings(toml(hub)).runs_ram_gb == 4.5

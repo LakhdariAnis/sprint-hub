@@ -51,6 +51,16 @@ def test_terminal_needs_cwd() -> None:
             Settings(terminal=argv)
 
 
+def test_room_for_runs(tmp_path: Path) -> None:
+    path = tmp_path / "hub.toml"
+    path.write_text("runs_ram_gb = 4.5\nfree_ram_gb = 0\n")
+    assert (load_settings(path).runs_ram_gb, load_settings(path).free_ram_gb) == (4.5, 0)
+    for bad in ("runs_ram_gb = 1", "runs_ram_gb = nan", "free_ram_gb = -1", "free_ram_gb = inf"):
+        path.write_text(bad + "\n")
+        assert "must be" in load_current(path).error
+        assert load_current(path).settings == Settings()  # hubd runs with the defaults
+
+
 def test_reminder_hour_message() -> None:
     with pytest.raises(ValidationError) as exc:
         Settings(reminder_hour=99)
@@ -71,7 +81,7 @@ def test_load_current_survives_a_broken_file(tmp_path: Path) -> None:
 
 def test_save_round_trip(tmp_path: Path) -> None:
     path = tmp_path / "hub.toml"
-    new = Settings(terminal=["foot", "-D", "{cwd}", 'q"x'], reminder_hour=7)
+    new = Settings(terminal=["foot", "-D", "{cwd}", 'q"x'], reminder_hour=7, runs_ram_gb=7.5)
     save_settings(path, new)
     assert load_settings(path) == new
     assert not has_comments(path)
