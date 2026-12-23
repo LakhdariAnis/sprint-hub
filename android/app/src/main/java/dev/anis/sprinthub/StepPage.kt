@@ -3,6 +3,17 @@ package dev.anis.sprinthub
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.sp
 
+/** Who does it. [mode] is that of the day plan when the step is a goal there, else null. */
+fun whoText(by: String, mode: String?): String = when {
+    by == "me" -> "You do this one yourself."
+    mode == "with-me" -> "Claude does it with you: it will ask you things."
+    mode == "alone" -> "Claude does it alone: it needs nothing from you."
+    else -> "Claude does it."
+}
+
+/** Under the title of the page of a step that is not running. */
+fun planLine(step: Step): String = "${step.step}, ${if (step.state == "todo") "not started" else stepText(step)}"
+
 /** A step before it runs: what it will do. It cannot be started from the phone. */
 @Composable
 fun StepPage(seen: Seen, step: Step?, folder: String) = Screen(seen, folder) {
@@ -11,10 +22,10 @@ fun StepPage(seen: Seen, step: Step?, folder: String) = Screen(seen, folder) {
         return@Screen
     }
     step.about?.goal?.let { item(key = "goal") { Words(plain(it), size = 17.sp) } }
-    step.blocked?.let { item(key = "blocked") { Warn("It cannot start yet: $it") } }
+    step.blocked?.let { item(key = "blocked") { Warn("It cannot start yet: $it.") } }
     val tasks = step.about?.tasks.orEmpty()
     if (tasks.isNotEmpty()) {
-        heading("What Claude will do")
+        heading(if (step.by == "me") "What you will do" else "What Claude will do")
         item(key = "tasks") {
             Rows { tasks.forEachIndexed { n, task -> ItemRow(plain(task), Mark.WAITS, last = n == tasks.lastIndex) } }
         }
@@ -22,6 +33,8 @@ fun StepPage(seen: Seen, step: Step?, folder: String) = Screen(seen, folder) {
     if (step.about == null && step.state == "todo") {
         item(key = "nothing") { Words("The laptop sent no plan for this step.", color = Ink.soft) }
     }
-    if (step.state != "todo") item(key = "started") { Words("Now: ${stepText(step)}", color = Ink.soft) }
+    val lane = seen.state?.plan.orEmpty().flatMap { it.lanes }.find { it.project == step.project && it.goal == step.step }
+    heading("How")
+    item(key = "who") { Words(whoText(step.by, lane?.mode), color = Ink.soft) }
     if (step.chat != null || step.run != null) item(key = "chat") { ChatButton(step.key) }
 }
