@@ -186,6 +186,8 @@
   const model = $derived(s?.model ?? s?.command_model ?? '–')
   const overridden = $derived(!!s?.model && !!s?.command_model && s.model !== s.command_model)
   const lastRun = $derived(s?.runs.at(-1))
+  // Runs without a fence have no peak: they are left out, not 0.
+  const peaks = $derived((s?.runs ?? []).flatMap((r) => (r.peak == null ? [] : [`${r.peak.toFixed(1)} GB`])))
   const est = '–' // shortcut: the step file has no estimate field yet; show it when hubd serves one
   // First paragraph under `## Goal`, else the first paragraph of the spec.
   const lead = $derived((goal(s?.spec) || s?.spec || '').split(/\n\s*\n/)[0].replace(/^#+\s.*\n?/, '').trim())
@@ -320,9 +322,11 @@
       {#if rc}<div class="last">Remote Control: on</div>{/if}
       {#if lastRun}
         <div class="last">{s.runs.length} {s.runs.length === 1 ? 'run' : 'runs'} · last started {lastRun.started?.slice(0, 16).replace('T', ' ')} · {lastRun.model}</div>
+        {#if peaks.length}<div class="last cm"><span>RAM PEAK</span> {peaks.join(' · ')}</div>{/if}
         <!-- For the times hubd is down: the same chat by hand, from the repo. -->
         {#if lastRun.session && !manual}<div class="last cm resume" title="Session {lastRun.session}: run this in the repo to open the chat without hubd"><span>SESSION</span> <code>claude --resume {lastRun.session}</code></div>{/if}
       {/if}
+      {#each s.ram_notes ?? [] as line}<div class="last cm ram">{line}</div>{/each}
       {#if s.review?.comment}<div class="last cm"><span>YOUR LAST COMMENT</span> {s.review.comment}</div>{/if}
     </section>
 
@@ -435,6 +439,7 @@
   .bar input:focus-visible, .bar .btn:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
   @keyframes rise { from { opacity: 0; transform: translateY(-4px); } }
   @media (prefers-reduced-motion: reduce) { .bar { animation: none; } }
+  .head .last.ram { color: var(--y); }
   .hd { height: 60px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 24px; border-bottom: 1px solid var(--sel); }
   .crumb { font: 12.5px var(--mono); color: var(--fg2); white-space: nowrap; }
   .crumb a { color: var(--fg2); text-decoration: none; }
