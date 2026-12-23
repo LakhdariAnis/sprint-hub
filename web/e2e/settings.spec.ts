@@ -68,6 +68,27 @@ test('reminder_hour: 99 is refused with the reason, 8 saves; terminal without {c
   await expect(page.getByRole('status')).toContainText('saved')
 })
 
+test('runs_ram_gb: 1 is refused with the reason, 7.5 saves and free_ram_gb stays', async ({ page }) => {
+  const saved = async () => (await page.request.get('/settings')).json()
+  await page.goto('/#/settings')
+  await moveTo(page, 'runs_ram_gb')
+  await expect(page.locator('.row.f')).toContainText('GB of RAM for all runs together')
+  await page.keyboard.press('Enter')
+  const box = page.getByRole('textbox', { name: 'runs_ram_gb' })
+  await expect(box).toHaveValue('9')
+  await box.fill('1')
+  await box.press('Enter')
+  await expect(page.getByRole('alert').filter({ hasText: '1.5–1000' })).toBeVisible()
+  await box.fill('7.5')
+  await box.press('Enter')
+  await expect(page.getByRole('status')).toContainText('saved')
+  expect(await saved()).toMatchObject({ runs_ram_gb: 7.5, free_ram_gb: 2 })
+  await page.keyboard.press('Enter') // put the demo back
+  await box.fill('9')
+  await box.press('Enter')
+  await expect(page.locator('.row.f .val')).toHaveText('9')
+})
+
 test('notify_waiting: Enter turns it off, a click turns it on, the label reads in full at half screen', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 1080 })
   await page.goto('/#/settings')

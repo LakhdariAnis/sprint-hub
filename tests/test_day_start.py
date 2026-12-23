@@ -74,6 +74,7 @@ def test_start_fills_alone_to_the_goal_and_starts_with_me(
         "running": "201",
         "sprint": 2,
         "stopped": None,
+        "waiting": None,
         "parallel": {},
     }
     assert hub.entry("side", "401").step.state == "doing"
@@ -171,6 +172,7 @@ def test_outside_the_shifts_nothing_starts_until_one_opens(
         "running": None,
         "sprint": 2,
         "stopped": None,
+        "waiting": None,
         "parallel": {},
     }
     asyncio.run(hub.check_bulk())

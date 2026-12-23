@@ -21,6 +21,7 @@ from hubd import (
     phone,
     phone_inbox,
     reminders,
+    room,
     service,
     syncthing,
     windows,
@@ -201,6 +202,8 @@ def create_app(
     # hub.toml as hubd runs with it; `hour` is the live reminder hour, read by the reminder loop.
     current = current or (load_current(hub.vault / "hub.toml") if hub else Current(Settings()))
     hour = [reminder_hour]
+    if hub:
+        hub.limits = current.settings
 
     def popup(key: tuple[str, str], title: str, body: str, on_click: Click) -> bool:
         return current.settings.notify_waiting and hub.popup(key, title, body, on_click)
@@ -715,12 +718,14 @@ def create_app(
     @app.put("/settings", response_model=None)
     def put_settings(body: dict) -> JSONResponse | dict:
         try:
-            # The Settings screen has no `phone` yet: a save must not turn it off.
-            new = Settings.model_validate({"phone": current.settings.phone} | body)
+            # What a page does not send stays: the Settings screen has no `phone`, and an older
+            # page does not know the newest settings.
+            new = Settings.model_validate(current.settings.model_dump() | body)
         except ValidationError as exc:  # nothing written
             return JSONResponse({"detail": reason(exc)}, status_code=422)
         save_settings(hub.vault / "hub.toml", new)
         current.settings, current.error = new, None
+        hub.limits = new
         if hour[0] is not None:
             hour[0] = new.reminder_hour  # the reminder loop reads it on its next check
         if hasattr(hub.runner, "terminal"):
@@ -1036,6 +1041,7 @@ def serve_app() -> FastAPI:
         graph=GraphifyGraph(),
         state=reminders.state_path().parent / "bulk.json",
         folders=worktree.ROOT,
+        ram=room.read,
     )
     return create_app(
         hub,

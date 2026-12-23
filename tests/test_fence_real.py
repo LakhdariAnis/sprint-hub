@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from hubd import fence, focus
+from hubd import fence, focus, room
 from hubd.model import Step
 from hubd.runners.claude import ClaudeCodeRunner
 
@@ -54,8 +54,8 @@ def until(check, seconds: float = 20):
 @pytest.fixture
 def small_fence(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(fence, "SLICE", "hubtest.slice")
-    monkeypatch.setattr(fence, "ALL", {"MemoryMax": "250M", "MemorySwapMax": "0"})
-    monkeypatch.setattr(fence, "RUN", {**fence.RUN, "MemoryMax": "200M", "MemorySwapMax": "0"})
+    monkeypatch.setattr(fence, "ALL", {"MemorySwapMax": "0"})
+    monkeypatch.setattr(fence, "RUN", {**fence.RUN, "MemorySwapMax": "0"})
     monkeypatch.setattr(fence, "problem", PROBLEM)
     if why := PROBLEM():
         pytest.skip(f"no user systemd that keeps a RAM limit: {why}")
@@ -106,7 +106,8 @@ def test_the_kernel_stops_the_child_and_claude_goes_on(
 
     prompt = "do $HOME and ${PATH}"
     try:
-        asyncio.run(runner.start(STEP, session, "opus", cwd, prompt, project="my demo"))
+        ram = (200 / 1024, 250 / 1024)
+        asyncio.run(runner.start(STEP, session, "opus", cwd, prompt, project="my demo", ram=ram))
         until((tmp_path / "said.json").is_file)
         said = json.loads((tmp_path / "said.json").read_text())
 
@@ -118,6 +119,9 @@ def test_the_kernel_stops_the_child_and_claude_goes_on(
         assert "/hubtest.slice/hubrun-my_demo-106-0f0e0d0c-" in said["cgroup"]
         events = Path("/sys/fs/cgroup" + said["cgroup"].partition("::")[2], "memory.events")
         assert "oom_kill 1" in events.read_text().splitlines()
+
+        # What `claude` holds itself: the 200 MB of its child are given back (1402).
+        assert 0 < room.read([session]).used[session] < 0.1
 
         # `claude` is the terminal's own child: no systemd-run in between, so all of these find it.
         terminal = Path(f"/proc/{said['ppid']}/cmdline").read_bytes()

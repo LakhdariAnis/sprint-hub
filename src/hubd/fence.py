@@ -14,9 +14,11 @@ log = logging.getLogger(__name__)
 SLICE = "hubruns.slice"
 # Swap is zram here: it lives in RAM and `MemoryMax` does not count it, so it has its own limit.
 # `CPUWeight` works between neighbours: on the slice it lets the browser (100) go first.
-ALL = {"MemoryMax": "9G", "MemorySwapMax": "2G", "CPUWeight": "50"}
+ALL = {"MemorySwapMax": "2G", "CPUWeight": "50"}
 # `OOMPolicy=continue`: the kernel stops the biggest program of the run, not the whole run.
-RUN = {"MemoryMax": "6G", "MemorySwapMax": "1G", "CPUWeight": "50", "OOMPolicy": "continue"}
+RUN = {"MemorySwapMax": "1G", "CPUWeight": "50", "OOMPolicy": "continue"}
+# `MemoryMax`, in GB: a medium run, all runs together. hubd gives each run its own (1402).
+RAM = (4.5, 9.0)
 WAIT = 5  # seconds systemd gets to answer
 # Without the memory controller systemd takes the limit and nothing keeps it: read it back.
 READ_BACK = 'cat "/sys/fs/cgroup$(cut -d: -f3- /proc/self/cgroup)/memory.max"'
@@ -24,15 +26,29 @@ READ_BACK = 'cat "/sys/fs/cgroup$(cut -d: -f3- /proc/self/cgroup)/memory.max"'
 
 def unit(project: str, step: str, session_id: str) -> str:
     """`hubrun-<project>-<step>-<session>-<random>.scope`: a reopened chat gets a new scope."""
-    name = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{project[:80]}-{step[:40]}-{session_id[:8]}")
+    name = f"{_safe(project[:80])}-{_safe(step[:40])}-{_safe(session_id[:8])}"
     return f"hubrun-{name}-{secrets.token_hex(4)}.scope"
 
 
-def _scope(name: str) -> list[str]:
+def scopes(session_id: str) -> str:
+    """The glob that finds the scopes of a session's runs in the folder of `SLICE`."""
+    return f"hubrun-*-{_safe(session_id[:8])}-*.scope"
+
+
+def _safe(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", text)
+
+
+def _max(gb: float) -> str:
+    return f"MemoryMax={round(gb * 1024)}M"
+
+
+def _scope(name: str, gb: float) -> list[str]:
     return [
         *("systemd-run", "--user", "--scope", "--quiet", "--collect"),
         *(f"--slice={SLICE}", f"--unit={name}"),
         "--expand-environment=no",  # a `$` in a prompt stays a `$`
+        f"--property={_max(gb)}",
         *(f"--property={k}={v}" for k, v in RUN.items()),
     ]
 
@@ -53,7 +69,8 @@ def problem() -> str | None:
     if shutil.which("systemd-run") is None:
         return "systemd-run not on PATH"
     try:
-        done = _run([*_scope(f"hubprobe-{secrets.token_hex(4)}.scope"), "sh", "-c", READ_BACK])
+        probe = _scope(f"hubprobe-{secrets.token_hex(4)}.scope", RAM[0])
+        done = _run([*probe, "sh", "-c", READ_BACK])
     except (OSError, subprocess.SubprocessError) as exc:
         return f"systemd-run failed: {exc}"
     if done.returncode == 0 and done.stdout.strip().isdigit():
@@ -62,13 +79,14 @@ def problem() -> str | None:
     return f"systemd-run said {said[-1]}" if said else "the kernel does not keep a RAM limit here"
 
 
-def prefix(project: str, step: str, session_id: str) -> list[str]:
+def prefix(project: str, step: str, session_id: str, ram: tuple[float, float] = RAM) -> list[str]:
     """The argv in front of `claude`; empty when there is no limit to give: a run never waits
-    for one. `systemd-run --scope` becomes `claude`: same pid, folder and environment."""
+    for one. `systemd-run --scope` becomes `claude`: same pid, folder and environment.
+    `ram`: this run's limits, as in `RAM`."""
     if why := problem():
         log.warning("%s %s runs without a RAM limit: %s", project, step, why)
         return []
-    limits = [f"{k}={v}" for k, v in ALL.items()]
+    limits = [_max(ram[1]), *(f"{k}={v}" for k, v in ALL.items())]
     try:
         done = _run(["systemctl", "--user", "set-property", "--runtime", SLICE, *limits])
         error = done.stderr.strip() if done.returncode else None
@@ -76,4 +94,4 @@ def prefix(project: str, step: str, session_id: str) -> list[str]:
         error = str(exc)
     if error is not None:  # the run's own limit still holds
         log.warning("no RAM limit for all runs together: %s", error)
-    return _scope(unit(project, step, session_id))
+    return _scope(unit(project, step, session_id), ram[0])
