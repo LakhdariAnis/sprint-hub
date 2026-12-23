@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,9 +44,7 @@ fun ProjectPage(
         }
         val first = project.groups.firstOrNull()
         if (project.mails == null) item(key = "sprint") { SprintHead(project, first) }
-        itemsIndexed(strips(project, phone.taps, phone.link), key = { n, it -> "${it::class.simpleName} $n" }) { _, strip ->
-            StripPanel(strip, project, go)
-        }
+        items(strips(project, phone.taps, phone.link), key = { it.key }) { StripPanel(it, project, go) }
         project.mails?.let { item(key = "mails") { MailPanel(it) } }
         for (group in project.groups) {
             if (group !== first) heading(groupTitle(group), groupText(group)) { if (group.total != null) SprintBar(group) }

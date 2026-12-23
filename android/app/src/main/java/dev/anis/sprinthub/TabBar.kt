@@ -1,5 +1,6 @@
 package dev.anis.sprinthub
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -26,6 +27,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -48,7 +53,8 @@ fun TabBar(projects: List<Project>, tabs: Tabs, phone: Phone, go: (String) -> Un
     if (open.isEmpty()) {
         Words("Sprint Hub", Modifier.weight(1f).padding(start = 13.dp), bold = true)
     } else {
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+        val scroll = rememberScrollState()
+        Row(Modifier.weight(1f).fading(scroll).horizontalScroll(scroll)) {
             for (project in open) {
                 val on = project.id == tabs.current
                 ProjectTab(project, on, !on && needsHim(project, phone.taps, phone.link)) { go("$PROJECT:${project.id}") }
@@ -59,6 +65,18 @@ fun TabBar(projects: List<Project>, tabs: Tabs, phone: Phone, go: (String) -> Un
     Box {
         SignButton(Sign.PLUS, if (closed) "All projects, a closed one needs you" else "All projects") { go(LIST) }
         if (closed) Dot(Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 6.dp))
+    }
+}
+
+/** Where tabs go on beyond the edge they fade out. */
+private fun Modifier.fading(scroll: ScrollState) = drawWithContent {
+    drawContent()
+    val wide = Size(28.dp.toPx(), size.height)
+    val clear = Ink.dark.copy(alpha = 0f)
+    if (scroll.canScrollBackward) drawRect(Brush.horizontalGradient(listOf(Ink.dark, clear), 0f, wide.width), size = wide)
+    if (scroll.canScrollForward) {
+        val from = size.width - wide.width
+        drawRect(Brush.horizontalGradient(listOf(clear, Ink.dark), from, size.width), Offset(from, 0f), wide)
     }
 }
 

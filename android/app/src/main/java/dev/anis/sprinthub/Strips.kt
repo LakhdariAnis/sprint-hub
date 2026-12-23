@@ -18,17 +18,34 @@ import androidx.compose.ui.semantics.Role
 
 /** What stands between the bar and the steps of a project: each thing that waits for Anis once. */
 sealed interface Strip {
+    /** The same thing keeps its key when another comes above it: an open question to him must not close. */
+    val key: String
+
     /** What became of his taps, where no row can say it. */
-    data class Told(val taps: List<Tap>) : Strip
+    data class Told(val taps: List<Tap>) : Strip {
+        override val key get() = "told"
+    }
 
     /** Claude cannot start or work, or a lane waits. */
-    data class Stuck(val need: Need) : Strip
-    data class Ask(val question: Question) : Strip
-    data class Command(val need: Need) : Strip
+    data class Stuck(val need: Need) : Strip {
+        override val key get() = "stuck ${need.key}"
+    }
+
+    /** [chat]: with the button to its chat. One step can ask more than one thing: the last one has it. */
+    data class Ask(val question: Question, val chat: Boolean) : Strip {
+        override val key get() = "ask ${question.step} ${question.text}"
+    }
+    data class Command(val need: Need) : Strip {
+        override val key get() = "command ${need.key}"
+    }
 
     /** [read]: the report to read after the run. */
-    data class Run(val bulk: Bulk, val count: Int, val read: Step?) : Strip
-    data class Approve(val group: Group, val approval: Approval) : Strip
+    data class Run(val bulk: Bulk, val count: Int, val read: Step?) : Strip {
+        override val key get() = "run ${bulk.sprint}"
+    }
+    data class Approve(val group: Group, val approval: Approval) : Strip {
+        override val key get() = "approve ${group.sprint}"
+    }
 }
 
 /** In the order of the page. */
@@ -45,9 +62,10 @@ fun strips(project: Project, taps: List<Tap>, link: Link): List<Strip> {
         }
     }
     val told = told(project, taps)
+    val questions = project.needs.mapNotNull { it.question }.distinct()
     return listOfNotNull(told.takeIf { it.isNotEmpty() }?.let(Strip::Told)) +
         others.map(Strip::Stuck) +
-        project.needs.mapNotNull { it.question }.map(Strip::Ask) +
+        questions.map { asked -> Strip.Ask(asked, chat = asked === questions.last { it.step == asked.step }) } +
         project.needs.filter { it.kind == "permission" }.map(Strip::Command) +
         runs +
         project.groups.mapNotNull { group -> approval(project.id, group, taps, link)?.let { Strip.Approve(group, it) } }
@@ -130,7 +148,7 @@ fun StripPanel(strip: Strip, project: Project, go: (String) -> Unit) {
         }
         is Strip.Ask -> AskPanel("? ${strip.question.step} asks you", plain(strip.question.text)) {
             AnswerBox(strip.question)
-            ChatButton("${project.id}/${strip.question.step}")
+            if (strip.chat) ChatButton("${project.id}/${strip.question.step}")
         }
         is Strip.Command -> Note(
             "! ${strip.need.step} wants to run a command",
