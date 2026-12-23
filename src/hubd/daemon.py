@@ -111,6 +111,7 @@ MESSAGE_EVERY = 2.0  # seconds between two looks at the messages that wait (1214
 ACCOUNT_EVERY = 5.0  # seconds between two looks at the Claude accounts (1305)
 CLOSED = 3.0  # seconds a chat's process is gone before it is resumed: its `SessionEnd` comes first
 STARTING = timedelta(minutes=2)  # a new run may have no process yet
+TURN = timedelta(minutes=30)  # a step that had no RAM this long goes before all others
 LAST = "~"  # sorts after every ISO time: a step that has not waited yet
 HEARD = 10.0  # seconds since the listening hook of an open chat asked: longer ago, it is not there
 
@@ -2037,7 +2038,7 @@ class Hub:
             return "folder", f"waiting for step {busy}: it runs in the same folder"
         if why := self._taken(entry, waited):
             return "uses", why
-        why = self._no_room(entry)
+        why = self._turn(entry, waited) or self._no_room(entry)
         return ("ram", why) if why else None
 
     def _taken(self, entry: StepEntry, waited: dict) -> str | None:
@@ -2056,6 +2057,28 @@ class Hub:
                 if both := sorted(words & theirs):
                     return f"waiting for the {both[0]}, {e.step.step} is next"
         return None
+
+    def _turn(self, entry: StepEntry, waited: dict) -> str | None:
+        """Whom the step lets go first, room or not: the one that waited longest for RAM, once that
+        is `TURN`. Else small steps take what gets free and a big one is passed over all night.
+
+        Only a step that waits for RAM now, not for a word or its folder, so nothing goes round in
+        a circle: the first in line waits for running steps alone.
+        """
+        long = (self.now() - TURN).isoformat(timespec="seconds")
+        me = (waited.get("ram_since", LAST), entry.project, entry.step.step)
+        ahead = min(
+            (
+                (w["ram_since"], e.project, e.step.step)
+                for w, e in self._waiters("ram")
+                if w.get("ram_since", LAST) <= long
+            ),
+            default=me,
+        )
+        if ahead >= me:
+            return None
+        minutes = int(TURN.total_seconds() // 60)
+        return f"waiting for {ahead[1]} {ahead[2]}: it is next, after {minutes} minutes without RAM"
 
     def _waiters(self, what: str) -> list[tuple[dict, StepEntry]]:
         """The steps of all queues and lanes that wait for `what` and could still start, with
@@ -2080,6 +2103,10 @@ class Hub:
         now = self.now().isoformat(timespec="seconds")
         what, reason = why
         new = {"step": step_id, "reason": reason, "since": old.get("since", now), "for": what}
+        # Its turn (`_turn`) counts from the first time it had no RAM, also when it waited for
+        # something else in between: else small steps with the same word could pass it for ever.
+        if ram_since := old.get("ram_since", now if what == "ram" else None):
+            new["ram_since"] = ram_since
         holder["waiting"] = new
         return new != before
 
