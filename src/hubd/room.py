@@ -112,6 +112,21 @@ def stopped_line(step_id: str, at: float) -> str:
     return f"all runs together took too much RAM, a program in {step_id} was stopped"
 
 
+def notes(
+    step_id: str, spec: str | None, runs: Sequence[tuple[float | None, float | None]], on: bool
+) -> list[str]:
+    """What the Step page says about the step's RAM. `runs`: (peak, stopped) of each; `on`: the
+    last one goes on, so a low peak says nothing yet."""
+    lines = list(dict.fromkeys(stopped_line(step_id, at) for _, at in runs if at is not None))
+    peaks = [peak for peak, _ in runs if peak is not None]
+    if (word := said(spec)) and peaks:
+        peak, gb = max(peaks), SIZES[word]
+        # Far: over its size, or under half of it (nothing is smaller than small).
+        if peak > gb or (not on and word != "small" and peak < gb / 2):
+            lines.append(f"said {word}, took {peak:.1f} GB")
+    return lines
+
+
 def _gb(n: float) -> str:
     """`4.5`, `6`; rounded down, so a step never waits for what the text says is there."""
     return f"{math.floor(max(n, 0) * 10) / 10:g}"

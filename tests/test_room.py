@@ -191,3 +191,18 @@ def test_free_disk(tmp_path: Path) -> None:
 )
 def test_the_guess(spec: str, peaks: list[float], gb: float) -> None:
     assert room.size(spec, peaks) == gb
+
+
+def test_the_lines_of_the_step_page() -> None:
+    notes = room.notes
+    assert notes("106", "Size: big", [(1.2, None)], False) == ["said big, took 1.2 GB"]
+    assert notes("106", "Size: big", [(1.2, None)], True) == []  # it may still grow
+    assert notes("106", "Size: big", [(1.2, None), (5.0, None)], False) == []  # the highest run
+    assert notes("106", "Size: small", [(0.1, None)], False) == []  # nothing is smaller
+    assert notes("106", "Size: small", [(2.0, None)], True) == ["said small, took 2.0 GB"]
+    assert notes("106", "", [(5.0, None)], False) == []  # no line, nothing said
+    assert notes("106", "Size: big", [(None, None)], False) == []  # no fence
+    assert notes("1402", "", [(4.5, 4.5), (None, 4.5), (2, 0.0)], True) == [
+        "1402 went over 4.5 GB, a program in it was stopped",
+        "all runs together took too much RAM, a program in 1402 was stopped",
+    ]

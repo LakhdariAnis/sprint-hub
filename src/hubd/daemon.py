@@ -1718,6 +1718,12 @@ class Hub:
     def step_json(self, entry: StepEntry) -> dict:
         return {
             **step_json(entry),
+            "ram_notes": room.notes(
+                entry.step.step,
+                spec_text(entry),
+                [(r.peak, r.stopped) for r in entry.step.runs],
+                entry.step.state == State.doing,
+            ),
             "sprint_branch": self.sprint_branch(entry),
             "bulk_no": bulk.bulk_no(spec_text(entry)),
             "blocked_by": self.blocked_by(entry),
