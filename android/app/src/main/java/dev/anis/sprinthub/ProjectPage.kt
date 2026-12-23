@@ -71,6 +71,10 @@ fun ProjectPage(
             Rows {
                 // Its reports can name companies: the laptop never sends them.
                 if (project.mails == null) ItemRow("Old reports") { go("$OLD_REPORTS:${project.id}") }
+                val ring = LocalBells.current
+                if (ring.bells.on && project.mails == null) {
+                    ItemRow("Notifications", on = project.id !in ring.bells.muted) { ring.change(ring.bells.turned(project.id)) }
+                }
                 ItemRow("Close this tab", end = "work goes on", last = true, onClick = onClose)
             }
         }
