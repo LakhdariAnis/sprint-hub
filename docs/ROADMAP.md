@@ -237,7 +237,15 @@ Designed with Anis first (1301, 1302): one page per project instead of four tabs
 - No new tool.
 
 ### 0.9.1 — Bulk runs that never fill the PC (Sprint 14, steps 1401–1408)
+Added 2026-12-23 (Anis), ahead of 1.0.0: the PC froze on 22 and 23 December while runs filled its 16 GB.
 A RAM limit per run, a queue that waits until there is room, and two profiles: Away and Laptop.
+- **Fence** (1401): every step run lives in a systemd scope with a RAM limit the kernel keeps. A run that takes too much loses
+  the program that took it; the desktop and the other runs go on. Not in the fence: Docker containers, chats in the app and
+  terminals Anis opens himself. How it works: `docs/HUB-DESIGN.md`, section 5.
+- **Room** (1402–1404): steps have a size, a bulk step starts only when it fits, one emulator at a time, and hubd learns from
+  the real peaks.
+- **Away and Laptop** (1405–1407): how much the runs may take, and what waits and why, on the laptop and on the phone.
+- No new tool: systemd already runs hubd.
 
 ### 1.0.0 — Insight (Sprints 15–16)
 Tokens per step, chat history (Sprint 15); the Chats and Planning chat screens from the mockups (Sprint 16).
