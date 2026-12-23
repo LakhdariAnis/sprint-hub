@@ -95,6 +95,9 @@ fun App(
     } else {
         null
     }
+    // Today or tomorrow. Null: Anis has not chosen, the clock does.
+    var chosenDay by rememberSaveable { mutableStateOf<Int?>(null) }
+    val dayOffset = chosenDay ?: opensOn(now)
     // Each place keeps its own scroll position.
     val saved = rememberSaveableStateHolder()
     // A plan or a tick that is on its way is said at the top of its page.
@@ -155,6 +158,10 @@ fun App(
                 state?.deadlines?.lastOrNull { deadlineKey(it) in phone.held }?.let {
                     Toast("Ticked: ${plain(it.text)}") { phone.undo(deadlineKey(it)) }
                 }
+                state?.projects?.forEach { out ->
+                    val key = phone.held.find { it.startsWith("plan/") && it.endsWith("/${out.id}") }
+                    if (key != null) Toast("${out.name} is out") { phone.undo(key) }
+                }
                 phone.taps.lastOrNull { it.action.startsWith("checked") && it.id in phone.held }?.let {
                     val what = if (it.step != null) it.step else "${it.steps.size} steps"
                     Toast("Checked $what") { phone.undo(it.id) }
@@ -196,7 +203,7 @@ fun App(
                 }
                 PLAN_OF_STEP -> StepPage(seen, step, folder)
                 OLD_REPORTS -> OldReports(seen, project, folder, ::go)
-                DAY -> PlanPage(seen, now, folder)
+                DAY -> PlanPage(seen, now, folder, dayOffset) { chosenDay = it }
                 LIST -> ListPage(seen, shown.open, now, folder, onClose = {
                     closed = tabs to it.name
                     onTabs(tabs.closed(it.id))

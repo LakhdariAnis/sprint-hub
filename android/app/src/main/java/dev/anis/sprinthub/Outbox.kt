@@ -187,7 +187,7 @@ class Outbox(private val own: File) {
     }
 
     private fun tapOf(body: JSONObject): Tap {
-        fun text(key: String) = if (body.has(key)) body.getString(key) else null
+        fun text(key: String) = if (body.has(key) && !body.isNull(key)) body.getString(key) else null
         val action = body.getString("action")
         return Tap(
             id = body.getString("id"),
