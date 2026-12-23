@@ -52,6 +52,9 @@ class Palette(val light: Boolean, private val colors: Map<String, Color>) {
     }
 }
 
+/** What the app is drawn in: those of the PC, or its own when [follow] is off or the PC sent none. */
+fun paletteFor(follow: Boolean, theme: String?): Palette = Palette.of(theme.takeIf { follow }) ?: Palette.FIRST
+
 /** The colours everything is drawn in. Who reads one is drawn again when [palette] changes. */
 object Ink {
     var palette by mutableStateOf(Palette.FIRST)
