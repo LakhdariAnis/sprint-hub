@@ -1,6 +1,13 @@
 package dev.anis.sprinthub
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +34,8 @@ fun ProjectPage(
     onPick: () -> Unit,
     onClose: () -> Unit,
     go: (String) -> Unit,
+    /** The report of a step, with *Ask changes* open. */
+    onChanges: (String) -> Unit,
 ) {
     val phone = LocalPhone.current
     val state = seen.state
@@ -47,7 +56,7 @@ fun ProjectPage(
         project.mails?.let { item(key = "mails") { MailPanel(it) } }
         for (group in project.groups) {
             if (group !== first) heading(groupTitle(group), groupText(group)) { if (group.total != null) SprintBar(group) }
-            item(key = "steps ${group.sprint}") { StepsPanel(group, phone.taps, go) }
+            item(key = "steps ${group.sprint}") { StepsPanel(group, go, onChanges) }
         }
         if (first == null && project.mails == null) {
             item(key = "no steps") { Words("No open step now.", color = Ink.soft) }
@@ -99,16 +108,30 @@ private fun SprintHead(project: Project, group: Group?) {
 }
 
 @Composable
-private fun StepsPanel(group: Group, taps: List<Tap>, go: (String) -> Unit) = Rows {
+private fun StepsPanel(group: Group, go: (String) -> Unit, onChanges: (String) -> Unit) = Rows {
+    val phone = LocalPhone.current
     for (step in group.steps) {
-        ItemRow(
-            step.title,
-            markOf(step),
-            step.step,
-            end = rowEnd(step, taps),
-            under = rowUnder(step),
-            last = step === group.steps.last(),
-        ) { go(placeOf(step)) }
+        key(step.key) {
+            // A finished step to read: right is checked, left asks changes. Both are buttons on its report too.
+            val swipes = if (!toRead(step, phone.taps)) Modifier else {
+                var moved by remember { mutableFloatStateOf(0f) }
+                Modifier.swipe({ moved = it }) { way ->
+                    val offer = choices(step, phone.link, phone.taps)
+                    if (way > 0 && offer.checked) phone.check("checked", stepFields(step))
+                    if (way < 0 && offer.changes) onChanges(step.key)
+                }.graphicsLayer { translationX = moved }
+            }
+            Box(swipes) {
+                ItemRow(
+                    step.title,
+                    markOf(step),
+                    step.step,
+                    end = rowEnd(step, phone.taps),
+                    under = rowUnder(step),
+                    last = step === group.steps.last(),
+                ) { go(placeOf(step)) }
+            }
+        }
     }
 }
 
