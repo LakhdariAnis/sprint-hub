@@ -65,7 +65,7 @@ fun ReportPage(folder: File?, none: Boolean = false, step: Step? = null, above: 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { change++ }
     if (folder != null) Watch(folder, change) { change++ }
     LaunchedEffect(folder, change) {
-        read = Read(withContext(Dispatchers.IO) { folder?.let(::load) }, change)
+        read = Read(withContext(Dispatchers.IO) { folder?.let(::loadReport) }, change)
     }
     val now = read ?: return
     var zoomed by rememberSaveable(folder) { mutableStateOf<String?>(null) }
@@ -76,11 +76,7 @@ fun ReportPage(folder: File?, none: Boolean = false, step: Step? = null, above: 
     ) {
         above()
         if (now.blocks == null) {
-            if (none) {
-                Words("This step has no report.", color = Ink.soft)
-            } else {
-                Words("This report is not on this phone yet. It appears when Syncthing brings it.", color = Ink.yellow)
-            }
+            Words(missingText(none), color = if (none) Ink.soft else Ink.yellow)
         } else {
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -97,7 +93,12 @@ fun ReportPage(folder: File?, none: Boolean = false, step: Step? = null, above: 
     }
 }
 
-private fun load(folder: File): List<Block>? = try {
+/** In place of a report. [none]: the laptop says the step has none. */
+fun missingText(none: Boolean) =
+    if (none) "This step has no report." else "This report is not on this phone yet. It appears when Syncthing brings it."
+
+/** Null: the report is not on this phone. */
+fun loadReport(folder: File): List<Block>? = try {
     val file = inFolder(folder, "report.md")?.takeIf { it.isFile }
     file?.reader()?.use { reader ->
         val buffer = CharArray(MOST)

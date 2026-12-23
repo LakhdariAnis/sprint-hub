@@ -79,6 +79,8 @@ class Step(
     val chat: String?,
     /** What it will do. Null: it started, or the laptop does not say. */
     val about: About? = null,
+    /** `claude` or `me`. */
+    val by: String = "claude",
 ) {
     val key = "$project/$step"
 }
@@ -272,6 +274,7 @@ private fun step(it: JSONObject): Step {
         checklist = tasks.map { task -> Task(task.getString("text"), task.getString("state")) },
         chat = it.orNull("chat") { key -> getString(key) },
         about = it.optJSONObject("about")?.let { a -> About(a.orNull("goal") { key -> getString(key) }, a.strings("tasks")) },
+        by = it.getString("by"),
     )
 }
 
