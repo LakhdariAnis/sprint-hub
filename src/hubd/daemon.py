@@ -1718,6 +1718,12 @@ class Hub:
     def step_json(self, entry: StepEntry) -> dict:
         return {
             **step_json(entry),
+            "ram_notes": room.notes(
+                entry.step.step,
+                spec_text(entry),
+                [(r.peak, r.stopped) for r in entry.step.runs],
+                entry.step.state == State.doing,
+            ),
             "sprint_branch": self.sprint_branch(entry),
             "bulk_no": bulk.bulk_no(spec_text(entry)),
             "blocked_by": self.blocked_by(entry),
@@ -1982,9 +1988,24 @@ class Hub:
             self.emit({"type": "step", **self.step_json(entry)})
             return new
 
+    def _size(self, entry: StepEntry) -> float:
+        """GB hubd counts for the step: its `Size:` line, else a guess from its project's runs."""
+        runs = sorted(
+            (
+                run
+                for e in self.index.steps
+                if e.project == entry.project
+                # A run that goes on has not had its peak yet.
+                for run in (e.step.runs[:-1] if e.step.state == State.doing else e.step.runs)
+                if run.peak is not None
+            ),
+            key=lambda run: run.started,
+        )
+        return room.size(spec_text(entry), [run.peak for run in runs])
+
     def _ram(self, entry: StepEntry) -> tuple[float, float]:
         """GB the kernel lets the step's run take, and all runs together."""
-        return room.limit(room.size(spec_text(entry))), room.together(self.limits.runs_ram_gb)
+        return room.limit(self._size(entry)), room.together(self.limits.runs_ram_gb)
 
     def _no_room(self, entry: StepEntry) -> str | None:
         """Why the step has to wait for RAM; None: it fits, or nobody can tell.
@@ -1994,7 +2015,7 @@ class Hub:
         if self.ram is None:
             return None
         runs = [  # (size, session): "" when it has none yet
-            (room.size(spec_text(e)), e.step.runs[-1].session if self._runs_now(e) else "")
+            (self._size(e), e.step.runs[-1].session if self._runs_now(e) else "")
             for e in self._on()
         ]
         now = self.ram([session for _, session in runs if session])
@@ -2002,7 +2023,7 @@ class Hub:
             log.warning("free RAM cannot be read: steps start without waiting for room")
         self.ram_error = now.free is None
         return room.wait_for(
-            room.size(spec_text(entry)),
+            self._size(entry),
             [(size, now.used.get(session)) for size, session in runs],
             now.free,
             self.limits.runs_ram_gb,
@@ -2122,7 +2143,7 @@ class Hub:
         ]
 
     def _too_big(self, entry: StepEntry) -> str | None:
-        return room.too_big(room.size(spec_text(entry)), self.limits.runs_ram_gb)
+        return room.too_big(self._size(entry), self.limits.runs_ram_gb)
 
     def _wait(self, holder: dict, step_id: str, why: tuple[str, str]) -> bool:
         """Note in the queue or lane that its next step waits, and since when. True: it is news."""
@@ -2312,6 +2333,7 @@ class Hub:
         now = now or self.now()
         cap = timedelta(hours=bulk.CAP_HOURS)
         self._disks()
+        await self._measure_runs()
         # shortcut: one queue after the other; a start whose folder needs its setup first (it waited
         # for room, or hubd stopped during one) holds the others up to 10 minutes. A task per queue
         # if that hurts.
@@ -2338,6 +2360,42 @@ class Hub:
         for project in list(self.day_run.get("lanes", {})):
             if project in self.index.projects:
                 await self._lane_go(project)  # a lane that waited for its shift
+
+    async def _measure_runs(self) -> None:
+        """Keep the RAM peak of every step that runs: the kernel forgets it with the run."""
+        if self.ram is None:
+            return
+        async with self.lock:
+            on = [e for e in self.index.steps if e.step.state == State.doing and e.step.runs]
+            now = self.ram([e.step.runs[-1].session for e in on])
+            for entry in on:
+                if (new := self._measured(entry, entry.step, now)) is entry.step:
+                    continue
+                try:
+                    save_step(entry.path, new)
+                except OSError as exc:
+                    log.warning("%s: its RAM peak is not saved: %s", entry.path, exc)
+                    continue
+                entry.step = new
+                self.emit({"type": "step", **self.step_json(entry)})
+
+    def _measured(self, entry: StepEntry, step: Step, now: room.Ram | None = None) -> Step:
+        """`step` with what the kernel says of its last run; `step` itself when nothing is new.
+        Tells Anis the first time a program of the run was stopped."""
+        if self.ram is None or not step.runs:
+            return step
+        last = step.runs[-1]
+        now = now or self.ram([last.session])
+        seen: dict[str, float] = {}
+        if (peak := now.peak.get(last.session)) is not None and peak > (last.peak or 0):
+            seen["peak"] = peak
+        if (at := now.stopped.get(last.session)) is not None and last.stopped is None:
+            seen["stopped"] = at
+            why = room.stopped_line(step.step, at)
+            self.notifier.notify(f"RAM limit: {entry.project}", why)
+        if not seen:
+            return step
+        return step.model_copy(update={"runs": [*step.runs[:-1], last.model_copy(update=seen)]})
 
     async def bulk_loop(self, stop: asyncio.Event) -> None:
         """`check_bulk` every minute, and at once when a run ended, until `stop`."""
@@ -2912,6 +2970,7 @@ class Hub:
             new = transition(entry.step, Event.mark_done, Actor.me)
             if not new.branch and entry.spec:
                 new.branch = f"step/{entry.spec.stem}"  # the name `s` would have given it
+            new = self._measured(entry, new)  # its window may still be open
             old, entry.step = entry.step, new
             if sprint := self.sprint_branch(entry):
                 new.sprint_commit, new.sprint_note = await self._into_sprint(entry, sprint)
@@ -3142,6 +3201,7 @@ class Hub:
             last = new.runs[-1]
             minutes = max((datetime.now() - last.started) // timedelta(minutes=1), 0)
             new.runs = [*new.runs[:-1], last.model_copy(update={"minutes": minutes})]
+        new = self._measured(entry, new)
         save_step(entry.path, new)
         entry.step, entry.run_gone = new, True
         self.freed.set()
@@ -3171,6 +3231,7 @@ class Hub:
             last = new.runs[-1]
             minutes = max((datetime.now() - last.started) // timedelta(minutes=1), 0)
             new.runs = [*new.runs[:-1], last.model_copy(update={"minutes": minutes})]
+        new = self._measured(entry, new)  # its scope is still there while Claude is
         if sprint := self.sprint_branch(entry):
             new.sprint_commit, new.sprint_note = await self._into_sprint(entry, sprint)
         save_step(entry.path, new)

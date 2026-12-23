@@ -12,7 +12,7 @@ export type Step = {
   model: string | null
   branch: string | null
   sprint: number | null
-  runs: { started?: string; minutes: number | null; model?: string; session?: string }[]
+  runs: { started?: string; minutes: number | null; model?: string; session?: string; peak?: number | null }[]
   tasks: Task[]
   questions: Question[]
   review?: { verdict: 'approve' | 'changes' | null; comment: string } | null
@@ -41,6 +41,8 @@ export type Step = {
   // The `needs` still open (1112) and why, e.g. `needs 1105 (todo)`; an older hubd sends neither.
   blocked_by?: string[]
   blocked_why?: string | null
+  /** 1404: what was stopped, and a peak far from the `Size:` line. */
+  ram_notes?: string[]
   // What Anis wrote to the chat and Claude has not got yet (1214), oldest first; `reason`: what it waits for. An older hubd does not send it.
   messages?: { id: string; text: string; at: string; reason: string | null }[]
 }

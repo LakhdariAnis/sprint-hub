@@ -226,12 +226,12 @@ to use when: section 5, under "waits until there is room".
     - No `systemd-run`, or it refuses: the run starts without a limit, hubd logs why, and `hubd doctor` says it.
     - Not in the fence: Docker containers a run starts (they belong to the Docker service), chats in the app, and terminals I open myself.
   - A step that hubd starts by itself (a bulk queue, a lane of the day) waits until there is room (0.9.1, `src/hubd/room.py`). A step I start myself starts at once, and counts.
-    - A step file says `Size: small`, `Size: medium` or `Size: big`: 1.5, 3 or 6 GB. No line, or another word: medium, and big when it uses the emulator. The line stands alone, at the start of a line, under the title:
+    - A step file says `Size: small`, `Size: medium` or `Size: big`: 1.5, 3 or 6 GB. No line, or another word: a guess (below), and big when it uses the emulator. The line stands alone, at the start of a line, under the title:
 
       | Line | When |
       |---|---|
       | `Size: small` | Code, docs and unit tests: no browser, no build that fills the RAM. |
-      | `Size: medium` | Playwright with up to 2 workers, or a web build. The default, so the line can be left out. |
+      | `Size: medium` | Playwright with up to 2 workers, or a web build. |
       | `Size: big` | The Android emulator, a Gradle build, a robot simulator, a model on the GPU, or more than one heavy thing at once. |
       | `Uses: emulator` | The step starts the Android emulator (`android/emulator.sh`). |
       | `Uses: <word>` | Anything else this PC has only once: `gpu`, `robot-sim`. The same word in every step that needs it; several with commas: `Uses: emulator, gpu`. |
@@ -242,6 +242,11 @@ to use when: section 5, under "waits until there is room".
     - A step that had no RAM for 30 minutes is next: until it runs, hubd starts no step of another queue or lane, also one that would fit. Several wait that long: the oldest first. A step that waits for a word or for disk space holds nobody up.
     - Under `free_disk_gb` (10) free on the disk of the project's repo, none of its steps starts by itself. One notification per disk; the queues go on when there is space again. hubd never deletes anything for it.
     - A size over `runs_ram_gb` can never fit: the queue stops and says so. RAM that cannot be read: the step starts, hubd logs it once.
+  - The real peak (0.9.1): every minute and when the run ends, hubd reads `memory.peak` and `memory.events` of the run's scope. The kernel forgets both with the scope's last program, so the value of the minute before stays. The peak counts file cache too, as the limit does. A run without a fence has none.
+    - It is kept in the step file under `## RAM`, one line per run (`- <start> · session <id> · peak 1.23 GB · stopped at 4.5 GB`). Not in the run's line: an older hubd refuses a field it does not know.
+    - A step without `Size:` gets the smallest size that holds the highest peak of the last 5 measured runs of its project; none yet: medium.
+    - When `oom_kill` goes up, hubd tells me once per run, and the Step page says it: "1402 went over 4.5 GB, a program in it was stopped" (or that all runs together took too much). The run goes on.
+    - The Step page shows the peaks, and "said big, took 1.2 GB" when the highest is over the `Size:` line or, after the run, under half of it. hubd never edits the step file for it.
   - Started with `--remote-control <step-id>` (unless turned off), so the session can be followed and its permission prompts approved from the Claude mobile app. This goes through my Claude account, not through hubd.
   - A user-level hook (`~/.claude/settings.json`, so client repos stay clean) fires when the session ends and tells hubd on localhost. The hook only acts when the env variable from hubd is set.
   - Writes the live checklist and its questions as it does today.

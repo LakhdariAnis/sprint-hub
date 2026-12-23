@@ -30,9 +30,14 @@ class Pc:
     def __init__(self, free: float | None = 100) -> None:
         self.free = free
         self.used: dict[str, float] = {}
+        self.peak: dict[str, float] = {}
+        self.stopped: dict[str, float] = {}
 
     def __call__(self, sessions: list[str]) -> Ram:
-        return Ram(self.free, {s: self.used[s] for s in sessions if s in self.used})
+        def of(known: dict[str, float]) -> dict[str, float]:
+            return {s: known[s] for s in sessions if s in known}
+
+        return Ram(self.free, of(self.used), of(self.peak), of(self.stopped))
 
 
 def size(vault: Path, step_id: str, word: str) -> None:
@@ -440,3 +445,63 @@ def test_a_paused_lane_waits_no_more(vault: Path, repo: Path, state: Path) -> No
     assert doing(hub) == [] and waits(hub, "other") is None
     asyncio.run(hub.start_day(NOON.date()))
     assert doing(hub) == ["401"]
+
+
+def ran(hub: Hub, step_id: str):
+    return hub.entry("demo", step_id).step.runs[-1]
+
+
+def test_the_peak_is_kept_each_minute_and_a_stop_told_once(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    pc = Pc()
+    hub = new_hub(vault, state, pc)
+    asyncio.run(hub.bulk("demo", 1))
+    check(hub)
+    assert ran(hub, "201").peak is None  # no fence: nothing, not 0
+
+    run_of = session(hub, "demo", "201")
+    pc.peak[run_of], pc.stopped[run_of] = 4.5, 4.5
+    check(hub)
+    check(hub)
+    assert (ran(hub, "201").peak, ran(hub, "201").stopped) == (4.5, 4.5)
+    said = "201 went over 4.5 GB, a program in it was stopped"
+    assert hub.notifier.sent == [("RAM limit: demo", said)]  # once
+    assert hub.entry("demo", "201").step.state == "doing"  # the run goes on
+
+    # The scope is gone before the last read: the value of the minute before stays.
+    pc.peak.clear()
+    pc.stopped.clear()
+    checklist(repo, "201")
+    assert stop(hub, "201")
+    assert (ran(hub, "201").peak, ran(hub, "201").stopped) == (4.5, 4.5)
+    assert new_hub(vault, state).entry("demo", "201").step.runs[-1].peak == 4.5  # in the file
+
+
+def test_the_end_of_a_run_reads_the_peak_once_more(vault: Path, repo: Path, state: Path) -> None:
+    pc = Pc()
+    hub = new_hub(vault, state, pc)
+    asyncio.run(hub.bulk("demo", 1))
+    pc.peak[session(hub, "demo", "201")] = 1.25
+    checklist(repo, "201")
+    assert stop(hub, "201")
+    assert ran(hub, "201").peak == 1.25
+
+
+def test_a_step_without_a_size_is_guessed_from_the_last_runs_of_its_project(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    for spec in (vault / "demo-repo" / "sprint").glob("20[23]-*.md"):
+        spec.write_text(spec.read_text().replace("Size: big", ""))
+    pc = Pc()
+    hub = new_hub(vault, state, pc)
+    assert hub._size(hub.entry("demo", "202")) == 3  # no measured run yet: medium
+    asyncio.run(hub.bulk("demo", 1))
+    pc.peak[session(hub, "demo", "201")] = 1.2
+    check(hub)
+    assert hub._size(hub.entry("demo", "202")) == 3  # 201 goes on: its peak may still grow
+    checklist(repo, "201")
+    assert stop(hub, "201")
+    assert hub._size(hub.entry("demo", "202")) == 1.5
+    assert hub._size(hub.entry("demo", "201")) == 6  # its `Size:` line
+    assert hub._size(hub.entry("other", "401")) == 6
