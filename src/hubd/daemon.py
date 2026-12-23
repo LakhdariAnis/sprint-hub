@@ -165,8 +165,12 @@ class Hub:
         state: Path | None = None,
         internship: InternshipSource | None = None,
         folders: Path | None = None,
+        ram: Callable[[Collection[str]], room.Ram] | None = None,
     ):
         """`state`: the file the bulk queues are kept in (None: memory only).
+
+        `ram`: reads the RAM of the PC and of these sessions' runs (`room.read`); None, demo and
+        tests: no step waits for room.
 
         `folders`: where parallel sprints get their folder (None, demo and tests: in the vault).
         """
@@ -178,6 +182,10 @@ class Hub:
         self.runner = runner(self.run_ended)
         self.notifier = notifier
         self.limits = Settings()  # hub.toml: how much RAM the runs may take (`create_app` sets it)
+        self.ram = ram
+        self.ram_error = False  # logged once
+        self.starting: set[tuple[str, str]] = set()  # in `start`, not `doing` yet: they count
+        self.freed = asyncio.Event()  # a run ended: `bulk_loop` looks who can start now
         self.clock = time.monotonic  # tests move it
         self.waited: dict[tuple[str, str], float] = {}  # (session, kind) -> last popup
         self.asking: set[str] = set()  # sessions whose permission prompt is open (903)
@@ -1809,8 +1817,12 @@ class Hub:
         `in_bulk`: a bulk run (803), with the bulk rules and no permission prompts.
         """
         self.asked.add((project, step_id))
-        await self.check_accounts()
-        return await self._set_up(lambda: self._start(project, step_id, fresh, in_bulk))
+        self.starting.add((project, step_id))
+        try:
+            await self.check_accounts()
+            return await self._set_up(lambda: self._start(project, step_id, fresh, in_bulk))
+        finally:
+            self.starting.discard((project, step_id))
 
     async def _set_up(self, launch: Callable[[], Awaitable[Step]]) -> Step:
         """`launch`; when its folder needs its setup first (1202), again after that, so what
@@ -1950,9 +1962,66 @@ class Hub:
         """GB the kernel lets the step's run take, and all runs together."""
         return room.limit(room.size(spec_text(entry))), room.together(self.limits.runs_ram_gb)
 
+    def _no_room(self, entry: StepEntry) -> str | None:
+        """Why the step has to wait for RAM; None: it fits, or nobody can tell.
+
+        No `await` in here nor between it and the start: two queues never take the same room.
+        """
+        if self.ram is None:
+            return None
+        runs = [  # (size, session): "" when it has none yet
+            (room.size(spec_text(e)), e.step.runs[-1].session if on else "")
+            for e in self.index.steps
+            if (on := self._runs_now(e)) or (e.project, e.step.step) in self.starting
+        ]
+        now = self.ram([session for _, session in runs if session])
+        if now.free is None and not self.ram_error:
+            log.warning("free RAM cannot be read: steps start without waiting for room")
+        self.ram_error = now.free is None
+        return room.wait_for(
+            room.size(spec_text(entry)),
+            [(size, now.used.get(session)) for size, session in runs],
+            now.free,
+            self.limits.runs_ram_gb,
+            self.limits.free_ram_gb,
+        )
+
+    def _runs_now(self, entry: StepEntry) -> bool:
+        """A run that takes RAM: not one whose terminal was closed and whose end never came."""
+        step = entry.step
+        if step.state != State.doing or step.by != "claude" or entry.run_gone or not step.runs:
+            return False
+        last = step.runs[-1]
+        return datetime.now() - last.started < STARTING or self.runner.running(last.session)
+
+    def _hold(self, entry: StepEntry, waited: bool) -> str | None:
+        """Why a step hubd starts by itself waits; None: start it.
+
+        `waited`: it did so already. Anis can start a step in the same folder by hand meanwhile,
+        this one too: that would refuse the start and stop the queue, so it waits for that as well.
+        """
+        step_id = entry.step.step
+        if waited and entry.step.state == State.doing:
+            return f"{step_id} was started by hand and is not done yet"
+        if waited and (busy := self._running_in(entry)):
+            return f"waiting for step {busy}: it runs in the same folder"
+        return self._no_room(entry)
+
+    def _too_big(self, entry: StepEntry) -> str | None:
+        return room.too_big(room.size(spec_text(entry)), self.limits.runs_ram_gb)
+
+    def _wait(self, holder: dict, step_id: str, reason: str) -> bool:
+        """Note in the queue or lane that its next step waits, and since when. True: it is news."""
+        old = holder.get("waiting") or {}
+        since = old["since"] if old.get("step") == step_id else None
+        since = since or self.now().isoformat(timespec="seconds")
+        holder["waiting"] = {"step": step_id, "reason": reason, "since": since}
+        return holder["waiting"] != old
+
     def bulk_status(self, project: str) -> dict:
-        """The project's bulk queue, the step running from it, and why the last one stopped;
-        `parallel`: the same of each parallel sprint's own queue, by its number."""
+        """The project's bulk queue, the step running from it, the one that waits for room, and
+        why the last one stopped; `parallel`: the same of each parallel sprint's own queue, by its
+        number."""
         if project not in self.index.projects:
             raise NotFound(f"no project {project}")
 
@@ -1962,6 +2031,7 @@ class Hub:
                 "running": q.get("running"),
                 "sprint": q.get("sprint"),
                 "stopped": q.get("stopped"),
+                "waiting": q.get("waiting"),  # {step, reason, since}: the first of `queue`
             }
 
         own = {k.partition("/")[2]: view(self.bulks[k]) for k in self._queues(project)}
@@ -2070,6 +2140,12 @@ class Hub:
     async def _bulk_next(self, key: str) -> None:
         """Start the next step of the queue `key`; none left: the bulk run is done."""
         q, project = self.bulks[key], key.partition("/")[0]
+        known = {e.step.step: e for e in self.index.steps if e.project == project}
+        while q.get("waiting") and q["queue"] and (e := known.get(q["queue"][0])):
+            if e.step.state not in (State.done, State.approved):
+                break
+            q["ran"] = [*q.get("ran", []), q["queue"].pop(0)]  # Anis did it while it waited
+            q["done"] += 1
         if not q["queue"]:
             q["running"] = None
             self._bulk_changed(key)
@@ -2084,13 +2160,23 @@ class Hub:
             return
         if not self._shift_open(q.get("day")):
             q["running"] = None  # the lane waits: `check_bulk` starts it when a shift opens
+            q.pop("waiting", None)
             self._bulk_changed(key)
+            return
+        entry = known.get(q["queue"][0])  # None: removed, its start says so
+        never = self._too_big(entry) if entry else None
+        if entry and not never and (why := self._hold(entry, bool(q.get("waiting")))):
+            if self._wait(q, entry.step.step, why):  # `check_bulk` tries again
+                q["running"] = None
+                self._bulk_changed(key)
             return
         step_id = q["queue"].pop(0)
         q["running"], q["started"] = step_id, self.now().isoformat(timespec="seconds")
         q["ran"] = [*(s for s in q.get("ran", []) if s != step_id), step_id]
         self._bulk_changed(key)
         try:
+            if never:
+                raise InvalidTransition(never)
             await self.start(project, step_id, in_bulk=True)
         except (InvalidTransition, NotFound) as exc:
             self._bulk_stop(key, step_id, getattr(exc, "reason", str(exc)))
@@ -2101,11 +2187,13 @@ class Hub:
             raise
 
     async def check_bulk(self, now: datetime | None = None) -> None:
-        """A bulk run going for over `CAP_HOURS` ends and stops its queue; its window stays."""
+        """A bulk run going for over `CAP_HOURS` ends and stops its queue; its window stays. A step
+        that waits for room starts if it fits now."""
         now = now or self.now()
         cap = timedelta(hours=bulk.CAP_HOURS)
-        # shortcut: one queue after the other; a retry whose folder needs its setup first (hubd
-        # stopped during one) holds the others up to 10 minutes. A task per queue if that hurts.
+        # shortcut: one queue after the other; a start whose folder needs its setup first (it waited
+        # for room, or hubd stopped during one) holds the others up to 10 minutes. A task per queue
+        # if that hurts.
         for key, q in list(self.bulks.items()):
             project = key.partition("/")[0]
             if project not in self.index.projects:
@@ -2114,6 +2202,8 @@ class Hub:
                 continue  # approved or replaced while an earlier queue was waited for
             if (at := q.get("retry_at")) and now >= datetime.fromisoformat(at):
                 del q["retry_at"]
+                await self._bulk_next(key)
+            elif q.get("waiting"):
                 await self._bulk_next(key)
             await self._wait_over(key, now)
             step_id = q.get("running")
@@ -2129,11 +2219,14 @@ class Hub:
                 await self._lane_go(project)  # a lane that waited for its shift
 
     async def bulk_loop(self, stop: asyncio.Event) -> None:
-        """Check the bulk cap every minute, until `stop`."""
+        """`check_bulk` every minute, and at once when a run ended, until `stop`."""
         while not stop.is_set():
+            self.freed.clear()
             await self.check_bulk()
-            with suppress(TimeoutError):
-                await asyncio.wait_for(stop.wait(), 60)
+            events = [asyncio.create_task(e.wait()) for e in (stop, self.freed)]
+            await asyncio.wait(events, timeout=60, return_when=asyncio.FIRST_COMPLETED)
+            for event in events:
+                event.cancel()
 
     def _bulk_stop(self, key: str, step_id: str, reason: str) -> None:
         """Empty the queue `key`, keep the reason, tell Anis. The project's others go on."""
@@ -2172,6 +2265,8 @@ class Hub:
     def _bulk_changed(self, key: str) -> None:
         """Save, and tell clients: the whole status, so a page that knows one queue per project
         still shows the normal one; `changed` is the sprint whose queue it is about."""
+        if self.bulks[key].get("running") or not self.bulks[key].get("queue"):
+            self.bulks[key].pop("waiting", None)  # started, stopped or emptied
         bulk.save(self.bulk_path, self.bulks)
         q, project = self.bulks[key], key.partition("/")[0]
         event = {"type": "bulk", "project": project, "changed": q.get("sprint")}
@@ -2928,6 +3023,7 @@ class Hub:
             new.runs = [*new.runs[:-1], last.model_copy(update={"minutes": minutes})]
         save_step(entry.path, new)
         entry.step, entry.run_gone = new, True
+        self.freed.set()
         self.emit({"type": "step", **self.step_json(entry)})
         account = self.index.projects[entry.project].account
         where = f"{entry.project} {entry.step.step}"
@@ -2958,6 +3054,7 @@ class Hub:
             new.sprint_commit, new.sprint_note = await self._into_sprint(entry, sprint)
         save_step(entry.path, new)
         entry.step = new
+        self.freed.set()
         self.emit({"type": "step", **self.step_json(entry)})
         self.rebuild(entry.project)
         self._shrink_videos(entry)
