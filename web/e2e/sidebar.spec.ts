@@ -24,6 +24,9 @@ async function fake(page: Page) {
   })
 }
 
+// settings.spec beside this one makes the page ask `/projects` again: an answer still on its way at the end is no failure.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 const sidebar = (page: Page) => page.locator('nav.sb')
 const step = (page: Page, name: string) => sidebar(page).getByRole('link', { name, exact: true })
 const tip = (page: Page) => page.getByRole('tooltip')
