@@ -1042,6 +1042,7 @@ def serve_app() -> FastAPI:
         state=reminders.state_path().parent / "bulk.json",
         folders=worktree.ROOT,
         ram=room.read,
+        disk=room.disk,
     )
     return create_app(
         hub,

@@ -180,3 +180,18 @@ test('c takes the next colour, s edits the short name, the colour shows in Proje
   await expect(short).toHaveText('auto')
   expect(await demo()).toMatchObject({ color: was.color, short: was.short, color_set: null, short_set: null })
 })
+
+test('free_disk_gb: 20 saves', async ({ page }) => {
+  const saved = async () => (await page.request.get('/settings')).json()
+  await page.goto('/#/settings')
+  await moveTo(page, 'free_disk_gb')
+  await expect(page.locator('.row.f')).toContainText('no step starts by itself')
+  for (const gb of ['20', '10']) {
+    await page.keyboard.press('Enter')
+    const box = page.getByRole('textbox', { name: 'free_disk_gb' })
+    await box.fill(gb)
+    await box.press('Enter')
+    await expect(page.locator('.row.f .val')).toHaveText(gb)
+    expect(await saved()).toMatchObject({ free_disk_gb: Number(gb) })
+  }
+})

@@ -108,7 +108,14 @@ def test_two_projects_start_in_the_same_minute(vault: Path, repo: Path, state: P
     assert doing(hub) == ["201"]
     status = hub.bulk_status("other")
     assert (status["queue"], status["running"], status["stopped"]) == (["401", "402"], None, None)
-    assert status["waiting"] == {"step": "401", "reason": FULL, "since": "2026-12-15T12:00:00"}
+    noon = "2026-12-15T12:00:00"
+    assert status["waiting"] == {
+        "step": "401",
+        "reason": FULL,
+        "since": noon,
+        "for": "ram",
+        "ram_since": noon,
+    }
     assert hub.notifier.sent == []  # it is no stop
     with pytest.raises(InvalidTransition, match="has a bulk run going"):
         asyncio.run(hub.bulk("other", 1))
