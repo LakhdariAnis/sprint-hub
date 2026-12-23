@@ -31,7 +31,13 @@ class State(
 class Question(val project: String, val step: String, val text: String, val options: List<String>, val recommended: String?)
 
 /** [tick] false: it comes from a step's `due:` and cannot be ticked. */
-class Deadline(val date: LocalDate, val text: String, val tick: Boolean)
+class Deadline(
+    val date: LocalDate,
+    val text: String,
+    val tick: Boolean,
+    /** The project it belongs to, null: none. */
+    val project: String? = null,
+)
 
 /** [goals]: per project the steps that can be its goal, in order. */
 class Day(val date: LocalDate, val lanes: List<Lane>, val goals: Map<String, List<String>>)
@@ -77,9 +83,16 @@ class Step(
     val checklist: List<Task>,
     /** The chat file from the vault's root, null: there is none. */
     val chat: String?,
+    /** What it will do. Null: it started, or the laptop does not say. */
+    val about: About? = null,
 ) {
     val key = "$project/$step"
 }
+
+class About(val goal: String?, val tasks: List<String>)
+
+/** The last bulk run of a sprint. [step]: the one that runs now, or the one it stopped at. */
+class Bulk(val sprint: Int, val state: String, val steps: List<String>, val step: String?, val why: String?)
 
 class Task(val text: String, val state: String)
 
@@ -113,8 +126,9 @@ class Project(
     /** How much of the current sprint is finished, 0 to 1. Null: it has no step left, or there is no sprint. */
     val done: Float?,
     val needs: List<Need>,
-    /** What needs Anis comes first: the sprints, and the steps in each. */
+    /** The current sprint comes first, then the others by number. The steps are in the order of the laptop. */
     val groups: List<Group>,
+    val bulk: List<Bulk> = emptyList(),
 )
 
 class Mails(val check: Int, val send: Int, val reply: Int)
@@ -140,6 +154,16 @@ fun parseState(text: String): State = try {
             it.getString("text"),
             it.strings("options"),
             it.orNull("recommended") { key -> getString(key) },
+        )
+    }
+    // New in 0.9.0: an older laptop has none.
+    val bulk = (if (root.has("bulk")) root.objects("bulk") else emptyList()).groupBy({ it.getString("project") }) {
+        Bulk(
+            it.getInt("sprint"),
+            it.getString("state"),
+            it.strings("steps"),
+            it.orNull("step") { key -> getString(key) },
+            it.orNull("why") { key -> getString(key) },
         )
     }
     val needs = root.objects("needs").map {
@@ -180,7 +204,15 @@ fun parseState(text: String): State = try {
         // Only looks: a broken one, or none from an older laptop, never hides the rest.
         theme = root.optJSONObject("theme")?.toString()?.takeIf { Palette.of(it) != null },
         deadlines = root.objects("deadlines")
-            .map { Deadline(LocalDate.parse(it.getString("date")), it.getString("text"), it.getBoolean("tick")) }
+            .map {
+                val link = it.orNull("link") { key -> getString(key) }
+                Deadline(
+                    LocalDate.parse(it.getString("date")),
+                    it.getString("text"),
+                    it.getBoolean("tick"),
+                    link?.substringBefore('/'),
+                )
+            }
             .sortedBy { it.date }
             .distinctBy { it.date to it.text },
         plan = root.objects("plan").map {
@@ -218,7 +250,8 @@ fun parseState(text: String): State = try {
                     if (total > 0) row.getInt("done").toFloat() / total else null
                 },
                 needs = own,
-                groups = groups(id, steps.filter { step -> step.project == id }, own, sprints),
+                groups = groups(id, steps.filter { step -> step.project == id }, sprint, sprints),
+                bulk = bulk[id].orEmpty(),
             )
         }.distinctBy { it.id },
     )
@@ -248,24 +281,18 @@ private fun step(it: JSONObject): Step {
         minutes = it.orNull("minutes") { key -> getInt(key) },
         checklist = tasks.map { task -> Task(task.getString("text"), task.getString("state")) },
         chat = it.orNull("chat") { key -> getString(key) },
+        about = it.optJSONObject("about")?.let { a -> About(a.orNull("goal") { key -> getString(key) }, a.strings("tasks")) },
     )
 }
 
 private fun groups(
     project: String,
     steps: List<Step>,
-    needs: List<Need>,
+    current: Int?,
     sprints: Map<Pair<String, Int>, JSONObject>,
-): List<Group> {
-    // The place of the oldest need that fits, so it sorts first; what nothing waits for keeps its order.
-    fun rank(fits: (Need) -> Boolean) = needs.indexOfFirst(fits).let { if (it < 0) needs.size else it }
-    val inOrder = steps.sortedBy { step -> rank { it.step == step.step } }
-    return inOrder.groupBy { it.sprint }.entries
-        .sortedWith(
-            compareBy<Map.Entry<Int?, List<Step>>> { (sprint, of) ->
-                rank { need -> need.sprint == sprint && sprint != null || of.any { it.step == need.step } }
-            }.thenBy { it.key ?: Int.MAX_VALUE },
-        )
+): List<Group> =
+    steps.groupBy { it.sprint }.entries
+        .sortedWith(compareBy({ it.key == null || it.key != current }, { it.key ?: Int.MAX_VALUE }))
         .map { (sprint, of) ->
             val row = sprint?.let { sprints[project to it] }
             Group(
@@ -280,7 +307,6 @@ private fun groups(
                 whyNot = row?.orNull("why_not") { key -> getString(key) },
             )
         }
-}
 
 internal fun JSONObject.objects(key: String): List<JSONObject> =
     getJSONArray(key).let { list -> List(list.length()) { list.getJSONObject(it) } }

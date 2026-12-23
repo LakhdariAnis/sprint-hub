@@ -30,7 +30,7 @@ class MarksTest {
 
     @Test
     fun `the bar has one piece per step, approved ones first`() {
-        val bar = pieces(group(5, step("104"), step("103", "doing", "running", done = 1, of = 3), step("102", "done")))
+        val bar = pieces(group(5, step("102", "done"), step("103", "doing", "running", done = 1, of = 3), step("104")))
         assertEquals(
             listOf(
                 Piece(Mark.CHECKED, 6, 6),

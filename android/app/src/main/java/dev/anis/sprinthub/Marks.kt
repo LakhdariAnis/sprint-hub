@@ -76,7 +76,7 @@ private const val CELLS = 30
 /** One piece per step of the sprint, in order. Approved steps are not in the state file: they count as checked. */
 fun pieces(group: Group): List<Piece> {
     val gone = ((group.total ?: 0) - group.steps.size).coerceAtLeast(0)
-    val steps = List(gone) { null } + group.steps.sortedBy { it.step }
+    val steps = List(gone) { null } + group.steps
     // More steps than blocks: a block then stands for the step at its place.
     val shown = if (steps.size <= CELLS) steps else List(CELLS) { steps[it * steps.size / CELLS] }
     val cells = CELLS / shown.size.coerceAtLeast(1)

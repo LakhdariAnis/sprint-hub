@@ -77,14 +77,32 @@ class StateTest {
     }
 
     @Test
-    fun `a project has its sprints and steps, what needs Anis first`() {
+    fun `a project has its sprints, the current one first, and the steps in their order`() {
         val notes = parseState(example).projects.single { it.id == "notes" }
-        // 401 stopped before 302 asked.
-        assertEquals(listOf(4, 3), notes.groups.map { it.sprint })
-        assertEquals(listOf(true, false), notes.groups.map { it.parallel })
-        assertEquals(listOf("401", "402"), notes.groups[0].steps.map { it.step })
-        assertEquals(listOf("302", "300", "301", "303"), notes.groups[1].steps.map { it.step })
+        assertEquals(listOf(3, 4), notes.groups.map { it.sprint })
+        assertEquals(listOf(false, true), notes.groups.map { it.parallel })
+        assertEquals(listOf("300", "301", "302", "303"), notes.groups[0].steps.map { it.step })
         assertEquals(listOf("stopped", "question", "question"), notes.needs.map { it.kind })
+        // An older sprint that waits for its approval stands under the current one.
+        assertEquals(listOf(2, 1), parseState(example).projects.single { it.id == "robot-arm" }.groups.map { it.sprint })
+    }
+
+    @Test
+    fun `a bulk run, what a step will do and the project of a deadline are read`() {
+        val state = parseState(example)
+        val notes = state.projects.single { it.id == "notes" }
+        val run = notes.bulk.single()
+        assertEquals(listOf("stopped", "401", "merge conflict in sync.py"), listOf(run.state, run.step, run.why))
+        assertEquals("One note, or all of them, can be saved as a file.", notes.groups[0].steps.last().about?.goal)
+        assertEquals(3, notes.groups[0].steps.last().about?.tasks?.size)
+        assertEquals(listOf(null, "notes", "demo"), state.deadlines.map { it.project })
+        val old = parseState(
+            changed {
+                remove("bulk")
+                getJSONArray("steps").let { for (n in 0 until it.length()) it.getJSONObject(n).remove("about") }
+            },
+        )
+        assertTrue(old.projects.all { it.bulk.isEmpty() })
     }
 
     @Test
@@ -163,12 +181,12 @@ class WordsTest {
     fun `a step in its project says where it stands`() {
         val notes = state.projects.single { it.id == "notes" }
         assertEquals(
-            listOf("changes asked", "to do, needs 401", "asks, checklist 1 of 2", "done",
-                "running, checklist 2 of 3", "to do, needs 302"),
+            listOf("done", "running, checklist 2 of 3", "asks, checklist 1 of 2", "to do, needs 302",
+                "changes asked", "to do, needs 401"),
             notes.groups.flatMap { it.steps }.map(::stepText),
         )
-        assertEquals("Sprint 4, parallel", groupTitle(notes.groups[0]))
-        assertEquals("0 of 2 steps done, 0 checked", groupText(notes.groups[0]))
+        assertEquals("Sprint 4, parallel", groupTitle(notes.groups[1]))
+        assertEquals("0 of 2 steps done, 0 checked", groupText(notes.groups[1]))
     }
 }
 
