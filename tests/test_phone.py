@@ -706,3 +706,23 @@ def test_the_demo_file_follows_a_run(demo: TestClient) -> None:
     assert len({s[2] for s in seen if s[0] == "doing"}) > 1  # the checklist moves
     assert step()["done_at"]
     assert step()["report"]["videos"] == 1
+
+
+def test_a_bulk_run_of_the_demo_ends_in_the_file(demo: TestClient) -> None:
+    path = Path(demo.get("/health").json()["vault"]) / "phone" / "state.json"
+    wait(path.exists)
+    assert demo.post("/projects/notes/bulk", json={"count": 1}).json()["queued"] == ["301"]
+    seen: list[str] = []
+
+    def ended() -> bool:
+        runs = [r for r in json.loads(path.read_text())["bulk"] if r["project"] == "notes"]
+        if runs and runs[0]["state"] not in seen:
+            seen.append(runs[0]["state"])
+        return "done" in seen
+
+    wait(ended)
+    assert seen == ["running", "done"]
+    state = json.loads(path.read_text())
+    has_every_field(state)
+    fits_together(state)
+    assert by(state["bulk"], project="notes")["steps"] == ["301"]
