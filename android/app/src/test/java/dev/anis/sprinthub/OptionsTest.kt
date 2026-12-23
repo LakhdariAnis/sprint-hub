@@ -61,3 +61,17 @@ class PickTest {
     @Test
     fun `a step that ran again asks again`() = assert(pickKey(step("a")) != pickKey(step("b")))
 }
+
+class CheckedStepsTest {
+    private val tap = Tap(
+        "1", "checked_steps", "demo", null, null, java.time.OffsetDateTime.parse("2026-12-23T10:00:00+01:00"),
+        steps = listOf("102", "103"),
+    )
+
+    @Test
+    fun `it is on its way for each of its steps, and only for them`() {
+        assertEquals(tap, listOf(tap).waitingFor("demo", "103", 1))
+        assertEquals(null, listOf(tap).waitingFor("demo", "104", 1))
+        assertEquals(null, listOf(tap).waitingFor("demo", null, 1))
+    }
+}
