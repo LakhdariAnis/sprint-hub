@@ -2243,15 +2243,17 @@ class Hub:
         is `TURN`. Else small steps take what gets free and a big one is passed over all night.
 
         Only a step that waits for RAM now, not for a word or its folder, so nothing goes round in
-        a circle: the first in line waits for RAM alone.
+        a circle: the first in line waits for RAM alone. While no step runs, other programs hold
+        that RAM, and to wait for it frees nothing: then it lets the others go.
         """
+        idle = not self._on()
         long = (self.now() - TURN).isoformat(timespec="seconds")
         me = (waited.get("ram_since", LAST), entry.project, entry.step.step)
         ahead = min(
             (
                 (w["ram_since"], e.project, e.step.step)
                 for w, e in self._waiters("ram")
-                if w.get("ram_since", LAST) <= long
+                if w.get("ram_since", LAST) <= long and not (idle and self._no_room(e))
             ),
             default=me,
         )

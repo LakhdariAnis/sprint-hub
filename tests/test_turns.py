@@ -143,6 +143,12 @@ def project(vault: Path, name: str, *step_ids: str) -> None:
         (folder / "sprint" / f"{step_id}-s.md").write_text("")
 
 
+def by_hand(vault: Path) -> None:
+    """`fourth` with the small step 601: while it runs, who is next holds the others up."""
+    project(vault, "fourth", "601")
+    (vault / "fourth-repo" / "sprint" / "601-s.md").write_text("Size: small\n")
+
+
 def test_a_big_step_is_next_after_30_minutes(vault: Path, repo: Path, state: Path) -> None:
     """The medium steps of `demo` start as soon as the one before ends: 401 never sees 6 GB free."""
     for step_id in ("201", "202", "203"):
@@ -163,21 +169,44 @@ def test_a_big_step_is_next_after_30_minutes(vault: Path, repo: Path, state: Pat
     assert doing(hub) == ["203"]
 
 
+def test_who_is_next_holds_nobody_up_while_the_browser_has_the_ram(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    """No step runs, so to wait frees nothing: the others go, one at a time."""
+    for step_id in ("201", "202", "203"):
+        spec(vault, step_id, "Size: small")
+    pc = Pc(5)  # the browser is open: 3 GB for runs, 401 needs 6
+    hub = new_hub(vault, state, pc)
+    asyncio.run(hub.bulk("other", 1))
+    asyncio.run(hub.bulk("demo", 3))
+    later(hub, 31)
+    ends(hub, vault, "201")
+    assert doing(hub) == ["202"] and waits(hub, "other").startswith("401: waiting for RAM")
+    pc.free = 100  # the browser is closed: 401 waits for 202 alone, and goes before 203
+    pc.used[session(hub, "demo", "202")] = 5
+    check(hub)
+    assert doing(hub) == ["202"]
+    ends(hub, vault, "202")
+    assert doing(hub) == ["203", "401"]
+
+
 def test_the_oldest_goes_first_also_after_a_restart(vault: Path, repo: Path, state: Path) -> None:
     project(vault, "third", "501")
     (vault / "third-repo" / "sprint" / "501-s.md").write_text("Size: small\n")
+    by_hand(vault)
     pc = Pc(free=1)
     hub = new_hub(vault, state, pc)
+    asyncio.run(hub.start("fourth", "601"))
     asyncio.run(hub.bulk("other", 1))
     later(hub, 5)
     asyncio.run(hub.bulk("demo", 1))
     later(hub, 60)
     asyncio.run(hub.bulk("third", 1))
-    pc.free = 5  # room for the small one alone, but it is not its turn
+    pc.free = 6.5  # room for the small one alone, but it is not its turn
     now, hub = hub.now, new_hub(vault, state, pc)
     hub.now = now
     check(hub)
-    assert doing(hub) == []
+    assert doing(hub) == ["601"]
     after = "it is next, after 30 minutes without RAM"
     assert waits(hub, "third") == f"501: waiting for other 401: {after}"
     assert waits(hub, "demo") == f"201: waiting for other 401: {after}"
@@ -185,10 +214,10 @@ def test_the_oldest_goes_first_also_after_a_restart(vault: Path, repo: Path, sta
     pc.free = 100
     check(hub)
     check(hub)
-    assert doing(hub) == ["401"]  # 3 GB more would do for 501, but 201 is next now
+    assert doing(hub) == ["401", "601"]  # 1.5 GB more would do for 501, but 201 is next now
     assert waits(hub, "third") == f"501: waiting for demo 201: {after}"
     ends(hub, vault, "401")
-    assert doing(hub) == ["201", "501"]
+    assert doing(hub) == ["201", "501", "601"]
 
 
 def test_who_waits_for_a_word_or_is_gone_holds_nobody_up(
@@ -197,6 +226,7 @@ def test_who_waits_for_a_word_or_is_gone_holds_nobody_up(
     spec(vault, "201", "Size: small", "Uses: emulator")
     spec(vault, "401", "Size: big", "Uses: emulator")
     project(vault, "third", "501", "502")
+    by_hand(vault)
     hub = new_hub(vault, state)
     asyncio.run(hub.bulk("demo", 1))
     asyncio.run(hub.bulk("other", 1))
@@ -209,26 +239,29 @@ def test_who_waits_for_a_word_or_is_gone_holds_nobody_up(
     pc.free = 1
     ends(hub, vault, "201")  # the emulator is free, the RAM is not
     later(hub, 60)
-    pc.free = 6
+    asyncio.run(hub.start("fourth", "601"))
+    pc.free = 7.5
     asyncio.run(hub.bulk("third", 1))
     assert waits(hub, "third").startswith("502: waiting for other 401")
     asyncio.run(hub.bulk_cancel("other"))
     check(hub)
-    assert doing(hub) == ["502"]
+    assert doing(hub) == ["502", "601"]
 
 
 def test_a_lane_that_waits_long_is_next_too(vault: Path, repo: Path, state: Path) -> None:
     spec(vault, "401", "Size: small")
+    by_hand(vault)
     pc = Pc(free=1)
     hub = new_hub(vault, state, pc)
+    asyncio.run(hub.start("fourth", "601"))
     start_day(hub, ("demo", "with-me", "201"))
     later(hub, 40)
-    pc.free = 5
+    pc.free = 6.5
     asyncio.run(hub.bulk("other", 1))
     assert waits(hub, "other").startswith("401: waiting for demo 201: it is next")
     asyncio.run(hub.pause_lane(hub.now().date(), "demo"))
     check(hub)
-    assert doing(hub) == ["401"]
+    assert doing(hub) == ["401", "601"]
 
 
 @pytest.mark.parametrize("seed", range(4))
