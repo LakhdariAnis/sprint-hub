@@ -2285,6 +2285,26 @@ class Hub:
         holder["waiting"] = new
         return new != before
 
+    def bulk_sizes(self, project: str) -> dict:
+        """The size of each todo step, for the bulk window (1406). `note`: what Anis should know
+        before he starts, by the profile now; "" nothing."""
+        if project not in self.index.projects:
+            raise NotFound(f"no project {project}")
+        budget, out = self._budget(), {}
+        for e in self.index.steps:
+            if e.project != project or e.step.state != State.todo:
+                continue
+            gb = self._size(e)
+            note = ""
+            if room.too_big(gb, self.limits.runs_ram_gb):
+                note = "never starts by itself"
+            elif gb > budget:
+                note = "waits for Away"
+            elif gb + room.SIZES["small"] > budget:
+                note = "runs alone"
+            out[e.step.step] = {"size": room.fitting(gb), "gb": gb, "note": note}
+        return out
+
     def bulk_status(self, project: str) -> dict:
         """The project's bulk queue, the step running from it, the one that waits for room, and
         why the last one stopped; `parallel`: the same of each parallel sprint's own queue, by its

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import { say } from './keys.svelte'
-  import { going, lines, plan, queueBulk, sprintsWithTodo, startable } from './bulk'
+  import { going, lines, loadSizes, plan, queueBulk, sprintsWithTodo, startable, type Size } from './bulk'
   import { bulks } from './store.svelte'
   import type { Step } from './steps'
 
@@ -22,6 +22,8 @@
     const n = text === null ? max : Number(text.trim())
     return Number.isInteger(n) && n >= 1 && n <= max ? n : null
   })
+  let sizes = $state<Record<string, Size>>({})
+  void untrack(() => loadSizes(project)).then((s) => (sizes = s))
   let error = $state('')
   let busy = $state(false)
   let root = $state<HTMLElement>()
@@ -63,7 +65,7 @@
       {:else}
         <p class="dim">Runs with nobody there, one after the other; each merges into its sprint branch.</p>
         <ol aria-label="Steps it will run">
-          {#each p.run.slice(0, count ?? max) as s (s.step)}<li><span class="id">{s.step}</span> {s.title}</li>{/each}
+          {#each p.run.slice(0, count ?? max) as s (s.step)}{@const z = sizes[s.step]}<li><span class="id">{s.step}</span> {s.title}{#if z} <span class="size">{z.size} · {z.gb} GB</span>{#if z.note} <span class="note">{z.note}</span>{/if}{/if}</li>{/each}
         </ol>
         {#if p.ender && (count ?? max) === max}
           <p class="end"><span class="id">{p.ender.step.step}</span> ends the list: {#if !p.ender.blocked}<span class="need">needs you</span> {/if}{p.ender.reason}</p>
@@ -105,6 +107,8 @@
   .dim { color: var(--fgd); }
   .end { color: var(--fg); }
   .id { font: 12.5px var(--mono); color: var(--fg2); }
+  .size { font: 11.5px var(--mono); color: var(--fg2); white-space: nowrap; margin-left: 6px; }
+  .note { font: 11.5px var(--mono); color: var(--m); border: 1px dashed var(--m); border-radius: 4px; padding: 0 6px; white-space: nowrap; }
   .need { font: 11.5px var(--mono); color: var(--y); border: 1px solid var(--y); border-radius: 4px; padding: 0 6px; margin: 0 4px; white-space: nowrap; }
   ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 14px; overflow-wrap: anywhere; }
   .f { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 14px; }
