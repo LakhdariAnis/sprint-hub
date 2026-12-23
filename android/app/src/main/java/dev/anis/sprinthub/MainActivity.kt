@@ -165,6 +165,7 @@ class MainActivity : ComponentActivity() {
         val there = generateSequence(phone) { it.parentFile }.first { it.isDirectory }
         observer = object : FileObserver(there, CREATE or CLOSE_WRITE or MOVED_TO or DELETE or DELETE_SELF or MOVE_SELF) {
             override fun onEvent(event: Int, path: String?) {
+                if (!isChange(event)) return
                 if (there == phone && path != null && path != "state.json") return
                 // The event comes about 2 ms before the renamed file can be read: at once would give the old one.
                 main.removeCallbacks(again)

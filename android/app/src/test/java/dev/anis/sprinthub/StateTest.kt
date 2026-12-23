@@ -197,6 +197,13 @@ class VaultTest {
     }
 
     @Test
+    fun `an observer that was stopped is no change`() {
+        assertFalse(isChange(0x8000)) // IN_IGNORED
+        assertTrue(isChange(android.os.FileObserver.MOVED_TO))
+        assertTrue(isChange(android.os.FileObserver.DELETE_SELF))
+    }
+
+    @Test
     fun `a picked folder becomes a path`() {
         val primary = File("/storage/emulated/0")
         assertEquals("/storage/emulated/0/Hub", pickedFolder("primary:Hub", primary)!!.path)
