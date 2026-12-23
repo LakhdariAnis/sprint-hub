@@ -142,25 +142,27 @@ fun pixels(icon: String?): List<Pair<Int, Int>>? {
 @Composable
 fun Tag(project: Project?) {
     val color = projectColor(project?.color.orEmpty())
-    val squares = remember(project?.icon) { pixels(project?.icon) }
     Box(
         Modifier.size(36.dp).background(color, RoundedCornerShape(4.dp)).clearAndSetSemantics {},
         Alignment.Center,
-    ) {
-        if (squares == null) {
-            Words(project?.short ?: "?", color = Ink.on(color), size = 14.sp, bold = true, lines = 1, mono = true)
-        } else {
-            Box(
-                Modifier.size(27.dp).drawBehind {
-                    // Squares and not one path: a path of this shape costs the first frame much more.
-                    val ink = Ink.on(color)
-                    // On whole pixels, else thin lines show between them.
-                    fun at(n: Int) = round(n * size.width / 9)
-                    for ((x, y) in squares) {
-                        drawRect(ink, Offset(at(x), at(y)), Size(at(x + 1) - at(x), at(y + 1) - at(y)))
-                    }
-                },
-            )
-        }
+    ) { Icon(project, Ink.on(color)) }
+}
+
+@Composable
+fun Icon(project: Project?, ink: Color) {
+    val squares = remember(project?.icon) { pixels(project?.icon) }
+    if (squares == null) {
+        Words(project?.short ?: "?", color = ink, size = 14.sp, bold = true, lines = 1, mono = true)
+    } else {
+        Box(
+            Modifier.size(27.dp).drawBehind {
+                // Squares and not one path: a path of this shape costs the first frame much more.
+                // On whole pixels, else thin lines show between them.
+                fun at(n: Int) = round(n * size.width / 9)
+                for ((x, y) in squares) {
+                    drawRect(ink, Offset(at(x), at(y)), Size(at(x + 1) - at(x), at(y + 1) - at(y)))
+                }
+            },
+        )
     }
 }

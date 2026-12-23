@@ -224,6 +224,7 @@ enum class Sign(path: String) {
     BACK("M15 5l-7 7 7 7"),
     CLOSE("M7 7l10 10M17 7L7 17"),
     SEND("M5 12h14M13 6l6 6-6 6"),
+    PLUS("M12 5v14M5 12h14"),
     ;
 
     val path: Path by lazy { PathParser().parsePathString(path).toPath() }

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,21 +31,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
 import java.time.OffsetDateTime
-
-enum class Tab(val title: String) {
-    NOW("Now"),
-    REVIEW("Review"),
-    PLAN("Plan"),
-    PROJECTS("Projects"),
-}
 
 @Composable
 fun App(
@@ -58,102 +48,111 @@ fun App(
     onAllow: () -> Unit,
     onPick: () -> Unit,
     phone: Phone,
+    /** As kept on the phone; [onTabs] keeps new ones. */
+    tabs: Tabs,
+    onTabs: (Tabs) -> Unit,
     onPair: (String) -> String?,
 ) {
     if (!allowed) {
         Frame({ Top("Sprint Hub", "One step before it can start") }, {}) { Welcome(folder, pickProblem, onAllow, onPick) }
         return
     }
-    // Where Anis has been, the place he is on last: a tab's name, or "project:<id>".
-    var places by rememberSaveable { mutableStateOf(listOf(Tab.NOW.name)) }
-    fun go(place: String) {
-        places = places - place + place // once each, so the list stays short
-    }
-    BackHandler(places.size > 1) { places = places.dropLast(1) }
-    val place = places.last()
-    val id = place.substringAfter("project:", "").ifEmpty { null }
-    // "report:<project>/<step>": the tab it was opened from stays lit.
-    val report = place.substringAfter("report:", "").ifEmpty { null }
-    // "chat:<project>/<step>": it takes the whole screen, the tabs go.
-    val chat = place.substringAfter("chat:", "").ifEmpty { null }
-    val under = places.last { !it.startsWith("report:") && !it.startsWith("chat:") && it != PAIR }
-    val pairing = place == PAIR
-    val tab = if (under.startsWith("project:")) Tab.PROJECTS else Tab.valueOf(under)
     val state = seen.state
-    val of = id ?: (report ?: chat)?.substringBefore('/')
-    val project = remember(state, of) { state?.projects?.find { it.id == of } }
-    // Null: no report is open, or its step is approved.
-    val step = remember(state, report, chat) {
-        state?.projects?.flatMap { it.groups }?.flatMap { it.steps }?.find { it.key == (report ?: chat) }
+    val projects = state?.projects.orEmpty()
+    val shown = remember(tabs, state) { tabs.shown(projects) }
+    // Where Anis has been, see [places].
+    var been by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val places = places(been, shown)
+    fun show(next: List<String>) {
+        been = next
+        projectOf(next)?.let { if (it != tabs.current || it !in tabs.open) onTabs(tabs.opened(it)) }
     }
+    fun go(place: String) = show(places.goTo(place))
+    fun back() = show(places.dropLast(1))
+    BackHandler(places.size > 1) { back() }
+    val place = places.last()
+    val page = place.substringBefore(':')
+    // "<project>/<step>" of a chat, a report or a plan.
+    val key = place.substringAfter(':', "").takeIf { '/' in it }
+    val of = if (':' in place) place.substringAfter(':').substringBefore('/') else null
+    val project = remember(state, of) { projects.find { it.id == of } }
+    // Null: the place is not about a step, or its step is approved.
+    val step = remember(state, key) { project?.groups?.flatMap { it.steps }?.find { it.key == key } }
     // Each place keeps its own scroll position.
     val saved = rememberSaveableStateHolder()
-    // A plan or a tick that is on its way is said at the top of the tab.
-    val unsent = place == Tab.PLAN.name && phone.taps.any { it.waiting && (it.action == "plan" || it.action == "deadline") }
+    // A plan or a tick that is on its way is said at the top of its page.
+    val unsent = page == DAY && phone.taps.any { it.waiting && (it.action == "plan" || it.action == "deadline") }
     val color = project?.let { projectColor(it.color) } ?: Color.Unspecified
-    val top = @Composable { Top(
-        when {
-            pairing -> "Pair this phone"
-            chat != null -> "${project?.name ?: chat.substringBefore('/')} ${chat.substringAfter('/')}"
-            step != null -> "${step.step} ${step.title}"
-            else -> report?.let { "Report ${it.substringAfter('/')}, ${it.substringBefore('/')}" } ?: project?.name?.takeIf { id != null } ?: tab.title
-        },
-        when {
-            state == null -> "Nothing from the laptop yet"
-            chat != null && step != null && !isOld(state.writtenAt, now) -> chatTopLine(step)
-            step != null && !isOld(state.writtenAt, now) -> reportLine(step, project?.name)
-            // An old list is said before what is in it.
-            place == Tab.REVIEW.name && !isOld(state.writtenAt, now) -> reviewLine(toReview(state))
-            unsent && !isOld(state.writtenAt, now) -> "Saved here, waiting for the laptop"
-            else -> seenText(state.writtenAt, now)
-        },
-        warn = state != null && (isOld(state.writtenAt, now) || unsent),
-        project = project?.takeIf { report != null || chat != null || id != null },
-        onBack = if (Tab.entries.any { it.name == place }) null else ({ places = places.dropLast(1) }),
-    ) }
-    val open = { key: String -> go("report:$key") }
-    val screen = remember(phone) { phone.with { go(PAIR) } }
+    val top = @Composable {
+        if (page == PROJECT) {
+            TabBar(projects, shown, phone) { go(it) }
+        } else {
+            Top(
+                when {
+                    page == PAIR -> "Pair this phone"
+                    page == DAY -> "Plan"
+                    page == LIST -> "Projects"
+                    page == OLD_REPORTS -> "Old reports"
+                    page == CHAT -> "${project?.name ?: of} ${key?.substringAfter('/')}"
+                    step != null -> "${step.step} ${step.title}"
+                    else -> "Report ${key?.substringAfter('/')}, ${project?.name ?: of}"
+                },
+                when {
+                    state == null -> "Nothing from the laptop yet"
+                    // An old state is said before what is in it.
+                    isOld(state.writtenAt, now) -> seenText(state.writtenAt, now)
+                    page == CHAT && step != null -> chatTopLine(step)
+                    step != null -> reportLine(step, project?.name)
+                    page == OLD_REPORTS -> project?.name.orEmpty()
+                    unsent -> "Saved here, waiting for the laptop"
+                    else -> seenText(state.writtenAt, now)
+                },
+                warn = state != null && (isOld(state.writtenAt, now) || unsent),
+                project = project,
+                onBack = ::back,
+            )
+        }
+    }
+    val screen = remember(phone, places) { phone.with { go(PAIR) } }
     val bottom = @Composable {
-        if (chat == null) {
+        if (page != CHAT) {
             Column(Modifier.bottomEdge().padding(horizontal = 10.dp).padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
                 state?.deadlines?.lastOrNull { deadlineKey(it) in phone.held }?.let {
                     Toast("Ticked: ${plain(it.text)}") { phone.undo(deadlineKey(it)) }
                 }
-                if (report != null && step != null) {
+                if (page == REPORT && step != null) {
                     DecideBar(step, eachStep = project?.groups?.find { it.sprint == step.sprint }?.review == "step")
                 }
-                Tabs(tab) { go(it.name) }
             }
         }
     }
     CompositionLocalProvider(
         LocalPhone provides screen,
-        LocalOpenChat provides { go("chat:$it") },
+        LocalOpenChat provides { go("$CHAT:$it") },
         LocalTint provides color,
     ) { Frame(top, bottom) {
         Box(Modifier.windowInsetsPadding(sides)) { saved.SaveableStateProvider(place) {
-            when {
+            when (page) {
                 // Paired: back to where Anis was.
-                pairing -> PairPage { typed -> onPair(typed).also { if (it == null) places = places - PAIR } }
-                chat != null -> ChatPage(
+                PAIR -> PairPage { typed -> onPair(typed).also { if (it == null) back() } }
+                CHAT -> ChatPage(
                     File(folder),
-                    chat,
+                    key.orEmpty(),
                     step,
                     now,
                     // With the keyboard open this is its height: the field stays above it.
                     Modifier.padding(LocalBars.current).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
                 )
-                report != null -> ReportPage(
-                    reportFolder(File(folder), report.substringBefore('/'), report.substringAfter('/')),
+                REPORT -> ReportPage(
+                    reportFolder(File(folder), of.orEmpty(), key.orEmpty().substringAfter('/')),
                     none = step != null && step.report == null,
                 ) { if (step?.chat != null) ChatButton(step.key) }
-                id != null -> ProjectPage(seen, project, now, folder, pickProblem, onPick, {}) {
-                    if (it.startsWith(REPORT) || it.startsWith(CHAT)) go(it)
-                }
-                tab == Tab.NOW -> Now(seen, now, folder, pickProblem, onPick, open)
-                tab == Tab.REVIEW -> Review(seen, folder, open)
-                tab == Tab.PLAN -> PlanPage(seen, now, folder)
-                else -> Projects(seen, folder, pickProblem, onPick) { go("project:$it") }
+                DAY -> PlanPage(seen, now, folder)
+                LIST -> Projects(seen, folder, pickProblem, onPick, ::go)
+                else -> ProjectPage(seen, project, now, folder, pickProblem, onPick, onClose = {
+                    been = emptyList() // else a project from before would come up, not the next tab
+                    project?.let { onTabs(tabs.closed(it.id)) }
+                }, ::go)
             }
         } }
     } }
@@ -192,27 +191,6 @@ private fun Top(
 }
 
 @Composable
-private fun Tabs(tab: Tab, onTab: (Tab) -> Unit) = Row(Modifier.fillMaxWidth().glass().padding(horizontal = 6.dp)) {
-    for (each in Tab.entries) {
-        val on = each == tab
-        Box(
-            Modifier.weight(1f).heightIn(min = 54.dp).selectable(on, role = Role.Tab) { onTab(each) },
-            Alignment.Center,
-        ) {
-            Words(
-                each.title.lowercase(),
-                Modifier.clearAndSetSemantics { contentDescription = each.title },
-                if (on) Ink.accent else Ink.soft,
-                13.sp,
-                bold = on,
-                lines = 1,
-                mono = true,
-            )
-        }
-    }
-}
-
-@Composable
 private fun Welcome(folder: String, pickProblem: Boolean, onAllow: () -> Unit, onPick: () -> Unit) = Column(
     Modifier
         .fillMaxSize()
@@ -239,17 +217,19 @@ fun Folder(folder: String, problem: Boolean, onPick: () -> Unit) = Card {
     Button("Change folder", onClick = onPick)
 }
 
+/** Every project, and the way to the plan. */
 @Composable
 private fun Projects(
     seen: Seen,
     folder: String,
     pickProblem: Boolean,
     onPick: () -> Unit,
-    onOpen: (String) -> Unit,
+    go: (String) -> Unit,
 ) = Screen(seen, folder) {
-    items(seen.state?.projects.orEmpty(), key = { it.id }) { ProjectCard(it) { onOpen(it.id) } }
+    item(key = "plan") { Rows { ItemRow("Plan", end = "today and tomorrow", last = true) { go(DAY) } } }
+    items(seen.state?.projects.orEmpty(), key = { "project:${it.id}" }) { ProjectCard(it) { go("$PROJECT:${it.id}") } }
     if (seen.trouble == null && seen.state?.projects?.isEmpty() == true) {
-        item { Words("The laptop has no projects yet.", color = Ink.soft) }
+        item(key = "none") { Words("The laptop has no projects yet.", color = Ink.soft) }
     }
     item(key = "folder") { Folder(folder, pickProblem, onPick) }
     item(key = "paired") { Paired() }
