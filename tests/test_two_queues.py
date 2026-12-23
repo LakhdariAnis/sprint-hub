@@ -120,7 +120,13 @@ async def turn_ends(hub: Hub, *step_ids: str) -> None:
 def test_each_sprint_has_its_own_queue(both: Hub, repo: Path, trees: Path, state: Path) -> None:
     normal, own = queues(both)
     assert (normal["sprint"], normal["running"], normal["queue"]) == (2, "201", ["202"])
-    assert own == {"queue": ["302"], "running": "301", "sprint": 3, "stopped": None}
+    assert own == {
+        "queue": ["302"],
+        "running": "301",
+        "sprint": 3,
+        "stopped": None,
+        "waiting": None,
+    }
     assert both.runner.cwds == [repo, trees / "demo" / "sprint-3"]
     assert set(json.loads(state.read_text())) == {"demo", "demo/3"}
     for sprint in (None, 2, 3):

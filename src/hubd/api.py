@@ -21,6 +21,7 @@ from hubd import (
     phone,
     phone_inbox,
     reminders,
+    room,
     service,
     syncthing,
     windows,
@@ -1040,6 +1041,7 @@ def serve_app() -> FastAPI:
         graph=GraphifyGraph(),
         state=reminders.state_path().parent / "bulk.json",
         folders=worktree.ROOT,
+        ram=room.read,
     )
     return create_app(
         hub,
