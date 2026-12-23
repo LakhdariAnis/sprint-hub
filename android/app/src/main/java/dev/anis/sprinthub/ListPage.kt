@@ -14,6 +14,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,7 +64,8 @@ fun ListPage(
                         ListRow(
                             project,
                             line.text,
-                            if (line.asks) Ink.yellow else Ink.soft,
+                            Ink.yellow,
+                                mark = if (line.text.endsWith("asks you")) "?" else "!",
                             end = line.since?.let { span(Duration.between(it, now).coerceAtLeast(Duration.ZERO)) },
                             last = line === lines.last(),
                         ) { go(line.place) }
@@ -77,6 +80,7 @@ fun ListPage(
             Rows {
                 ItemRow(
                     if (offset == 0) "Today" else "Tomorrow",
+                    number = ">>",
                     under = planText(state, today.plusDays(offset.toLong()), today),
                     last = true,
                 ) { go(DAY) }
@@ -122,6 +126,8 @@ private fun ListRow(
     line: String,
     color: Color,
     end: String? = null,
+    /** Drawn before the line; a screen reader skips it. */
+    mark: String? = null,
     last: Boolean = false,
     onClose: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -144,7 +150,14 @@ private fun ListRow(
             Tag(project)
             Column(Modifier.weight(1f)) {
                 Words(project.name, lines = 1)
-                Words(line, color = color, size = 13.sp, lines = 2, mono = true)
+                Words(
+                    if (mark == null) line else "$mark $line",
+                    Modifier.clearAndSetSemantics { contentDescription = line },
+                    color,
+                    13.sp,
+                    lines = 2,
+                    mono = true,
+                )
             }
             if (end != null) Words(end, color = Ink.soft, size = 13.sp, mono = true)
         }
