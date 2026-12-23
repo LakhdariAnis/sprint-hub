@@ -38,7 +38,7 @@ def test_open_run_without_terminal_opens_the_app(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(focus, "_windows", lambda env: set())
     monkeypatch.setattr(subprocess, "Popen", lambda argv, **_: calls.append(argv))
     focus.open_run(SESSION, "demo", "102")
-    assert calls == [[str(focus.APP), "#/step/demo/102"]]
+    assert calls == [[str(focus.APP), "#/steps/demo/102"]]
     assert focus.APP.is_file()
 
 
@@ -58,4 +58,4 @@ def test_open_run_without_hyprland_opens_the_app_even_with_a_workspace(
     monkeypatch.setattr(focus, "_windows", lambda env: set())
     monkeypatch.setattr(subprocess, "Popen", lambda argv, **_: calls.append(argv))
     focus.open_run(SESSION, "demo", "102", 3)
-    assert calls == [[str(focus.APP), "#/step/demo/102"]]
+    assert calls == [[str(focus.APP), "#/steps/demo/102"]]
