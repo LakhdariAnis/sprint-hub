@@ -1906,7 +1906,7 @@ class Hub:
             try:
                 if resume:
                     await self.runner.resume(
-                        new, session, cwd, comment, workspace, account, remote, rules
+                        new, session, cwd, comment, workspace, account, remote, rules, project
                     )
                 else:
                     # The command file gets note and comment as its arguments (`ARGUMENTS: ...`).
@@ -1923,6 +1923,7 @@ class Hub:
                         remote,
                         rules,
                         in_bulk,
+                        project,
                     )
             except BaseException:
                 _write_atomic(entry.path, before)  # no run started: the file says so too
@@ -2363,6 +2364,7 @@ class Hub:
                     self.index.projects[project].account,
                     await self._remote(project, new),
                     self._rules(entry),
+                    project,
                 )
             except BaseException:
                 _write_atomic(entry.path, before)  # no terminal: the file says so too

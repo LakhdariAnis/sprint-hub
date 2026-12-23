@@ -5,9 +5,10 @@ import json
 import shlex
 import shutil
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 
-from hubd import accounts, install, session
+from hubd import accounts, fence, install, session
 from hubd.model import Step
 from hubd.runners.base import Unavailable
 from hubd.states import InvalidTransition
@@ -102,14 +103,19 @@ class ClaudeCodeRunner:
         claude_args: list[str],
         workspace: int | None = None,
         account: str = "claude",
+        fenced: Sequence[str] = (),
     ) -> list[str]:
         """The terminal argv with `{cwd}` filled in, then `claude` and its args.
+
+        `fenced` (`fence.prefix`) goes in front of `claude`, not of the terminal: some terminals
+        hand the window to an instance that already runs, outside the fence.
 
         With a workspace and `hyprctl` on PATH: `hl.dsp.exec_cmd` opens it there, without
         switching to it. Hyprland starts that process, not hubd, so the hook's env goes on it.
         `HUB_WORKSPACE` sends the windows Claude opens there too (`hubd.windows`).
         """
-        argv = [arg.replace("{cwd}", str(cwd)) for arg in self.terminal] + ["claude", *claude_args]
+        argv = [arg.replace("{cwd}", str(cwd)) for arg in self.terminal]
+        argv += [*fenced, "claude", *claude_args]
         if workspace is None or shutil.which("hyprctl") is None:
             return argv
         env = [f"HUB_RUN={step.step}", f"HUB_URL={self.hub_url}", f"HUB_WORKSPACE={workspace}"]
@@ -144,6 +150,7 @@ class ClaudeCodeRunner:
         remote: str | None = None,
         rules: str | None = None,
         bulk: bool = False,
+        project: str = "",
     ) -> None:
         # `remote`: the name the phone lists; before the prompt, so it is not read as one.
         auto = [PERMISSION_MODE, "auto"] if bulk else []
@@ -158,7 +165,7 @@ class ClaudeCodeRunner:
             *_append(rules),
         ]
         args.append(prompt)
-        await self._launch(step, cwd, args, workspace, account)
+        await self._launch(step, cwd, args, workspace, account, project, session_id)
 
     async def resume(
         self,
@@ -170,11 +177,12 @@ class ClaudeCodeRunner:
         account: str = "claude",
         remote: str | None = None,
         rules: str | None = None,
+        project: str = "",
     ) -> None:
         # No prompt (a reopen): the chat opens as it was left, waiting for Anis.
         args = [*_linked(cwd), RESUME, session_id, *_remote(remote), *_append(rules)]
         args += [prompt] if prompt else []
-        await self._launch(step, cwd, args, workspace, account)
+        await self._launch(step, cwd, args, workspace, account, project, session_id)
 
     async def _launch(
         self,
@@ -183,8 +191,11 @@ class ClaudeCodeRunner:
         claude_args: list[str],
         workspace: int | None,
         account: str,
+        project: str,
+        session_id: str,
     ) -> None:
-        argv = self.command(step, cwd, claude_args, workspace, account)
+        fenced = await asyncio.to_thread(fence.prefix, project, step.step, session_id)
+        argv = self.command(step, cwd, claude_args, workspace, account, fenced)
         if argv[0] == "hyprctl":
             await self._hypr(argv, self.env(step, account))
         else:

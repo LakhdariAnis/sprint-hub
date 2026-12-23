@@ -62,6 +62,7 @@ class FakeRunner:
         remote: str | None = None,
         rules: str | None = None,
         bulk: bool = False,
+        project: str = "",
     ) -> None:
         self.started.append((session_id, prompt))
         self.rules[session_id] = rules
@@ -80,6 +81,7 @@ class FakeRunner:
         account: str = "claude",
         remote: str | None = None,
         rules: str | None = None,
+        project: str = "",
     ) -> None:
         self.resumed.append((session_id, prompt))
         self.rules[session_id] = rules

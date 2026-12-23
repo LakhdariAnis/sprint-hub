@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from hubd import fence
 from hubd.model import Step
 from hubd.runners import claude
 from hubd.runners.base import Unavailable
@@ -135,6 +136,42 @@ def test_command_with_workspace_goes_through_hyprctl(hypr: Hypr) -> None:
         f'hl.dsp.exec_cmd("env HUB_RUN=106 HUB_URL={URL} HUB_WORKSPACE=3 foot -D /repo claude go", '
         '{ workspace = "3 silent" })',
     ]
+
+
+@pytest.fixture
+def fenced(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """A fence as this PC gives it; the scope's name says which run asked."""
+
+    def prefix(project: str, step: str, session_id: str) -> list[str]:
+        return ["systemd-run", "--scope", f"--unit={project}-{step}-{session_id[:8]}.scope"]
+
+    monkeypatch.setattr(fence, "prefix", prefix)
+    return prefix("demo", "106", SESSION)
+
+
+def test_the_fence_holds_claude_not_the_terminal(spawned: list[dict], fenced: list[str]) -> None:
+    runner = ClaudeCodeRunner(["foot", "-D", "{cwd}"], URL)
+    cwd = Path("/my repo")
+    asyncio.run(runner.start(STEP, SESSION, "opus", cwd, "go", project="demo"))
+    asyncio.run(runner.resume(STEP, SESSION, cwd, "fix", project="demo"))
+    asyncio.run(runner.resume(STEP, SESSION, cwd, "", project="demo"))
+    start, resume, reopen = (call["argv"] for call in spawned)
+    head = ["foot", "-D", "/my repo", *fenced, "claude"]
+    assert start == [*head, "--model", "opus", "--session-id", SESSION, "go"]
+    assert resume == [*head, "--resume", SESSION, "fix"]
+    assert reopen == [*head, "--resume", SESSION]
+
+
+def test_the_fence_with_a_workspace(hypr: Hypr, fenced: list[str]) -> None:
+    runner = ClaudeCodeRunner(["foot", "-D", "{cwd}"], URL)
+    cwd = Path("/my repo/it's")
+    asyncio.run(runner.start(STEP, SESSION, "opus", cwd, "a $b", 3, project="demo"))
+    asyncio.run(runner.resume(STEP, SESSION, cwd, "fix", 3, project="demo"))
+    lines = [json.loads(c[2].removeprefix("hl.dsp.exec_cmd(").rpartition(", {")[0]) for c in hypr]
+    start, resume = (shlex.split(line)[4:] for line in lines)  # after env and its 3 variables
+    head = ["foot", "-D", "/my repo/it's", *fenced, "claude"]
+    assert start == [*head, "--model", "opus", "--session-id", SESSION, "a $b"]
+    assert resume == [*head, "--resume", SESSION, "fix"]
 
 
 def test_personal_account_sets_the_config_dir(hypr: Hypr) -> None:
