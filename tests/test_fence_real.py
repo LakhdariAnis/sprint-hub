@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from hubd import fence, focus
+from hubd import fence, focus, room
 from hubd.model import Step
 from hubd.runners.claude import ClaudeCodeRunner
 
@@ -119,6 +119,9 @@ def test_the_kernel_stops_the_child_and_claude_goes_on(
         assert "/hubtest.slice/hubrun-my_demo-106-0f0e0d0c-" in said["cgroup"]
         events = Path("/sys/fs/cgroup" + said["cgroup"].partition("::")[2], "memory.events")
         assert "oom_kill 1" in events.read_text().splitlines()
+
+        # What `claude` holds itself: the 200 MB of its child are given back (1402).
+        assert 0 < room.read([session]).used[session] < 0.1
 
         # `claude` is the terminal's own child: no systemd-run in between, so all of these find it.
         terminal = Path(f"/proc/{said['ppid']}/cmdline").read_bytes()
