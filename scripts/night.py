@@ -76,6 +76,7 @@ CLAUDE = """#!/bin/bash
 export LC_ALL=C
 log() { echo "$EPOCHREALTIME $1 $HUB_RUN" >> "$NIGHT/log"; }
 log start
+setsid sleep 90 &  # as a Gradle daemon: hubd has to close it with the step
 while [ $# -gt 1 ]; do [ "$1" = --session-id ] && session=$2; shift; done
 branch=${1#*Work on branch }; branch=${branch%%,*}
 read -r mb seconds wild < "$NIGHT/jobs/$HUB_RUN"
@@ -339,10 +340,10 @@ class Night:
             return waits["big"]
 
         self.until(big_waits, "the big step waits")
+        ends = sum(e.what == "end" for e in self.written())
         self.mark("down")
         self.stop()
         self.say("hubd is down")
-        ends = sum(e.what == "end" for e in self.written())
         self.until(lambda: sum(e.what == "end" for e in self.written()) > ends, "a run ends", 15)
         time.sleep(1)
         self.mark("up")
@@ -361,6 +362,7 @@ class Night:
             lambda: all(s["state"] == "done" for s in self.states().values()), "all are done", 15
         )
         self.say("all steps are done")
+        self.until(lambda: not list(CGROUP.glob("hubrun-*")), "what the steps left is closed", 15)
         return self.judge(profile)
 
     def judge(self, profile: bool) -> list[str]:

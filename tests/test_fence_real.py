@@ -155,6 +155,10 @@ def test_the_kernel_stops_the_child_and_claude_goes_on(
         assert "hubtest.slice" not in Path(f"/proc/{said['ppid']}/cgroup").read_text()
         assert focus.window_pid(session, {said["ppid"]}) == said["ppid"]
         assert runner.running(session) is True
+
+        # Another step's room: what this one holds counts there, once (1408).
+        assert room.read([]).rest == pytest.approx(room.read([session]).used[session], rel=0.2)
+        assert room.read([session]).rest == 0
     finally:
         (tmp_path / "stop").touch()
     until(lambda: not runner.running(session))

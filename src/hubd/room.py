@@ -86,16 +86,18 @@ def wait_for(
     free: float | None,
     budget: float,
     keep: float,
+    rest: float = 0,
 ) -> str | None:
     """Why a step of this size waits; None: it fits.
 
     `runs`: each run's size and what it uses now (None: not known). `free`: what the PC can still
     give (None: not known, nothing is checked). `keep`: what stays free after it.
+    `rest`: as in `Ram`.
     """
     if free is None:
         return None
     runs = list(runs)
-    left = budget - sum(max(s, used or 0) for s, used in runs)
+    left = budget - rest - sum(max(s, used or 0) for s, used in runs)
     if size > left:
         return f"waiting for RAM: needs {_gb(size)} GB, the runs may take {_gb(left)} GB more"
     # A run may still grow to its size: two that just started must not count the same free RAM.
@@ -146,6 +148,7 @@ class Ram:
     peak: dict[str, float] = field(default_factory=dict)  # session -> the most its run held
     # session -> the kernel stopped a program there: at the run's limit in GB, 0 = at all runs'
     stopped: dict[str, float] = field(default_factory=dict)
+    rest: float = 0  # held in the fence by all others: a step that stopped, with its programs
 
 
 @dataclass
@@ -162,13 +165,17 @@ def read(sessions: Collection[str]) -> Ram:
     """The RAM of this PC and of the runs of these sessions, now. A few small files of the kernel:
     fast enough for the event loop. What cannot be read is left out."""
     ram = Ram(_free(), {s: used for s in sessions if (used := _used(s)) is not None})
+    mine = set()
     for session in sessions:
-        for scope in _scopes(session):
+        for scope in scopes(session):
             _read_peak(ram, session, scope)
+            mine.add(scope)
+    others = set((CGROUPS / fence.SLICE).glob("hubrun-*.scope")) - mine
+    ram.rest = sum(_held(scope) or 0 for scope in others)
     return ram
 
 
-def _scopes(session: str) -> Iterable[Path]:
+def scopes(session: str) -> Iterable[Path]:
     return (CGROUPS / fence.SLICE).glob(fence.scopes(session))
 
 
@@ -202,17 +209,20 @@ def _free() -> float | None:
 
 
 def _used(session: str) -> float | None:
-    """What the run's programs hold. File cache is left out: the kernel takes it back when needed,
-    and `MemAvailable` counts it as free. A reopened chat can have two scopes for a moment."""
-    found = []
-    for scope in _scopes(session):
-        try:
-            stat = _fields(scope / "memory.stat")
-            held = int((scope / "memory.current").read_text())
-            found.append(max(held - stat["inactive_file"] - stat["active_file"], 0) / GB)
-        except (OSError, ValueError, KeyError):
-            continue  # it just ended, or there is no memory controller
+    """What the run's programs hold. A reopened chat can have two scopes for a moment."""
+    found = [held for scope in scopes(session) if (held := _held(scope)) is not None]
     return sum(found) if found else None
+
+
+def _held(scope: Path) -> float | None:
+    """File cache is left out: the kernel takes it back when needed, and `MemAvailable` counts it
+    as free."""
+    try:
+        stat = _fields(scope / "memory.stat")
+        held = int((scope / "memory.current").read_text())
+        return max(held - stat["inactive_file"] - stat["active_file"], 0) / GB
+    except (OSError, ValueError, KeyError):
+        return None  # it just ended, or there is no memory controller
 
 
 def _fields(path: Path) -> dict[str, int]:

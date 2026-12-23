@@ -227,6 +227,7 @@ Start a bulk run in as many projects as you like: hubd starts what fits in the R
   nothing starts by itself. A step you start with `s` never waits.
 - **Away and Laptop**: with nobody at the PC the runs may take 9 GB, else 4.5 GB. `v` sets it: Auto, Away or Laptop. The numbers
   are on the Settings page.
+- **A finished step closes** by itself, with every program it started, a Gradle daemon or a server too. `o` opens its chat again.
 - **The next morning**: a step's page shows how much RAM each run took at most, under its runs, and whether a program was stopped.
 
 ### Two sprints at once

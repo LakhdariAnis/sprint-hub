@@ -45,7 +45,7 @@ class AgentRunner(Protocol):
         ...
 
     def close(self, session_id: str) -> None:
-        """End this session's Claude, and its terminal with it. Nothing when it is gone."""
+        """End this session's Claude, its terminal, and all it started. Nothing when it is gone."""
         ...
 
     def api_error(self, session_id: str) -> str | None:

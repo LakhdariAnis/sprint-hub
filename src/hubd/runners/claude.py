@@ -11,7 +11,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import suppress
 from pathlib import Path
 
-from hubd import accounts, fence, install, session
+from hubd import accounts, fence, install, room, session
 from hubd.model import Step
 from hubd.runners.base import Unavailable
 from hubd.states import InvalidTransition
@@ -104,8 +104,10 @@ class ClaudeCodeRunner:
         return any(session_id.encode() in argv for _, argv in _processes())
 
     def close(self, session_id: str) -> None:
-        # Only Claude itself: its terminal closes with it. What it started and left running (adb,
-        # a Gradle daemon) may be in use by another run.
+        # Its whole fence: also what it started and left running (a Gradle daemon, a server).
+        if (scopes := [s.name for s in room.scopes(session_id)]) and fence.stop(scopes):
+            return
+        # No fence: only Claude itself can be found, its terminal closes with it.
         for pid, argv in _processes():
             words = argv.split(b"\0")
             if os.path.basename(words[0]) == b"claude" and session_id.encode() in words:

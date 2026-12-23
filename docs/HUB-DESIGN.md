@@ -136,8 +136,8 @@ todo ──start──▶ doing ──run ends──▶ done ──approve──
 - `blocked` is not stored. It is computed: a `needs:` step is not approved yet, nor (`review: sprint`) done and in the step's `sprint/<n>`: merged into it, or into the older sprint it starts from.
 - Task states: `[ ]` todo, `[~]` doing, `[x]` done (same as the current checklist format).
 - Only the daemon moves a step to `doing` and `done`. Only I move it to `approved` or `changes`.
-- `done` closes the step's terminal 5 seconds later (0.9.1), so an idle Claude does not keep its RAM: after a bulk step, `f`, and the
-  answer to a message. It stays open when the queue stopped there, or while Claude still works. What Claude started stays. `o` or a message opens the same chat again.
+- `done` closes the step 5 seconds later (0.9.1): its terminal, Claude, and every program Claude started (a Gradle daemon, a server), so nothing idle keeps its RAM. hubd stops the run's fence; what does not end within 10 seconds is killed. After a bulk step, `f`, a terminal I closed myself, and the
+  answer to a message. It stays open when the queue stopped there, or while Claude still works. Not closed: Docker containers, and all that a run without a fence started. A program that another run uses too, like a shared Gradle daemon, ends for both. `o` or a message opens the same chat again.
 - `reopen` (daemon): the step's terminal was closed, so the run ended; the last run's chat opens again
   (`claude --resume <session>`) and the step goes back to `doing` with a new run line, same session.
   A `doing` step whose run is gone (hubd found no session) reopens too and stays `doing`.
@@ -246,7 +246,7 @@ to use when: section 5, under "waits until there is room".
     - A size over `runs_ram_gb` can never fit: the queue stops and says so. RAM that cannot be read: the step starts, hubd logs it once.
     - A queue's run whose end hubd never heard does not hold its queue for 4 hours (0.9.1): the hook at the end of a turn tries again for 20 seconds while hubd restarts, and each minute hubd ends the run of a queue whose Claude is gone, 2 minutes after its start at the earliest. An odd error stops only that queue, with the reason.
     - Known limit: the sizes of what runs are at most `runs_ram_gb`, but each run may take half more. When one goes over its size while the others use all of theirs, the limit of all runs together is reached first, and the kernel stops the biggest program of all of them, maybe not the guilty one.
-    - Known limit: what a finished run leaves open, a Gradle daemon for one, still takes RAM in `hubruns.slice` but no longer counts in the sizes. The free RAM of the PC does count it.
+    - What is still open of a step that does not run any more (it stopped its queue, so I have to look at it) counts in the GB of all runs with what it holds.
     - `scripts/night.py` tries all of it in half a minute, scaled 1 to 30, in `hubtest.slice`.
   - Away and Laptop (0.9.1): two profiles say how much the runs may take. Away, nobody is at the PC: 9 GB (`runs_ram_gb`). Laptop, I am at it: 4.5 GB (`laptop_ram_gb`), so one medium and one small step, or three small ones.
     - I choose Auto (the default), Away or Laptop: `PUT /profile`, or a tap on the phone. The choice is kept in `profile.json` next to `bulk.json`. `GET /profile`, `/now` and the event `profile` have `{choice, now, gb}`.

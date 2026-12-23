@@ -69,6 +69,41 @@ def test_finish_closes_only_an_idle_claude(vault: Path, repo: Path, state: Path)
     asyncio.run(main())
 
 
+def test_what_a_closed_claude_left_ends_too(vault: Path, repo: Path, state: Path) -> None:
+    """Anis closed the terminal himself. After `/clear` Claude still runs: he goes on there."""
+    hub = new_hub(vault, state)
+
+    async def main() -> None:
+        for step_id, runs in (("201", True), ("202", False)):
+            await hub.start("demo", step_id)
+            session = hub.entry("demo", step_id).step.runs[-1].session
+            if not runs:
+                hub.runner.ended.add(session)
+            await hub.run_ended(session, step_id)
+            await asyncio.gather(*hub.closing)
+            assert hub.runner.closed == ([] if runs else [session])
+
+    asyncio.run(main())
+
+
+def test_a_step_that_is_done_closes_when_hubd_stops(
+    vault: Path, repo: Path, state: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(daemon, "CLOSE_AFTER", 60.0)
+    hub = new_hub(vault, state)
+
+    async def main() -> None:
+        await hub.start("demo", "201")
+        session = hub.entry("demo", "201").step.runs[-1].session
+        hub.working.discard(session)
+        await hub.finish("demo", "201")
+        await asyncio.sleep(0)
+        await hub.close()
+        assert hub.runner.closed == [session]
+
+    asyncio.run(main())
+
+
 def test_only_the_claude_of_that_session_ends() -> None:
     mine, other = str(uuid4()), str(uuid4())
 
