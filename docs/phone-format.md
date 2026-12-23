@@ -163,6 +163,7 @@ a step's `due:` and goes when the step is approved, it cannot be ticked.
 | `version`, `project`, `step` | `1`, and which chat |
 | `written_at` | when hubd wrote it |
 | `readable` | `false`: hubd could not read Claude's session file; `messages` is `[]`. Writing to the step still works |
+| `why` | why it is not readable, as a text to show: what the Claude account of the project lacks and what to do on the laptop, or what is wrong with Claude's file. `null` when it is `readable`. New in 0.9.0: a file of an older hubd has no `why` |
 | `cut` | `true`: older messages were left out |
 | `messages` | the last 50 at most, oldest first |
 
@@ -178,6 +179,9 @@ a step's `due:` and goes when the step is approved, it cannot be ticked.
 chat of the last run, so a run in a new chat starts the list anew. hubd looks every 5 seconds and writes only when a
 message changed, so `written_at` is not "laptop seen": that is in `state.json`. The last message can still change: `work`
 counts on.
+
+A run that just started gets its file with its first message, or after 2 minutes. When the account lacks something the
+file is there at once, with `readable: false` and `why`.
 
 **The folder of a project** is there before its first chat and stays when its last one goes: Syncthing does not watch a
 folder that was removed and made again, so a chat in it would come with its full scan, once an hour. `hubd doctor` names
