@@ -201,6 +201,8 @@ def create_app(
     # hub.toml as hubd runs with it; `hour` is the live reminder hour, read by the reminder loop.
     current = current or (load_current(hub.vault / "hub.toml") if hub else Current(Settings()))
     hour = [reminder_hour]
+    if hub:
+        hub.limits = current.settings
 
     def popup(key: tuple[str, str], title: str, body: str, on_click: Click) -> bool:
         return current.settings.notify_waiting and hub.popup(key, title, body, on_click)
@@ -722,6 +724,7 @@ def create_app(
             return JSONResponse({"detail": reason(exc)}, status_code=422)
         save_settings(hub.vault / "hub.toml", new)
         current.settings, current.error = new, None
+        hub.limits = new
         if hour[0] is not None:
             hour[0] = new.reminder_hour  # the reminder loop reads it on its next check
         if hasattr(hub.runner, "terminal"):

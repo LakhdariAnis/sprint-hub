@@ -54,8 +54,8 @@ def until(check, seconds: float = 20):
 @pytest.fixture
 def small_fence(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(fence, "SLICE", "hubtest.slice")
-    monkeypatch.setattr(fence, "ALL", {"MemoryMax": "250M", "MemorySwapMax": "0"})
-    monkeypatch.setattr(fence, "RUN", {**fence.RUN, "MemoryMax": "200M", "MemorySwapMax": "0"})
+    monkeypatch.setattr(fence, "ALL", {"MemorySwapMax": "0"})
+    monkeypatch.setattr(fence, "RUN", {**fence.RUN, "MemorySwapMax": "0"})
     monkeypatch.setattr(fence, "problem", PROBLEM)
     if why := PROBLEM():
         pytest.skip(f"no user systemd that keeps a RAM limit: {why}")
@@ -106,7 +106,8 @@ def test_the_kernel_stops_the_child_and_claude_goes_on(
 
     prompt = "do $HOME and ${PATH}"
     try:
-        asyncio.run(runner.start(STEP, session, "opus", cwd, prompt, project="my demo"))
+        ram = (200 / 1024, 250 / 1024)
+        asyncio.run(runner.start(STEP, session, "opus", cwd, prompt, project="my demo", ram=ram))
         until((tmp_path / "said.json").is_file)
         said = json.loads((tmp_path / "said.json").read_text())
 

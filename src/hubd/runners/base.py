@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Protocol
 
+from hubd import fence
 from hubd.model import Step
 
 # Called once when a run ends: (session_id, step id).
@@ -64,6 +65,7 @@ class AgentRunner(Protocol):
         rules: str | None = None,
         bulk: bool = False,
         project: str = "",
+        ram: tuple[float, float] = fence.RAM,
     ) -> None:
         """`workspace`: the project's Hyprland workspace for the run's terminal; None = anywhere.
 
@@ -72,6 +74,7 @@ class AgentRunner(Protocol):
         `rules`: appended to the run's system prompt (the report's, 1105; a bulk run's too, 803).
         `bulk`: Anis is away, no permission prompts.
         `project`: with the step's id in the name of the run's scope (`hubd.fence`).
+        `ram`: GB the kernel lets this run take, and all runs together.
         """
         ...
 
@@ -86,4 +89,5 @@ class AgentRunner(Protocol):
         remote: str | None = None,
         rules: str | None = None,
         project: str = "",
+        ram: tuple[float, float] = fence.RAM,
     ) -> None: ...

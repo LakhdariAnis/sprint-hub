@@ -26,6 +26,7 @@ from hubd import (
     messages,
     night,
     review,
+    room,
     session,
     sprint_table,
     step_report,
@@ -53,6 +54,7 @@ from hubd.model import (
 )
 from hubd.notify import Click, Notifier
 from hubd.runners.base import CHANGES, AgentRunner, RunEnded
+from hubd.settings import Settings
 from hubd.sprint_table import Sprint, parse_sprints
 from hubd.states import Actor, Event, InvalidTransition, transition
 from hubd.vault import (
@@ -175,6 +177,7 @@ class Hub:
         self.queues: set[asyncio.Queue[dict]] = set()
         self.runner = runner(self.run_ended)
         self.notifier = notifier
+        self.limits = Settings()  # hub.toml: how much RAM the runs may take (`create_app` sets it)
         self.clock = time.monotonic  # tests move it
         self.waited: dict[tuple[str, str], float] = {}  # (session, kind) -> last popup
         self.asking: set[str] = set()  # sessions whose permission prompt is open (903)
@@ -1906,7 +1909,16 @@ class Hub:
             try:
                 if resume:
                     await self.runner.resume(
-                        new, session, cwd, comment, workspace, account, remote, rules, project
+                        new,
+                        session,
+                        cwd,
+                        comment,
+                        workspace,
+                        account,
+                        remote,
+                        rules,
+                        project,
+                        self._ram(entry),
                     )
                 else:
                     # The command file gets note and comment as its arguments (`ARGUMENTS: ...`).
@@ -1924,6 +1936,7 @@ class Hub:
                         rules,
                         in_bulk,
                         project,
+                        self._ram(entry),
                     )
             except BaseException:
                 _write_atomic(entry.path, before)  # no run started: the file says so too
@@ -1932,6 +1945,10 @@ class Hub:
             self.working.add(session)
             self.emit({"type": "step", **self.step_json(entry)})
             return new
+
+    def _ram(self, entry: StepEntry) -> tuple[float, float]:
+        """GB the kernel lets the step's run take, and all runs together."""
+        return room.limit(room.size(spec_text(entry))), room.together(self.limits.runs_ram_gb)
 
     def bulk_status(self, project: str) -> dict:
         """The project's bulk queue, the step running from it, and why the last one stopped;
@@ -2365,6 +2382,7 @@ class Hub:
                     await self._remote(project, new),
                     self._rules(entry),
                     project,
+                    self._ram(entry),
                 )
             except BaseException:
                 _write_atomic(entry.path, before)  # no terminal: the file says so too

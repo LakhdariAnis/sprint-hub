@@ -45,7 +45,7 @@ def test_slice_name_has_no_dash() -> None:
 def test_prefix_limits_the_run_and_all_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fence, "SLICE", "hubruns.slice")  # nothing runs: `run` is faked
     calls = answers(monkeypatch, said(out="6442450944\n"))
-    argv = fence.prefix("demo", "106", SESSION)
+    argv = fence.prefix("demo", "106", SESSION, (2.25, 12))
     assert argv[:6] == [
         *("systemd-run", "--user", "--scope", "--quiet", "--collect"),
         "--slice=hubruns.slice",
@@ -53,14 +53,14 @@ def test_prefix_limits_the_run_and_all_runs(monkeypatch: pytest.MonkeyPatch) -> 
     assert argv[6].startswith("--unit=hubrun-demo-106-550e8400-")
     assert argv[7:] == [
         "--expand-environment=no",
-        "--property=MemoryMax=6G",
+        "--property=MemoryMax=2304M",
         "--property=MemorySwapMax=1G",
         "--property=CPUWeight=50",
         "--property=OOMPolicy=continue",
     ]
     assert calls[-1] == [
         *("systemctl", "--user", "set-property", "--runtime", "hubruns.slice"),
-        *("MemoryMax=9G", "MemorySwapMax=2G", "CPUWeight=50"),
+        *("MemoryMax=12288M", "MemorySwapMax=2G", "CPUWeight=50"),
     ]
 
 
