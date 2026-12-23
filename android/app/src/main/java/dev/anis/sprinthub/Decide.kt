@@ -46,7 +46,7 @@ fun List<Tap>.lastFor(step: Step): Tap? = waitingFor(step.project, step.step, st
 
 /** *Checked* and *Ask changes*, at the bottom of a report. */
 @Composable
-fun DecideBar(step: Step, eachStep: Boolean = false, bulk: BulkRead? = null) {
+fun DecideBar(step: Step, eachStep: Boolean = false, bulk: BulkRead? = null, onChecked: () -> Unit = {}) {
     val phone = LocalPhone.current
     val tap = phone.taps.lastFor(step)
     val offer = choices(step, phone.link, phone.taps)
@@ -112,10 +112,14 @@ fun DecideBar(step: Step, eachStep: Boolean = false, bulk: BulkRead? = null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (all != null) {
                     Button("Check all ${all.size}", Modifier.weight(1f), main = true, color = Ink.green, mark = "[x]") {
-                        phone.send("checked_steps", checkedFields(step.project, all))
+                        phone.check("checked_steps", checkedFields(step.project, all))
+                        onChecked()
                     }
                 } else if (offer.checked) {
-                    Button("Checked", Modifier.weight(1f), main = true, color = Ink.green, mark = "[x]") { phone.send("checked", stepFields(step)) }
+                    Button("Checked", Modifier.weight(1f), main = true, color = Ink.green, mark = "[x]") {
+                        phone.check("checked", stepFields(step))
+                        onChecked()
+                    }
                 }
                 Button("Ask changes", Modifier.weight(1f), color = Ink.orange, mark = "[~]") { asking = true }
             }

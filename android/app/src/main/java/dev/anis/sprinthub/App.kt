@@ -152,8 +152,15 @@ fun App(
                 state?.deadlines?.lastOrNull { deadlineKey(it) in phone.held }?.let {
                     Toast("Ticked: ${plain(it.text)}") { phone.undo(deadlineKey(it)) }
                 }
+                phone.taps.lastOrNull { it.action.startsWith("checked") && it.id in phone.held }?.let {
+                    val what = if (it.step != null) it.step else "${it.steps.size} steps"
+                    Toast("Checked $what") { phone.undo(it.id) }
+                }
                 if (page == REPORT && step != null) {
-                    DecideBar(step, eachStep = project?.groups?.find { it.sprint == step.sprint }?.review == "step", bulk = bulk)
+                    DecideBar(step, eachStep = project?.groups?.find { it.sprint == step.sprint }?.review == "step", bulk = bulk) {
+                        // Back to where he was. Never past the first place.
+                        if (places.size > 1) back()
+                    }
                 }
             }
         }
