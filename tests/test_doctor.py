@@ -80,7 +80,7 @@ def test_all_good(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> No
     assert "✔ version 9.9.9 (Claude Code)" in out
     assert f"✔ graphify 0.9.120 at {graphify}" in out
     assert f"✔ ffmpeg at {ffmpeg}" in out
-    assert "✔ runs have a RAM limit: 6G each, 9G together" in out
+    assert "✔ runs have a RAM limit: 2.25, 4.5 or 9 GB by the step's size, 9 GB together" in out
     assert len(out) == 16  # path, version, 4 flags, 5 hooks, theme, graphify, ffmpeg, terminal, RAM
 
 

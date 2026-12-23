@@ -65,6 +65,7 @@ def test_bulk_queues_in_id_order_and_starts_the_first(vault: Path, repo: Path, s
         "running": "201",
         "sprint": 2,
         "stopped": None,
+        "waiting": None,
         "parallel": {},
     }
     [(session, prompt)] = hub.runner.started
@@ -199,6 +200,7 @@ def test_bulk_runs_one_after_the_other(vault: Path, repo: Path, state: Path) -> 
         "running": None,
         "sprint": 2,
         "stopped": None,
+        "waiting": None,
         "parallel": {},
     }
     assert hub.notifier.sent[-1] == ("Bulk done", "Bulk done: 3 steps of demo, review sprint 2")
@@ -246,6 +248,7 @@ def stopped_at(hub: Hub, step_id: str, reason: str) -> None:
         "running": None,
         "sprint": 2,
         "stopped": {"step": step_id, "reason": reason},
+        "waiting": None,
         "parallel": {},
     }
     assert hub.notifier.sent[-1] == ("Bulk stopped: demo", f"Bulk stopped at {step_id}: {reason}")

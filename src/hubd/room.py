@@ -1,0 +1,113 @@
+"""Is there room for one more step run (1402)? Numbers in, all in GB; a yes or a reason out."""
+
+import math
+import os
+import re
+from collections.abc import Collection, Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from hubd import fence
+
+SIZES = {"small": 1.5, "medium": 3.0, "big": 6.0}
+MEDIUM = SIZES["medium"]
+OVER = 1.5  # a run is stopped at its size plus half: a guess a bit low must not stop it
+GB = 1024**3
+
+_SIZE = re.compile(r"^Size:[ \t]*(\w+)", re.M | re.I)
+
+MEMINFO = Path("/proc/meminfo")
+# hubd's own user systemd: `fence.SLICE` and the runs' scopes are folders in here.
+CGROUPS = Path(f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service")
+
+
+def size(spec: str | None) -> float:
+    """The step file's `Size:` line; medium without one, or with a word hubd does not know."""
+    m = _SIZE.search(spec or "")
+    return SIZES.get(m.group(1).lower(), MEDIUM) if m else MEDIUM
+
+
+def limit(size: float) -> float:
+    """What the kernel lets a run of this size take."""
+    return size * OVER
+
+
+def together(budget: float) -> float:
+    """What the kernel lets all runs take: the budget is about starts, and a big step Anis starts
+    himself gets its own limit also when the budget is under it."""
+    return max(budget, limit(SIZES["big"]))
+
+
+def too_big(size: float, budget: float) -> str | None:
+    """Why a step of this size never starts by itself, however long it waits."""
+    if size <= budget:
+        return None
+    return f"needs {_gb(size)} GB, all runs together may take {_gb(budget)} GB (Settings)"
+
+
+def wait_for(
+    size: float,
+    runs: Iterable[tuple[float, float | None]],
+    free: float | None,
+    budget: float,
+    keep: float,
+) -> str | None:
+    """Why a step of this size waits; None: it fits.
+
+    `runs`: each run's size and what it uses now (None: not known). `free`: what the PC can still
+    give (None: not known, nothing is checked). `keep`: what stays free after it.
+    """
+    if free is None:
+        return None
+    runs = list(runs)
+    left = budget - sum(max(s, used or 0) for s, used in runs)
+    if size > left:
+        return f"waiting for RAM: needs {_gb(size)} GB, the runs may take {_gb(left)} GB more"
+    # A run may still grow to its size: two that just started must not count the same free RAM.
+    left = free - sum(max(s - (used or 0), 0) for s, used in runs) - keep
+    if size > left:
+        return f"waiting for RAM: needs {_gb(size)} GB, {_gb(left)} GB free for it"
+    return None
+
+
+def _gb(n: float) -> str:
+    """`4.5`, `6`; rounded down, so a step never waits for what the text says is there."""
+    return f"{math.floor(max(n, 0) * 10) / 10:g}"
+
+
+@dataclass
+class Ram:
+    free: float | None = None
+    used: dict[str, float] = field(default_factory=dict)  # session -> its run, when in a fence
+
+
+def read(sessions: Collection[str]) -> Ram:
+    """The RAM of this PC and of the runs of these sessions, now. A few small files of the kernel:
+    fast enough for the event loop. What cannot be read is left out."""
+    return Ram(_free(), {s: used for s in sessions if (used := _used(s)) is not None})
+
+
+def _free() -> float | None:
+    try:
+        return _fields(MEMINFO)["MemAvailable:"] * 1024 / GB  # the file says kB
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def _used(session: str) -> float | None:
+    """What the run's programs hold. File cache is left out: the kernel takes it back when needed,
+    and `MemAvailable` counts it as free. A reopened chat can have two scopes for a moment."""
+    found = []
+    for scope in (CGROUPS / fence.SLICE).glob(fence.scopes(session)):
+        try:
+            stat = _fields(scope / "memory.stat")
+            held = int((scope / "memory.current").read_text())
+            found.append(max(held - stat["inactive_file"] - stat["active_file"], 0) / GB)
+        except (OSError, ValueError, KeyError):
+            continue  # it just ended, or there is no memory controller
+    return sum(found) if found else None
+
+
+def _fields(path: Path) -> dict[str, int]:
+    """`name number …` per line."""
+    return {(w := line.split())[0]: int(w[1]) for line in path.read_text().splitlines() if line}

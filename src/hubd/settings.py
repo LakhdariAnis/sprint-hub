@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ValidationError, field_validator
 
+from hubd.room import SIZES
 from hubd.vault import _write_atomic
 
 
@@ -20,6 +21,10 @@ class Settings(BaseModel):
     # Write `phone/state.json` and the step chats in the vault for the Android app, and act on the
     # taps in `phone/inbox/` (docs/phone-format.md).
     phone: bool = False
+    # GB of RAM for all step runs together: a step that hubd starts by itself waits until it fits.
+    runs_ram_gb: float = 9
+    # GB of RAM that stay free on the PC after such a start.
+    free_ram_gb: float = 2
 
     @field_validator("terminal")
     @classmethod
@@ -34,6 +39,20 @@ class Settings(BaseModel):
         if not 0 <= hour <= 23:
             raise ValueError("must be 0–23")
         return hour
+
+    @field_validator("runs_ram_gb")
+    @classmethod
+    def _runs(cls, gb: float) -> float:
+        if not SIZES["small"] <= gb <= 1000:  # nan too: TOML has it
+            raise ValueError("must be 1.5–1000 GB: a small step takes 1.5")
+        return gb
+
+    @field_validator("free_ram_gb")
+    @classmethod
+    def _free(cls, gb: float) -> float:
+        if not 0 <= gb <= 1000:
+            raise ValueError("must be 0–1000 GB")
+        return gb
 
 
 @dataclass
@@ -83,6 +102,8 @@ def save_settings(path: Path, settings: Settings) -> None:
         f"reminder_hour = {settings.reminder_hour}\n"
         f"notify_waiting = {json.dumps(settings.notify_waiting)}\n"
         f"phone = {json.dumps(settings.phone)}\n"
+        f"runs_ram_gb = {settings.runs_ram_gb}\n"
+        f"free_ram_gb = {settings.free_ram_gb}\n"
     )
     if path.exists():
         _write_atomic(path, text.encode())
