@@ -86,7 +86,7 @@ def test_no_login(home: Path, repo: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert lacks() == {"login"}
     text = accounts.missing("personal", repo)["login"]
     assert text.startswith("personal account: not logged in")
-    assert f"CLAUDE_CONFIG_DIR={config} claude" in text
+    assert "run CLAUDE_CONFIG_DIR=~/.claude-personal claude, then /login" in text
     write(file, {"mcpOAuth": {}})  # after /logout only other logins are left
     assert lacks() == {"login"}
     login(config, ends=-1)
