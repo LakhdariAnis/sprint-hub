@@ -470,6 +470,29 @@
       "chat": null
     }
   ],
+  "bulk": [
+    {
+      "project": "notes",
+      "sprint": 4,
+      "state": "stopped",
+      "steps": [
+        "401",
+        "402"
+      ],
+      "step": "401",
+      "why": "merge conflict in sync.py"
+    },
+    {
+      "project": "robot-arm",
+      "sprint": 1,
+      "state": "done",
+      "steps": [
+        "12"
+      ],
+      "step": null,
+      "why": null
+    }
+  ],
   "needs": [
     {
       "kind": "mail",

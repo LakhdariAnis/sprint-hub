@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from test_phone_format import ICON, fits_together, has_every_field
 
-from hubd import phone
+from hubd import bulk, phone
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.demo import demo_app
@@ -304,6 +304,32 @@ def test_a_step_that_needs_him_stays(hub: Hub, monkeypatch) -> None:
     need = {"kind": "check", "project": "notes", "step": "2001", "why": "look", "since": str(NOW)}
     monkeypatch.setattr(hub, "now_view", lambda: view | {"needs": [need]})
     assert "2001" in shown_steps(hub)
+
+
+def test_bulk_and_its_steps_until_the_sprint_is_closed(hub: Hub) -> None:
+    add_done(hub, "2001", 2)
+    add_done(hub, "2002", 2)
+    hub._reload_all()
+    run = {"sprint": 2, "queue": [], "ran": ["2001", "300"], "left": ["2002"]}
+    run |= {"started": "2026-12-22T10:00:00", "stopped": {"step": "300", "reason": "no net"}}
+    hub.bulks["notes"] = {"sprint": 3, "queue": ["303"], "past": bulk.past(run)}
+    assert {"2001", "2002"} <= set(shown_steps(hub))  # no report, but he has to look at the run
+    assert phone.state(hub)["bulk"] == [
+        {
+            "project": "notes",
+            "sprint": 2,
+            "state": "stopped",
+            "steps": ["2001", "2002"],  # 300 is approved
+            "step": None,
+            "why": "no net",
+        }
+    ]
+    table = hub.vault / REPO / "README.md"
+    table.write_text(
+        table.read_text().replace("| 3 | work", "| 2 | work | Old | 9 h | closed |\n| 3 | work")
+    )
+    assert "2001" not in shown_steps(hub)
+    assert phone.state(hub)["bulk"] == []
 
 
 def test_needs_and_questions(hub: Hub) -> None:
