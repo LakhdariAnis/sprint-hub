@@ -19,10 +19,10 @@ BAD = sorted((PHONE / "bad").glob("*.json"))
 STATES = ["state.json", "state-empty.json"]
 
 FIELDS = {
-    "projects": "id name short color lane sprint hours_left state mails",
+    "projects": "id name short color icon lane sprint hours_left state mails",
     "sprints": "project sprint parallel review total done checked branch base why_not",
     "steps": "project step title sprint state by run started_at done_at minutes checked tasks "
-    "blocked report chat",
+    "about blocked report chat",
     "needs": "kind project step sprint text since",
     "questions": "project step text options recommended",
     "deadlines": "date text tags link tick",
@@ -38,6 +38,8 @@ ACTIONS = {
     "plan": "date project mode goal",
     "message": "project step text",
 }
+COLORS = "bg dk dkr lt sel mu fg fg2 fg3 ac r y o g c b m"
+ICON = re.compile(r"[1.]{9}(\|[1.]{9}){8}")
 WORDS = {
     ("projects", "color"): {"ac", "r", "y", "o", "g", "m", "b", "c"},
     ("projects", "state"): {"needs you", "running", "quiet"},
@@ -117,7 +119,7 @@ def test_state_has_every_field(name: str) -> None:
 
 def has_every_field(state: dict) -> None:
     """Also for the file hubd writes: `test_phone.py`."""
-    assert set(state) == {"version", "written_at", "key_check", "acks", *FIELDS}
+    assert set(state) == {"version", "written_at", "key_check", "theme", "acks", *FIELDS}
     assert state["version"] == 1
     assert is_moment(state["written_at"])
     for part, fields in FIELDS.items():
@@ -125,6 +127,11 @@ def has_every_field(state: dict) -> None:
             assert set(item) == set(fields.split()), part
     for (part, field), words in WORDS.items():
         assert {item[field] for item in state[part]} <= words, field
+    if theme := state["theme"]:
+        assert set(theme) == {"mode", "colors"}
+        assert theme["mode"] in ("dark", "light")
+        assert set(theme["colors"]) == set(COLORS.split())
+        assert all(re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in theme["colors"].values())
     assert len(state["plan"]) == 2
     for ack in state["acks"].values():
         assert set(ack) == {"result", "reason", "at"}
@@ -135,6 +142,15 @@ def has_every_field(state: dict) -> None:
 
 def test_state_fits_together() -> None:
     fits_together(load("state.json"))
+
+
+def test_the_example_shows_theme_icons_and_about() -> None:
+    state = load("state.json")
+    assert state["theme"]
+    assert load("state-empty.json")["theme"] is None
+    assert all(ICON.fullmatch(p["icon"]) for p in state["projects"])
+    abouts = [s["about"] for s in state["steps"] if s["state"] == "todo"]
+    assert None in abouts and any(a and a["goal"] is None for a in abouts)  # the app needs both
 
 
 def fits_together(state: dict) -> None:
@@ -148,6 +164,11 @@ def fits_together(state: dict) -> None:
         assert bool(s["started_at"]) == (s["run"] is not None)
         assert all(is_moment(s[k]) for k in ("started_at", "done_at") if s[k])
         assert all(set(t) == {"text", "state"} for t in s["tasks"])
+        if about := s["about"]:
+            assert s["state"] == "todo"
+            assert set(about) == {"goal", "tasks"}
+            assert about["goal"] or about["tasks"]
+            assert len(about["goal"] or "") + sum(map(len, about["tasks"])) <= 600
         if s["report"]:
             assert set(s["report"]) == {"path", "pictures", "videos"}
             assert s["report"]["path"] == f"projects/{s['project']}/reports/{s['step']}/report.md"
@@ -210,6 +231,8 @@ def test_chat() -> None:
 
 
 def test_the_document_names_every_field_and_action() -> None:
-    words = set(re.findall(r"[a-z_]+", " ".join(re.findall(r"`[^`\n]+`", DOC))))
-    named = " ".join([*FIELDS, *FIELDS.values(), *ACTIONS, *ACTIONS.values()]).split()
+    words = set(re.findall(r"[a-z_][a-z_0-9]*", " ".join(re.findall(r"`[^`\n]+`", DOC))))
+    named = " ".join(
+        [*FIELDS, *FIELDS.values(), *ACTIONS, *ACTIONS.values(), COLORS, "theme"]
+    ).split()
     assert not {n for n in named if n not in words}
