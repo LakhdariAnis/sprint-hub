@@ -44,7 +44,7 @@ export type Step = {
   /** 1404: what was stopped, and a peak far from the `Size:` line. */
   ram_notes?: string[]
   // What Anis wrote to the chat and Claude has not got yet (1214), oldest first; `reason`: what it waits for. An older hubd does not send it.
-  messages?: { id: string; text: string; at: string; reason: string | null }[]
+  messages?: { id: string; text: string; at: string; reason: string | null; pictures: string[] }[]
 }
 
 // `blocked_why` cut at the ids it waits for, so the screen can link them; a need with no step stays text.

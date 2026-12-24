@@ -3,6 +3,7 @@
   import { setContext, tick, untrack } from 'svelte'
   import Header from '../Header.svelte'
   import Markdown from '../Markdown.svelte'
+  import Pictures from '../Pictures.svelte'
   import { answer, answerOf, prefill, asksOf, toolsOf, change, chats, edit, saved, chip, contextOf, loadChat, pills, send, stop, type Ask, type Context } from '../chat.svelte'
   import { costLine } from '../cost'
   import { ask as popup, keys, useKeys } from '../keys.svelte'
@@ -375,7 +376,7 @@
         {#if cid && chats[cid]?.earlier_hidden}<div class="dim xs" role="status">earlier turns not shown</div>{/if}
         {#each turns as t, i}
           <div class="turn" class:foc={i === sel} aria-current={i === sel ? 'true' : undefined}>
-            <div class="me">{t.me}</div>
+            <div class="me">{t.me}{#if t.pictures}<Pictures urls={t.pictures} />{/if}</div>
             {#each t.blocks as b}
               {#if b.kind === 'text'}
                 <div class="ai"><Markdown text={b.text} /></div>
