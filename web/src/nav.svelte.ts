@@ -1,6 +1,7 @@
 import { tick } from 'svelte'
 import { release } from './keys.svelte'
 import { loadDay } from './day.svelte'
+import { pageIn } from './motion'
 import { loadNow } from './now.svelte'
 import { loadProjects } from './projects'
 import { loadSettings, sx } from './settings.svelte'
@@ -52,8 +53,9 @@ function go(r: Route) {
   const show = (failed: unknown) => {
     if (me !== n) return
     clearTimeout(slow)
+    const from = nav.route
     Object.assign(nav, { route: r, failed, slow: false })
-    tick().then(() => release(hash))
+    tick().then(() => (pageIn(from, r), release(hash)))
   }
   data(r).then(() => show(null), show)
 }

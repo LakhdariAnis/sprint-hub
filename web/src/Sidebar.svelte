@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { flash } from './motion'
   import { hub, tintOf } from './hub.svelte'
   import { keys, toggleRail } from './keys.svelte'
   import { saved } from './chat.svelte'
@@ -73,7 +74,7 @@
     {#each open as row, i}
       {#if row.kind === 'step'}
         {@const n = sprintOf(row.project, row.key)}
-        <a class="tb step" class:on={here === row.key} href={hashOf(row)} aria-label="{row.project}{n ? ` sprint ${n}` : ''} {row.id}" {...tipped([hub.names[row.project] ?? row.project, n && `sprint ${n}`, row.id, steps[row.key]?.title].filter(Boolean).join(' · '))}>
+        <a class="tb step flash s-{steps[row.key]?.state}" use:flash={[row.key, steps[row.key]?.state]} class:on={here === row.key} href={hashOf(row)} aria-label="{row.project}{n ? ` sprint ${n}` : ''} {row.id}" {...tipped([hub.names[row.project] ?? row.project, n && `sprint ${n}`, row.id, steps[row.key]?.title].filter(Boolean).join(' · '))}>
           <span class="dot s-{steps[row.key]?.state}"></span><span class="pj mono" style="color: {tintOf(row.project)}"><ProjectIcon project={row.project} /></span>{#if n}<span class="spr mono">s{n}</span>{/if}<b class="mono">{row.id}</b><span class="lbl">{steps[row.key]?.title ?? row.project}</span>
           <Workspace n={workspaceOf(row.project)} />
           {#if i < 3}<span class="k">{i + 7}</span>{/if}
@@ -135,9 +136,9 @@
   .sbf .lbl { display: flex; align-items: center; gap: 8px; }
   .hide { margin-left: auto; display: flex; align-items: center; gap: 4px; background: none; border: 0; padding: 0; cursor: pointer; color: inherit; }
 
-  /* ^B: the icon rail. Rows keep their height and icons their place, only the width slides and the text goes. */
-  .sb { transition: width 0.16s ease; white-space: nowrap; }
-  @media (prefers-reduced-motion: reduce) { .sb { transition: none; } }
+  /* ^B: the icon rail. Rows keep their height and icons their place, the text goes, and fades back in. */
+  .sb { white-space: nowrap; }
+  .sb:not(.rail) .lbl { animation: fade var(--t-move) var(--ease); }
   .rail { width: 56px; }
   .rail .lbl, .rail .k, .rail .spr, .rail :global(.ws) { display: none; }
   .rail .sl { margin: 0 -10px; }

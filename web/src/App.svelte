@@ -68,7 +68,7 @@
 
 <style>
   .app { height: 100%; display: flex; overflow: hidden; }
-  .mn { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .mn { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: clip; } /* a page slides in from the side */
   main { position: relative; flex: 1; min-height: 0; overflow: auto; background: var(--bg); }
   .down { flex: none; padding: 8px 28px; background: color-mix(in srgb, var(--r) 14%, var(--dk)); border-bottom: 1px solid var(--r); color: var(--r); overflow-wrap: anywhere; }
   .down code { font: 12.5px var(--mono); color: var(--fg); }

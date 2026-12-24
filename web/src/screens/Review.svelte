@@ -60,7 +60,7 @@
     tick().then(() => inView('.list .row', '.f'))
   }
   let pane = $state<HTMLElement>()
-  const scroll = (d: number) => pane?.scrollBy({ top: d * pane.clientHeight * 0.85, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  const scroll = (d: number) => pane?.scrollBy({ top: d * pane.clientHeight * 0.85 })
   const hashOf = (project: string, id: string) => `#/steps/${encodeURIComponent(project)}/${encodeURIComponent(id)}`
   const keepFocus = (e: MouseEvent) => e.preventDefault()
   const nameOf = (project: string) => hub.names[project] ?? project

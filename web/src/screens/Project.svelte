@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import { flash } from '../motion'
   import { inView } from '../scroll'
   import Header from '../Header.svelte'
   import Workspace from '../Workspace.svelte'
@@ -349,7 +350,7 @@
       {#each group?.steps ?? [] as s, i (s.step)}
         {@const done = s.tasks.filter((t) => t.state === 'done').length}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <div class="lr grid row" class:blocked={s.blocked_by?.length} class:f={i === si} role="link" tabindex="0" onclick={() => ((col = 't'), place(gi, i))} ondblclick={() => open(s)} onfocus={() => ((col = 't'), place(gi, i))}>
+        <div class="lr grid row flash s-{s.state}" use:flash={[`${project}/${s.step}`, s.state]} class:blocked={s.blocked_by?.length} class:f={i === si} role="link" tabindex="0" onclick={() => ((col = 't'), place(gi, i))} ondblclick={() => open(s)} onfocus={() => ((col = 't'), place(gi, i))}>
           <span class="dot s-{s.state}"></span>
           <span class="id">{s.step}</span>
           <span class="tt"><span class="t">{s.title}</span>{#if s.blocked_by?.length}<span class="wait" title={s.blocked_why}>needs {s.blocked_by.join(', ')}</span>{/if}{#if s.bulk_no}<span class="need" title={s.bulk_no}>needs you</span>{/if}</span>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appear } from '../motion'
   import { inView } from '../scroll'
   import { setContext, tick, untrack } from 'svelte'
   import Header from '../Header.svelte'
@@ -347,6 +348,20 @@
     return turns.map((t) => specsWritten(toolsOf(t)).filter((s) => !seen.has(s) && seen.add(s)).flatMap((s) => (view.project && steps[key(view.project, s)]) || []))
   })
 
+  // A new message slides in (1606). Not the ones a chat opens with: they count from the frame after it is on show.
+  let settled = false
+  const arrive = (el: Element) => appear(el, settled ? 14 : 0)
+  $effect.pre(() => {
+    void id
+    settled = false
+  })
+  $effect(() => {
+    void id
+    if (cid && !chats[cid]) return
+    const f = requestAnimationFrame(() => (settled = true))
+    return () => cancelAnimationFrame(f)
+  })
+
   // Follow the answer down, unless Anis scrolled up to read.
   let stick = true
   const onscroll = () => log && (stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80)
@@ -388,12 +403,12 @@
         {#if cid && chats[cid]?.earlier_hidden}<div class="dim xs" role="status">earlier turns not shown</div>{/if}
         {#each turns as t, i}
           <div class="turn" class:foc={i === sel} aria-current={i === sel ? 'true' : undefined}>
-            <div class="me">{t.me}{#if t.pictures}<Pictures urls={t.pictures} />{/if}</div>
+            <div class="me" use:arrive>{t.me}{#if t.pictures}<Pictures urls={t.pictures} />{/if}</div>
             {#each t.blocks as b}
               {#if b.kind === 'text'}
-                <div class="ai"><Markdown text={b.text} /></div>
+                <div class="ai" use:arrive><Markdown text={b.text} /></div>
               {:else if b.kind === 'tool'}
-                <div class="tool" class:open={b.open}>
+                <div class="tool" class:open={b.open} use:arrive>
                   {#if b.nodes?.length && graphOn}
                     <!-- A graph read: the line shows its nodes on the map, the arrow opens its input and result. -->
                     <div class="tl">
@@ -405,13 +420,13 @@
                   </button>
                   {/if}
                   {#if b.open}
-                    <pre class="tin" aria-label="Input">{b.input}</pre>
-                    {#if b.result === undefined}<div class="dim xs">{t.done ? 'No result' : 'Running…'}</div>{:else}<pre class="tres" class:bad={b.error} aria-label="Result">{b.result || '(empty)'}</pre>{/if}
+                    <pre class="tin" aria-label="Input" use:appear={-6}>{b.input}</pre>
+                    {#if b.result === undefined}<div class="dim xs">{t.done ? 'No result' : 'Running…'}</div>{:else}<pre class="tres" class:bad={b.error} aria-label="Result" use:appear={-6}>{b.result || '(empty)'}</pre>{/if}
                   {/if}
                 </div>
               {:else}
                 {@const a = b}
-                <div class="ask" class:open={a === waiting} role="group" aria-label="Permission: {a.tool}">
+                <div class="ask" use:arrive class:open={a === waiting} role="group" aria-label="Permission: {a.tool}">
                   <div class="at"><span class="tname">{a.tool}</span> <span class="dim">wants to {verb(a)}</span></div>
                   <code class="tgt">{a.target}</code>
                   {#if a.diff}<pre class="diff">{#each a.diff.split('\n') as line}<span class:add={line.startsWith('+')} class:del={line.startsWith('-')}>{line}</span>{'\n'}{/each}</pre>{/if}

@@ -4,7 +4,8 @@
   import { onMount } from 'svelte'
   import { cubicOut } from 'svelte/easing'
   import { flip } from 'svelte/animate'
-  import { fade, fly } from 'svelte/transition'
+  import { fly } from 'svelte/transition'
+  import { appear, flash, ms } from '../motion'
   import { stopSprint } from '../BulkLine.svelte'
   import Header from '../Header.svelte'
   import NoProjects from '../NoProjects.svelte'
@@ -22,10 +23,8 @@
   const lanes = $derived(v?.lanes ?? [])
   const needs = $derived(v?.needs ?? [])
   const started = $derived(!!v?.day.started)
-  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
-  const dur = (ms: number) => (reduced() ? 0 : ms)
-  const slide = (x: number) => ({ x, duration: dur(180), easing: cubicOut })
-  const rise = (delay = 0) => ({ y: 10, duration: dur(180), delay: dur(delay), easing: cubicOut })
+  const slide = (x: number) => ({ x, duration: ms(), easing: cubicOut })
+  const rise = () => ({ y: 10, duration: ms(), easing: cubicOut })
   const C = 2 * Math.PI * 42
 
   const cards = $derived(v ? cardsOf(v) : [])
@@ -67,7 +66,7 @@
     picked = cardKey(l)
     onNeed = false
     if (!quiet) say_(`lane ${l.lane}: ${l.name}${l.sprint ? `, sprint ${l.sprint}` : ''}`)
-    tick().then(() => inView('.lane', '.focus', reduced() ? 'auto' : 'smooth'))
+    tick().then(() => inView('.lane', '.focus'))
   }
   // The selected need stays in view in the rail.
   $effect(() => {
@@ -229,7 +228,7 @@
       <div class="sc">
         <button type="button" class="scb" title={hub.conflicts.join('\n')} onclick={() => (showConflicts = !showConflicts)}>⚠ {hub.conflicts.length} sync {hub.conflicts.length === 1 ? 'conflict' : 'conflicts'} in the vault</button>
         {#if showConflicts}
-          {#each hub.conflicts as c}<div class="scf">{c}</div>{/each}
+          {#each hub.conflicts as c}<div class="scf" use:appear={-6}>{c}</div>{/each}
           <div class="scf">Syncthing kept both versions. Compare them in Obsidian, then delete the copy by hand.</div>
         {/if}
       </div>
@@ -244,7 +243,7 @@
 <div class="wrap" class:shut={!panel.open}>
   <div class="main">
     {#if !started}
-      <section class="start" aria-label="Start the day" out:fade={{ duration: dur(120) }}>
+      <section class="start" aria-label="Start the day">
         {#if v.lanes.length && v.start}
           <button type="button" class="big" onclick={click(startDay)}><span class="kb">Enter</span> Start the day</button>
           <p class="hint">{v.lanes.length} lane{v.lanes.length > 1 ? 's' : ''} run today. Nothing starts by itself.</p>
@@ -259,7 +258,7 @@
         {/if}
       </section>
     {:else}
-      <section class="today" aria-label="Steps today" in:fly={rise(120)}>
+      <section class="today" aria-label="Steps today" in:fly={rise()}>
         <div class="count"><span class="n">{v.steps.done}</span><span class="of">/ {v.steps.planned} steps</span></div>
         <div class="squares" role="img" aria-label="{v.steps.done} of {v.steps.planned} steps done today">
           {#each v.steps.items as s (s.lane + s.step)}
@@ -281,13 +280,13 @@
     {/if}
 
     {#if started || cards.length}
-      <section class="lanes" aria-label="Lanes" in:fly={rise(120)}>
+      <section class="lanes" aria-label="Lanes" in:fly={rise()}>
         {#each cards as l, i (cardKey(l))}
           {@const st = stateOf(l)}
           {@const x = tintOf(l.project)}
           {@const done = mine(l.lane).filter(isDone).length}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-          <article class="lane" class:me={l.mode === 'with-me'} class:par={!!l.sprint} class:focus={cur === l} style="--x: {x}; --s: {st.color}" aria-label="Lane {l.lane}{l.sprint ? `, sprint ${l.sprint}` : ''}: {l.name}" onclick={() => pick(i)}>
+          <article class="lane flash" use:flash={[cardKey(l), `${l.current?.step} ${l.state}`]} class:me={l.mode === 'with-me'} class:par={!!l.sprint} class:focus={cur === l} style="--x: {x}; --s: {st.color}; --flash: {st.color}" aria-label="Lane {l.lane}{l.sprint ? `, sprint ${l.sprint}` : ''}: {l.name}" onclick={() => pick(i)}>
             <div class="lt">
               <span class="tag">{l.lane}</span>
               <div class="who">{#if l.sprint}<div class="nm row" title="{l.name} · sprint {l.sprint}"><span>{l.name}</span><b>· sprint {l.sprint}</b></div>{:else}<div class="nm" title={l.name}>{l.name}</div>{/if}<div class="sub">{l.sprint ? 'parallel · not in the day plan' : l.mode === 'alone' ? 'alone · runs to its goal' : 'with me · you check each step'}</div></div>
@@ -337,7 +336,7 @@
           {@const m = v.mail}
           {@const mi = mailAt()}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-          <article class="lane mail" class:focus={mi >= 0 && onNeed && sel === mi} style="--x: {tintOf(m.project)}; --s: var(--y)" aria-label="Lane @: {m.project}" onclick={() => pickMail()} in:fly={rise(160)}>
+          <article class="lane mail" class:focus={mi >= 0 && onNeed && sel === mi} style="--x: {tintOf(m.project)}; --s: var(--y)" aria-label="Lane @: {m.project}" onclick={() => pickMail()} in:fly={rise()}>
             <div class="lt">
               <span class="tag">@</span>
               <div class="who"><div class="nm">Internship</div><div class="sub">mails · with me · no shift time</div></div>
@@ -387,13 +386,13 @@
 
   {#if started}
     {#if panel.open}
-      <aside class="side" aria-label="Needs you" transition:fly={slide(40)}>
+      <aside class="side" aria-label="Needs you" in:fly={slide(40)}>
         <div class="sh"><span class="h">Needs you</span><span class="cnt">{needs.length}</span><button type="button" class="btn hide" aria-label="Hide panel" onclick={click(() => togglePanel(false))}><span class="kb">\</span> hide</button></div>
         <span class="sub">Oldest first.</span>
         <div class="list">
           {#each needs as n, i (n.kind + n.project + n.step + n.since + n.why)}
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-            <div class="ni" class:first={i === 0} class:focus={i === sel} style="--x: {colorOf(n.lane)}" role="group" aria-label="{n.project} {n.step ?? 'mails'}: {n.action}" in:fly={slide(24)} out:fly={slide(24)} animate:flip={{ duration: dur(160), easing: cubicOut }} onclick={() => ((sel = i), (onNeed = true))}>
+            <div class="ni" class:first={i === 0} class:focus={i === sel} style="--x: {colorOf(n.lane)}" role="group" aria-label="{n.project} {n.step ?? 'mails'}: {n.action}" in:fly={slide(24)} animate:flip={{ duration: ms(), easing: cubicOut }} onclick={() => ((sel = i), (onNeed = true))}>
               <div class="nt">
                 <span class="tag sm">{n.lane ?? '·'}</span>
                 <div class="who"><div class="nm" title={n.mail ? `${n.project} · mails` : needName(n)}>{n.mail ? 'Internship · mails' : needName(n)}</div><div class="mono sub" data-tick={tickAt}>{agoOf(n.since, tickAt)}</div></div>
@@ -407,7 +406,7 @@
         </div>
       </aside>
     {:else}
-      <button type="button" class="tab" aria-label="Show Needs you" onclick={click(() => togglePanel(true))} transition:fly={slide(24)}>
+      <button type="button" class="tab" aria-label="Show Needs you" onclick={click(() => togglePanel(true))} in:fly={slide(24)}>
         <span class="cnt">{needs.length}</span><span class="kb">\</span><span class="vt">Needs you</span>
       </button>
     {/if}
@@ -435,9 +434,8 @@
   .main { flex: 1; min-width: 0; overflow-y: auto; padding: 8px 28px 0; display: flex; flex-direction: column; gap: 22px; }
   .start { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 20px 0; }
   .start h2 { margin: 0; font-size: 22px; font-weight: 500; }
-  .big { min-height: 64px; padding: 0 28px; border-radius: 12px; border: 1px solid var(--y); background: var(--y); color: var(--dkr); font: 600 20px var(--sans); display: inline-flex; align-items: center; gap: 14px; cursor: pointer; transition: transform 150ms ease-out; }
+  .big { min-height: 64px; padding: 0 28px; border-radius: 12px; border: 1px solid var(--y); background: var(--y); color: var(--dkr); font: 600 20px var(--sans); display: inline-flex; align-items: center; gap: 14px; cursor: pointer; }
   .big .kb { background: var(--dkr); color: var(--y); }
-  .big:active { transform: scale(0.98); }
   .hint { margin: 0; color: var(--fg2); font-size: 14px; }
   .hint a { color: var(--ac); }
   .plan { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; width: min(520px, 100%); }
@@ -449,7 +447,7 @@
   .n { font-size: 44px; font-weight: 600; line-height: 1; }
   .of { font-size: 18px; color: var(--fg2); }
   .squares { display: flex; gap: 5px; flex-wrap: wrap; }
-  .sq { width: 16px; height: 16px; border-radius: 5px; border: 2px solid var(--x); background: transparent; transition: background-color 180ms ease-out, border-color 180ms ease-out; }
+  .sq { width: 16px; height: 16px; border-radius: 5px; border: 2px solid var(--x); background: transparent; }
   .sq.now { background: color-mix(in srgb, var(--x) 25%, transparent); }
   .sq.fill { background: var(--x); }
   .sq.half { background: color-mix(in srgb, var(--x) 45%, transparent); }
@@ -462,12 +460,12 @@
   .none { font-size: 13px; color: var(--fgm); }
 
   .lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-  .lane { background: var(--dk); border: 1px solid var(--sel); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; cursor: pointer; outline: 2px solid transparent; outline-offset: 3px; transition: outline-color 150ms ease-out, border-color 160ms ease-out, background-color 160ms ease-out; }
+  .lane { background: var(--dk); border: 1px solid var(--sel); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; cursor: pointer; outline: 2px solid transparent; outline-offset: 3px; }
   .lane.me { border-color: color-mix(in srgb, var(--y) 70%, transparent); }
   .lane.par { border-style: dashed; border-color: color-mix(in srgb, var(--x) 60%, transparent); }
   .lane.focus { outline-color: var(--fg); }
   .lt { display: flex; align-items: center; gap: 12px; }
-  .tag { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; font: 700 16px var(--mono); color: var(--dkr); background: var(--x); flex: none; transition: background-color 160ms ease-out; }
+  .tag { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; font: 700 16px var(--mono); color: var(--dkr); background: var(--x); flex: none; }
   .tag.sm { width: 28px; height: 28px; font-size: 13px; border-radius: 8px; }
   .who { min-width: 0; flex: 1; }
   .nm { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -481,12 +479,11 @@
   .sub.room { color: var(--m); overflow-wrap: anywhere; }
   .plan .sub.wait { flex-basis: 100%; margin-left: 0; }
   .done { margin-left: auto; font-size: 13px; color: var(--fg2); white-space: nowrap; }
-  .state { display: inline-flex; align-items: center; gap: 8px; font: 600 13px var(--sans); color: var(--s); transition: color 160ms ease-out; min-width: 0; }
-  .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--s); box-shadow: 0 0 0 4px color-mix(in srgb, var(--s) 25%, transparent); transition: background-color 160ms ease-out, box-shadow 160ms ease-out; flex: none; }
-  .pulse.live { animation: breathe 2.4s ease-in-out infinite; }
+  .state { display: inline-flex; align-items: center; gap: 8px; font: 600 13px var(--sans); color: var(--s); min-width: 0; }
+  .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--s); box-shadow: 0 0 0 4px color-mix(in srgb, var(--s) 25%, transparent); flex: none; }
   .body { display: flex; align-items: center; gap: 16px; }
   .ring { position: relative; width: 92px; height: 92px; flex: none; }
-  .arc { stroke: var(--s); transition: stroke-dasharray 200ms ease-out, stroke 160ms ease-out; }
+  .arc { stroke: var(--s); }
   .inner { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
   .big2 { font-size: 19px; font-weight: 600; }
   .rs { font-size: 10px; color: var(--fg2); }
@@ -500,7 +497,7 @@
   .chip.auto { color: var(--g); background: color-mix(in srgb, var(--g) 16%, transparent); }
   .chip.you { color: var(--o); background: color-mix(in srgb, var(--o) 16%, transparent); }
   .acts { margin-top: auto; display: flex; gap: 8px; flex-wrap: wrap; }
-  .btn { min-height: 34px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--mu); background: var(--lt); color: var(--fg); font: 500 13px var(--sans); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; transition: background-color 150ms ease-out, border-color 150ms ease-out; }
+  .btn { min-height: 34px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--mu); background: var(--lt); color: var(--fg); font: 500 13px var(--sans); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
   .btn.pri { background: var(--y); border-color: var(--y); color: var(--dkr); }
   .btn.pri .kb { background: var(--dkr); color: var(--y); }
 
@@ -515,7 +512,7 @@
   .cnt { min-width: 22px; height: 22px; border-radius: 11px; background: var(--y); color: var(--dkr); display: grid; place-items: center; font: 700 12px var(--mono); padding: 0 6px; box-sizing: border-box; }
   .hide { margin-left: auto; min-height: 28px; padding: 0 8px; }
   .list { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-height: 0; padding: 3px 3px 3px 0; margin: -3px 0; overscroll-behavior: contain; }
-  .ni { border: 1px solid var(--sel); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; cursor: pointer; background: var(--bg); outline: 2px solid transparent; outline-offset: 2px; transition: outline-color 150ms ease-out, border-color 150ms ease-out, background-color 150ms ease-out; }
+  .ni { border: 1px solid var(--sel); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; cursor: pointer; background: var(--bg); outline: 2px solid transparent; outline-offset: 2px; }
   .ni.first { border-color: var(--y); background: color-mix(in srgb, var(--y) 10%, var(--bg)); }
   .ni.focus { outline-color: var(--fg); }
   .nt { display: flex; align-items: center; gap: 10px; }
@@ -532,10 +529,5 @@
     .wrap:not(.shut) .side { position: absolute; top: 0; right: 0; bottom: 0; width: min(340px, 88%); z-index: 2; box-shadow: -12px 0 24px color-mix(in srgb, var(--dkr) 60%, transparent); }
     .tab { position: absolute; top: 0; right: 0; bottom: 0; z-index: 2; }
     .wrap.shut .main { padding-right: 56px; }
-  }
-  @keyframes breathe { 50% { opacity: 0.45; } }
-  @media (prefers-reduced-motion: reduce) {
-    .big, .sq, .lane, .state, .pulse, .arc, .btn, .ni, .tag { transition: none; }
-    .pulse.live { animation: none; }
   }
 </style>
