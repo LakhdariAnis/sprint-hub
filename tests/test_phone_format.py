@@ -54,6 +54,7 @@ ACTIONS = {
     "stop_chat": "chat",
     "new_chat": "project place model effort text pictures",
     "chat_message": "chat text pictures",
+    "chat_model": "chat model effort",
     "new_project": "name kind text pictures",
     "permission": "chat request hash answer",
 }
@@ -327,6 +328,9 @@ def test_taps_match_the_state() -> None:
         if tap["action"] in ("chat_message", "stop_chat", "permission"):
             [chat] = [c for c in state["chats"] if c["chat"] == tap["chat"]]
             assert chat["run"] == ("asks" if tap["action"] == "permission" else "running")
+        if tap["action"] == "chat_model":
+            [chat] = [c for c in state["chats"] if c["chat"] == tap["chat"]]
+            assert chat["run"] is None  # hubd refuses it while Claude answers
         if tap["action"] == "answer":
             assert tap["question"] in [q["text"] for q in state["questions"]]
         if tap["action"] == "deadline":

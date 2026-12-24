@@ -182,7 +182,7 @@ the last ones of this list are left out.
 
 | Field | What |
 |---|---|
-| `chat` | its id, for `chat_message` and `stop_chat` |
+| `chat` | its id, for `chat_message`, `stop_chat` and `chat_model` |
 | `project`, `place` | where it runs: a project, or the name of a general folder. Both `null`: a chat of the PC with no project, which never runs commands |
 | `title` | the start of its first message, or the name Anis gave it on the PC; at most 80 characters |
 | `model`, `effort` | as in `new_chat`, never `null` |
@@ -308,6 +308,7 @@ makes them work is in (1509 to 1513).
 | `stop_chat` | `chat` | stops Claude in a chat without a step |
 | `new_chat` | `project`, `place`, `model`, `effort`, `text`, `pictures` | opens a chat with its first message. One of `project` and `place` is `null`: `place` is the name of a general folder (`personal`), never a path. `model` (`opus`, `sonnet`, `haiku`) and `effort` (`low`, `medium`, `high`, `xhigh`, `max`) are `null` unless Anis changed them |
 | `chat_message` | `chat`, `text`, `pictures` | writes to a chat without a step |
+| `chat_model` | `chat`, `model`, `effort` | the model of a chat without a step, from its next message on |
 | `permission` | `chat`, `request`, `hash`, `answer` | answers a permission question of Claude (→ Permission questions). `answer`: `allow` once, `chat` (allow for this whole chat) or `deny` |
 | `new_project` | `name`, `kind`, `text`, `pictures` | makes a project and opens a chat in it with its first message. `name`: 1 to 60 characters on one line, no `/` or `\`, no `.` or space at the start. `kind`: `personal` or `work` |
 
@@ -319,6 +320,7 @@ makes them work is in (1509 to 1513).
   folder that is gone.
 - `chat_message` also goes to a chat that Claude left or that was closed on the laptop: it is opened again. While Claude
   works, the message waits in Claude for its turn. `done`: Claude has it.
+- `chat_model`: both are named (`opus`, `sonnet`, `haiku`; `low` to `max`). Refused while Claude answers in the chat.
 - `stop_chat` ends Claude in the middle of what it does. What it wrote stays, and the next message goes on in the same chat.
   Refused when Claude does not run in it.
 - Claude runs in three chats at most. For a fourth one the chat that did nothing for the longest time gives its place up, its

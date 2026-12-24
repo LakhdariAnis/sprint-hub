@@ -1,0 +1,4 @@
+{
+  "payload": "{\"version\":1,\"id\":\"20261222T133700Z-c5d6e7f8\",\"made_at\":\"2026-12-22T14:37:00+01:00\",\"action\":\"chat_model\",\"chat\":\"1be0c5a4-9d1f-4c7e-8a33-0c9f5d2e7b61\",\"model\":\"opus\",\"effort\":\"high\"}",
+  "sig": "6a13a32c3ff4a9aac18024aa572f1f3e0f50cd97e5041a7138d5aa43a68bcef5"
+}

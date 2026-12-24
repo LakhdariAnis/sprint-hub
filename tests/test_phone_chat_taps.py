@@ -159,6 +159,17 @@ def test_a_chat_in_a_general_folder(app: App) -> None:
     assert (again.cwd, again.place, again.scratch) == (chat.cwd, "personal", False)
 
 
+def test_the_model_of_a_chat_is_changed(app: App) -> None:
+    chat = app.new("stall", place="personal")
+    change = {"chat": chat.id, "model": "opus", "effort": "high"}
+    assert app.tap("chat_model", **change)[0] == "refused"  # Claude answers
+    assert app.tap("stop_chat", chat=chat.id) == DONE
+    assert app.tap("chat_model", **change) == DONE
+    assert (chat.model, chat.effort) == ("opus", "high")
+    app.restart()
+    assert app.chats.get(chat.id).model == "opus"
+
+
 def test_where_no_chat_can_be_opened(app: App) -> None:
     for name, lines in {
         "jobs": "type: internship\npath: general",
