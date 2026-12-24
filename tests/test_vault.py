@@ -409,3 +409,31 @@ def test_comment_line_keeps_hash_and_a_second_comment_replaces_it(tmp_path: Path
         save_step(path, step)
         assert f"comment: {text}\n" in path.read_text()
         assert _load_step(path).review.comment == text
+
+
+def test_ram_of_a_run_round_trips_outside_its_line(tmp_path: Path) -> None:
+    path = tmp_path / "1.md"
+    text = (
+        "---\nstep: 1\ntitle: T\nstate: doing\n---\n\n## Runs\n"
+        "- 2026-10-15 22:10 · sonnet · session a · task all\n\n## Review\nverdict:\ncomment:\n"
+    )
+    path.write_text(text)
+    step = _load_step(path)
+    assert step.runs[0].peak is None  # an old file loads as before
+    step.runs = [step.runs[0].model_copy(update={"peak": 1.23, "stopped": 4.5})]
+    save_step(path, step)
+    saved = path.read_text()
+    # The run's line is what an older hubd reads: it stays as it was.
+    assert "session a · task all\n" in saved
+    assert "## RAM\n- 2026-10-15 22:10 · session a · peak 1.23 GB · stopped at 4.5 GB\n" in saved
+    assert _load_step(path).runs == step.runs
+
+    # The end of the run and a next one, stopped by all runs together.
+    step.runs = [step.runs[0].model_copy(update={"minutes": 5})]
+    save_step(path, step)
+    again = step.runs[0].model_copy(update={"session": "b", "peak": None, "stopped": 0.0})
+    step.runs = [*step.runs, again]
+    save_step(path, step)
+    assert _load_step(path).runs == step.runs
+    assert path.read_text().count("## RAM") == 1
+    assert "session b · stopped by all runs\n" in path.read_text()

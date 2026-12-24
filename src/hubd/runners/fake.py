@@ -1,14 +1,19 @@
 """A runner that behaves like Claude without Claude: ticks the checklist, then reports the end."""
 
 import asyncio
+import json
+import re
+import shutil
 from asyncio import sleep
+from datetime import UTC, datetime
 from pathlib import Path
 
+from hubd import fence, step_report
 from hubd.client_report import HEAD as REPORT_HEAD
 from hubd.explainer import HEAD
 from hubd.model import Step
 from hubd.runners.base import RunEnded
-from hubd.runners.chat import ChatEvent, no_one
+from hubd.runners.chat import ChatEvent, no_one, tool_line
 from hubd.vault import split_sections
 
 
@@ -21,7 +26,11 @@ class FakeRunner:
         self.started: list[tuple[str, str]] = []  # (session_id, prompt) of each new chat
         self.focused: list[int] = []  # workspaces asked for; the fake never calls `hyprctl`
         self.ended: set[str] = set()  # sessions whose fake run ended: their chat can reopen
-        self.bulk: dict[str, str] = {}  # session -> the bulk rules it got (803)
+        self.rules: dict[str, str | None] = {}  # session -> the rules its last launch got
+        self.bulk: set[str] = set()  # sessions started as a bulk run (803)
+        self.lacks: dict[str, str] = {}  # what `missing` says of every account
+        self.ram: dict[str, tuple[float, float]] = {}  # session -> the limits of its last launch
+        self.closed: list[str] = []  # sessions whose terminal hubd closed
         self.errors: dict[str, str] = {}  # session -> the API error its last answer was
 
     def refusal(
@@ -29,12 +38,24 @@ class FakeRunner:
     ) -> None:
         return None  # it only writes a progress file, so the demo can run steps side by side
 
+    def missing(self, cwd: Path, account: str, session_id: str | None) -> dict[str, str]:
+        return dict(self.lacks)
+
     def has_remote_control(self) -> bool:
         return True
 
     def running(self, session_id: str) -> bool:
         # The demo's `doing` steps show a run in progress; a fake run that ended is gone.
         return session_id not in self.ended
+
+    def close(self, session_id: str) -> None:
+        self.closed.append(session_id)
+        if (task := self.tasks.get(session_id)) and not task.done():
+            task.get_loop().call_soon_threadsafe(task.cancel)
+        self.ended.add(session_id)
+
+    def left(self, session_id: str) -> bool:
+        return self.running(session_id)
 
     def api_error(self, session_id: str) -> str | None:
         return self.errors.get(session_id)
@@ -52,13 +73,18 @@ class FakeRunner:
         workspace: int | None = None,
         account: str = "claude",
         remote: str | None = None,
-        bulk: str | None = None,
+        rules: str | None = None,
+        bulk: bool = False,
+        project: str = "",
+        ram: tuple[float, float] = fence.RAM,
     ) -> None:
         self.started.append((session_id, prompt))
+        self.rules[session_id] = rules
+        self.ram[session_id] = ram
         if bulk:
-            self.bulk[session_id] = bulk
+            self.bulk.add(session_id)
         self.ended.discard(session_id)
-        self.tasks[session_id] = asyncio.create_task(self._run(session_id, step.step, cwd))
+        self.tasks[session_id] = asyncio.create_task(self._run(session_id, step, cwd))
 
     async def resume(
         self,
@@ -69,12 +95,20 @@ class FakeRunner:
         workspace: int | None = None,
         account: str = "claude",
         remote: str | None = None,
+        rules: str | None = None,
+        bulk: bool = False,
+        project: str = "",
+        ram: tuple[float, float] = fence.RAM,
     ) -> None:
         self.resumed.append((session_id, prompt))
+        (self.bulk.add if bulk else self.bulk.discard)(session_id)
+        self.rules[session_id] = rules
+        self.ram[session_id] = ram
         self.ended.discard(session_id)
-        self.tasks[session_id] = asyncio.create_task(self._run(session_id, step.step, cwd))
+        self.tasks[session_id] = asyncio.create_task(self._run(session_id, step, cwd))
 
-    async def _run(self, session_id: str, step_id: str, cwd: Path) -> None:
+    async def _run(self, session_id: str, step: Step, cwd: Path) -> None:
+        step_id = step.step
         tasks = _spec_tasks(cwd, step_id)
         marks = [" "] * len(tasks)
         progress = cwd / "sprint" / "progress" / f"{step_id}.md"
@@ -93,8 +127,29 @@ class FakeRunner:
             await write()
             marks[i] = "x"
             await write()
+        if folder := step_report.folder_in(self.rules[session_id] or ""):
+            _report(folder, step)
         self.ended.add(session_id)
         await self.run_ended(session_id, step_id)
+
+
+MEDIA = Path(__file__).with_name("fake_report")  # one picture and one short video, webm: every
+# browser plays it, Playwright's Chromium has no H.264
+
+
+def _report(folder: Path, step: Step) -> None:
+    """The report the rules ask for, with its media next to it."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in ("1.png", "demo.webm"):
+        shutil.copyfile(MEDIA / name, folder / name)
+    (folder / step_report.FILE).write_text(
+        f"# {step.step} — {step.title}\n\nYou can walk the demo list row by row.\n\n"
+        "## What changed\n- The selected row has a blue mark.\n\n"
+        "## See it\n![The list, first row selected](1.png)\n"
+        "![The mark goes down the rows](demo.webm)\n\n"
+        "## Not checked\nNothing left out.\n\n## Needs from you\nNothing.\n\n"
+        "## Details\n- A fake run: no code changed.\n"
+    )
 
 
 REPLY = ["This is ", "a fake ", "answer. ", "The folder ", "has one file."]
@@ -227,14 +282,20 @@ class FakeChat:
     A message "run <command>" asks permission for Bash first, as Claude would. A message that
     starts with "stall" takes 40 times longer, one that starts with "graph" asks the graph. The
     explainer prompt asks the graph and gets EXPLAINER; the client report prompt gets REPORT.
+    A "new-sprint-step" message writes a step's spec and command, a card for each (1114); ending
+    in "(command first)", in the other order.
+
+    `sessions`: it writes each chat down there, in the lines of Claude's own session files.
     """
 
-    def __init__(self, on_event: ChatEvent, delay: float = 0.05):
+    def __init__(self, on_event: ChatEvent, delay: float = 0.05, sessions: Path | None = None):
+        self.sessions = sessions
         self.on_event = on_event
         self.delay = delay
         self.turns: dict[str, asyncio.Task[None]] = {}  # the turn under way, per open chat
         self.chats: set[str] = set()
         self.models: dict[str, str] = {}
+        self.cwds: dict[str, Path] = {}
         self.ask = no_one
         self.opened: list[tuple[str, str, str | None]] = []  # (chat id, model, effort) per open
         self.systems: list[str | None] = []  # `system` per open
@@ -253,6 +314,7 @@ class FakeChat:
     ) -> None:
         self.opened.append((chat_id, model, effort))
         self.models[chat_id] = model
+        self.cwds[chat_id] = cwd
         self.systems.append(system)
         self.workspaces.append(workspace)
         self.chats.add(chat_id)
@@ -277,6 +339,7 @@ class FakeChat:
     async def _turn(self, chat_id: str, text: str, previous: asyncio.Task[None] | None) -> None:
         if previous:
             await asyncio.gather(previous, return_exceptions=True)
+        self._note(chat_id, "user", {"type": "text", "text": text})
         reply = REPLY
         delay = self.delay * 40 if text.startswith("stall") else self.delay  # time to press Stop
         if text.startswith("md "):
@@ -291,6 +354,8 @@ class FakeChat:
             answer = await self.ask(chat_id, "Bash", {"command": text.removeprefix("run ")})
             if answer["behavior"] != "allow":
                 reply = [f"Not run: {answer['message']}"]
+        if "new-sprint-step" in text:
+            reply = await self._new_step(chat_id, text, delay)
         for piece in reply[:3]:
             await self.on_event(chat_id, {"type": "text", "text": piece})
             await sleep(delay)
@@ -299,6 +364,7 @@ class FakeChat:
             await self.on_event(chat_id, GRAPH_TOOL if graph else TOOL)
             await sleep(delay)
             await self.on_event(chat_id, GRAPH_RESULT if graph else TOOL_RESULT)
+        self._note(chat_id, "assistant", {"type": "text", "text": "".join(reply)})
         for piece in reply[3:]:
             await self.on_event(chat_id, {"type": "text", "text": piece})
             await sleep(delay)
@@ -310,6 +376,55 @@ class FakeChat:
             "output_tokens": 380,
         }
         await self.on_event(chat_id, end | {"duration_ms": int(delay * 1000 * len(reply))})
+
+    def _note(self, chat_id: str, who: str, block: dict) -> None:
+        if self.sessions:
+            line = {"type": who, "timestamp": datetime.now(UTC).isoformat()}
+            line["message"] = {"role": who, "content": [block]}
+            path = self.sessions / "-fake" / f"{chat_id}.jsonl"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a") as f:
+                f.write(json.dumps(line, separators=(",", ":")) + "\n")
+
+    async def _new_step(self, chat_id: str, text: str, delay: float) -> list[str]:
+        """What the `new-sprint-step` skill writes, the next free id of the sprint; the reply."""
+        cwd = self.cwds[chat_id]
+        sprint = m[1] if (m := re.search(r"of sprint (\d+)", text)) else "1"
+        used = [*cwd.glob("sprint/*.md"), *cwd.glob(".claude/commands/sprint-*.md")]
+        # A step made in the vault alone has no spec: the demo's `<name>-repo` sits next to it.
+        used += cwd.parent.glob(f"projects/{cwd.name.removesuffix('-repo')}/steps/*.md")
+        ids = [int(m[1]) for p in used if (m := re.match(rf"(?:sprint-)?({sprint}\d\d)\D", p.name))]
+        step_id = str(max(ids, default=int(sprint) * 100) + 1)
+        said = text.partition("The step should:")[2].strip()
+        title = said.removesuffix("(command first)").strip().partition("\n")[0][:60] or "A new step"
+        spec = f"# Step {step_id} — {title}\n\n## Goal\n{title}\n"
+        files = [
+            (cwd / "sprint" / f"{step_id}-new-step.md", spec),
+            (
+                cwd / ".claude" / "commands" / f"sprint-{step_id}.md",
+                f"---\ndescription: Sprint {step_id} - {title}\nmodel: haiku\nhours: 1\n"
+                f"---\n{spec}",
+            ),
+        ]
+        if said.endswith("(command first)"):
+            files.reverse()
+        for n, (path, content) in enumerate(files):
+            given = {"file_path": str(path), "content": content}
+            call = {"type": "tool", "id": f"fake_write_{step_id}_{n}", "name": "Write"}
+            line = tool_line("Write", given, cwd)
+            shown = f"file_path: {path}\ncontent: {content}"
+            await self.on_event(chat_id, call | {"line": line, "input": shown})
+            answer = await self.ask(chat_id, "Write", given)
+            allowed = answer["behavior"] == "allow"
+            if allowed:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+            result = {"type": "tool_result", "id": call["id"], "error": not allowed, "text": ""}
+            await self.on_event(chat_id, result)
+            if not allowed:
+                return [f"Not written: {answer['message']}"]
+            await sleep(delay * 20)  # hubd sees the first file before the second lands
+        return [f"Wrote step {step_id}: ", title]
 
 
 def _spec_tasks(cwd: Path, step_id: str) -> list[str]:

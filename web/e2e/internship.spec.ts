@@ -17,7 +17,7 @@ const reading = (page: Page) => page.getByRole('region', { name: 'Mail' })
 // A changed item leaves (inert, fading) while its new text comes in: only the live one counts.
 const atItem = (page: Page) => page.getByRole('group', { name: /^internship mails/ }).and(page.locator(':not([inert])'))
 
-// hubd keeps 3 chat processes at most: the test stops the chat `r` opens.
+// hubd keeps 3 chat processes at most: the test stops the chat `c` opens.
 let opened: Promise<string>[] = []
 test.beforeEach(async ({ page, request }) => {
   expect((await request.post('/demo/internship/reset')).ok()).toBe(true)
@@ -97,13 +97,53 @@ test('a draft to sent, a reply into Leads, a chance, a search run, the @ item on
   const formwerk = rows.find((r: { cells: Record<string, string> }) => r.cells.company === 'Formwerk Institute').cells
   expect({ status: formwerk.status, chance: formwerk.chance, follow: formwerk.follow_up_date }).toEqual({ status: 'processing', chance: 'low-med', follow: '2027-01-15' })
 
-  // Search runs: r opens a New chat on the project with the search prompt, not sent.
+  // r on Mails: today's check-replies step, made and started; pressed again it opens the same one.
+  const replySteps = async () => ((await (await request.get('/projects/internship/steps')).json()) as { title: string; step: string }[]).filter((s) => s.title === `Check replies ${new Date().toLocaleDateString('sv')}`) // other specs' saved plans add other days
+  await page.keyboard.press('1')
+  await expect(tab(page, 'Mails')).toHaveAttribute('aria-selected', 'true')
+  await shoot(page, '5-mails-check-key')
+  await page.keyboard.press('r')
+  await expect(page).toHaveURL(/#\/steps\/internship\//)
+  const url = page.url()
+  await shoot(page, '5-check-replies-step')
+  await page.goto('/#/projects/internship')
+  await expect(tab(page, 'Mails')).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('r')
+  await expect(page).toHaveURL(url)
+  expect(await replySteps()).toHaveLength(1)
+  await page.goto('/#/projects/internship')
+
+  // Search runs: r copies the search prompt and opens claude.ai (stubbed: never loaded).
+  await page.context().route('https://claude.ai/**', (r) => r.fulfill({ contentType: 'text/html', body: 'stub' }))
   await page.keyboard.press('4')
   await expect(tab(page, 'Search runs')).toHaveAttribute('aria-selected', 'true')
+  const popup = page.context().waitForEvent('page')
   await page.keyboard.press('r')
+  const claude = await popup
+  await expect.poll(() => claude.url()).toBe('https://claude.ai/new')
+  await claude.close()
+  await expect(toast(page)).toContainText('Prompt copied')
+  const prompt = await page.evaluate(() => navigator.clipboard.readText())
+  expect(prompt).toContain('- Acme Robotics: Embedded robotics internship')
+  for (const gone of ['@', 'Best fit', 'drafted']) expect(prompt).not.toContain(gone)
+  await shoot(page, '5-search-run')
+
+  // A clipboard that refuses: the prompt is on screen to copy by hand, Esc closes it.
+  await page.evaluate(() => (navigator.clipboard.writeText = () => Promise.reject(new Error('no'))))
+  const again = page.context().waitForEvent('page')
+  await page.keyboard.press('r')
+  await (await again).close()
+  const byHand = page.getByRole('region', { name: 'Search prompt' })
+  await expect(byHand).toContainText('- Acme Robotics: Embedded robotics internship')
+  await expect(toast(page)).toContainText('Cannot copy')
+  await shoot(page, '5-search-by-hand')
+  await page.keyboard.press('Escape')
+  await expect(byHand).toHaveCount(0)
+
+  // c opens a New chat on the project that checks the pasted results, not sent.
+  await page.keyboard.press('c')
   await expect(page).toHaveURL(/#\/chat$/)
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^run internship search/)
-  await shoot(page, '5-search-run-chat')
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^Check these search results against tracker\.csv[\s\S]*Results:\n\n$/)
 
   // Now: the @ item counts what still waits; it clears once nothing does, without a reload.
   await page.route('**/now', async (route) => {

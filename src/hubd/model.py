@@ -12,8 +12,11 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    ValidationInfo,
     field_validator,
 )
+
+from hubd.icons import ICONS, suggest
 
 
 class State(StrEnum):
@@ -36,6 +39,12 @@ class TaskState(StrEnum):
     done = "x"
 
 
+# The theme colours a project can be given; TINTS: the default, by its place among the sorted ids,
+# so up to six projects never share one.
+COLORS = ("ac", "y", "o", "g", "m", "r")
+TINTS = ("b", "g", "m", "y", "o", "c")
+
+
 class Project(BaseModel):
     """`projects/<project>/project.md` frontmatter."""
 
@@ -53,8 +62,8 @@ class Project(BaseModel):
     model: str
     merge: Merge
     archived: bool = False  # hidden from the Projects list until "show archived"
-    # `remote_control: false`: its runs do not show in the Claude phone app (a step can override).
-    remote_control: bool = True
+    # `remote_control: true`: its runs show in the Claude phone app (a step can override).
+    remote_control: bool = False
     graph: bool = False  # `graph: on`: hubd keeps a graphify code graph of the repo
     # Docs and URLs Anis had added to the graph in a chat (they cost tokens): a rebuild keeps them.
     graph_docs: list[str] = []
@@ -63,10 +72,75 @@ class Project(BaseModel):
     type: Literal["ml", "app", "robotics", "report", "internship"] | None = None
     # `sprint`: every step of a sprint runs on a branch made from `sprint/<n>` (801).
     review: Literal["step", "sprint"] = "step"
+    # `parallel: [16]`: these sprints start from `base` and run in a folder of their own (1201).
+    parallel: list[Annotated[int, Field(ge=1)]] = []
     # The client's name: set = a work project, its sprint review gets a client report (811a).
     client: str | None = None
     # `push: false`: local only, the night push lists it but never pushes it (812).
     push: bool = True
+    # Its colour (a theme name) and short name on every screen; None: `looks` picks.
+    color: str | None = None
+    short: str | None = None
+    icon: str | None = None  # a name in `icons.txt`; None: picked from the project's name
+
+    # A typo must not break the project: an unknown value counts as not set.
+    @field_validator("color", mode="before")
+    @classmethod
+    def _color(cls, color: object) -> str | None:
+        return color if color in COLORS else None
+
+    @field_validator("short", mode="before")
+    @classmethod
+    def _short(cls, short: object) -> str | None:
+        return short if is_short(short) else None
+
+    @field_validator("icon", mode="before")
+    @classmethod
+    def _icon(cls, icon: object) -> str | None:
+        return icon if isinstance(icon, str) and icon in ICONS else None
+
+    @field_validator("parallel")
+    @classmethod
+    def _own_branch(cls, parallel: list[int], info: ValidationInfo) -> list[int]:
+        # After `review`, so its value is known here; missing = it was wrong itself.
+        if parallel and info.data.get("review", "sprint") != "sprint":
+            raise ValueError("a parallel sprint needs `review: sprint`")
+        return parallel
+
+
+def is_short(short: object) -> bool:
+    return isinstance(short, str) and 1 <= len(short) <= 2 and short.isalpha()
+
+
+def pixels(project: str, settings: Project) -> str:
+    """The icon every client shows, as text."""
+    return ICONS[settings.icon or suggest(settings.name, project)]
+
+
+def looks(projects: dict[str, Project]) -> dict[str, tuple[str, str]]:
+    """(colour, short name) of every project, by id.
+
+    A default short name is the initials of an id with several words, else its first two letters;
+    one already taken (set by hand, or by an earlier id) tries other letters.
+    """
+    ids = sorted(projects)
+    taken = {p.short.lower() for p in projects.values() if p.short}
+    out = {}
+    for place, project in enumerate(ids):
+        p = projects[project]
+        if not (short := p.short):
+            words = [w for w in re.split(r"[\W_]+", project.lower()) if w]
+            joined = "".join(words) or project
+            first = "".join(w[0] for w in words)[:3] if len(words) > 1 else joined[:2]
+            tries = [first, joined[:3], *(joined[0] + c for c in joined[2:])]
+            short = next((t for t in tries if t not in taken), None)
+            n = 2
+            while not short:
+                short = f"{joined[0]}{n}" if f"{joined[0]}{n}" not in taken else None
+                n += 1
+            taken.add(short)
+        out[project] = (p.color or TINTS[place % len(TINTS)], short)
+    return out
 
 
 class Task(BaseModel):
@@ -93,6 +167,10 @@ class Run(BaseModel):
     minutes: int | None = None
     tokens: int | None = None
     task: str = "all"
+    # The two below are under `## RAM`, not in the run's line: an older hubd refuses a new field.
+    peak: float | None = None  # GB; None: not measured (no fence)
+    # The kernel stopped a program of the run: at this limit of the run in GB, 0 = at all runs'.
+    stopped: float | None = None
 
 
 def one_line(text: str) -> str:
@@ -105,7 +183,7 @@ class Review(BaseModel):
 
     verdict: Literal["approve", "changes"] | None = None
     comment: str = ""
-    # Anis's own time for an approve written in the file (`hours: 0.5`); None = not recorded.
+    # From files of before 1502, when an approve could be written here (`hours: 0.5`).
     hours: float | None = Field(None, ge=0)
 
 

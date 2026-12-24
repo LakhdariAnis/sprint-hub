@@ -265,7 +265,7 @@ def test_the_strip_spans_who_anis_worked_on(vault: Path, repo: Path, state: Path
     with TestClient(create_app(hub)) as client:
         assert client.post("/steps/side/401/looked").status_code == 200
         assert now(hub)["strip"] == []  # the day is not started: no lane to mark
-        asyncio.run(hub.start_day(DAY))
+        client.portal.call(hub.start_day, DAY)  # the app's loop, not a second one
         at(hub, 15, 11, 5)
         client.post("/steps/side/401/looked")
         at(hub, 15, 11, 15)
@@ -273,8 +273,8 @@ def test_the_strip_spans_who_anis_worked_on(vault: Path, repo: Path, state: Path
         at(hub, 15, 11, 25)
         client.post("/steps/demo/201/looked")  # still on A: one span
         at(hub, 15, 13)  # A ends 30 min after its last look
-        asyncio.run(hub.finish("side", "401"))
-        asyncio.run(hub.checked("side", "401"))
+        client.portal.call(hub.finish, "side", "401")
+        client.portal.call(hub.checked, "side", "401")
         at(hub, 15, 13, 10)  # B lasts until now
         assert client.post("/steps/side/nope/looked").status_code == 404
     assert now(hub)["strip"] == [

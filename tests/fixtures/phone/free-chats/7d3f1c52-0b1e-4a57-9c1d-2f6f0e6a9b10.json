@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "chat": "7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10",
+  "written_at": "2026-12-22T14:35:08+01:00",
+  "readable": true,
+  "why": null,
+  "cut": false,
+  "asks": [],
+  "messages": [
+    {
+      "from": "me",
+      "at": "2026-12-22T14:33:02+01:00",
+      "text": "What is in the export file?",
+      "action": "20261222T133300Z-e1f2a3b4",
+      "pictures": 0
+    },
+    {
+      "from": "work",
+      "at": "2026-12-22T14:33:20+01:00",
+      "text": "2 commands",
+      "action": null,
+      "pictures": 0
+    },
+    {
+      "from": "claude",
+      "at": "2026-12-22T14:33:31+01:00",
+      "text": "Two lists: the notes, and the tags.\n\nThe tags have no dates.",
+      "action": null,
+      "pictures": 0
+    },
+    {
+      "from": "me",
+      "at": "2026-12-22T14:33:40+01:00",
+      "text": "And how big is it?",
+      "action": null,
+      "pictures": 0
+    }
+  ]
+}

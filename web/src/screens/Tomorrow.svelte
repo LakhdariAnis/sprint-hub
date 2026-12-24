@@ -1,20 +1,22 @@
 <script lang="ts">
+  import { tintOf } from '../hub.svelte'
+  import { inView } from '../scroll'
   import { tick } from 'svelte'
   import Header from '../Header.svelte'
   import { dateOf, dayData } from '../day.svelte'
   import { ask, plainKey, say, useKeys } from '../keys.svelte'
-  import { build, DEFAULT_SHIFTS, fit, flip, lanes, minutes, move, ownText, payload, pillOf, PILLS, setGoal, sum, toEnd, toggle, total, warning, type Card, type Day, type Strip } from '../tomorrow'
+  import { build, DEFAULT_SHIFTS, fit, flip, lanes, minutes, move, ownText, payload, pillOf, PILLS, setGoal, stopOf, sum, toEnd, toggle, total, warning, noShiftLeft, opensOn, type Card, type Day, type Strip } from '../tomorrow'
 
   const date = dayData.date
+  const today = dateOf(0)
   const tomorrow = dateOf(1)
   const after = dateOf(2)
   const dateLabel = (iso: string) => new Date(`${iso}T12:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '')
-  const days = [...new Set([tomorrow, after, date])].sort()
-  const word = date === tomorrow ? 'tomorrow' : date === after ? 'the day after' : dateLabel(date)
-
-  // Colours by position in the list, from the theme.
-  const tints = ['--b', '--g', '--m', '--y', '--o', '--c']
-  const tint = (project: string) => `var(${tints[dayData.cands.findIndex((c) => c.project === project) % tints.length]})`
+  const dayName = (d: string) => (d === today ? 'Today' : d === tomorrow ? 'Tomorrow' : dateLabel(d))
+  const days = [...new Set([today, tomorrow, after, date])].sort()
+  // `t` walks Today, Tomorrow, the day after, round; from any other day it goes to Today.
+  const next = [today, tomorrow, after][([today, tomorrow, after].indexOf(date) + 1) % 3]
+  const word = date === today ? 'today' : date === tomorrow ? 'tomorrow' : date === after ? 'the day after' : dateLabel(date)
 
   let day = $state<Day>(build(dayData.cands, dayData.saved))
   // A shift left out of the saved plan is off; a day with neither is a day off.
@@ -32,19 +34,22 @@
   const cur = $derived(day.cards[at])
   const off = $derived(!shifts.day && !shifts.night)
   const sums = $derived(total(day))
+  const noneLeft = $derived(date === today && noShiftLeft(shiftsOut(), new Date()))
   const warn = $derived(warning(day))
   const letters = $derived(Object.fromEntries(lanes(day).map((l) => [l.card.project, l.letter])))
   const goalOf = (c: Card) => (c.goal ? c.steps[c.goal - 1] : null)
-  const line = (c: Card) => `goal ${goalOf(c)?.step} (${c.goal} of ${c.steps.length} steps)`
+  const line = (c: Card) => {
+    const stop = stopOf(c)
+    return `goal ${goalOf(c)?.step} (${c.goal} of ${c.steps.length} steps)${stop ? ` · stops at ${stop.step}: ${stop.blocked}` : ''}`
+  }
 
   // The strip of today's own time (905): Tab moves between it and the cards. A pick is saved at once, no Save.
   let zone = $state<'plan' | 'strip'>('plan')
   let strip = $state<Strip[]>(dayData.strip)
   let sat = $state(0)
-  const today = dateOf(0)
   const pick = (by: number) => ((sat = (sat + by + strip.length) % strip.length), say_(`${strip[sat].name}: ${strip[sat].own == null ? 'time not set' : ownText(strip[sat].own!)}`))
   function swap() {
-    if (zone === 'strip') return ((zone = 'plan'), say_(`tomorrow: ${cur.name}`))
+    if (zone === 'strip') return ((zone = 'plan'), say_(`${word}: ${cur.name}`))
     if (!strip.length) return say_('nothing planned or run today: no time to set', true)
     zone = 'strip'
     say_(`today: ${strip[sat].name}, set your time`)
@@ -69,7 +74,12 @@
   function focusOn(i: number) {
     at = (i + day.cards.length) % day.cards.length
     say_(day.cards[at].name)
-    tick().then(() => document.querySelector('.card.focus')?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }))
+    tick().then(() => {
+      // The sticky footer covers the bottom of the page: a card stops above it.
+      const under = document.querySelector<HTMLElement>('.foot')?.offsetHeight ?? 0
+      for (const c of document.querySelectorAll<HTMLElement>('.card')) c.style.scrollMarginBottom = `${under}px`
+      inView('.card', '.focus', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
+    })
   }
   function goal(project: string, f: (d: Day) => Day) {
     const before = card(project)
@@ -95,8 +105,9 @@
     shifts[k] = !shifts[k]
     say_(`${k} shift ${shifts[k] ? 'on' : 'off'}`)
   }
-  const goTo = (d: string) => (location.hash = d === tomorrow ? '#/tomorrow' : `#/tomorrow/${d}`)
-  const other = () => goTo(date === tomorrow ? after : tomorrow)
+  // `#/tomorrow` is the day the page opens on; if the hash is that already, the date is named so the page reloads.
+  const goTo = (d: string) => (location.hash = d === dateOf(opensOn(new Date())) && location.hash !== '#/tomorrow' ? '#/tomorrow' : `#/tomorrow/${d}`)
+  const other = () => goTo(next)
 
   async function save() {
     const r = await fetch(`/days/${date}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: body() }).catch(() => null)
@@ -107,6 +118,11 @@
     baseline = body()
     say_(`saved ~/Hub/days/${date}.md`)
     say(`Saved ${dateLabel(date)}`)
+    // Today's plan is also the strip's: a lane just added or dropped shows there.
+    if (date === today) {
+      const s = await fetch(`/days/${today}/strip`).catch(() => null)
+      if (s?.ok) ((strip = await s.json()), (sat = 0), strip.length || (zone = 'plan'))
+    }
   }
 
   useKeys({
@@ -144,7 +160,7 @@
 <div class="page">
 <Header>
   {#snippet crumb()}Day plan{/snippet}
-  Tomorrow
+  {dayName(date)}
 </Header>
 
 <div class="body">
@@ -153,7 +169,7 @@
       <div class="shead"><h2>Your time today</h2><span class="sub">{dateLabel(today)} · one tap per project, saved at once</span>{#if zone === 'strip'}<span class="kb">Tab</span>{/if}</div>
       <div class="srows">
         {#each strip as r, i (r.project)}
-          <div class="srow" class:focus={zone === 'strip' && sat === i} style="--x: {tint(r.project)}" role="group" aria-label="Your time on {r.name}">
+          <div class="srow" class:focus={zone === 'strip' && sat === i} style="--x: {tintOf(r.project)}" role="group" aria-label="Your time on {r.name}">
             <span class="tag">{r.letter ?? '–'}</span>
             <div class="who"><div class="nm" title={r.name}>{r.name}</div><div class="sub mono">{r.letter ? `${r.done} of ${r.planned} steps` : `${r.done} step${r.done === 1 ? '' : 's'} by hand`}</div></div>
             <div class="sq" aria-hidden="true">{#each { length: r.planned } as _, j}<span class:fill={j < r.done}></span>{/each}</div>
@@ -168,12 +184,13 @@
 
   <section class="days" aria-label="Which day">
     <div class="seg" role="group" aria-label="Which day">
-      {#each days as d (d)}<button type="button" aria-pressed={d === date} onclick={click(() => d !== date && goTo(d))}>{dateLabel(d)}{#if d !== date && d === (date === tomorrow ? after : tomorrow)} <span class="kb">t</span>{/if}</button>{/each}
+      {#each days as d (d)}<button type="button" aria-pressed={d === date} onclick={click(() => d !== date && goTo(d))}>{d === today || d === tomorrow ? `${dayName(d)} · ` : ''}{dateLabel(d)}{#if d === next} <span class="kb">t</span>{/if}</button>{/each}
     </div>
     {#each ['day', 'night'] as const as k}
       <button type="button" class="sw" aria-pressed={shifts[k]} onclick={click(() => shift(k))}><span class="knob"></span>{k === 'day' ? 'Day' : 'Night'} {spans[k].replace('-', '–')} <span class="kb">{k[0]}</span></button>
     {/each}
     {#if off}<span class="dayoff">Day off. Nothing planned.</span>{/if}
+    {#if noneLeft}<span class="dayoff" role="status">No shift is left today. You can still save.</span>{/if}
     {#if dayData.saved.error}<span class="dayoff">The day file is broken: {dayData.saved.error}</span>{/if}
   </section>
 
@@ -183,7 +200,8 @@
       <div class="grid">
         {#each day.cards as c, i (c.project)}
           {@const s = sum(c)}
-          {@const x = tint(c.project)}
+          {@const x = tintOf(c.project)}
+          {@const stop = stopOf(c)}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
           <article class="card" class:in={c.goal > 0} class:out={!c.goal} class:focus={zone === 'plan' && at === i} style="--x: {x}" aria-label={c.name} onclick={() => (at = i)}>
             <div class="top">
@@ -198,12 +216,13 @@
             </div>
             <div class="rows">
               {#each c.steps as st, j (st.step)}
-                <button type="button" class="st" class:take={j < c.goal} class:goal={j === c.goal - 1} aria-label="{c.name} goal {st.step}" aria-pressed={j === c.goal - 1} onclick={click(() => ((at = i), goal(c.project, (d) => setGoal(d, c.project, j + 1))))}>
-                  <span class="mono id">{st.step}</span><span class="t" title={st.title}>{st.title}</span>{#if j === c.goal - 1}<span class="flag">goal</span>{/if}
+                <button type="button" class="st" title={st.blocked} class:take={j < c.goal} class:stop={st === stop} class:goal={j === c.goal - 1} aria-label="{c.name} goal {st.step}" aria-pressed={j === c.goal - 1} onclick={click(() => ((at = i), goal(c.project, (d) => setGoal(d, c.project, j + 1))))}>
+                  <span class="mono id">{st.step}</span><span class="t" title={st.title}>{st.title}</span>{#if st === stop}<span class="flag halt">stops here</span>{:else if j === c.goal - 1}<span class="flag">goal</span>{/if}
                 </button>
               {/each}
               {#if !c.steps.length}<div class="none">no steps yet: plan its sprint first</div>{/if}
             </div>
+            {#if stop}<div class="halted">The run stops at {stop.step}: {stop.blocked}</div>{/if}
             <div class="mono sumline">{c.goal ? `${s.steps} step${s.steps > 1 ? 's' : ''} · ~${minutes(s.minutes)} of Claude${s.end ? ' · sprint done' : ''}` : `off ${word}`}</div>
           </article>
         {/each}
@@ -291,6 +310,9 @@
   .st.take { background: color-mix(in srgb, var(--x) 16%, transparent); color: var(--fg); }
   .st.goal { border-color: var(--x); background: color-mix(in srgb, var(--x) 26%, transparent); }
   .flag { margin-left: auto; font: 700 10.5px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--dkr); background: var(--x); border-radius: 4px; padding: 0 6px; }
+  .flag.halt { background: var(--y); white-space: nowrap; }
+  .st.take.stop { border-color: var(--y); }
+  .halted { font-size: 12.5px; color: var(--y); overflow-wrap: anywhere; }
   .none { font-size: 13px; color: var(--fgm); padding: 4px 8px; }
   .sumline { font-size: 12px; color: var(--fg2); margin-top: auto; }
 

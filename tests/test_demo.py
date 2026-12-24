@@ -1,4 +1,5 @@
 import subprocess
+import tempfile
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -13,6 +14,12 @@ from hubd.demo import demo_app, demo_vault
 from hubd.notify import NullNotifier
 from hubd.runners.fake import FakeRunner
 from hubd.vault import load_vault
+
+
+@pytest.fixture(autouse=True)
+def demo_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Demo vaults go where pytest cleans up, not into `/tmp`."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
 
 
 def test_demo_vault_is_a_git_repo_without_broken() -> None:
@@ -39,15 +46,24 @@ def test_demo_lists_projects_and_start_runs_fake_runner() -> None:
             time.sleep(0.05)
 
 
+def test_demo_chats_run_in_folders_of_its_own() -> None:
+    with TestClient(demo_app()) as client:
+        settings = client.get("/settings").json()
+        folders = {name: Path(folder) for name, folder in settings["places"].items()}
+        assert folders.keys() == {"personal", "benwhispers"}
+        demo = Path(settings["path"]).parent
+        assert all(f.is_dir() and f.is_relative_to(demo) for f in folders.values())
+
+
 def test_demo_approve_merges_into_the_demo_repo() -> None:
     with TestClient(demo_app()) as client:
         response = client.post("/steps/demo/103/approve")
         assert response.json()["state"] == "approved"
         repo = client.get("/steps/demo/103").json()["path"].split("/projects/")[0] + "/demo-repo"
-    log = subprocess.run(
-        ["git", "log", "-1", "--format=%s"], cwd=repo, capture_output=True, text=True
-    )
-    assert log.stdout.strip() == "Merge branch 'step/103-ui'"
+        log = subprocess.run(
+            ["git", "log", "-1", "--format=%s"], cwd=repo, capture_output=True, text=True
+        )
+        assert log.stdout.strip() == "Merge branch 'step/103-ui'"
 
 
 def test_demo_has_two_open_questions() -> None:
@@ -87,18 +103,13 @@ def test_demo_manual_step_ticks() -> None:
         assert client.post("/steps/demo/101/tasks/0/tick").json()["state"] == "doing"
 
 
-def test_demo_has_a_work_and_a_personal_sprint_this_week() -> None:
-    from datetime import date
-
+def test_demo_sprint_tables_parse() -> None:
     from hubd.demo import demo_vault
 
     hub = Hub(demo_vault(), lambda ended: FakeRunner(ended), NullNotifier())
-    week = hub.week(date.today())
-    assert [r["name"] for r in week["tracks"]["work"]] == ["notes"]
-    assert [r["name"] for r in week["tracks"]["personal"]] == ["demo"]
-    assert week["warnings"] == []
     assert hub.sprint_tables()[1] == []
-    assert hub.eta("demo", date.today())["sprints"] == 2
+    assert "Week" not in (hub.vault / "demo-repo/sprint/README.md").read_text()
+    assert hub.eta("demo")["sprints"] == 2
 
 
 def test_demo_records_its_popups_and_only_the_demo_serves_them(hub: Hub) -> None:
@@ -136,11 +147,11 @@ def test_demo_sprint_branch_on_notes() -> None:
         assert projects == {"demo": "step", "internship": "step", "notes": "sprint"}
         assert client.post("/steps/notes/301/start").status_code == 200
         step = client.get("/steps/notes/301").json()
-    repo = step["path"].split("/projects/")[0] + "/notes-repo"
-    branches = subprocess.run(
-        ["git", "branch", "--format=%(refname:short)"], cwd=repo, capture_output=True, text=True
-    ).stdout.split()
-    assert step["sprint_branch"] == "sprint/3" and "sprint/3" in branches
+        repo = step["path"].split("/projects/")[0] + "/notes-repo"
+        branches = subprocess.run(
+            ["git", "branch", "--format=%(refname:short)"], cwd=repo, capture_output=True, text=True
+        ).stdout.split()
+        assert step["sprint_branch"] == "sprint/3" and "sprint/3" in branches
 
 
 def test_demo_run_end_merges_into_notes_sprint() -> None:
@@ -150,12 +161,12 @@ def test_demo_run_end_merges_into_notes_sprint() -> None:
         while (step := client.get("/steps/notes/301").json())["state"] != "done":
             assert time.monotonic() < deadline, "FakeRunner did not end the run"
             time.sleep(0.05)
-    repo = step["path"].split("/projects/")[0] + "/notes-repo"
-    log = subprocess.run(
-        ["git", "log", "--format=%H %s", "sprint/3"], cwd=repo, capture_output=True, text=True
-    ).stdout.splitlines()
-    assert log[0] == f"{step['sprint_commit'][-1]} Merge branch 'step/301-parse' into sprint/3"
-    assert any(line.endswith(" step 301") for line in log)
+        repo = step["path"].split("/projects/")[0] + "/notes-repo"
+        log = subprocess.run(
+            ["git", "log", "--format=%H %s", "sprint/3"], cwd=repo, capture_output=True, text=True
+        ).stdout.splitlines()
+        assert log[0] == f"{step['sprint_commit'][-1]} Merge branch 'step/301-parse' into sprint/3"
+        assert any(line.endswith(" step 301") for line in log)
 
 
 def test_demo_bulk_run_ends_before_bulk_no() -> None:
@@ -293,3 +304,35 @@ def test_demo_internship_sent_log_then_reset() -> None:
         mails = {m["file"]: m["folder"] for m in client.get("/internship/mails").json()}
         assert mails["tinyedge.md"] == "to-send"
         assert client.post("/internship/mails/tinyedge.md/sent").status_code == 409
+
+
+def test_demo_vault_goes_when_hubd_stops() -> None:
+    with TestClient(demo_app()) as client:
+        vault = Path(client.get("/health").json()["vault"])
+        assert vault.is_dir()
+    assert not vault.exists()
+
+
+def test_demo_has_one_step_running_and_one_waiting_for_ram(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("HUBD_DEMO_ROOM")
+    with TestClient(demo_app()) as client:
+
+        def view() -> dict:
+            return client.get("/now").json()["room"]
+
+        until(lambda: "free for it" in str(view()["waiting"]))
+        assert {"project": "notes", "step": "302"} in view()["running"]
+        (waits,) = view()["waiting"]
+        assert waits["step"] == "401"
+        assert waits["reason"] == "waiting for RAM: needs 3 GB, 0.6 GB free for it"
+        client.post("/demo/room", json={"free": 50})
+        client.put("/settings", json={"runs_ram_gb": 100})
+        until(lambda: client.get("/steps/site/401").json()["state"] != "todo")
+        assert not view()["waiting"]
+
+
+def test_demo_without_room_lets_every_step_go() -> None:
+    with TestClient(demo_app()) as client:
+        assert client.get("/now").json()["room"]["waiting"] == []

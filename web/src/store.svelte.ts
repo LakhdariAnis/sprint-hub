@@ -2,7 +2,7 @@ import type { Bulk } from './bulk'
 import type { PushRow } from './push'
 import type { Row } from './projects'
 import type { Step } from './steps'
-import type { Eta } from './week'
+import type { Eta } from './sprints'
 
 // Every step a screen has loaded, by `project/id`. Screens read it; Start and SSE events (step 207) write it.
 export const steps = $state<Record<string, Step>>({})
@@ -22,6 +22,11 @@ export function put(project: string, s: Partial<Step> & { step: string }, since?
   steps[k] = { ...steps[k], ...s, project } as Step
 }
 
+// A project's full list read at `since`: what it no longer has (and no event brought since) is gone.
+export function keepOnly(project: string, ids: string[], since: number) {
+  for (const [k, s] of Object.entries(steps)) if (s.project === project && !ids.includes(s.step) && (newest[k] ?? 0) <= since) delete steps[k]
+}
+
 // Lists a screen opens with, so a switch shows them at once (step 406): the project rows, and each project's step keys in API order.
 export const lists = $state({ projects: null as Row[] | null, steps: {} as Record<string, string[]> })
 
@@ -34,7 +39,7 @@ export const accountOf = (project: string) => lists.projects?.find((p) => p.id =
 export const graphOf = (project: string) => lists.projects?.find((p) => p.id === project)?.graph ?? false
 export const typeOf = (project: string) => lists.projects?.find((p) => p.id === project)?.type ?? null
 export const graphStatusOf = (project: string) => lists.projects?.find((p) => p.id === project)?.graphStatus ?? null
-export const remoteControlOf = (project: string) => lists.projects?.find((p) => p.id === project)?.remoteControl ?? true
+export const remoteControlOf = (project: string) => lists.projects?.find((p) => p.id === project)?.remoteControl ?? false
 export const workspaceOf = (project: string) => lists.projects?.find((p) => p.id === project)?.workspace ?? null
 
 // What each project's explainer turn is doing (660's events): `done` counts finished writes, so the Explainer tab reads the file again.

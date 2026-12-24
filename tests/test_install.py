@@ -11,8 +11,16 @@ OTHER = {"type": "command", "command": "notify-send bye"}
 def test_install_twice_gives_one_entry() -> None:
     once = install.with_hook({})
     assert install.with_hook(once) == once
-    ours = [{"hooks": [{"type": "command", "command": install.COMMAND}]}]
-    assert once == {"hooks": {"SessionEnd": ours, "Stop": ours, "Notification": ours}}
+    assert once == {"hooks": {e: [{"hooks": h}] for e, h in install.HANDLERS.items()}}
+    assert list(once["hooks"]) == [
+        "SessionEnd",
+        "Stop",
+        "Notification",
+        "SessionStart",
+        "PostToolBatch",
+        "PermissionRequest",
+        "PreToolUse",
+    ]
 
 
 def test_install_keeps_other_settings_and_hooks() -> None:
@@ -20,7 +28,7 @@ def test_install_keeps_other_settings_and_hooks() -> None:
     settings = {"model": "opus", "hooks": hooks}
     new = install.with_hook(settings)
     assert new["model"] == "opus"
-    assert new["hooks"]["PreToolUse"] == []
+    assert new["hooks"]["PreToolUse"] == [{"hooks": install.HANDLERS["PreToolUse"]}]
     assert new["hooks"]["SessionEnd"][0] == {"hooks": [OTHER]}
     assert new["hooks"]["Stop"][0] == {"hooks": [OTHER]}
     assert all(install.installed(new, event) for event in install.EVENTS)
@@ -32,7 +40,31 @@ def test_install_replaces_entry_from_another_venv() -> None:
     new = install.with_hook({"hooks": {"SessionEnd": [{"hooks": [old]}]}})
     for event in install.EVENTS:
         commands = [h["command"] for g in new["hooks"][event] for h in g["hooks"]]
-        assert commands == [install.COMMAND]
+        assert commands == [h["command"] for h in install.HANDLERS[event]]
+
+
+def test_an_older_install_runs_steps_and_is_named(tmp_path: Path) -> None:
+    """What `install-hook` wrote before 1214."""
+    ours = [{"hooks": [{"type": "command", "command": install.COMMAND}]}]
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"hooks": {"SessionEnd": ours, "Stop": ours}}))
+    assert install.hook_problem(path) is None  # a run needs no more
+    assert install.hook_problem(path, "Stop") == (
+        "Stop hook is an older one: run hubd install-hook"
+    )
+    assert install.uninstalled(json.loads(path.read_text())) == {}
+
+
+def test_every_login_is_asked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    mine, personal = tmp_path / "a" / "settings.json", tmp_path / "b"
+    personal.mkdir()
+    monkeypatch.setattr(install, "SETTINGS", mine)
+    dirs = {"personal": personal, "backup": tmp_path / "missing"}
+    monkeypatch.setattr(install.session, "CONFIG_DIRS", dirs)
+    assert install.change_all(install.with_hook, ask=lambda _: "y") == 0
+    for path in (mine, personal / "settings.json"):
+        assert all(install.hook_problem(path, e) is None for e in install.EVENTS)
+    assert not (tmp_path / "missing").exists()
 
 
 def test_uninstall_removes_only_ours() -> None:

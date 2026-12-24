@@ -30,6 +30,7 @@ class ChatEntry:
     used: datetime
     sprint: int | None = None
     step: str | None = None
+    place: str | None = None  # with no project: the general folder it runs in, by its name
     open: bool = True  # in the sidebar; `x` sets it off, the entry stays
 
 
@@ -66,6 +67,7 @@ def _parse(id: str, block: list[str]) -> ChatEntry:
         used=datetime.fromisoformat(given["used"]),
         sprint=int(given["sprint"]) if "sprint" in given else None,
         step=given.get("step"),
+        place=given.get("place"),
         open=given.get("open", "yes") != "no",
     )
 

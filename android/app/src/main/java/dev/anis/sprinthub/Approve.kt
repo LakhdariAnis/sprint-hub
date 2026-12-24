@@ -1,0 +1,52 @@
+package dev.anis.sprinthub
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+
+/** What a project says about approving: a button, why not, or nothing yet. */
+sealed interface Approval {
+    data class Offer(val fields: Map<String, Any?>) : Approval
+    data class Blocked(val why: String) : Approval
+}
+
+/** Only a sprint that is approved as a whole, with every step checked and nothing on its way. */
+fun approval(project: String, group: Group, taps: List<Tap>, link: Link): Approval? {
+    val sprint = group.sprint
+    if (sprint == null || group.review != "sprint" || group.checked != group.total) return null
+    if (link != Link.READY || taps.any { it.waiting && it.project == project && it.sprint == sprint }) return null
+    // A step with a tap on its way can still change.
+    if (group.steps.any { taps.waitingFor(project, it.step, sprint) != null }) return null
+    group.whyNot?.let { return Approval.Blocked(it) }
+    val steps = group.steps.sortedBy { it.step }.associate { it.step to it.doneAt }
+    return Approval.Offer(linkedMapOf("project" to project, "sprint" to sprint, "steps" to steps))
+}
+
+@Composable
+fun ApproveSprint(project: Project, group: Group, offer: Approval.Offer) {
+    val phone = LocalPhone.current
+    AskOnce(
+        button = "Approve sprint ${group.sprint}",
+        title = "Approve ${project.name}, sprint ${group.sprint}?",
+        text = "The laptop merges it into ${group.base}. It does not push.",
+        main = true,
+    ) { phone.send("approve_sprint", offer.fields) }
+}
+
+/** A button that asks once before it does it. */
+@Composable
+fun AskOnce(button: String, title: String, text: String, main: Boolean = false, onYes: () -> Unit) {
+    var asking by rememberSaveable(title) { mutableStateOf(false) }
+    Button(button, main = main, color = if (main) Ink.green else Ink.text) { asking = true }
+    if (!asking) return
+    Sheet(title, onClose = { asking = false }) {
+        Words(text)
+        Button("Approve", main = true, color = Ink.green) {
+            asking = false
+            onYes()
+        }
+        Button("Cancel") { asking = false }
+    }
+}

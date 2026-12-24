@@ -54,6 +54,16 @@ test('the panel shows the moved step; Esc cancels and writes nothing', async ({ 
   expect(await readFile(readme('closer'), 'utf8')).toBe(before)
 })
 
+test('a sprint table that loads after the panel opened still gives its numbers (1118)', async ({ page }) => {
+  await page.route('**/projects/closer/eta', async (r) => {
+    await new Promise((ok) => setTimeout(ok, 1500))
+    await r.continue()
+  })
+  await open(page, 'closer')
+  await expect(panel(page)).toContainText('not in the sprint table')
+  await expect(panel(page)).toContainText('moves to 2')
+})
+
 test('your hours close it: the row says closed, the step moved, a second try says already closed', async ({ page }) => {
   await open(page, 'closer')
   await expect(panel(page).getByLabel('Your hours not in a run')).toBeFocused() // shows once the sprint table is read

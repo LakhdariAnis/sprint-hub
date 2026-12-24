@@ -1,0 +1,4 @@
+{
+  "payload": "{\"version\":1,\"id\":\"20261222T133650Z-b4c5d6e7\",\"made_at\":\"2026-12-22T14:36:50+01:00\",\"action\":\"message\",\"project\":\"notes\",\"step\":\"301\",\"text\":\"The button is cut off, see both.\",\"pictures\":[{\"name\":\"92eb5ffee6ae2fec3ad71c777531578f.png\",\"size\":98304,\"sha256\":\"3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d\"},{\"name\":\"4a8a08f09d37b73795649038408b5f33.webp\",\"size\":3145728,\"sha256\":\"2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6\"}]}",
+  "sig": "22477f27f920993034ae8c46729d53207824aa0580328759bea76c23bcbcd9dd"
+}

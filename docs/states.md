@@ -21,6 +21,9 @@ stateDiagram-v2
 
 `[*] --> todo` and `approved --> [*]` mark where a step begins and ends; they are not moves in the table.
 
+`blocked` is not a state: hubd computes it from the step's `needs:` each time (`blocked_by` in the
+step's JSON) and never stores it.
+
 ## Manual steps (`by: me`)
 
 hubd never runs a `by: me` step (`start` is a 409). Its checklist is the `## Tasks` section of its

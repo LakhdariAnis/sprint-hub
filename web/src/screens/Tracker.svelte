@@ -1,5 +1,7 @@
 <script lang="ts">
   // The Applications and Leads tabs of the Internship project (1006): rows of tracker.csv. Applications: forms and portals by deadline. Leads: every open row on a fit × chance grid. Both edit through PATCH /internship/tracker/<row>.
+  import { tick } from 'svelte'
+  import { inView } from '../scroll'
   import { say } from '../keys.svelte'
   import { CHANCES, applications, chanceOf, chanceStep, daysTo, edit, fitOf, leads, loadTracker, statuses, type Entry, type Tracker } from '../internship'
   import { internship } from '../store.svelte'
@@ -15,7 +17,13 @@
   let date = $state('')
   let box = $state<HTMLInputElement>()
 
-  const load = () => loadTracker().then((t) => ((tracker = t), (failed = null)), (e: Error) => (failed = e.message))
+  // Reads can overtake each other: an older one never replaces a newer one.
+  let asked = 0
+  let got = 0
+  const load = () => {
+    const n = ++asked
+    return loadTracker().then((t) => n > got && ((got = n), (tracker = t), (failed = null)), (e: Error) => n > got && (failed = e.message))
+  }
   $effect(() => {
     void internship.version
     load()
@@ -55,8 +63,8 @@
   async function save(e: Entry, changes: Parameters<typeof edit>[1], said: string) {
     const why = await edit(e, changes)
     if (why) return say(`${name(e)}: ${why}`, true)
+    await load() // first the row, then the word: the next key works from the new value
     say(`${name(e)}: ${said} (tracker.csv)`)
-    load()
   }
   // ← better chance, → worse; the filter follows the row to its new cell.
   export async function chance(d: number) {
@@ -116,7 +124,11 @@
   // The selected rows stay in view.
   $effect(() => {
     void [idx, list.length]
-    for (const el of document.querySelectorAll('.trk .lr.f')) el.scrollIntoView({ block: 'nearest' })
+    inView('.trk .lr')
+  })
+
+  $effect(() => {
+    if (menu !== null) tick().then(() => inView('.menu .opt'))
   })
 
   const STATUS: Record<string, string> = { new: 'var(--fg2)', drafted: 'var(--y)', planned: 'var(--b)', sent: 'var(--c)', processing: 'var(--g)', rejected: 'var(--r)', dropped: 'var(--fgm)', closed: 'var(--fgm)' }

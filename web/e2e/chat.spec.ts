@@ -18,7 +18,7 @@ test('New chat: a message gets an answer', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'New chat' })).toBeVisible()
   await expect(page.getByText('What are we working on?')).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
-  await expect(box).toBeFocused()
+  await expect(box).not.toBeFocused()
 
   await box.fill('say hi')
   await box.press('Shift+Enter') // a new line, nothing sent
@@ -39,7 +39,7 @@ test('New chat: a message gets an answer', async ({ page }) => {
   await page.keyboard.press('n')
   await expect(page).toHaveURL(/#\/chat$/)
   await expect(page.getByText('What are we working on?')).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused()
+  await expect(page.getByRole('textbox', { name: 'Message' })).not.toBeFocused()
 })
 
 test('a chat that hubd refuses shows the reason in the pane', async ({ page }) => {
@@ -354,7 +354,7 @@ test('two chats under OPEN: 6 and 7 open them, R renames one, x closes one and t
   await page.keyboard.press(await digit(alpha))
   await expect(page).toHaveURL(first)
   await expect(page.locator('.me', { hasText: `alpha ${tag}` })).toBeVisible()
-  await box.press('Escape') // a chat on show takes the cursor
+  await expect(box).not.toBeFocused()
   await page.keyboard.press(await digit(beta))
   await expect(page).toHaveURL(second)
 
@@ -548,4 +548,33 @@ test('the card is a soft block with a filled Allow; the chip sits inside the box
   await expect(page.locator('.meta')).toHaveText(/sonnet · demo/)
   await page.keyboard.press('a')
   await expect(card).toContainText('Allowed')
+})
+
+// Step 1513. Only the phone sends pictures, so hubd's answer is given two here: one that is there and one that hubd removed after 30 days.
+test('pictures from the phone show in the message, open large, and say when they are gone', async ({ page }) => {
+  await page.goto('/#/chat')
+  const box = page.getByRole('textbox', { name: 'Message' })
+  await box.fill('what is this')
+  await box.press('Enter')
+  await expect(page).toHaveURL(/#\/chat\/[0-9a-f-]+$/)
+  await answered(page)
+  const urls = [1, 2].map((n) => `/pictures/${'0'.repeat(32)}/20261224T100000Z-00000001-${n}.png`)
+  await page.route(/\/chats\/[0-9a-f-]+$/, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    body.turns[0].pictures = urls
+    await route.fulfill({ response, json: body })
+  })
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  await page.route(`**${urls[0]}`, (route) => route.fulfill({ contentType: 'image/png', body: png }))
+  await page.reload()
+  const me = page.locator('.me', { hasText: 'what is this' })
+  await expect(me.getByRole('img')).toHaveCount(1)
+  await expect(me).toContainText('Picture 2 is not kept any more') // hubd's own 404
+  await me.getByRole('button', { name: 'Picture 1 from the phone' }).press('Enter')
+  const large = page.getByRole('dialog', { name: 'Picture 1' })
+  await expect(large.getByRole('img')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(large).toHaveCount(0)
+  await expect(page).toHaveURL(/#\/chat\/[0-9a-f-]+$/) // Esc closed the picture, not the chat
 })

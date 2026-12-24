@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 import test_sprint_changes
 from fastapi.testclient import TestClient
-from test_sprint_branch import git, sha
-from test_step_into_sprint import saved
+from test_sprint_branch import git, sha, start
+from test_step_into_sprint import end, saved, work
 
 from hubd.api import create_app
 from hubd.daemon import Hub, MergeConflict
@@ -80,6 +80,49 @@ def test_approve_sprint_not_ready_refused(
     assert [saved(vault, i).state for i in STEPS] == [State.done, State.changes, State.done]
     preview = asyncio.run(merged.approve_sprint("demo", 2))
     assert not preview["ready"] and "202" in preview["why"]
+
+
+def test_approve_sprint_with_a_no_code_step(
+    vault: Path, repo: Path, remote: Path, sprint_hub: Hub
+) -> None:
+    for step_id, name in (("201", "a1.txt"), ("202", None), ("203", "c.txt")):
+        start(sprint_hub, step_id)
+        if name:
+            work(repo, test_sprint_changes.FILES[step_id][0], name, f"{step_id}\n")
+        end(sprint_hub, step_id)
+    step = saved(vault, "202")
+    assert (step.sprint_note, step.sprint_commit) == ("nothing to merge", [])
+    # Its branch is behind sprint/2 now: `base...branch` would show step 201's file as its own.
+    got = asyncio.run(sprint_hub.step_diff("demo", "202"))
+    assert got["no_code"] and got["diff"] == ""
+    assert asyncio.run(sprint_hub.approve_sprint("demo", 2))["ready"]
+    approve(sprint_hub)
+    assert [saved(vault, i).state for i in STEPS] == [State.approved] * 3
+
+
+def test_approve_sprint_with_a_step_of_anis(
+    vault: Path, repo: Path, remote: Path, merged: Hub
+) -> None:
+    step = merged.entry("demo", "202").step
+    step.by, step.branch, step.sprint_commit = "me", None, []
+    shown = asyncio.run(merged.sprint_review("demo", 2))
+    assert shown["ready"] and shown["steps"][1]["note"] == "nothing to merge"
+    step.state = State.doing  # not all ticked yet
+    with pytest.raises(InvalidTransition, match="step 202 is doing"):
+        approve(merged)
+    step.state = State.done
+    approve(merged)
+    assert [saved(vault, i).state for i in STEPS] == [State.approved] * 3
+
+
+def test_approve_sprint_with_a_conflict_note_refused(
+    vault: Path, repo: Path, remote: Path, merged: Hub
+) -> None:
+    merged.entry("demo", "202").step.sprint_note = "merge conflict in b.txt"
+    before = sha(repo, "main")
+    with pytest.raises(InvalidTransition, match="step 202: merge conflict in b.txt"):
+        approve(merged)
+    assert sha(repo, "main") == before
 
 
 def test_approve_sprint_conflict_changes_nothing(

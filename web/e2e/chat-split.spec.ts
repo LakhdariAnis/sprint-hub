@@ -143,6 +143,7 @@ test('half screen 960x1080: chat and graph side by side, the box and the map usa
   await page.keyboard.press('g')
   const graph = page.getByRole('region', { name: 'Code graph' })
   await expect(graph.locator('canvas')).toHaveAttribute('data-top-at', /^\d+,\d+$/)
+  await expect.poll(() => railWidth(page)).toBeLessThan(60) // folded: during its slide the page is still narrow, chat over graph
   const box = page.getByRole('textbox', { name: 'Message' })
   await expect(box).toBeInViewport({ ratio: 1 })
   await expect(graph.getByLabel('Find in graph')).toBeInViewport({ ratio: 1 })

@@ -5,6 +5,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -14,12 +16,14 @@ from hubd.api import create_app
 from hubd.daemon import Hub, MergeConflict, _into_sprint
 from hubd.explainer import page, refresh_weakspots, weakspots, write
 from hubd.graph import FAKE_REPORT, FakeGraph
+from hubd.idle import MINUTES, FakeIdle
 from hubd.internship import FakeInternship
 from hubd.model import DayPlan
 from hubd.notify import Click, NullNotifier
+from hubd.room import FakeRam
 from hubd.runners.fake import EXPLAINER, FakeRunner
+from hubd.settings import Current, Settings
 from hubd.vault import save_day, save_graph, save_type
-from hubd.weeks import week_of
 
 # shortcut: the demo data is the test fixture, so it only runs from a source checkout.
 FIXTURE = Path(__file__).parents[2] / "tests" / "fixtures" / "vault"
@@ -84,6 +88,23 @@ BRANCHES = {
 }
 
 
+# The project of the step that waits for room (1406): its own repo, as nothing else runs there.
+WAITING = {
+    "projects/site/project.md": "---\nname: site\nrepo: site-repo\nmodel: sonnet\n"
+    "merge: manual\nreview: sprint\n---\n",
+    "projects/site/steps/401.md": "---\nstep: 401\ntitle: Build the start page\nstate: todo\n"
+    "by: claude\nmodel: sonnet\nsprint: 4\n---\n\n## Runs\n\n## Review\nverdict:\n"
+    "comment:\n",
+    "site-repo/sprint/401-page.md": "# Step 401 — Build the start page\n\n## Tasks\n"
+    "- Draw the page\n- Test it\n",
+}
+
+
+def with_waiting() -> bool:
+    """`HUBD_DEMO_ROOM=0`: no step waits for room. The e2e set it: their runs must go."""
+    return os.environ.get("HUBD_DEMO_ROOM") != "0"
+
+
 def demo_vault() -> Path:
     """A throwaway vault: the fixture's good projects, a second project, a git repo for each."""
     vault = Path(tempfile.mkdtemp(prefix="hubd-demo-"))
@@ -91,19 +112,20 @@ def demo_vault() -> Path:
     shutil.rmtree(vault / "projects" / "broken")
     save_graph(vault / "projects" / "demo" / "project.md", True)  # its graph is FakeGraph's
     save_type(vault / "projects" / "demo" / "project.md", "ml")
-    for name, text in EXTRA.items():
+    repos = dict(BRANCHES) | ({"site-repo": []} if with_waiting() else {})
+    for name, text in (EXTRA | (WAITING if with_waiting() else {})).items():
         path = vault / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     (vault / "deadlines.md").write_text(demo_deadlines(date.today()))
-    for name, text in demo_readmes(date.today()).items():
+    for name, text in demo_readmes().items():
         (vault / name).write_text(text)
     # The step files have fixed `due:` dates: date them from today, so the overdue one stays first.
     for name, days in (("projects/demo/steps/102.md", 1), ("projects/notes/steps/301.md", 5)):
         path = vault / name
         due = f"due: {date.today() + timedelta(days=days)}"
         path.write_text(re.sub(r"^due: .*$", due, path.read_text(), flags=re.M))
-    for repo, branches in BRANCHES.items():
+    for repo, branches in repos.items():
         cwd = vault / repo
         git(cwd, "init", "-q", "-b", "main")
         git(cwd, "config", "user.name", "hubd demo")  # approve's merge commit needs a name too
@@ -261,22 +283,21 @@ def demo_deadlines(today: date) -> str:
     )
 
 
-def demo_readmes(today: date) -> dict[str, str]:
-    """A sprint table per repo, weeks counted from today: one work and one personal sprint now."""
-    wk = [week_of(today + timedelta(weeks=n)) for n in (-1, 0, 1, 2)]
+def demo_readmes() -> dict[str, str]:
+    """A sprint table per repo, one work and one personal sprint under way."""
     head = (
         "# Demo\n\n## Sprints\n\n"
-        "| Sprint | Track | Week | Version | Goal | Planned | Actual | Status |\n"
-        "|---|---|---|---|---|---|---|---|\n"
+        "| Sprint | Track | Version | Goal | Planned | Actual | Status |\n"
+        "|---|---|---|---|---|---|---|\n"
     )
     demo = [
-        f"| 1 | personal | {wk[1]} | 0.2.0 | Show the list and serve the API | 12 h | | current |",
-        f"| 2 | personal | {wk[0]} | 0.2.0 | Tag the release | 16 h | 19.5 h | closed |",
-        f"| 3 | personal | {wk[2]} | 0.3.0 | Docs and polish | ~10 h | | planned |",
+        "| 1 | personal | 0.2.0 | Show the list and serve the API | 12 h | | current |",
+        "| 2 | personal | 0.2.0 | Tag the release | 16 h | 19.5 h | closed |",
+        "| 3 | personal | 0.3.0 | Docs and polish | ~10 h | | planned |",
     ]
     notes = [
-        f"| 3 | work | {wk[1]} | 0.1.0 | Search the notes | 8 h | | current |",
-        f"| 4 | work | {wk[3]} | 0.2.0 | Tags and links | ~6 h | | planned |",
+        "| 3 | work | 0.1.0 | Search the notes | 8 h | | current |",
+        "| 4 | work | 0.2.0 | Tags and links | ~6 h | | planned |",
     ]
     return {
         "demo-repo/sprint/README.md": head + "\n".join(demo) + "\n",
@@ -298,8 +319,45 @@ class RecordingNotifier(NullNotifier):
         self.sent.append({"title": title, "body": body})
 
 
+def demo_waiting(hub: Hub) -> None:
+    """One step running and one that waits for RAM (1406): Anis is away, notes 302 runs and site
+    401 is queued with no room left for it. `POST /demo/room` gives some."""
+    hub.ram = FakeRam(3.1)
+    hub.idle.quiet(MINUTES)
+    queue = {"queue": ["401"], "running": None, "sprint": 4, "done": 0}
+    # As a queue that waited already: hubd's first look puts its own reason there.
+    queue["waiting"] = {"step": "401", "reason": "waiting for RAM", "since": "", "for": "ram"}
+    hub.bulks["site"] = queue
+
+
+def demo_settings(vault: Path) -> Settings:
+    """The general folders are the demo's own: its fake Claude writes files where a chat runs."""
+    places = {name: vault / "places" / name for name in Settings().places}
+    for folder in places.values():
+        folder.mkdir(parents=True, exist_ok=True)
+    return Settings(phone=True, places={name: str(folder) for name, folder in places.items()})
+
+
 def demo_app() -> FastAPI:
     vault = demo_vault()
     internship = FakeInternship(vault / "internship")
-    hub = Hub(vault, lambda ended: FakeRunner(ended), RecordingNotifier(), internship=internship)
-    return create_app(hub, demo=True)
+    hub = Hub(
+        vault,
+        lambda ended: FakeRunner(ended),
+        RecordingNotifier(),
+        internship=internship,
+        idle=FakeIdle(),
+    )
+    if with_waiting():
+        demo_waiting(hub)
+    app = create_app(hub, demo=True, current=Current(demo_settings(vault)))
+    serve = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with serve(app):
+            yield
+        shutil.rmtree(vault, ignore_errors=True)  # each start makes its own
+
+    app.router.lifespan_context = lifespan
+    return app

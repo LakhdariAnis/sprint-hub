@@ -4,10 +4,20 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Protocol
 
+from hubd import fence
 from hubd.model import Step
 
 # Called once when a run ends: (session_id, step id).
 RunEnded = Callable[[str, str], Awaitable[None]]
+
+# In the first prompt of a new chat, before Anis's review comment.
+CHANGES = "Changes requested on the earlier run: "
+
+# The prompt of a stopped step that goes on in its chat.
+GO_ON = (
+    "sprint-hub: this run was stopped before step {step} was done, and Anis lets it go on now. "
+    "Look at the checklist and at what is not committed, then go on from there."
+)
 
 
 class Unavailable(Exception):
@@ -27,12 +37,25 @@ class AgentRunner(Protocol):
         """
         ...
 
+    def missing(self, cwd: Path, account: str, session_id: str | None) -> dict[str, str]:
+        """What keeps this account from working in `cwd`: `login`, `trust` and `hooks`, each with
+        what to do; {}: nothing. `session_id`: the chat of a run that was launched already."""
+        ...
+
     def has_remote_control(self) -> bool:
         """Does the agent's CLI offer Remote Control? Asked before each run."""
         ...
 
     def running(self, session_id: str) -> bool:
         """Is this session alive right now? Asked when hubd starts."""
+        ...
+
+    def close(self, session_id: str) -> None:
+        """End this session's Claude, its terminal, and all it started. Nothing when it is gone."""
+        ...
+
+    def left(self, session_id: str) -> bool:
+        """Is anything of this session's run still there: Claude, its terminal, what it started?"""
         ...
 
     def api_error(self, session_id: str) -> str | None:
@@ -53,13 +76,19 @@ class AgentRunner(Protocol):
         workspace: int | None = None,
         account: str = "claude",
         remote: str | None = None,
-        bulk: str | None = None,
+        rules: str | None = None,
+        bulk: bool = False,
+        project: str = "",
+        ram: tuple[float, float] = fence.RAM,
     ) -> None:
         """`workspace`: the project's Hyprland workspace for the run's terminal; None = anywhere.
 
         `account`: which Claude login the run uses (`Project.account`).
         `remote`: the name the phone app lists the run under; None = no Remote Control.
-        `bulk`: a bulk run's rules (803): appended to its system prompt, no permission prompts.
+        `rules`: appended to the run's system prompt (the report's, 1105; a bulk run's too, 803).
+        `bulk`: Anis is away, no permission prompts.
+        `project`: with the step's id in the name of the run's scope (`hubd.fence`).
+        `ram`: GB the kernel lets this run take, and all runs together.
         """
         ...
 
@@ -72,4 +101,8 @@ class AgentRunner(Protocol):
         workspace: int | None = None,
         account: str = "claude",
         remote: str | None = None,
+        rules: str | None = None,
+        bulk: bool = False,
+        project: str = "",
+        ram: tuple[float, float] = fence.RAM,
     ) -> None: ...

@@ -1,0 +1,4 @@
+{
+  "payload": "{\"version\":1,\"id\":\"20261222T133630Z-92a3b4c5\",\"made_at\":\"2026-12-22T14:36:30+01:00\",\"action\":\"new_project\",\"name\":\"Été 2027\",\"kind\":\"personal\",\"text\":\"A small app that plans a trip.\",\"pictures\":[]}",
+  "sig": "966d76757e4b48ea7f72035b22f264cfb26c85f3660468155e4b2415fbcc7447"
+}

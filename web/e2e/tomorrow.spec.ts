@@ -27,6 +27,9 @@ async function focus(page: Page, name: string) {
   for (let i = 0; i < 30 && (await page.locator('.card.focus').getAttribute('aria-label')) !== name; i++) await page.keyboard.press('ArrowRight')
   await expect(page.locator('.card.focus')).toHaveAttribute('aria-label', name)
 }
+const at = (h: number) => new Date(new Date().setHours(h, 0, 0, 0))
+const date = (plus: number) => new Date(Date.now() + plus * 86_400_000).toLocaleDateString('sv') // YYYY-MM-DD, local
+const pressed = (page: Page) => page.getByRole('group', { name: 'Which day' }).locator('[aria-pressed="true"]')
 const saved = async (page: Page) => (await page.request.get(`/days/${DAY}`)).json()
 
 test('every key changes what the screen says', async ({ page }) => {
@@ -126,13 +129,31 @@ test('a third project with me warns and Save still works', async ({ page }) => {
   await expect(page.getByText('3 projects with me')).toHaveCount(0)
 })
 
-test('t switches to the day after; leaving with changes asks first', async ({ page }) => {
+test('opens on today until 05:00, else on tomorrow; today says when no shift is left', async ({ page }) => {
+  await page.clock.setFixedTime(at(1))
   await open(page, '#/tomorrow')
-  const after = new Date(Date.now() + 2 * 86_400_000)
-  const iso = `${after.getFullYear()}-${String(after.getMonth() + 1).padStart(2, '0')}-${String(after.getDate()).padStart(2, '0')}`
+  await expect(pressed(page)).toContainText('Today')
+  await expect(page.getByText('No shift is left today')).toHaveCount(0)
+  await page.clock.setFixedTime(at(14))
+  await page.reload()
+  await expect(pressed(page)).toContainText('Tomorrow')
+  await page.clock.setFixedTime(at(20))
+  await open(page, `#/tomorrow/${date(0)}`)
+  await expect(page.getByText('No shift is left today')).toHaveCount(0) // the night shift is still to come
+  await page.keyboard.press('n')
+  await expect(page.getByText('No shift is left today. You can still save.')).toBeVisible()
+})
+
+test('t switches to the day after; leaving with changes asks first', async ({ page }) => {
+  await page.clock.setFixedTime(at(14))
+  await open(page, '#/tomorrow')
+  const iso = date(2)
   await page.keyboard.press('t')
   await expect(page).toHaveURL(new RegExp(`#/tomorrow/${iso}$`))
   await expect(card(page, 'tmw-a')).toBeVisible()
+  await page.keyboard.press('t') // round to today
+  await expect(page).toHaveURL(new RegExp(`#/tomorrow/${date(0)}$`))
+  await expect(pressed(page)).toContainText('Today')
   await page.keyboard.press('t')
   await expect(page).toHaveURL(/#\/tomorrow$/)
 

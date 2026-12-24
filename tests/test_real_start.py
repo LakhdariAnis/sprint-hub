@@ -4,20 +4,24 @@ import asyncio
 import json
 import subprocess
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from conftest import Recorder
 from fastapi.testclient import TestClient
 
-from hubd import install
+from hubd import fence, install, room
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.model import State
 from hubd.runners import claude
 from hubd.runners.claude import ClaudeCodeRunner
+from hubd.settings import Settings
 from hubd.states import InvalidTransition
 
 URL = "http://127.0.0.1:8765"
+POPEN = subprocess.Popen
+PROBLEM = fence.problem  # the real one: conftest turns it off for every test
 
 
 class Launched:
@@ -101,8 +105,56 @@ def test_good_start_opens_the_terminal(hub: Hub, repo: Path, spawned: list[list[
     [argv] = spawned
     assert argv[:3] == ["term", str(repo), "claude"]
     assert argv[-1] == "/sprint-901"
-    assert argv[-3:-1] == ["--remote-control", "try 901"]  # the name the phone lists
+    assert "--remote-control" not in argv  # off unless the project or step asks
+    assert argv[-3] == "--append-system-prompt" and "/reports/901/report.md" in argv[-2]
     assert "state: doing" in step_file(hub).read_text()
+
+
+def test_the_fence_knows_the_run_and_its_size(
+    hub: Hub, spawned: list[list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fence, "prefix", lambda *run: ["fence", *run])
+    step = asyncio.run(hub.start("try", "901"))
+    asyncio.run(hub.run_ended(step.runs[-1].session, "901"))
+    spec = hub.entry("try", "901").spec
+    spec.write_text(spec.read_text() + "\nSize: small\n")
+    hub.limits = Settings(runs_ram_gb=12)
+    asyncio.run(hub.reopen("try", "901"))
+    run = ["fence", "try", "901", step.runs[-1].session]
+    # No `Size:` line is medium. The budget lowers no limit under what a big run may take.
+    assert [argv[2:8] for argv in spawned] == [
+        [*run, (4.5, 9), "claude"],
+        [*run, (2.25, 12), "claude"],
+    ]
+    assert room.together(4.5) == 9
+
+
+@pytest.mark.parametrize("systemd_run", [None, "#!/bin/sh\necho 'no bus' >&2\nexit 1\n"])
+def test_a_run_starts_without_a_fence_when_systemd_gives_none(
+    hub: Hub,
+    spawned: list[list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    systemd_run: str | None,
+) -> None:
+    if systemd_run:
+        (tmp_path / "bin" / "systemd-run").write_text(systemd_run)
+        (tmp_path / "bin" / "systemd-run").chmod(0o755)
+    monkeypatch.setattr(subprocess, "Popen", POPEN)  # the refusal is a real one
+    monkeypatch.setattr(ClaudeCodeRunner, "_spawn", spawn := AsyncMock())
+    monkeypatch.setattr(fence, "problem", PROBLEM)
+    step = asyncio.run(hub.start("try", "901"))
+    assert step.state == State.doing
+    assert spawn.await_args.args[0][2] == "claude"  # right after the terminal: as before
+
+
+def test_remote_control_true_names_the_run(hub: Hub, spawned: list[list[str]]) -> None:
+    path = step_file(hub)
+    path.write_text(path.read_text().replace("\n---\n", "\nremote_control: true\n---\n", 1))
+    asyncio.run(hub.reload(path))
+    asyncio.run(hub.start("try", "901"))
+    [argv] = spawned
+    assert argv[-5:-3] == ["--remote-control", "try 901"]  # the name the phone lists
 
 
 def test_no_command_file(hub: Hub, repo: Path, spawned: list[list[str]]) -> None:
@@ -146,7 +198,7 @@ def test_terminal_handing_off_to_a_running_instance_is_fine(
 
 def test_another_run_in_the_same_repo(hub: Hub, spawned: list[list[str]]) -> None:
     asyncio.run(hub.start("try", "902"))
-    refused(hub, "step 902 is running in this repo", spawned, spawns=1)
+    refused(hub, "step 902 is running in this folder.* mark the sprint parallel", spawned, spawns=1)
 
 
 def test_a_manual_step_in_doing_is_not_a_run(hub: Hub) -> None:

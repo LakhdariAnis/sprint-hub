@@ -112,16 +112,17 @@ test('the next day: Enter starts, alone runs to its goal, with me waits for chec
   expect(await state(c, page, '9622')).toBe('todo') // Bulk: no never starts alone
   await shoot(page, '2-now-needs')
 
-  // Enter on the check item opens its step; y = checked, the next starts and the page goes back to Now.
+  // Enter on the check item opens it on the Review page; y = checked, the next starts.
   for (let i = 0; i < 6 && !(await check.getAttribute('class'))?.includes('focus'); i++) await page.keyboard.press('j')
   await expect(check).toHaveClass(/focus/)
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(new RegExp(`#/steps/${B}/9611$`))
-  await expect(page.getByRole('group', { name: 'Check this step' })).toContainText('next: 9612 starts')
+  await expect(page).toHaveURL(/#\/review$/)
+  await expect(page.locator('.pn h2 .id')).toHaveText('9611')
   await shoot(page, '3-step-check')
   await page.keyboard.press('y')
-  await expect(page.locator('p[role=status]')).toContainText('Checked · 9612 started')
-  await expect(page).toHaveURL(/#\/now$/, { timeout: 5000 })
+  await expect(page.locator('.list .row', { hasText: '9611' })).toHaveCount(0)
+  await page.keyboard.press('2')
+  await expect(page).toHaveURL(/#\/now$/)
   await expect.poll(() => state(b, page, '9612')).toMatch(/doing|done/)
   await expect(check).toHaveCount(0)
   await expect(bulkNo).toBeVisible() // still waits for Anis

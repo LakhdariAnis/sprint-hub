@@ -7,6 +7,7 @@ export type Route =
   | { name: 'project'; project: string }
   | { name: 'step'; project: string; id: string }
   | { name: 'questions' }
+  | { name: 'review' } // the steps to check, with their reports (1107)
   | { name: 'settings' }
   | { name: 'sprintreview'; project: string; sprint: number }
   | { name: 'graph'; project: string } // the graph pane alone (658a); 658b puts it next to a chat
@@ -21,14 +22,15 @@ export function parse(hash: string): Route {
   if (a === 'graph' && b) return { name: 'graph', project: b }
   if (a === 'archived') return { name: 'archived' }
   if (a === 'questions') return { name: 'questions' }
+  if (a === 'review') return { name: 'review' }
   if (a === 'settings') return { name: 'settings' }
   if (a === 'now') return { name: 'now' }
   if (a === 'tomorrow') return /^\d{4}-\d\d-\d\d$/.test(b ?? '') ? { name: 'tomorrow', date: b } : { name: 'tomorrow' }
   return { name: 'projects' }
 }
 
-// The old Today and Review pages (909): bookmarks and old links land on Now.
-const moved = () => /^#\/?(today|review)(\/|$)/.test(location.hash) && history.replaceState(null, '', '#/now')
+// The old Today and per-step Review pages (909): bookmarks and old links land on Now. A bare `#/review` is 1107's page.
+const moved = () => /^#\/?(today(\/|$)|review\/)/.test(location.hash) && history.replaceState(null, '', '#/now')
 moved()
 export const router = $state({ route: parse(location.hash), open: [] as string[], at: {} as Record<string, number> })
 

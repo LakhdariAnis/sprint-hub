@@ -9,7 +9,7 @@ async function moveTo(page: import('@playwright/test').Page, name: string) {
   for (let i = 0; i < 60; i++) {
     const [names, at] = await page.evaluate(() => {
       const rows = [...document.querySelectorAll('.row')]
-      return [rows.map((r) => r.querySelector('.nm')?.textContent), rows.findIndex((r) => r.classList.contains('f'))] as const
+      return [rows.map((r) => r.querySelector('.nm, .pname')?.lastChild?.textContent), rows.findIndex((r) => r.classList.contains('f'))] as const
     })
     const to = names.indexOf(name)
     if (to === at) return
@@ -68,6 +68,27 @@ test('reminder_hour: 99 is refused with the reason, 8 saves; terminal without {c
   await expect(page.getByRole('status')).toContainText('saved')
 })
 
+test('runs_ram_gb: 1 is refused with the reason, 7.5 saves and free_ram_gb stays', async ({ page }) => {
+  const saved = async () => (await page.request.get('/settings')).json()
+  await page.goto('/#/settings')
+  await moveTo(page, 'runs_ram_gb')
+  await expect(page.locator('.row.f')).toContainText('GB of RAM for all runs together')
+  await page.keyboard.press('Enter')
+  const box = page.getByRole('textbox', { name: 'runs_ram_gb' })
+  await expect(box).toHaveValue('9')
+  await box.fill('1')
+  await box.press('Enter')
+  await expect(page.getByRole('alert').filter({ hasText: '1.5–1000' })).toBeVisible()
+  await box.fill('7.5')
+  await box.press('Enter')
+  await expect(page.getByRole('status')).toContainText('saved')
+  expect(await saved()).toMatchObject({ runs_ram_gb: 7.5, free_ram_gb: 2 })
+  await page.keyboard.press('Enter') // put the demo back
+  await box.fill('9')
+  await box.press('Enter')
+  await expect(page.locator('.row.f .val')).toHaveText('9')
+})
+
 test('notify_waiting: Enter turns it off, a click turns it on, the label reads in full at half screen', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 1080 })
   await page.goto('/#/settings')
@@ -123,4 +144,54 @@ test('Settings that cannot load shows a line, not a blank screen', async ({ page
   await page.route('**/settings', (route) => route.abort())
   await page.goto('/#/settings')
   await expect(page.locator('main')).toContainText('Cannot load settings')
+})
+
+// Step 1207: a project's colour and short name, changed here, show on every screen.
+test('c takes the next colour, s edits the short name, the colour shows in Projects, auto puts them back', async ({ page }) => {
+  const demo = async () => (await (await page.request.get('/projects')).json()).find((p: { id: string }) => p.id === 'demo')
+  const was = await demo()
+  await page.goto('/#/settings')
+  await moveTo(page, 'demo')
+  const row = page.locator('.row.project', { has: page.locator('.nm, .pname', { hasText: /demo$/ }) })
+  await page.keyboard.press('c')
+  await expect(row.getByRole('button', { name: 'accent for demo' })).toHaveAttribute('aria-pressed', 'true')
+  await row.getByRole('button', { name: 'red for demo' }).click()
+  await expect(row.locator('.ic')).toHaveAttribute('style', /--r/)
+  await page.keyboard.press('s')
+  const box = page.getByRole('textbox', { name: 'short name of demo' })
+  await box.fill('4')
+  await box.press('Enter')
+  await expect(row.getByRole('alert')).toContainText('1 or 2 letters')
+  await box.fill('DX')
+  await box.press('Enter')
+  const short = row.getByRole('button', { name: 'change the short name of demo' })
+  await expect(short).toHaveText('DX')
+  await expect(row.locator('.ic svg')).toBeVisible()
+  await page.keyboard.press('4')
+  const card = page.locator('.lr.row', { has: page.getByText('demo', { exact: true }) }).locator('.ic')
+  await expect(card).toHaveAttribute('style', /--r/)
+  await page.keyboard.press('6')
+  await moveTo(page, 'demo')
+  await row.getByRole('button', { name: 'default colour for demo' }).click()
+  await expect(row.getByRole('button', { name: 'default colour for demo' })).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Enter')
+  await box.fill('')
+  await box.press('Enter')
+  await expect(short).toHaveText('auto')
+  expect(await demo()).toMatchObject({ color: was.color, short: was.short, color_set: null, short_set: null })
+})
+
+test('free_disk_gb: 20 saves', async ({ page }) => {
+  const saved = async () => (await page.request.get('/settings')).json()
+  await page.goto('/#/settings')
+  await moveTo(page, 'free_disk_gb')
+  await expect(page.locator('.row.f')).toContainText('no step starts by itself')
+  for (const gb of ['20', '10']) {
+    await page.keyboard.press('Enter')
+    const box = page.getByRole('textbox', { name: 'free_disk_gb' })
+    await box.fill(gb)
+    await box.press('Enter')
+    await expect(page.locator('.row.f .val')).toHaveText(gb)
+    expect(await saved()).toMatchObject({ free_disk_gb: Number(gb) })
+  }
 })

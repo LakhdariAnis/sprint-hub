@@ -64,75 +64,47 @@ def write_review(hub: Hub, step_id: str, review: str) -> Path:
     return path
 
 
-def test_verdict_approve_by_file_merges_with_hours(hub: Hub, repo: Path) -> None:
-    path = write_review(hub, "103", "verdict: approve\nhours: 0.25\ncomment:\n")
-    step = _load_step(path)
-    assert (step.state, step.own_hours) == (State.approved, 0.25)
-    assert git(repo, "log", "-1", "--format=%s").startswith("Merge branch 'step/103-ui'")
-    progress = (repo / "sprint" / "PROGRESS.md").read_text()
-    assert "Time:" in progress and "Anis not recorded" not in progress
+def ignored(caplog: pytest.LogCaptureFixture) -> int:
+    return sum("in the step file is ignored" in r.message for r in caplog.records)
 
 
-def test_verdict_approve_without_hours_is_not_recorded(hub: Hub, repo: Path) -> None:
-    path = write_review(hub, "103", "verdict: approve\ncomment:\n")
-    assert _load_step(path).own_hours is None
-    assert "Anis not recorded" in (repo / "sprint" / "PROGRESS.md").read_text()
-
-
-def test_verdict_changes_by_file_moves_back_and_starts_no_run(hub: Hub) -> None:
-    path = write_review(hub, "103", "verdict: changes\ncomment: rename the button\n")
-    entry = hub.entry("demo", "103")
-    assert entry.step.state == State.changes == _load_step(path).state
-    assert entry.step.review == Review(verdict="changes", comment="rename the button")
-    assert hub.runner.started == [] and hub.runner.resumed == []
-
-
-def test_verdict_on_a_todo_step_is_ignored(hub: Hub, notifier: Recorder) -> None:
-    path = write_review(hub, "101", "verdict: approve\ncomment:\n")
-    assert _load_step(path).state == State.todo
-    assert notifier.sent == [("Verdict ignored", "demo 101: the step is todo, not in review")]
-
-
-def test_verdict_hubd_wrote_does_not_loop(hub: Hub, notifier: Recorder) -> None:
-    asyncio.run(hub.request_changes("demo", "103", "from the hub"))
-    path = hub.entry("demo", "103").path
-    asyncio.run(hub.reload(path))  # the watch sees hubd's own write
-    assert hub.entry("demo", "103").step.state == State.changes
-    assert notifier.sent == []
-
-
-def test_verdict_written_twice_acts_once(hub: Hub, repo: Path, notifier: Recorder) -> None:
-    path = write_review(hub, "103", "verdict: approve\ncomment:\n")
-    head = git(repo, "rev-parse", "HEAD")
+@pytest.mark.parametrize(
+    ("step", "review"),
+    [
+        ("103", "verdict: approve\nhours: 0.25\ncomment:\n"),
+        ("103", "verdict: changes\ncomment: rename the button\n"),
+        ("101", "verdict: approve\ncomment:\n"),  # a todo step
+    ],
+)
+def test_verdict_in_a_file_changes_nothing(
+    hub: Hub, repo: Path, notifier: Recorder, caplog, step: str, review: str
+) -> None:
+    """Any app on the phone can write it: only the PC app and the signed taps count (1502)."""
+    was, head = hub.entry("demo", step).step.state, git(repo, "rev-parse", "main")
+    path = write_review(hub, step, review)
+    text = path.read_text()
     asyncio.run(hub.reload(path))  # Syncthing writes the file again
-    assert git(repo, "rev-parse", "HEAD") == head
-    assert hub.entry("demo", "103").step.state == State.approved
-    assert notifier.sent == []
+    asyncio.run(hub.reload(hub.vault / "projects" / "demo" / "project.md"))  # reads all again
+    assert hub.entry("demo", step).step.state == was == _load_step(path).state
+    assert git(repo, "rev-parse", "main") == head
+    assert path.read_text() == text
+    assert (hub.runner.started, hub.runner.resumed, notifier.sent) == ([], [], [])
+    assert ignored(caplog) == 1  # said once
 
 
-def test_verdict_conflict_clears_the_verdict(hub: Hub, repo: Path, notifier: Recorder) -> None:
-    (repo / "ui.txt").write_text("other\n")
-    git(repo, "add", "ui.txt")
-    git(repo, "commit", "-q", "-m", "clash")
-    path = write_review(hub, "103", "verdict: approve\ncomment:\n")
-    assert "## Review\nverdict:  # conflict\ncomment:\n" in path.read_text()
-    assert _load_step(path).state == State.done
-    assert _load_step(path).review == Review()
-    assert notifier.sent == [("Merge conflict", "demo 103: ui.txt")]
-    asyncio.run(hub.reload(path))  # hubd's own clear: nothing acts
-    assert notifier.sent == [("Merge conflict", "demo 103: ui.txt")]
-    path.write_text(path.read_text().replace("verdict:  # conflict", "verdict: approve"))
-    asyncio.run(hub.reload(path))  # Anis approves again: a new try
-    assert notifier.sent[-1] == ("Merge conflict", "demo 103: ui.txt")
-    assert len(notifier.sent) == 2
-
-
-def test_verdict_read_by_a_full_reload_still_acts(hub: Hub) -> None:
+def test_verdict_read_by_a_full_reload_is_ignored_too(hub: Hub, caplog) -> None:
     # Syncthing brings project.md and the step file in one batch: project.md reloads all first.
     path = hub.vault / "projects" / "demo" / "steps" / "103.md"
-    text = path.read_text()
     review = "verdict: changes\ncomment: from the phone\n"
-    path.write_text(text.replace("verdict:\ncomment:\n", review))
+    path.write_text(path.read_text().replace("verdict:\ncomment:\n", review))
     asyncio.run(hub.reload(hub.vault / "projects" / "demo" / "project.md"))
-    asyncio.run(hub.reload(path))  # finds nothing new in the file
-    assert hub.entry("demo", "103").step.state == State.changes == _load_step(path).state
+    asyncio.run(hub.reload(path))
+    assert hub.entry("demo", "103").step.state == State.done == _load_step(path).state
+    assert ignored(caplog) == 1
+
+
+def test_verdict_hubd_wrote_is_not_in_the_log(hub: Hub, notifier: Recorder, caplog) -> None:
+    asyncio.run(hub.request_changes("demo", "103", "from the hub"))
+    asyncio.run(hub.reload(hub.entry("demo", "103").path))  # the watch sees hubd's own write
+    assert hub.entry("demo", "103").step.state == State.changes
+    assert (notifier.sent, ignored(caplog)) == ([], 0)

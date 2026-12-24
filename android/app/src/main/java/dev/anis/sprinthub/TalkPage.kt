@@ -1,0 +1,216 @@
+package dev.anis.sprinthub
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import java.io.File
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** A chat without a step: the messages and the field. [key]: the chat, or the tap that started it. */
+@Composable
+fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, modifier: Modifier = Modifier) {
+    val phone = LocalPhone.current
+    val talk = state?.let { talkOf(it.chats, key) }
+    val file = remember(vault, talk?.chat) { talk?.let { talkFile(vault, it.chat) } }
+    var change by remember { mutableIntStateOf(0) }
+    var read by remember(file) { mutableStateOf<Chat?>(null) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { change++ }
+    file?.parentFile?.let { folder -> Watch(folder, change) { change++ } }
+    LaunchedEffect(file, change, state) {
+        // One that cannot be read just now leaves the last good one.
+        read = withContext(Dispatchers.IO) { file?.let(::loadChat) ?: read?.takeIf { file?.isFile == true } }
+    }
+    val zone = ZoneId.systemDefault()
+    val own = talkMessages(talk, key, read, phone.taps)
+    val lines = chatLines(read, own, now, zone)
+    val shown = read?.messages?.mapNotNull { it.action }.orEmpty()
+    LaunchedEffect(shown, phone.taps) {
+        phone.taps.filter { it.isMessage && it.result == "done" && it.id in shown }.forEach { phone.dismiss(it.id) }
+    }
+    val opening = own.find { it.opensChat }
+    val permits = rememberAsks(file, read?.asks, lines)
+    val note = when {
+        talk == null && opening == null -> "This chat is not on this phone any more. It is on the laptop."
+        talk == null -> null
+        talk.error != null -> talk.error
+        talk.run == "asks" && permits.isEmpty() -> "Claude waits for a permission. Answer it on the laptop."
+        read?.readable == false -> read?.why ?: "The laptop could not read this chat."
+        lines.isEmpty() -> "This chat is not on this phone yet."
+        else -> null
+    }
+    Column(modifier.fillMaxSize()) {
+        // Over the messages: the list is upside down, its "note" is above the oldest one.
+        note?.takeIf { lines.isNotEmpty() }?.let { Words(it, Modifier.padding(14.dp, 8.dp), Ink.yellow, 14.sp) }
+        val keys = permits.map { PERMIT + it.request }
+        Messages(vault, lines, note.takeIf { lines.isEmpty() }, read?.cut == true, keys, Modifier.weight(1f)) { key ->
+            permits.find { PERMIT + it.request == key }?.let { PermitCard(it, read?.asks?.contains(it) != true) }
+        }
+        FieldBar {
+            if (talk == null) {
+                if (opening?.waiting == true) {
+                    Words("You can write more when the laptop has made this chat.", color = Ink.soft, size = 14.sp)
+                }
+                return@FieldBar
+            }
+            val stop = phone.taps.lastOrNull { it.action == "stop_chat" && it.chat == talk.chat }
+            val refused = phone.taps.filter { it.chat == talk.chat && !it.isMessage && it.action != "permission" && it.result == "refused" }
+            for (tap in refused) Words("Refused: ${tap.reason}", color = Ink.orange, size = 14.sp)
+            if (refused.isNotEmpty()) Button("OK") { refused.forEach { phone.dismiss(it.id) } }
+            if (stop?.waiting == true) Words("It stops when the laptop has your tap.", color = Ink.yellow, size = 14.sp)
+            var stopping by rememberSaveable(talk.chat) { mutableStateOf(false) }
+            val works = talk.run != null && stop?.waiting != true && phone.link == Link.READY
+            if (stopping && works) StopTalkSheet(talk.chat) { stopping = false }
+            SendField("talk:${talk.chat}", "Message", onStop = { stopping = true }.takeIf { works }) { text, pictures, sent ->
+                phone.post("chat_message", chatMessageFields(talk.chat, text), pictures, sent)
+            }
+        }
+    }
+}
+
+/** The bar at the bottom of a page with a field: above the buttons of the phone and above the keyboard. */
+@Composable
+fun FieldBar(content: @Composable () -> Unit) =
+    Column(Modifier.fillMaxWidth().bar().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
+        Column(Modifier.roomIfAny(10.dp, 8.dp).fillMaxWidth(), Arrangement.spacedBy(8.dp)) { content() }
+    }
+
+/**
+ * The message field with its text kept under [kept] until it is in the vault. [send] writes it and says which tap it
+ * became; [onSent] gets that one.
+ */
+@Composable
+fun SendField(
+    kept: String,
+    label: String,
+    onStop: (() -> Unit)? = null,
+    onSent: (Tap) -> Unit = {},
+    send: (text: String, pictures: List<File>, sent: (Tap?) -> Unit) -> Unit,
+) {
+    val phone = LocalPhone.current
+    if (phone.link == Link.NOTHING_TO_ANSWER) return
+    linkText(phone.link)?.let {
+        Words(it, color = Ink.yellow, size = 14.sp)
+        Button("Pair this phone", onClick = phone.openPairing)
+        return
+    }
+    var draft by remember(kept) { mutableStateOf(phone.draft(kept)) }
+    var sending by remember(kept) { mutableStateOf<String?>(null) }
+    val pics = LocalPics.current
+    phone.problem?.let { Words(it, color = Ink.orange, size = 14.sp) }
+    MessageField(draft, label, {
+        draft = it.take(MOST_TEXT)
+        phone.saveDraft(kept, draft)
+    }, Modifier.panel(), onStop, pictures = kept) {
+        val text = draft
+        // A second tap before the file is written must not send it twice.
+        val pictures = pics.of(kept)
+        if ((text.isNotBlank() || pictures.isNotEmpty()) && text != sending) {
+            sending = text
+            send(text, pictures) { tap ->
+                sending = null
+                // Not written: the problem is above, and the text stays.
+                if (tap != null) {
+                    if (phone.draft(kept) == text) phone.saveDraft(kept, "")
+                    if (draft == text) draft = ""
+                    onSent(tap)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StopTalkSheet(chat: String, close: () -> Unit) {
+    val phone = LocalPhone.current
+    Sheet("Stop Claude?", close) {
+        Words("Claude stops now. What it wrote stays, and you can go on later in the same chat.")
+        Button("stop", main = true, color = Ink.red, mark = "[=]") {
+            close()
+            phone.send("stop_chat", linkedMapOf("chat" to chat))
+        }
+        Button("No", onClick = close)
+    }
+}
+
+/** `...` on a chat: its model, and stop. */
+@Composable
+fun TalkSheet(talk: Talk, close: () -> Unit) {
+    val phone = LocalPhone.current
+    val (model, effort) = talkModel(talk, phone.taps)
+    Sheet(talk.title, close) {
+        fun change(model: String, effort: String) =
+            phone.send("chat_model", linkedMapOf("chat" to talk.chat, "model" to model, "effort" to effort))
+        val refused = phone.taps.lastOrNull { it.action == "chat_model" && it.chat == talk.chat && it.result == "refused" }
+        refused?.let { Words("Refused: ${it.reason}", color = Ink.orange, size = 14.sp) }
+        when {
+            phone.link != Link.READY -> Words("This phone only reads. Pair it to change the model.", color = Ink.yellow)
+            talk.run != null -> Words("Model: $model, ${effortWord(effort)}. Change it when Claude is done.", color = Ink.soft)
+            else -> {
+                Words("Model, from the next message", color = Ink.soft, size = 13.sp, mono = true)
+                Picks(MODELS, model, { it }) { change(it, effort) }
+                Words("Effort", color = Ink.soft, size = 13.sp, mono = true)
+                Picks(EFFORTS, effort, ::effortWord) { change(model, it) }
+            }
+        }
+        if (talk.run != null && phone.link == Link.READY) {
+            Button("stop Claude", color = Ink.red, mark = "[=]") {
+                close()
+                phone.send("stop_chat", linkedMapOf("chat" to talk.chat))
+            }
+        }
+    }
+}
+
+/** One of a few, side by side. */
+@Composable
+fun Picks(all: List<String>, chosen: String, word: (String) -> String, onPick: (String) -> Unit) =
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        for (one in all) {
+            Button(
+                word(one),
+                // The longer word gets the more room: with a large font "normal" broke in two.
+                Modifier.weight(word(one).length + 4f).semantics { selected = one == chosen },
+                main = one == chosen,
+            ) { if (one != chosen) onPick(one) }
+        }
+    }
+
+@Composable
+fun TalkRows(rows: List<TalkRow>, go: (String) -> Unit) = Rows {
+    for (row in rows) {
+        ItemRow(
+            row.title,
+            number = ">_",
+            end = row.end,
+            under = row.under,
+            underColor = if (row.waits) Ink.yellow else Ink.soft,
+            last = row === rows.last(),
+        ) { go("$TALK:${row.key}") }
+    }
+}

@@ -3,15 +3,17 @@
 import os
 import shutil
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 
-from hubd import install, service, syncthing, theme
+from hubd import fence, install, phone_inbox, room, service, syncthing, theme
 from hubd.model import State
 from hubd.runners import claude
-from hubd.settings import load_settings
+from hubd.settings import load_current, load_settings
 from hubd.vault import load_vault, vault_path
 
+RESTART = "systemctl --user restart syncthing"  # it watches every folder again
 WARNING = "warning:"  # a line that is not a failure, but is not fine either
 
 
@@ -63,6 +65,25 @@ def _graphify() -> tuple[bool, str]:
         return True, f"{_run(exe, '--version').strip()} at {exe}"
     except (OSError, subprocess.SubprocessError) as exc:
         return False, f"graphify does not run: {exc}"
+
+
+def _ffmpeg() -> tuple[bool, str]:
+    """Not a failure when missing: only a report's big videos need it (1105)."""
+    if exe := shutil.which("ffmpeg"):
+        return True, f"ffmpeg at {exe}"
+    return True, f"{WARNING} ffmpeg not on PATH: videos in step reports are not made smaller"
+
+
+def _fence(vault: Path) -> tuple[bool, str]:
+    """Not a failure when missing: runs start without it too (1401)."""
+    if why := fence.problem():
+        return True, f"{WARNING} runs have no RAM limit: {why}"
+    small, medium, big = (f"{room.limit(size):g}" for size in room.SIZES.values())
+    together = room.together(load_current(vault / "hub.toml").settings.runs_ram_gb)
+    return True, (
+        f"runs have a RAM limit: {small}, {medium} or {big} GB by the step's size, "
+        f"{together:g} GB together"
+    )
 
 
 def _terminal(vault: Path) -> tuple[bool, str]:
@@ -119,6 +140,7 @@ def _syncthing(
     vault: Path,
     fetch: Callable[[], dict] = syncthing.fetch,
     exe: str | None = None,
+    late: Callable[[Path, float], list[str]] = syncthing.late_chats,
 ) -> list[tuple[bool, str]]:
     """Opt-in like graphify: no Syncthing is one hint, not a failure (the demo has none)."""
     exe = exe or shutil.which("syncthing")
@@ -140,17 +162,70 @@ def _syncthing(
             )
         if not any(d != info["me"] for d in ids):
             results.append((True, f"{WARNING} {vault} is shared with no other device"))
+        results += _late_chats(vault, late)
     stignore = vault / ".stignore"
-    results.append(
-        (True, f".stignore at {stignore}")
-        if stignore.is_file()
-        else (False, f"no {stignore}: run hubd doctor --fix")
-    )
+    if not stignore.is_file():
+        results.append((False, f"no {stignore}: run hubd doctor --fix"))
+    elif missing := syncthing.missing_ignores(vault):
+        results.append((False, f"{stignore} misses {', '.join(missing)}: run hubd doctor --fix"))
+    else:
+        results.append((True, f".stignore at {stignore}"))
+    return results
+
+
+def _late_chats(vault: Path, late: Callable[[Path, float], list[str]]) -> list[tuple[bool, str]]:
+    """Chats the phone does not get (1305); no line when there is none."""
+    try:
+        if not (names := late(vault, time.time())):
+            return []
+    except syncthing.Unreachable as exc:
+        return [(False, f"syncthing did not say which chats it has: {exc}")]
+    some = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    return [
+        (
+            False,
+            f"syncthing has an old copy of {len(names)} chat(s), over a minute behind: {some}. "
+            f"Run {RESTART}",
+        )
+    ]
+
+
+def _phone(vault: Path, key: Path | None = None) -> list[tuple[bool, str]]:
+    """Nothing unless `phone = true`: the key, who can read the keys, taps nobody acted on."""
+    try:
+        if not load_settings(vault / "hub.toml").phone:
+            return []
+    except (OSError, ValueError):
+        return []  # the terminal line says why hub.toml is not read
+    key = key or phone_inbox.KEY
+    results = [
+        (True, f"phone paired, key at {key}")
+        if phone_inbox.load_key(key)
+        else (False, "phone is on but there is no key: run hubd phone pair")
+    ]
+    # The pairing key, and the APK's signing key and its password (scripts/release-apk.sh).
+    for path in (key, key.with_name("apk.p12"), key.with_name("apk.pass")):
+        if path.is_file() and path.stat().st_mode & 0o077:
+            results.append((False, f"others can read {path}: chmod 600 {path}"))
+    old, hour_ago = 0, time.time() - 3600
+    for tap in (vault / "phone" / "inbox").glob("*.json"):
+        try:
+            old += not tap.name.startswith(".") and tap.stat().st_mtime < hour_ago
+        except OSError:
+            pass  # hubd just removed it
+    if old:
+        results.append(
+            (False, f"{old} file(s) in phone/inbox older than an hour: is hubd running?")
+        )
     return results
 
 
 def fix_for(text: str) -> str | None:
     """The command that fixes a failed line, when there is one."""
+    if RESTART in text:
+        return RESTART
+    if "run hubd phone pair" in text:
+        return "uv run hubd phone pair"
     if "run hubd doctor --fix" in text:
         return "uv run hubd doctor --fix"
     return "uv run hubd install-hook" if "run hubd install-hook" in text else None
@@ -164,10 +239,13 @@ def report(
         *checks(settings),
         _theme(theme_file),
         _graphify(),
+        _ffmpeg(),
         _terminal(vault),
+        _fence(vault),
         *_commands(vault),
         *_workspaces(vault),
         *_syncthing(vault),
+        *_phone(vault),
     ]
     return [{"ok": ok, "text": text, "fix": None if ok else fix_for(text)} for ok, text in results]
 

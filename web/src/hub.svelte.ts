@@ -3,12 +3,14 @@ import { chats, loadChat, loadSaved, onChat } from './chat.svelte'
 import { windowId } from './presence'
 import { demo } from './demo'
 import { loadProjects, type FileError } from './projects'
+import { reportsSeen } from './report.svelte'
 import { loadPushes } from './push'
+import { colorFor, shortFor, type Look } from './project'
 import { loadNow, now } from './now.svelte'
 import { loadStep, loadSteps, type OpenQuestion, type Step } from './steps'
-import { bulks, etas, explainingOf, internship, key, lists, mark, pushes, put, setExplaining, steps } from './store.svelte'
+import { bulks, etas, explainingOf, internship, keepOnly, key, lists, mark, pushes, put, setExplaining, steps } from './store.svelte'
 import { applyTheme, loadTheme } from './theme'
-import { loadEta, loadWeek, type Week } from './week'
+import { loadEta } from './sprints'
 
 // Live numbers for the frame: hubd health, the fake demo data (`--demo` only), the counts shown in the bar and the tabs, and broken vault files.
 export type Deadline = { date: string; text: string; tags: string[]; link: string | null; overdue: boolean }
@@ -21,13 +23,31 @@ export const reportSeen = $state({ n: 0, failed: '' })
 export const hub = $state({ live: null as boolean | null, ready: false, vault: '', vaultFound: true, version: '', demo: null as typeof demo | null, running: 0, review: 0, next: 0, projects: 0, errors: [] as FileError[], conflicts: [] as string[], deadlines: [] as Deadline[],
   // Open questions of every step (GET /questions), in hubd's order.
   questions: [] as OpenQuestion[],
-  // This ISO week's sprints (GET /week); null until the first load.
-  week: null as Week | null,
+  // Every project's name by id (GET /projects): what project.ts gives colours and short names from.
+  names: {} as Record<string, string>,
+  looks: {} as Record<string, Look>,
+  // Ids of the archived projects, and whether every project's steps are in the store: the Review page (1107).
+  archived: [] as string[],
+  allSteps: false,
   // `project/id` of the steps in each Today pane, in hubd's order; the steps themselves are in the store.
   today: { running: [], review: [], next: [] } as Record<'running' | 'review' | 'next', string[]>,
 })
 
-async function load() {
+// One read at a time, and one more after it for whatever came meanwhile: a burst of events never piles reads up on hubd (1117).
+let reading: Promise<void> | null = null
+let again = false
+function load(): Promise<void> {
+  if (reading) return (again = true), reading
+  const all = async () => {
+    do {
+      again = false
+      await read()
+    } while (again)
+  }
+  return (reading = all().finally(() => (reading = null)))
+}
+
+async function read() {
   const since = mark()
   try {
     const [h, t, p, e, q, dl, sy] = await Promise.all([fetch('/health'), fetch('/today'), fetch('/projects'), fetch('/errors'), fetch('/questions'), fetch('/deadlines'), fetch('/sync')])
@@ -45,17 +65,36 @@ async function load() {
     hub.running = today.running.length
     hub.review = today.review.length
     hub.next = today.next.length
-    hub.projects = (await p.json()).length
+    const projects: ({ id: string; name: string; archived?: boolean } & Look)[] = await p.json()
+    hub.projects = projects.length
+    hub.names = Object.fromEntries(projects.map((x) => [x.id, x.name]))
+    hub.looks = Object.fromEntries(projects.map((x) => [x.id, { color: x.color, short: x.short, icon: x.icon }]))
+    hub.archived = projects.filter((x) => x.archived).map((x) => x.id)
     hub.errors = await e.json()
     hub.conflicts = (await sy.json()).conflicts
     hub.questions = await q.json()
     hub.deadlines = await dl.json()
-    hub.week = await loadWeek()
     await Promise.all(Object.keys(etas).map(watchEta))
     hub.ready = true
   } catch {
     hub.live = false
   }
+}
+
+// Every step of every project, once per (re)connect; events keep them fresh. The sidebar's review count needs them.
+async function loadAllSteps() {
+  const since = mark()
+  try {
+    const projects: { id: string }[] = await fetch('/projects').then((r) => r.json())
+    await Promise.all(
+      projects.map(async ({ id }) => {
+        const l = await loadSteps(id)
+        for (const s of l) put(id, s, since)
+        keepOnly(id, l.map((s) => s.step), since)
+      }),
+    )
+    hub.allSteps = true
+  } catch {}
 }
 
 // A project screen asks for its ETA once; every load after that keeps it fresh.
@@ -104,6 +143,9 @@ async function loadBulks() {
   } catch {}
 }
 
+export const tintOf = (project: string) => colorFor(project, Object.keys(hub.names), hub.looks[project])
+export const shortName = (project: string) => shortFor(project, Object.keys(hub.names), hub.looks[project])
+
 // The one `/events` stream of the app. `step` and `tasks` carry the whole step; the store takes it as is.
 function connect() {
   const events = new EventSource('/events')
@@ -130,6 +172,8 @@ function connect() {
   })
   // hubd says what Now shows may have changed: read it again (only once the screen has been on).
   events.addEventListener('now', () => now.view && loadNow().catch(() => {}))
+  // Now's line for the PC (1406): a step that starts or stops waiting, or a new profile.
+  for (const type of ['bulk', 'profile']) events.addEventListener(type, () => now.view && loadNow().catch(() => {}))
   events.addEventListener('chat', (e) => onChat(JSON.parse(e.data)))
   // A click on a chat popup: the window Anis used last shows that chat (the app script only focuses a window).
   events.addEventListener('goto', (e) => {
@@ -171,6 +215,7 @@ function connect() {
   })
   events.addEventListener('sprint', () => (sprintSeen.n++, loadPush()))
   events.addEventListener('push', loadPush)
+  events.addEventListener('step_report', () => reportsSeen.n++)
   for (const type of ['report_started', 'report_done', 'report_failed'])
     events.addEventListener(type, (e) => {
       reportSeen.failed = type === 'report_failed' ? (JSON.parse(e.data).reason ?? 'the report failed') : ''
@@ -183,11 +228,14 @@ function connect() {
     loadTheme()
     loadBulks()
     loadPush()
+    reportsSeen.n++
     if (now.view) loadNow().catch(() => {})
     loadSaved().catch(() => {})
     for (const id of Object.keys(chats)) loadChat(id).catch(() => {})
     const since = mark()
-    for (const s of Object.values(steps)) loadStep(s.project, s.step).then((d) => put(s.project, d, since), () => {})
+    loadAllSteps()
+    // The opened ones also have their spec to read again.
+    for (const s of Object.values(steps)) if ('spec' in s) loadStep(s.project, s.step).then((d) => put(s.project, d, since), () => {})
   }
   events.onerror = () => {
     hub.live = false

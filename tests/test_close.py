@@ -3,6 +3,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from conftest import Recorder
 from fastapi.testclient import TestClient
 
 from hubd import close
@@ -57,6 +58,13 @@ def test_sums_without_own_hours(hub: Hub, repo: Path) -> None:
     assert c.moved == ["101", "102", "103", "104"]  # all but the approved 105
     assert (c.next, c.next_status) == (2, "current")
     assert (c.factor, c.factor_sprints, c.factor_from) == (1.05, 1, "project")
+
+
+def test_next_stays_planned_while_another_sprint_is_current(hub: Hub, repo: Path) -> None:
+    third = "| 3 | personal | 2026-W48 | 0.2.0 | Later | 8 h | | planned |\n"
+    (repo / "sprint" / "README.md").write_text(HEAD + ROWS + third + TAIL)
+    assert close._next_status(repo, 2, "planned") == "planned"  # 2 ran parallel, 1 still goes
+    assert close._next_status(repo, 1, "planned") == "current"
 
 
 def test_own_hours_are_added(hub: Hub, repo: Path) -> None:
@@ -186,6 +194,57 @@ def test_api_close_moves_the_steps(hub: Hub, repo: Path) -> None:
     assert {e.step.step for e in hub.index.steps if e.step.sprint == 2} >= {"101", "104"}
     again = client.post("/projects/demo/sprints/1/close", json={"own_hours": 2})
     assert (again.status_code, again.json()["detail"]) == (409, "Sprint 1 is already closed")
+
+
+def report_with_video(hub: Hub, project: str, step_id: str) -> Path:
+    folder = hub.vault / "projects" / project / "reports" / step_id
+    folder.mkdir(parents=True)
+    for name in ("report.md", "1.png", "demo.mp4", "two.webm"):
+        (folder / name).write_text(f"{step_id} {name}")
+    return folder
+
+
+def test_close_moves_only_that_sprints_videos(hub: Hub, repo: Path) -> None:
+    done = report_with_video(hub, "demo", "105")  # approved in sprint 1
+    others = [
+        report_with_video(hub, "demo", "104"),  # unfinished: goes on in sprint 2
+        report_with_video(hub, "demo", "201"),  # no step of sprint 1
+        report_with_video(hub, "other", "105"),  # the same id in another project
+    ]
+    with TestClient(create_app(hub)) as client:
+        assert client.get("/projects/demo/sprints/1/close").status_code == 200
+        assert len(list(done.iterdir())) == 4  # the preview moves nothing
+        assert client.post("/projects/demo/sprints/1/close").status_code == 200
+        media = client.get("/steps/demo/105/report").json()["media"]
+        assert client.get("/steps/demo/105/media/demo.mp4").status_code == 404
+    assert sorted(p.name for p in done.iterdir()) == ["1.png", "report.md"]
+    laptop = repo / "sprint" / "archive" / "sprint-1" / "media"
+    assert {str(p.relative_to(laptop)): p.read_text() for p in laptop.rglob("*.*")} == {
+        "105/demo.mp4": "105 demo.mp4",
+        "105/two.webm": "105 two.webm",
+    }
+    assert all(len(list(folder.iterdir())) == 4 for folder in others)
+    assert media == [
+        {"name": "1.png", "note": None},
+        {"name": "demo.mp4", "note": "on the laptop only"},
+        {"name": "two.webm", "note": "on the laptop only"},
+    ]
+
+
+def test_a_video_that_cannot_move_stays_and_the_sprint_still_closes(
+    hub: Hub, repo: Path, notifier: Recorder
+) -> None:
+    done = report_with_video(hub, "demo", "105")
+    laptop = repo / "sprint" / "archive" / "sprint-1" / "media" / "105"
+    laptop.mkdir(parents=True)
+    (laptop / "demo.mp4").write_text("another file of that name")
+    (laptop / "two.webm.tmp").mkdir()  # the copy fails half way
+    r = TestClient(create_app(hub)).post("/projects/demo/sprints/1/close")
+    assert r.status_code == 200
+    assert (done / "demo.mp4").read_text() == "105 demo.mp4"
+    assert (done / "two.webm").read_text() == "105 two.webm"
+    assert (laptop / "demo.mp4").read_text() == "another file of that name"
+    assert [title for title, _ in notifier.sent] == ["Video not moved"] * 2
 
 
 def test_api_refusals(hub: Hub, repo: Path) -> None:

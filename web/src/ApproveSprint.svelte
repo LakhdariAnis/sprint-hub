@@ -2,7 +2,7 @@
   import { tick } from 'svelte'
   import { say } from './keys.svelte'
   import { fmtHours } from './steps'
-  import { approveSprint, ownFilled, ownSource, previewApprove, type ApprovePlan, type Close } from './week'
+  import { approveSprint, ownFilled, ownSource, previewApprove, type ApprovePlan, type Close } from './sprints'
 
   // `a` on a ready sprint review (the screen checks it is ready). Same keys as the close panel: Enter approves, Esc cancels.
   // `report`: the client report's state on a `client:` project (811b), null on the others. Not written asks once more before Enter approves.

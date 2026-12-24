@@ -2,7 +2,7 @@
   import { tick } from 'svelte'
   import { say } from './keys.svelte'
   import { fmtHours } from './steps'
-  import { closeSprint, ownFilled, ownSource, previewClose, type Close } from './week'
+  import { closeSprint, ownFilled, ownSource, previewClose, type Close } from './sprints'
 
   // `c` is taken on Project, so this opens from the palette. `status` is the sprint's row in the project's sprint table.
   let { project, sprint, status, done, cancel }: { project: string; sprint: number | null; status: string | undefined; done: () => void; cancel: () => void } = $props()
@@ -49,7 +49,7 @@
     }
   }
   $effect(() => {
-    void own
+    void [own, why] // `why` too: the sprint table may load after the panel opened
     const t = setTimeout(look, 150)
     return () => clearTimeout(t)
   })

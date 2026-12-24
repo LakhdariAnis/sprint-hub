@@ -14,7 +14,7 @@ Needs `uv` and Node 24. No Claude, Omarchy or your own projects needed: the demo
     cd web && npm ci && npm run build && cd ..   # once: builds the UI that hubd serves
     uv run hubd --demo
 
-Open http://127.0.0.1:8765/. Keys: `1` Chat, `2` Now, `3` Tomorrow, `4` Projects, `5` Questions, `6` Settings; `j`/`k` (or arrows)
+Open http://127.0.0.1:8765/. Keys: `1` Chat, `2` Now, `3` Tomorrow, `4` Projects, `5` Questions, `6` Settings, `0` Review; `j`/`k` (or arrows)
 walk a list, `h`/`l` move between columns, `Enter` opens, `Esc` goes back, `b` hides the sidebar, `Ctrl+K` or `/` opens
 the command palette, `e` shows the errors; on a Project page `Ctrl+K` → "Close sprint" closes the sprint under the cursor. On the Step screen `s` starts a step and `f` finishes a run whose end never
 arrived; on a done step `y` marks it checked, and `a` approves a `review: step` step; `B` queues a bulk run, `P` opens Push, `E` edits a client report. `?` shows all keys. A project opens on the step that needs
@@ -44,23 +44,23 @@ In this order, from this repo:
    project). It reads the repos and writes only in the vault. A step from a closed sprint (`sprint/archive/`), or
    whose branch is already in a remote branch (pushed = reviewed), imports as `approved`; running it again also moves
    such a step from `todo` or `done` to `approved` and leaves every other step file as it is.
-4. `uv run hubd install-hook` adds the SessionEnd, Stop and Notification hooks to `~/.claude/settings.json`, so hubd hears when a run ends or waits for you.
+4. `uv run hubd install-hook` adds the hub hook to the `settings.json` of every login (`~/.claude`, `~/.claude-personal`, `~/.claude-backup`), so hubd hears when a run ends or waits for you, and Claude hears what you write to a step from the phone, and your yes or no to a permission question. Run it again after an update: `hubd doctor` says when the one in `~/.claude` is old.
 5. `uv run hubd install-service` runs hubd from login on (see below).
 6. `uv run hubd doctor` checks all of the above; every line should be `✔`.
 
 After that, a project added to `projects.toml` and a new spec in a repo's `sprint/` show up by themselves.
 
 - **Deadlines**: one line each in `~/Hub/deadlines.md`, `- [ ] 2026-11-05 PFE report draft #school [[sprint-hub/301]]`
-  (tag and step link optional, `[x]` = done). Today lists the next 7 days, overdue first in red.
+  (tag and step link optional, `[x]` = done). Now lists the next 7 days, overdue first in red.
 - **Manual steps**: `by: me` in a step's frontmatter; its `## Tasks` are the checklist, `x` on the Step screen ticks one.
 - **Questions**: an agent writes `- [ ] question` to `sprint/questions/<id>.md` in the repo; answer with
-  `- [x] question → answer`. Key `4` opens the inbox of open ones.
+  `- [x] question → answer`. Key `5` opens the inbox of open ones.
 - **Theme**: `hubd serve` takes the colours of the current Omarchy theme and follows a theme switch live.
 
 ### Open it as an app window
 
-`bin/sprint-hub-app` starts `hubd` if it is not running, then opens sprint-hub in its own Chromium `--app` window
-(no tabs, no URL bar), or focuses it if it is already open. On Omarchy (Hyprland), bind it in `~/.config/hypr/bindings.lua`:
+`bin/sprint-hub-app` starts `hubd` if it is not running, then opens sprint-hub in a small window of its own
+(`scripts/app_window.py`: WebKit, no browser; needs `python-gobject` and `webkit2gtk-4.1`), or focuses it if it is already open. On Omarchy (Hyprland), bind it in `~/.config/hypr/bindings.lua`:
 
     o.bind("SUPER + SHIFT + P", "Sprint hub", "/path/to/sprint-hub/bin/sprint-hub-app")
 
@@ -68,7 +68,8 @@ After that, a project added to `projects.toml` and a new spec in a repo's `sprin
 
     o.bind("SUPER + SHIFT + ALT + P", "Sprint hub (new window)", "/path/to/sprint-hub/bin/sprint-hub-app --new")
 
-Ctrl+W, Alt+F4 and the close button ask "Leave site?" first. Chromium keeps Ctrl+W, Ctrl+N and Ctrl+T for itself in an app window.
+On a chat or a step, Ctrl+W closes that row and shows the next one; the window stays. Everywhere else, and for Alt+F4 and
+the close button, the browser asks "Leave site?" first. In a normal browser tab the browser keeps Ctrl+W.
 
 This runs the real `hubd` on your vault, not the demo. Closing the window leaves `hubd` running.
 
@@ -89,27 +90,52 @@ For a project you choose, hubd can draw how its code is connected and write a on
   the graph only when you ask for it in a chat, and that costs tokens too. The weak-spots block of the explainer is
   rebuilt from the graph for free.
 
+### The phone app
+
+A native Android app (Kotlin, Compose) in `android/`. There is no server: Syncthing copies the vault, hubd writes one
+`phone/state.json` for the app, and each tap in the app is a new signed file in `phone/inbox/` that hubd acts on. Set-up, about 30
+minutes: [docs/phone.md](docs/phone.md); `uv run hubd doctor` checks it. The files: [docs/phone-format.md](docs/phone-format.md).
+
+- **A project is one page**, its open neighbours are tabs on top: the question it asks with the answers as buttons, the bulk run,
+  approve, the steps of the sprint, the next deadline, old reports. A swipe goes to the next tab.
+- **`+` is the list of everything**: what needs you in any project, the plan, all projects, and the wheel for the settings.
+- **A step opens what fits**: before it runs what it will do, while it runs its chat, after that its report with pictures and video.
+  There you tap *Checked*, *Ask changes* or one of the designs it lets you pick from. After a bulk run the last report checks all of its steps.
+- **It opens only with your fingerprint**, and so does the key that signs your taps: without your finger nothing is shown or sent.
+- **Start and stop**: a step from its page, a bulk run from its sprint. A tap that starts or stops something counts for 30 minutes.
+- **Chats and projects**: a new chat in a project or in a general folder, and a new project from one message. Speak a message with the
+  microphone, or add pictures from the gallery or the camera.
+- **Permission questions**: the card shows the whole command and its folder. *allow once*, *no*, or in a chat without a step *allow every …
+  in this whole chat*. The answer counts only for exactly what you saw. Step chats need the hook of 0.10.0 (`uv run hubd install-hook`).
+- **Tomorrow**: the goal and the mode of each project for today and tomorrow, and the deadlines.
+- **Step chats**: read what Claude wrote and write back. Claude gets a message while it works, when it waits, or in a chat
+  that is opened again for it, so a message can make a finished step run again.
+- **Notifications**, off until you turn them on: Claude asks, a run ended or stopped. A tap opens that chat or report. The app makes them
+  itself from the synced files; it has no internet permission.
+- **Limits**: a tap arrives with the next sync, and the laptop must be awake. Starting the day, pushing, mails and applications
+  stay on the laptop. The app says "waiting for the laptop" until hubd answered, and refuses to act on a result you have not seen.
+- **Off by default**: `phone = true` in `~/Hub/hub.toml` turns it on, `uv run hubd phone pair` shows the code to type in the app.
+
 ### Away from the laptop
 
 - **Close a sprint**: on a Project page put the cursor on a sprint, press `Ctrl+K` and pick "Close sprint". The panel shows
   planned and actual hours, the steps that move to the next sprint and the new factor. Type your own hours (not in a run),
   `Enter` closes, `Esc` cancels.
-- **Approve from Obsidian**: Syncthing syncs the vault `~/Hub` to your phone. In a step file under `## Review`, write
-  `hours:` (optional) and then `verdict: approve` (or `verdict: changes` with a comment). hubd on the laptop acts on it
-  and Today shows it. A verdict on a step that is not in review is ignored. Today warns when Syncthing left a
-  `sync-conflict` copy. Set-up on a fresh phone: [docs/phone.md](docs/phone.md); `uv run hubd doctor` checks it.
-- **Remote Control**: every run starts with `--remote-control <step id>`, so it also shows in the Claude app on the
-  phone, where you can answer its permission prompts. Turn it off with `remote_control: false` in `project.md` (or on one step).
+- **Obsidian** can read the vault `~/Hub` on the phone, but no longer approves: a `verdict:` in a step file does nothing
+  since 0.10.0. Approve in the phone app, whose taps are signed. hubd warns when Syncthing left a `sync-conflict` copy.
+- **Remote Control**: off by default. With `remote_control: true` in `project.md` (or on one step) a run starts with
+  `--remote-control "<project> <step id>"`, so it also shows in the Claude app on the phone, where you can answer its
+  permission prompts.
 - **Claude login**: `account:` in `project.md` picks it: `claude` (default `~/.claude`), `personal` (`~/.claude-personal`)
   or `backup` (`~/.claude-backup`). `A` on the Project page picks it (1, 2, 3). Each login's `settings.json` needs the hub hook.
 - Phone pushes (ntfy) are parked, not in 0.5.0.
 
 ### Your day
 
-The day is planned the evening before and run from one screen.
+The day is planned the evening before, or the same day, and run from one screen.
 
-- **Tomorrow** (`3`): a card per project with its steps. Pick a **goal** (the last step wanted), turn the project on, and
-  set its mode. `m` switches it between **with me** and **alone**, `t` moves between tomorrow and the day after, `d` and
+- **Tomorrow** (`3`): opens on tomorrow, and from midnight until 05:00 on today, the day about to start. A card per
+  project with its steps. Pick a **goal** (the last step wanted), turn the project on, and set its mode. `m` switches it between **with me** and **alone**, `t` walks today, tomorrow and the day after, `d` and
   `n` turn the day and night shift on or off, `Enter` saves. Any number of projects may be on; more than 2
   *with me* projects warns and never blocks. The strip "Your time today" below the cards (`Tab`, then `0 . 1 2 3`) records
   your own time per project, and closing a sprint fills its hours box from it.
@@ -117,7 +143,7 @@ The day is planned the evening before and run from one screen.
   day's order. Nothing new starts outside the day's shifts: a step due before a shift waits and starts when it opens.
 - **With me / alone**: a *with me* lane runs one step, waits for you, and starts the next after you mark the step
   checked. An *alone* lane runs its steps one after the other up to its goal and is checked in the sprint review.
-- **Checked** (`y` on a done step's page): "I looked at this step, it is OK, start the next". It is not approve:
+- **Checked** (`y` on the Review page or on a done step's page): "I looked at this step, it is OK, start the next". It is not approve:
   approve stays in the sprint review (a `review: step` project approves with `a` on the step).
 - **Needs you** (the panel on the right of Now, `\` hides it, `j` `k` and `Enter` walk it, oldest first): steps to check,
   open questions, permission prompts, and lanes that stopped. A step with `Bulk: no` never starts alone: it waits here.
@@ -134,19 +160,32 @@ A project with `type: internship` is the internship folder (`outreach/to-check/`
   `send_mail.py --send` command for it, `s` marks it sent once you ran it.
 - **Applications**: forms and portals with their deadlines.
 - **Leads**: fit × chance, best first. `s` sets the status, `←` `→` the chance, `f` the follow-up date.
-- **Search runs**: `search-log.md`, newest first; `r` opens a chat that runs a new search.
+- **Search runs**: `search-log.md`, newest first. `r` copies a search prompt (built from `SEARCH.md`, without mail addresses
+  or notes) and opens claude.ai, where the search runs; `c` opens a chat that checks the results you paste into it.
 
-The hub never sends mail: approve only copies the command, and you run it. A daily "check replies" step reads Gmail
-through Claude's Gmail connector and only *suggests* status changes; in **Replies** `y` confirms one and `n` skips it.
+The hub never sends mail: approve only copies the command, and you run it. A daily "check replies" step (`r` on Mails starts
+today's) reads Gmail through Claude's Gmail connector and only *suggests* status changes; in **Replies** `y` confirms one and `n` skips it.
 No mail password is stored in hubd. What waits to be checked or sent shows on Now and Tomorrow as the `@` lane.
 
 ![Internship, Mails tab: folders, the mail to check, the send command](docs/screens/internship.png)
+
+### Review
+
+Key `0`, with the number of finished steps you have not checked yet: from one step or a whole bulk run, all projects on one page.
+
+- `j` / `k` pick a step, `Space` and `Shift+Space` scroll its report. A `?` on a row: the report needs something from you.
+- `y` checked, the next one shows; `u` undoes the last `y`. `c` asks for changes with a comment. `d` shows the step's code
+  changes in place of the report. `a` approves a step of a `review: step` project.
+- Once every step of a `review: sprint` sprint is checked, its row says **Approve sprint** and opens the sprint review below.
+
+![Review: the finished steps on the left, the report of the one picked](docs/screens/review.png)
 
 ### Sprint review
 
 Opt-in per project. In `project.md` set `review: sprint`: every step run then starts on its own branch made from
 `sprint/<n>`, and when the run ends hubd merges it into `sprint/<n>` by itself, so the next step starts from all earlier
-work. A conflict stops the merge and the next start, and says so.
+work. A conflict stops the merge and the next start, and says so. A step that changed no code, or one of your own (`by: me`),
+has nothing to merge and does not hold the sprint back.
 
 - **Review**: on a Project page, `Enter` on a sprint row (or `Ctrl+K` → "Review sprint") opens one review: an All tab with
   the whole diff, and a tab per step with its report, checklist, hours and diff. `h` / `l` switch tabs, `[` `]` walk files, `z` folds one.
@@ -158,16 +197,98 @@ work. A conflict stops the merge and the next start, and says so.
   from the browser. Approve asks first if there is no report.
 - **Push**: `push: false` in `project.md` keeps a project local only (no Push button). `P`, from any screen, opens the
   Push panel: every project whose base is ahead of its upstream; `p` pushes one, `a` all, `y` confirms. Never forced.
+- **Colour and short name**: each project keeps one colour on every screen and a short name for the phone. Change them on Settings
+  (`c` next colour, `s` short name), or with `color:` (`ac`, `y`, `o`, `g`, `m`, `r`) and `short:` (1 or 2 letters) in
+  `project.md`.
+- **Icon**: each project has a pixel icon, picked from its name ("ros2 car" gets a car), else a folder. `icon: <name>` in
+  `project.md` picks another one. The names and the drawings are in `src/hubd/icons.txt`; a new icon is one more block there.
 
 ### Bulk run
 
 On a `review: sprint` project, `B` on its Project page queues the next N steps of the current sprint. Each starts when
 the last one finished and merged, from all earlier work, and never asks you: at every "ask Anis" point it takes the
 recommended choice and logs it in `sprint/bulk/<id>-decisions.md` in the repo; the log shows in that step's tab of the
-sprint review. A step with a line `Bulk: no — <why>` in its step file (and a `by: me` step) ends the list before it.
+sprint review. A step with a line `Bulk: no — <why>` in its step file, a `by: me` step, or one that
+needs a step outside the list ends the list before it.
 
 The queue stops, with a notification and the reason, at the first step whose checklist is not all ticked, whose log ends
-in `STOPPED:`, whose merge conflicts, or that runs over 4 h. `B` again stops a running queue; `x` forgets a stop.
+in `STOPPED:`, whose merge conflicts, or that runs over 4 h. `B` again stops a running queue; `x` stops a queue or forgets a stop.
+
+When Claude ends a turn while a command still runs in the background, the step is not finished: the queue waits until Claude
+wakes up and ends it. Open tasks with nothing in the background: the queue stops after 15 minutes without a sign of Claude, or
+when its process is gone. All tasks ticked but something still runs, a dev server say: the step ends after 15 quiet minutes.
+
+### Bulk runs at night
+
+Start a bulk run in as many projects as you like: hubd starts what fits in the RAM, the rest waits and starts by itself.
+
+- **Limits**: each run has a RAM limit that the kernel keeps. A run that takes too much loses the program that took it, the others
+  and the desktop go on. This needs a systemd user session; `uv run hubd doctor` says whether runs have a limit.
+- **Size**: a line in the step file, under its title: `Size: small`, `Size: medium` or `Size: big` (1.5, 3 or 6 GB). Without it hubd
+  guesses from the project's last runs. `Uses: emulator` (or another word, like `gpu`): only one run at a time has it.
+- **Waiting**: Now says what waits and why. After 30 minutes without RAM a step is next (unless your browser holds
+  the RAM: then the others go on, one at a time). With less than 10 GB free on the disk
+  nothing starts by itself. A step you start with `s` never waits.
+- **Away and Laptop**: with nobody at the PC the runs may take 9 GB, else 4.5 GB. `v` sets it: Auto, Away or Laptop. The numbers
+  are on the Settings page.
+- **A finished step closes** by itself, with every program it started, a Gradle daemon or a server too. `o` opens its chat again.
+- **The next morning**: a step's page shows how much RAM each run took at most, under its runs, and whether a program was stopped.
+
+### Two sprints at once
+
+For two sprints of one project that have nothing to do with each other. The project needs `review: sprint`. On its Project page:
+
+1. `h` goes to the sprints, `j` / `k` pick one, `m` marks it **parallel**. This works until one of its steps starts.
+2. `B`, `Enter` starts the bulk run of the current sprint. `B`, `Enter` again starts the parallel one beside it. Each queue has
+   its own line, and its own card on Now; `x` stops one of them (it asks which).
+3. When they are done, check the steps on Review (`0`) and approve each sprint, in any order.
+
+If both changed the same lines, the second approve is refused: it names the files, merges nothing, and shows the commands that
+fix it (merge the base branch into that sprint, by hand). Then approve again.
+
+#### The folder of a parallel sprint
+
+`parallel: [16]` in `project.md` (with `review: sprint`) is for a sprint that has nothing to do with the current one. Its
+branch starts from the base branch, never from an older sprint, and its steps run in their own git worktree,
+`~/.local/share/sprint-hub/worktrees/<project>/sprint-16`, made at the first start. Your own folder keeps its branch and files.
+
+`sprint/`, `.claude/commands/` and `.claude/settings.local.json` are linked into that folder when git ignores them, so
+checklists, questions and decisions stay in one place. The links are listed in the repo's `.git/info/exclude`.
+
+`sprint/setup.sh`, if the repo has one, runs once in a new folder before its first chat opens: install the dependencies,
+copy `.env` (`$MAIN_REPO` is your own folder). It has 10 minutes. When it fails, the start is refused with its last line and
+the next start tries again. Keep it in the repo, not in the vault: the vault is synced, a synced file must not be a command.
+
+Approving the sprint removes the folder, with everything git ignores in it, but never what a link points at. With uncommitted
+changes it stays, and a popup says where. The branches stay too. `o` on a step makes a missing folder again, at the same path.
+
+A parallel sprint has its own bulk queue, next to the project's normal one: `POST /projects/<project>/bulk` with
+`{"count": 5, "sprint": 16}` starts it. Without a sprint it takes the lowest one that is not parallel. When one queue stops, the
+other goes on; `DELETE /projects/<project>/bulk?sprint=16` empties only that one. Two steps in the same folder still never run
+together. A day lane takes no step of a parallel sprint. While both run, each new bulk run is told that a fixed port may be
+taken.
+
+Claude asks "Trust this repository?" once per repository, not per folder: a repo you already use with Claude does not ask.
+
+### Dependencies
+
+`needs: [1105, 1106]` in the frontmatter of a step's command file (`.claude/commands/sprint-<id>.md`): the step cannot start
+before those are in. *In* means approved, or done and merged into the same `sprint/<n>`; checked alone is not enough. The
+Project list, the Step page and Tomorrow show which step it waits for. A *with me* lane waits and goes on by itself.
+
+### A new step
+
+`n` on a Project page opens a chat for a new step of the sprint under the cursor: type what it should do, `Enter` sends, allow
+the file writes, and the chat links to the new step. Claude writes it with a `new-sprint-step` skill, which must be
+installed in your Claude (it is not part of this repo).
+
+### Step reports
+
+Every run is told to end with a short report in the vault: `~/Hub/projects/<project>/reports/<step id>/report.md`, its
+pictures and videos next to it. A video over 5 MB is made smaller in the background when the run ends (needs `ffmpeg`,
+optional: without it the file stays as it is). When a sprint closes, the videos of its steps move to
+`sprint/archive/sprint-<n>/media/<step id>/` in the repo; text and pictures stay in the vault.
+Read them on the Review page or on the step's own page, where `r` switches between report and spec.
 
 ### Run hubd as a service
 
@@ -189,7 +310,7 @@ Taken from `uv run hubd --demo` (built-in data, fake runner).
 ![A chat in the demo: Claude's answer in Literata, a tool line, the cost line](docs/screens/chat.png)
 ![Chat and code graph side by side (g)](docs/screens/chat-split.png)
 ![Projects](docs/screens/projects.png)
-![Step with its checklist and Claude chat](docs/screens/step.png)
+![Step with its checklist and spec](docs/screens/step.png)
 
 ## How it works
 
@@ -216,14 +337,18 @@ outside hubd still goes through review.
 
     uv run pytest                  # API, model, runner and hook tests; no Claude needed
     uv run ruff check              # lint
-    cd web && npm run build && npm run e2e   # one browser test of the demo loop (Playwright)
+    uv run python scripts/night.py # three bulk runs at once, 1 to 30: real RAM limits, 300 MB, half a minute (needs systemd)
+    HUBD_REAL=1 uv run pytest tests/test_fence_real.py   # one run over its RAM limit; both show an `Out of memory` popup, on purpose
+    cd web && npm run build && npm run e2e   # browser tests on the demo (Playwright), about 6 minutes
+    cd android && ./gradlew testDebugUnitTest lintDebug assembleRelease   # the phone app; needs an Android SDK
+    uv run python scripts/phone-walk.py      # laptop and app together, on the emulator (android/emulator.sh start, app, finger)
 
-The e2e test (`web/e2e/loop.spec.ts`) starts `hubd --demo` itself. `tests/fixtures/` holds anonymised samples of the
+The e2e tests (`web/e2e/`) start `hubd --demo` themselves; `HUBD_PORT=8766` keeps them off a hubd you already run. `tests/fixtures/` holds anonymised samples of the
 outside formats (the vault files, the Claude Code hook input), so a change in those formats shows up as a failing test.
-CI (`.github/workflows/ci.yml`) runs all of the above on every push and pull request.
+CI (`.github/workflows/ci.yml`) runs the first three on every push and pull request.
 
 ## Roadmap
 
 Versions and scope: [docs/ROADMAP.md](docs/ROADMAP.md). Long-term design: [docs/HUB-DESIGN.md](docs/HUB-DESIGN.md).
-Current version: 0.6.0 (focus: the sprint review, the day flow and the internship project; before it 0.5.0, away from the
-laptop, and the code graph). Next: 1.0.0, insight. The v1 Textual app is on `main` (tag `v0.1.0`).
+Built, waiting for approve: 0.7.0 (reports and review), 0.8.0 (two sprints at once, the phone app), 0.9.0 (the phone app in its
+new design), 0.9.1 (bulk runs that never fill the PC) and 0.10.0 (the phone starts and stops runs, chats and answers permission questions). Released: 0.6.0 (focus: the sprint review, the day flow and the internship project). Next: 0.11.0 (usage and resources). The v1 Textual app is on `main` (tag `v0.1.0`).

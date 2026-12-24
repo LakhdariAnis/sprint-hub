@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { inView } from '../scroll'
   import Approve from '../Approve.svelte'
   import Copy from '../Copy.svelte'
   import Inline from '../Inline.svelte'
+  import Report from '../Report.svelte'
+  import Pictures from '../Pictures.svelte'
   import Spec from '../Spec.svelte'
   import Workspace from '../Workspace.svelte'
   import { hub } from '../hub.svelte'
@@ -10,8 +13,8 @@
   import { nav } from '../nav.svelte'
   import { loadNow, now as day } from '../now.svelte'
   import type { NowView } from '../now'
-  import { ago, approveWith, checkStep, finishStep, goal, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, tickTask } from '../steps'
-  import { router } from '../route.svelte'
+  import { ago, approveWith, checkStep, finishStep, goal, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, tickTask, whyParts, type Step } from '../steps'
+  import { closeRow } from '../open.svelte'
   import { key, put, remoteControlOf, steps, workspaceOf } from '../store.svelte'
 
   let { project, id }: { project: string; id: string } = $props()
@@ -23,6 +26,8 @@
   // Only these states have a `start` move in the state table (src/hubd/states.py); hubd never runs `by: me` steps.
   const manual = $derived(s?.by === 'me')
   const canStart = $derived(s && (s.state === 'todo' || s.state === 'changes') && !manual)
+  // A step with a need still open cannot start (1113): the buttons are off and the line below says why.
+  const blocked = $derived(canStart && s?.blocked_by?.length ? (s.blocked_why ?? `needs ${s.blocked_by.join(', ')}`) : '')
   let busy = $state(false)
   // From `changes`, `s` resumes the last chat; `n` opens a new one when that chat cannot be resumed.
   const canFresh = $derived(s?.state === 'changes' && !manual)
@@ -81,6 +86,7 @@
   // (a `review: sprint` step waits in its sprint's review), `c` request changes.
   const lane = $derived(day.view?.lanes.find((l) => l.project === project && l.mode === 'with-me' && l.state === 'waits' && l.current?.step === id))
   const canCheck = $derived(s?.state === 'done' && !s.checked && !!lane)
+  const fix = (s: Step) => `${s.folder ? `cd '${s.folder}' && ` : ''}git switch ${s.sprint_branch} && git merge ${s.branch}`
   const canApprove = $derived(s?.state === 'done' && !s.sprint_branch)
   const bar = $derived(!!s && (canCheck || canApprove) && s.state === 'done')
   const upNext = $derived(lane?.next[0]?.step)
@@ -154,26 +160,40 @@
   const walk = (d: number) => manual && s && (pick = Math.max(0, Math.min(s.tasks.length - 1, sel + d)))
 
   // Close the tab (the sidebar's OPEN entry) and fall back to Now.
-  let focus = $state<'p' | 't'>('p') // p: checklist (from sprint/progress), t: chat or spec
   const chat = $derived(hub.demo && hub.demo.chat.step === key(project, id) ? hub.demo.chat : null)
+  // A finished step shows its report in place of the spec; `r` goes back and forth.
+  const finished = $derived(s?.state === 'done' || s?.state === 'approved')
+  let other = $state(false) // the spec (or chat) was asked for
+  const reporting = $derived(finished && !other)
+  const swap = () => finished && (other = !other)
+  let reportBody = $state<HTMLDivElement>()
+  // The page takes j / k and the arrows from the browser: they scroll the report here.
+  const scroll = (d: number) => reporting && (focus === 't' || !manual) && reportBody?.scrollBy({ top: d * 80 })
+  let chosen = $state<'p' | 't' | null>(null) // p: checklist (from sprint/progress), t: report, chat or spec
+  const focus = $derived(chosen ?? (finished ? 't' : 'p')) // a finished step is opened to read its report
   // Open questions first, answered ones after (stable sort keeps file order).
   const qs = $derived([...(s?.questions ?? [])].sort((a, b) => +a.answered - +b.answered))
 
-  const close = () => {
-    router.open = router.open.filter((k) => k !== key(project, id))
-    location.hash = '#/now'
+  // `Ctrl+W`: out of OPEN, on to the next row. A typed comment or hours are asked about first; a run goes on.
+  const leave = () => {
+    const gone = () => ((comment = ''), (own = ''), closeRow(key(project, id)))
+    if (!comment.trim() && !own.trim()) return void gone()
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    ask({ title: `Close ${id}?`, text: 'What you typed is not sent and will be lost.', yes: 'Close', run: gone })
   }
   // The vault step wins over its command file; the screen says so when they differ.
   // The step's own `remote_control:` wins over the project's (same rule as hubd).
-  const rc = $derived(s?.remote_control != null ? (s.remote_control ? 'on' : 'off (step)') : remoteControlOf(project) ? 'on' : 'off (project)')
+  const rc = $derived(s?.remote_control ?? remoteControlOf(project))
   const model = $derived(s?.model ?? s?.command_model ?? '–')
   const overridden = $derived(!!s?.model && !!s?.command_model && s.model !== s.command_model)
   const lastRun = $derived(s?.runs.at(-1))
+  // Runs without a fence have no peak: they are left out, not 0.
+  const peaks = $derived((s?.runs ?? []).flatMap((r) => (r.peak == null ? [] : [`${r.peak.toFixed(1)} GB`])))
   const est = '–' // shortcut: the step file has no estimate field yet; show it when hubd serves one
   // First paragraph under `## Goal`, else the first paragraph of the spec.
   const lead = $derived((goal(s?.spec) || s?.spec || '').split(/\n\s*\n/)[0].replace(/^#+\s.*\n?/, '').trim())
 
-  useKeys({ j: () => walk(1), k: () => walk(-1), x: () => manual && s?.tasks.length && tick(sel), p: () => (focus = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (focus = 't'), s: () => canStart && !busy && start(), n: () => (canFresh ? !busy && start(true) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: () => (leaving ? (clearTimeout(leaving), (leaving = undefined)) : approving ? (approving = false) : confirming ? (confirming = false) : back()) })
+  useKeys({ close: leave, j: () => scroll(1) || walk(1), k: () => scroll(-1) || walk(-1), r: swap, x: () => manual && s?.tasks.length && tick(sel), p: () => (chosen = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (chosen = 't'), s: () => canStart && !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start()), n: () => (canFresh ? !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start(true)) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: () => (leaving ? (clearTimeout(leaving), (leaving = undefined)) : approving ? (approving = false) : confirming ? (confirming = false) : back()) })
 
   // Ticked tasks show the clock time, the current one its minutes so far (re-read every 30 s).
   let now = $state(Date.now())
@@ -195,7 +215,7 @@
   // Instant, no smooth scroll: the task is in view when the step opens.
   $effect(() => {
     void [sel, s?.tasks.length]
-    document.querySelector('.task.sel')?.scrollIntoView({ block: 'nearest' })
+    inView('.rows .task', '.sel')
   })
 
   // Loaded before the screen shows (nav.svelte.ts); `nav.failed` says why when that load did not work.
@@ -208,6 +228,8 @@
     own = ''
     comment = ''
     said = ''
+    other = false
+    chosen = null
     clearTimeout(leaving)
     leaving = undefined
     loadNow().catch(() => {})
@@ -220,13 +242,13 @@
   {#if s}<Workspace n={workspaceOf(project)} /><span class="chip s-{s.state}">● {label}</span>{#if manual}<span class="chip">manual</span>{/if}{/if}
   <span class="acts">
     {#if canStart}
-      <button class="btn pri" type="button" disabled={busy} onclick={() => start()}>{s?.state === 'changes' ? 'Continue chat' : 'Start'} <span class="kb">s</span></button>
+      <button class="btn pri" type="button" disabled={busy || !!blocked} title={blocked} onclick={() => start()}>{s?.state === 'changes' ? 'Continue chat' : 'Start'} <span class="kb">s</span></button>
       {#if canFresh}
-        <button class="btn" type="button" disabled={busy} onclick={() => start(true)} title="Claude cannot resume the old chat: start a new one with your comment">New chat <span class="kb">n</span></button>
+        <button class="btn" type="button" disabled={busy || !!blocked} onclick={() => start(true)} title={blocked || 'Claude cannot resume the old chat: start a new one with your comment'}>New chat <span class="kb">n</span></button>
       {/if}
     {:else if s?.state === 'doing'}
       <!-- hubd has no stop API yet -->
-      <button class="btn" type="button" disabled title="Stopping a run comes in a later sprint">Stop <span class="kb">s</span></button>
+      <button class="btn stop" type="button" disabled title="Stopping a run comes in a later sprint">Stop <span class="kb">s</span></button>
     {/if}
     {#if canReopen}
       <button class="btn" type="button" disabled={busy} onclick={reopen}><span class="t">Reopen chat</span> <span class="kb">o</span></button>
@@ -240,7 +262,7 @@
     {#if canFinish}
       <button class="btn" type="button" disabled={busy} onclick={finishKey}><span class="t">Finish</span> <span class="kb">f</span></button>
     {/if}
-    <button class="btn dim" type="button" onclick={close}><span class="t">Close tab</span> <span class="kb">^W</span></button>
+    <button class="btn dim" type="button" onclick={leave}><span class="t">Close tab</span> <span class="kb">^W</span></button>
   </span>
 </div>
 {#if error || loadError}
@@ -252,6 +274,9 @@
   <p class="note ask">The run is gone: no Claude session for it is running, and its end never arrived. <span class="kb">o</span> reopens the chat, <span class="kb">f</span> finishes it, <span class="kb">R</span> resets it.</p>
 {:else if ticked}
   <p class="note">All tasks ticked. Exit Claude (<code>/exit</code>) to send it to review.</p>
+{/if}
+{#if blocked}
+  <p class="note ask" role="note">{id} cannot start: {#each whyParts(blocked, s!.blocked_by!) as part}{#if part.id}<a href="#/steps/{encodeURIComponent(project)}/{encodeURIComponent(part.id)}">{part.text}</a>{:else}{part.text}{/if}{/each}</p>
 {/if}
 <!-- 802: why the run's end did not merge the step into its sprint branch. -->
 {#if said}<p class="note" role="status">{said}</p>{/if}
@@ -274,10 +299,17 @@
 {#if s?.sprint_note && s.state === 'done'}
   {@const stuck = s.sprint_note !== 'nothing to merge'}
   <!-- One box with the fix command: two did not fit a half-screen tile. -->
-  <p class="note" class:ask={stuck}>{s.sprint_branch}: {s.sprint_note}.{#if stuck}{' '}The next step of the sprint waits: merge it by hand, or request changes.{/if}{#if stuck && s.branch && s.sprint_note.startsWith('merge conflict')}<br />Fix by hand in the repo: <code>git switch {s.sprint_branch} && git merge {s.branch}</code>, resolve the files, <code>git commit</code>. <Copy text="git switch {s.sprint_branch} && git merge {s.branch}" label="command" />{/if}</p>
+  <p class="note" class:ask={stuck}>{s.sprint_branch}: {s.sprint_note}.{#if stuck}{' '}The next step of the sprint waits: merge it by hand, or request changes.{/if}{#if stuck && s.branch && s.sprint_note.startsWith('merge conflict')}<br />Fix by hand in {s.folder ? 'the folder of the sprint' : 'the repo'}: <code>{fix(s)}</code>, resolve the files, <code>git commit</code>. <Copy text={fix(s)} label="command" />{/if}</p>
 {/if}
 {#if s}
-  <div class="body">
+  {#if s.messages?.length}
+    <!-- 1214: written from the phone, on its way to Claude. -->
+    <section class="wait" aria-label="Messages that wait">
+      <div class="q">{s.messages.length === 1 ? 'Your message waits' : `Your ${s.messages.length} messages wait`} for Claude{#if s.messages[0].reason}: {s.messages[0].reason}{/if}</div>
+      {#each s.messages as m (m.id)}<div class="ms"><span class="tm">{m.at.slice(11, 16)}</span><span class="tx" title={m.text}>{m.text}</span>{#if m.pictures?.length}<Pictures urls={m.pictures} small />{/if}</div>{/each}
+    </section>
+  {/if}
+  <div class="body" class:finished>
     <section class="pn head">
       <div class="crumb">STEP {s.step}</div>
       <h1>{s.title}</h1>
@@ -288,12 +320,14 @@
         <div title={s.branch ?? ''}><span>BRANCH</span>{s.branch ?? '–'}</div>
         <div><span>BY</span>{s.by}</div>
       </div>
-      <div class="last">Remote Control: {rc}</div>
+      {#if rc}<div class="last">Remote Control: on</div>{/if}
       {#if lastRun}
         <div class="last">{s.runs.length} {s.runs.length === 1 ? 'run' : 'runs'} · last started {lastRun.started?.slice(0, 16).replace('T', ' ')} · {lastRun.model}</div>
+        {#if peaks.length}<div class="last cm"><span>RAM PEAK</span> {peaks.join(' · ')}</div>{/if}
         <!-- For the times hubd is down: the same chat by hand, from the repo. -->
         {#if lastRun.session && !manual}<div class="last cm resume" title="Session {lastRun.session}: run this in the repo to open the chat without hubd"><span>SESSION</span> <code>claude --resume {lastRun.session}</code></div>{/if}
       {/if}
+      {#each s.ram_notes ?? [] as line}<div class="last cm ram">{line}</div>{/each}
       {#if s.review?.comment}<div class="last cm"><span>YOUR LAST COMMENT</span> {s.review.comment}</div>{/if}
     </section>
 
@@ -333,10 +367,13 @@
     </section>
 
     <section class="pn right" class:f={focus === 't'}>
-      {#if chat}
+      {#if reporting}
+        <div class="ph"><span class="hk">t</span>Report<span class="r"><button class="sw" type="button" onclick={swap}><span class="kb">r</span> spec</button></span></div>
+        <div class="spec" bind:this={reportBody}><Report {project} {id} /></div>
+      {:else if chat}
         <div class="ph">
           <span class="hk">t</span>Chat<span class="n">session {chat.session} · {chat.count} messages</span>
-          <span class="r"><span class="kb">^F</span> find <span class="kb">G</span> latest</span>
+          <span class="r">{#if finished}<button class="sw" type="button" onclick={swap}><span class="kb">r</span> report</button>{/if}<span class="kb">^F</span> find <span class="kb">G</span> latest</span>
         </div>
         <div class="chat">
           {#each chat.messages as m}
@@ -366,7 +403,7 @@
           <div class="bt"><span class="pill">{s.model ?? 'model'}</span><span>resumes {chat.session}</span><span class="go">^↵ send</span></div>
         </div>
       {:else}
-        <div class="ph"><span class="hk">t</span>Spec<span class="n">from the repo</span></div>
+        <div class="ph"><span class="hk">t</span>Spec<span class="n">from the repo</span>{#if finished}<span class="r"><button class="sw" type="button" onclick={swap}><span class="kb">r</span> report</button></span>{/if}</div>
         <div class="spec">
           {#if s.spec}
             <Spec text={s.spec} />
@@ -388,6 +425,13 @@
   .err { margin: 14px 20px 0; padding: 8px 12px; border: 1px solid var(--r); border-radius: 6px; color: var(--r); }
   .note { flex: none; margin: 14px 20px 0; padding: 8px 12px; border: 1px solid var(--g); border-radius: 6px; color: var(--g); }
   .note.ask { border-color: var(--y); color: var(--y); }
+  /* Never taller than a few lines: the panes below keep their room. */
+  .wait { flex: none; max-height: 132px; overflow: auto; margin: 14px 20px 0; padding: 9px 12px; border: 1px solid var(--sel); border-left: 3px solid var(--ac); border-radius: 6px; font-size: 13.5px; }
+  .wait .q { color: var(--fg2); }
+  .wait .ms { display: flex; align-items: baseline; gap: 10px; margin-top: 6px; }
+  .wait .tx { min-width: 0; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  @container (max-width: 700px) { .wait { max-height: 104px; } .wait .tx { -webkit-line-clamp: 1; line-clamp: 1; } }
+  .note a { color: inherit; font-weight: 600; text-decoration: underline; }
   .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 12px 20px 0; padding: 10px 14px; border: 1px solid var(--y); border-radius: 8px; background: color-mix(in srgb, var(--y) 8%, transparent); animation: rise 160ms ease-out; }
   .bar .q { color: var(--y); }
   .bar form { display: flex; flex: 1; gap: 8px; min-width: 240px; }
@@ -396,6 +440,7 @@
   .bar input:focus-visible, .bar .btn:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
   @keyframes rise { from { opacity: 0; transform: translateY(-4px); } }
   @media (prefers-reduced-motion: reduce) { .bar { animation: none; } }
+  .head .last.ram { color: var(--y); }
   .hd { height: 60px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 24px; border-bottom: 1px solid var(--sel); }
   .crumb { font: 12.5px var(--mono); color: var(--fg2); white-space: nowrap; }
   .crumb a { color: var(--fg2); text-decoration: none; }
@@ -464,6 +509,7 @@
   .qt.ans { color: var(--fgm); }
   .qt .a { color: var(--fg2); }
   .spec { padding: 16px 20px; overflow: auto; min-height: 0; font-size: 14.5px; }
+  .sw { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
   .chat { flex: 1; padding: 20px 28px; display: flex; flex-direction: column; gap: 18px; overflow: auto; font-size: 15px; line-height: 1.65; }
   .ts { align-self: center; color: var(--fgm); font: 11.5px var(--mono); display: flex; align-items: center; gap: 10px; }
   .ts::before, .ts::after { content: ''; width: 50px; height: 1px; background: var(--sel); }
@@ -495,11 +541,15 @@
   @container (max-width: 600px) {
     .btn { white-space: nowrap; padding: 0 8px; gap: 6px; }
     .hd, .acts { gap: 6px; }
-    .btn:disabled { display: none; } /* the dead Stop gives its room to Finish and Close tab */
+    .btn.stop:disabled { display: none; } /* the dead Stop gives its room to Finish and Close tab */
     .body { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); }
     .head { grid-column: 1 / -1; }
     .right { grid-row: 2; }
     .meta { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    /* Finished: two panes side by side are too narrow to read a report. One takes the width, p / t pick it. */
+    .body.finished .ck, .body.finished .right { grid-column: 1 / -1; grid-row: 2; }
+    .body.finished .pn:not(.f):not(.head) { display: none; }
+    .body.finished .head .last:not(.cm) { display: none; }
     .ix { display: none; }
     .task { grid-template-columns: 24px minmax(0, 1fr) auto; }
   }

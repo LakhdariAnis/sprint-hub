@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from hubd import fence
 from hubd.daemon import Hub
 from hubd.runners.fake import FakeRunner
 
@@ -20,6 +21,25 @@ class Recorder:
     def notify(self, title: str, body: str, on_click: Callable[[], None] | None = None) -> None:
         self.sent.append((title, body))
         self.clicks.append(on_click)
+
+
+def needs(vault: Path, step_id: str, ids: str, project: str = "demo") -> None:
+    """Give the step `needs: [<ids>]`, before the hub reads the vault."""
+    path = vault / "projects" / project / "steps" / f"{step_id}.md"
+    path.write_text(path.read_text().replace("by: claude", f"by: claude\nneeds: [{ids}]", 1))
+
+
+@pytest.fixture(autouse=True)
+def no_fence(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests start no systemd scope, and never one next to Anis's real runs."""
+    monkeypatch.setattr(fence, "SLICE", "hubtest.slice")
+    monkeypatch.setattr(fence, "problem", lambda: "off in tests")
+
+
+@pytest.fixture(autouse=True)
+def demo_without_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The demo's step that waits for room is off, but where a test turns it on."""
+    monkeypatch.setenv("HUBD_DEMO_ROOM", "0")
 
 
 @pytest.fixture

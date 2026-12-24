@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { inView } from '../scroll'
   import Copy from '../Copy.svelte'
   import Header from '../Header.svelte'
+  import ProjectIcon from '../ProjectIcon.svelte'
   import Workspace from '../Workspace.svelte'
-  import { hub } from '../hub.svelte'
+  import { hub, tintOf } from '../hub.svelte'
   import { useKeys } from '../keys.svelte'
   import { lists } from '../store.svelte'
   import type { Row } from '../projects'
@@ -20,16 +22,10 @@
   const move = (d: number) => (sel = Math.max(0, Math.min(rows.length - 1, sel + d)))
   $effect(() => {
     void sel
-    document.querySelector('.body .lr.f')?.scrollIntoView({ block: 'nearest' })
+    inView('.body .lr')
   })
   useKeys({ j: () => move(1), k: () => move(-1), Enter: () => rows[sel] && open(rows[sel].id), a: () => !archived && (location.hash = '#/archived'), Escape: () => archived && (location.hash = '#/projects') })
 
-  // The canvas tile: two letters from the name, one colour per row so projects tell apart at a glance.
-  const tile = ['g', 'ac', 'm', 'y']
-  const initials = (n: string) => {
-    const w = n.split(/[^a-zA-Z0-9]+/).filter(Boolean)
-    return (w.length > 1 ? w[0][0] + w[1][0] : n.slice(0, 2)).toUpperCase()
-  }
   const active = $derived(rows.filter((r) => r.running).length)
 </script>
 
@@ -48,7 +44,7 @@
       {#each rows as r, i (r.id)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div class="lr grid row" class:f={i === sel} role="link" tabindex="0" onclick={() => open(r.id)} onfocus={() => (sel = i)}>
-          <span class="ic" style="background: var(--{tile[i % tile.length]})">{initials(r.name)}</span>
+          <span class="ic" style="background: {tintOf(r.id)}"><ProjectIcon project={r.id} /></span>
           <span class="nm"><span class="n1"><b>{r.name}</b><Workspace n={r.workspace} />{#if r.account !== 'claude'}<span class="chip" title="Uses claude-{r.account}">{r.account}</span>{/if}</span>{#if r.model}<span class="t2">{r.model}</span>{/if}{#if r.repoMissing}<span class="t2 hint">repo not found: {r.path}</span>{/if}{#if noSteps(r)}<span class="t2 hint">no steps: uv run hubd import</span>{/if}</span>
           <span class="id where">{r.path || 'vault only'}</span>
           <span class="prog"><span class="pbar"><i style="width: {r.total ? (r.approved / r.total) * 100 : 0}%"></i></span><span class="id">{r.approved}/{r.total}</span></span>
@@ -91,7 +87,7 @@
   .row:hover { background: var(--lt); }
   .row.f:hover { background: var(--sel); }
   .c { text-align: center; }
-  .ic { width: 28px; height: 28px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font: 700 11px var(--mono); color: var(--bg); }
+  .ic { text-transform: uppercase; width: 28px; height: 28px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font: 700 11px var(--mono); color: var(--bg); }
   .nm { min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
   /* A name is never cut: it wraps when the column is narrow. */
   .n1 { display: flex; align-items: center; gap: 8px; min-width: 0; }

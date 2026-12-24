@@ -1,7 +1,7 @@
 #!/bin/bash
-# Open sprint-hub as its own app window (Chromium --app). Starts hubd first if it is down: via its service if installed.
+# Open sprint-hub as its own app window (a small WebKit window, no browser). Starts hubd first if it is down: via its service if installed.
 # No flag: focus the open window. `--new`: always open one more window (same hubd, own screen and cursor).
-# `#/step/<project>/<id>`: open the app at that screen (an open window is only focused, it keeps its screen).
+# `#/steps/<project>/<id>`: open the app at that screen (an open window is only focused, it keeps its screen).
 repo=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 url=http://127.0.0.1:8765
 
@@ -18,7 +18,7 @@ if ! curl -sf -m1 "$url/health" >/dev/null; then
   curl -sf -m1 "$url/health" >/dev/null || { notify-send -u critical "sprint-hub" "hubd did not start"; exit 1; }
 fi
 
-[ "$1" = --new ] && exec omarchy-launch-webapp "$url/?w=$RANDOM"
+window=(uwsm-app -- "$repo/scripts/app_window.py")
+[ "$1" = --new ] && exec setsid "${window[@]}" "$url"
 case $1 in "#"*) target="$url/$1" ;; *) target=$url ;; esac
-# Pattern = Hyprland window class of a Chrome --app window on this URL (`hyprctl clients`), any Chromium profile (Default, Profile_2...).
-exec omarchy-launch-or-focus-webapp 'chrome-127\.0\.0\.1__-\w+' "$target"
+exec omarchy-launch-or-focus sprint-hub-app -- "${window[@]}" "$target"  # its class in Hyprland

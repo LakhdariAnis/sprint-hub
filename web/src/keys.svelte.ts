@@ -1,5 +1,7 @@
 import { onMount } from 'svelte'
 import { hashOf, rows } from './open.svelte'
+import { cycleProfile } from './profile'
+import { parse } from './route.svelte'
 import { focusProject } from './steps'
 
 // The one key handler of the app. Screens add their own keys with `useKeys`; `g` + letter and `?` live here; a screen that defines `g` (the chat's split) takes the key instead.
@@ -76,12 +78,13 @@ const go: Handlers = {
   p: () => (location.hash = '#/projects'),
   q: () => (location.hash = '#/questions'),
 }
-// Plain digits, `b` and `e`: 1–6 tabs, 7–9 the OPEN steps and chats, b the icon rail, e the broken-files list (a screen with its own `e`, the Project page's Explainer tab, takes it). Ctrl+1–6 (app window only, see below) = the tabs too.
+const review = () => (location.hash = '#/review')
+// Plain digits, `b` and `e`: 1–6 and 0 tabs, 7–9 the OPEN steps and chats, b the icon rail, e the broken-files list (a screen with its own `e`, the Project page's Explainer tab, takes it). Ctrl+1–6 (app window only, see below) = the tabs too.
 const openRow = (n: number) => {
   const row = rows()[n]
   if (row) location.hash = hashOf(row)
 }
-const plain: Handlers = { '/': openPalette, P: openPush, '1': go.c, '2': go.n, '3': go.m, '4': go.p, '5': go.q, '6': go.s, b: () => (current.b ? current.b() : toggleRail()), e: () => (current.e ? current.e() : (keys.errors = true)) }
+const plain: Handlers = { '/': openPalette, P: openPush, v: () => void cycleProfile(), '1': go.c, '2': go.n, '3': go.m, '4': go.p, '5': go.q, '6': go.s, '0': review, b: () => (current.b ? current.b() : toggleRail()), e: () => (current.e ? current.e() : (keys.errors = true)) }
 for (const n of [7, 8, 9]) plain[n] = () => openRow(n - 7)
 // A normal Chrome tab keeps Ctrl+1…9 for its own tabs; the `--app` window (bin/sprint-hub-app) has none, so the page gets them.
 const ctrl: Handlers = { '1': go.c, '2': go.n, '3': go.m, '4': go.p, '5': go.q, '6': go.s }
@@ -111,6 +114,15 @@ addEventListener('keydown', (e) => {
     keys.palette = true
     return e.preventDefault()
   }
+  // Ctrl+W on a chat or a step closes that row, not the window, also from a box; elsewhere the browser keeps it (leave.ts).
+  // By the letter typed, so AZERTY's Ctrl+Z (on the KeyW key) stays undo; a non-Latin layout goes by the key.
+  const w = e.key.toLowerCase() === 'w' || (e.code === 'KeyW' && /^[^\x00-\x7f]$/.test(e.key))
+  if (w && e.ctrlKey && !e.shiftKey && !e.metaKey && !e.altKey && ['chat', 'step'].includes(parse(location.hash).name)) {
+    e.preventDefault()
+    // A held key closes one row only.
+    if (!e.repeat) location.hash === keys.shown ? current.close?.() : held.push('close')
+    return
+  }
   const el = e.target as HTMLElement
   // Off while typing, and on the split's handle (its arrows are its own); Enter on a focused button or link keeps its own click.
   if (el.closest('input, textarea, select, [contenteditable], [role="separator"]') || e.metaKey || e.altKey) return
@@ -122,12 +134,15 @@ addEventListener('keydown', (e) => {
     return
   }
   if (e.key === 'Enter' && el.closest('a, button')) return
+  // A screen that scrolls with Space / Shift+Space (Review) leaves a focused button its own Space.
+  if (e.key === ' ' && current.ShiftSpace && el.closest('button, summary')) return
   // Non-Latin layout (Arabic…): `e.key` is not "b", but the physical key is still KeyB.
-  const k = alias[e.key] ?? (/^[^\x00-\x7f]$/.test(e.key) && /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : e.key)
+  const k = e.key === ' ' && e.shiftKey && current.ShiftSpace ? 'ShiftSpace' : alias[e.key] ?? (/^[^\x00-\x7f]$/.test(e.key) && /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : e.key)
 
   let run: (() => void) | undefined
   if (keys.help || keys.errors) {
     if (k === 'Escape' || k === (keys.help ? '?' : 'e')) keys.help = keys.errors = false
+    else if (k === 'j' || k === 'k') document.querySelector('.back > .box')?.scrollBy({ top: k === 'j' ? 80 : -80 })
   } else if (keys.pending) {
     run = go[k]
   } else if (k === 'g' && !current.g) {
@@ -137,7 +152,7 @@ addEventListener('keydown', (e) => {
   } else if (k === '?') {
     keys.help = true
   } else {
-    run = (/^[0-9.]$/.test(k) && current[k]) || plain[k] || (location.hash !== keys.shown ? () => held.push(e.key) : current[e.key] ?? screenKey(k))
+    run = (/^[0-9.]$/.test(k) && current[k]) || plain[k] || (location.hash !== keys.shown ? () => held.push(e.key) : (k === 'ShiftSpace' ? current[k] : current[e.key]) ?? screenKey(k))
   }
   if (keys.pending && k !== 'g') keys.pending = false
   if (run) run()

@@ -96,10 +96,10 @@ Out of scope: habits, streaks, generic personal todos, time blocking, calendar s
 - **Skill health** `later`: skills never used in 30 days, skills whose description never triggers, and a "turn this into a skill" hint when the same request repeats across sessions.
 
 ### Phone
-- **Approve from Obsidian** `MVP`: I edit one field in the step's review file on the phone. Syncthing syncs it and the daemon acts.
-- **Approve permission prompts** `MVP`: through Claude Code Remote Control in the Claude mobile app (see Core loop). Nothing to build, and it does not go through the Hub.
+- **Approve from Obsidian** `MVP`, off since 0.10.0: a `verdict:` in a step file does nothing (section 8). Approve in the phone app.
+- **Approve permission prompts** `MVP`: through Claude Code Remote Control in the Claude mobile app (see Core loop). From 0.10.0 also in the phone app, with a signed answer (section 8).
 - **Push notifications** `MVP`: ntfy for "done", "question", "merge conflict" and deadline reminders.
-- **Phone app** `v2`: a native Android app built from my IDC app (`~/Projects/IDC`). Today, review queue (report, diffstat, checklist), approve, request changes, answer questions, add and tick deadlines, live checklist of running steps. Native notifications over its own connection replace ntfy. It never starts runs (laptop only).
+- **Phone app** `v2`: a native Android app built from my IDC app (`~/Projects/IDC`). Today, review queue (report, diffstat, checklist), approve, request changes, answer questions, add and tick deadlines, live checklist of running steps. Native notifications over its own connection replace ntfy. Built in Kotlin in 0.8.0; from 0.10.0 it opens with a fingerprint, starts and stops runs, opens chats and projects, takes speech and pictures, and answers permission questions (section 8).
 - **Clipboard sync** `v2`: kept from IDC as a bonus (phone to laptop clipboard).
 - **Pairing** `v2`: QR code shown on the laptop gives the phone a secret token. No automatic pairing.
 
@@ -133,9 +133,11 @@ todo ──start──▶ doing ──run ends──▶ done ──approve──
                  │ └───── reopen ────┘ │ terminal closed, same chat again
                  └── changes ◀─────────┘ request changes (comment)
 ```
-- `blocked` is not stored. It is computed when a `needs:` step is not approved.
+- `blocked` is not stored. It is computed: a `needs:` step is not approved yet, nor (`review: sprint`) done and in the step's `sprint/<n>`: merged into it, or into the older sprint it starts from.
 - Task states: `[ ]` todo, `[~]` doing, `[x]` done (same as the current checklist format).
 - Only the daemon moves a step to `doing` and `done`. Only I move it to `approved` or `changes`.
+- `done` closes the step 5 seconds later (0.9.1): its terminal, Claude, and every program Claude started (a Gradle daemon, a server), so nothing idle keeps its RAM. hubd stops the run's fence; what does not end within 10 seconds is killed. After a bulk step, `f`, a terminal I closed myself, and the
+  answer to a message. It stays open when the queue stopped there, or while Claude still works. Not closed: Docker containers, and all that a run without a fence started. A program that another run uses too, like a shared Gradle daemon, ends for both. `o` or a message opens the same chat again.
 - `reopen` (daemon): the step's terminal was closed, so the run ended; the last run's chat opens again
   (`claude --resume <session>`) and the step goes back to `doing` with a new run line, same session.
   A `doing` step whose run is gone (hubd found no session) reopens too and stays `doing`.
@@ -174,7 +176,7 @@ due: 2026-10-24
 - 2026-10-15 21:40 · sonnet · session 3f2a…c91 · 42 min · 1.2M tokens · task all
 
 ## Review
-verdict:               # I write: approve | changes
+verdict:               # hubd writes it; written by hand it does nothing
 comment:
 
 ## Questions
@@ -189,6 +191,10 @@ comment:
 
 The spec files in the repo keep the current format (`sprint/<id>-<slug>.md`, `.claude/commands/sprint-<id>.md`,
 `sprint/progress/<id>.md`), so BenWhispers works without changes.
+
+hubd reads three lines in a spec file, each at the start of a line and all optional: `Bulk: no — <why>` (never in a bulk run),
+`Size: small | medium | big` (how much RAM the step takes) and `Uses: emulator` (what only one run at a time may have). Which one
+to use when: section 5, under "waits until there is room".
 
 ---
 
@@ -212,14 +218,52 @@ The spec files in the repo keep the current format (`sprint/<id>-<slug>.md`, `.c
   - Runs a small, fixed set of actions: start a run, merge, send a notification, write a log. Nothing else.
   - Serves the HTTP API, an SSE stream for live updates, and the built Svelte UI.
   - Schedules deadline reminders.
-- **UI**: Svelte single-page app served by hubd, opened as an app window (`omarchy-launch-webapp`). Talks only to hubd.
+- **UI**: Svelte single-page app served by hubd, opened in a small WebKit window (`scripts/app_window.py`). Talks only to hubd.
 - **Claude Code**:
   - Started by hubd in a new terminal (`xdg-terminal-exec`), with a session id chosen up front (`--session-id`), so the run is linked before it starts.
+  - Every step run (start, resume, reopen) lives in a fence (0.9.1, `src/hubd/fence.py`): in the terminal, `claude` starts through `systemd-run --user --scope`, in a scope of its own, `hubrun-<project>-<step>-<session>-<random>.scope`. `systemd-run --scope` turns into `claude`, so its pid, folder and environment stay the same.
+    - The kernel keeps the limits: for a run its size plus half (2.25, 4.5 or 9 GB) and 1 GB swap, for all runs together `runs_ram_gb`, never under 9 GB, and 2 GB swap (`hubruns.slice`, set when a run starts). Swap has its own limit because it is zram: it lives in RAM and is not counted in the first one.
+    - Over the limit, the kernel stops the biggest program (a test, the emulator). `claude` normally goes on and sees that its command failed.
+    - `CPUWeight` of the slice is 50, on Laptop 20 (Away and Laptop, below); the default is 100: when all cores are busy, the browser goes first.
+    - No `systemd-run`, or it refuses: the run starts without a limit, hubd logs why, and `hubd doctor` says it.
+    - Not in the fence: Docker containers a run starts (they belong to the Docker service), chats in the app, and terminals I open myself.
+  - A step that hubd starts by itself (a bulk queue, a lane of the day) waits until there is room (0.9.1, `src/hubd/room.py`). A step I start myself starts at once, and counts.
+    - A step file says `Size: small`, `Size: medium` or `Size: big`: 1.5, 3 or 6 GB. No line, or another word: a guess (below), and big when it uses the emulator. The line stands alone, at the start of a line, under the title:
+
+      | Line | When |
+      |---|---|
+      | `Size: small` | Code, docs and unit tests: no browser, no build that fills the RAM. |
+      | `Size: medium` | Playwright with up to 2 workers, or a web build. |
+      | `Size: big` | The Android emulator, a Gradle build, a robot simulator, a model on the GPU, or more than one heavy thing at once. |
+      | `Uses: emulator` | The step starts the Android emulator (`android/emulator.sh`). |
+      | `Uses: <word>` | Anything else this PC has only once: `gpu`, `robot-sim`. The same word in every step that needs it; several with commas: `Uses: emulator, gpu`. |
+
+    - It fits when the sizes of all step runs plus its own are at most the GB of the profile (`runs_ram_gb`, 9, or `laptop_ram_gb`, 4.5; 1000 means no limit, then no step waits for RAM), and `free_ram_gb` (2) stays free on the PC when every run has grown to its size. A run that uses more than its size counts with what it uses. These numbers, and `free_disk_gb`, are in `hub.toml` and on the Settings page. A profile with 1000 GB has no limit: its steps never wait for RAM.
+    - It stays first in its queue, with `waiting: {step, reason, since, for, ram_since}` in `bulk.json` (a with-me lane: `day.json`). hubd tries again every minute and when a run ends.
+    - Only one running step has a word of `Uses:`, in all projects together. The next one waits: "waiting for the emulator, 1312 has it". A word that gets free goes to the step that waited longest. A run whose terminal was closed has it no more, 2 minutes after its start at the earliest. A step I start myself does not wait for the word, but has it.
+    - A step that had no RAM for 30 minutes is next: until it runs, hubd starts no step of another queue or lane, also one that would fit. Several wait that long: the oldest first. While no step runs and it still does not fit, other programs (the browser) hold the RAM: then another step may start, one at a time, until there is room. A step that waits for a word or for disk space holds nobody up.
+    - Under `free_disk_gb` (10) free on the disk of the project's repo, none of its steps starts by itself. One notification per disk; the queues go on when there is space again. hubd never deletes anything for it.
+    - A size over `runs_ram_gb` can never fit: the queue stops and says so. RAM that cannot be read: the step starts, hubd logs it once.
+    - A queue's run whose end hubd never heard does not hold its queue for 4 hours (0.9.1): the hook at the end of a turn tries again for 20 seconds while hubd restarts, and each minute hubd ends the run of a queue whose Claude is gone, 2 minutes after its start at the earliest. An odd error stops only that queue, with the reason.
+    - Known limit: the sizes of what runs are at most `runs_ram_gb`, but each run may take half more. When one goes over its size while the others use all of theirs, the limit of all runs together is reached first, and the kernel stops the biggest program of all of them, maybe not the guilty one.
+    - What is still open of a step that does not run any more (it stopped its queue, so I have to look at it) counts in the GB of all runs with what it holds.
+    - `scripts/night.py` tries all of it in half a minute, scaled 1 to 30, in `hubtest.slice`.
+  - Away and Laptop (0.9.1): two profiles say how much the runs may take. Away, nobody is at the PC: 9 GB (`runs_ram_gb`). Laptop, I am at it: 4.5 GB (`laptop_ram_gb`), so one medium and one small step, or three small ones.
+    - I choose Auto (the default), Away or Laptop: `PUT /profile`, or a tap on the phone. The choice is kept in `profile.json` next to `bulk.json`. `GET /profile`, `/now` and the event `profile` have `{choice, now, gb}`.
+    - Auto is Away after 10 minutes without keyboard or mouse, and at once when the screen is locked. It is Laptop at the first touch, or when a locked screen is unlocked.
+    - `src/hubd/idle.py` asks Hyprland over its Wayland socket: `ext-idle-notify` for keyboard and mouse (a video that keeps the screen on does not count as somebody), `hyprland-lock-notify` for the lock. Hyprland tells it, nothing is polled. No answer: Auto is Laptop, and hubd logs why. After a restart of hubd the 10 minutes start again.
+    - Only starts look at the profile. A big step that runs when I come back goes on, and nothing new starts until it fits. Only `CPUWeight` of `hubruns.slice` changes, also for what runs: 50 on Away, 20 on Laptop. A RAM limit never goes down with the profile, because the kernel would stop programs at once.
+    - A step over Laptop's GB waits with `for: away`: it holds nobody up, neither with its turn nor with a word of `Uses:`. When the profile changes, what waits is tried at once.
+  - The real peak (0.9.1): every minute and when the run ends, hubd reads `memory.peak` and `memory.events` of the run's scope. The kernel forgets both with the scope's last program, so the value of the minute before stays. The peak counts file cache too, as the limit does. A run without a fence has none.
+    - It is kept in the step file under `## RAM`, one line per run (`- <start> · session <id> · peak 1.23 GB · stopped at 4.5 GB`). Not in the run's line: an older hubd refuses a field it does not know.
+    - A step without `Size:` gets the smallest size that holds the highest peak of the last 5 measured runs of its project; none yet: medium.
+    - When `oom_kill` goes up, hubd tells me once per run, and the Step page says it: "1402 went over 4.5 GB, a program in it was stopped" (or that all runs together took too much). The run goes on.
+    - The Step page shows the peaks, and "said big, took 1.2 GB" when the highest is over the `Size:` line or, after the run, under half of it. hubd never edits the step file for it.
   - Started with `--remote-control <step-id>` (unless turned off), so the session can be followed and its permission prompts approved from the Claude mobile app. This goes through my Claude account, not through hubd.
   - A user-level hook (`~/.claude/settings.json`, so client repos stay clean) fires when the session ends and tells hubd on localhost. The hook only acts when the env variable from hubd is set.
   - Writes the live checklist and its questions as it does today.
 - **Phone**:
-  - MVP: Obsidian + Syncthing to edit the vault (approve, deadlines), ntfy for pushes, and the Claude mobile app for Remote Control of running sessions.
+  - MVP: Obsidian + Syncthing to edit the vault (approve until 0.10.0, deadlines), ntfy for pushes, and the Claude mobile app for Remote Control of running sessions.
   - v2: the phone app, reworked from IDC. Its Flutter client (foreground service, persistent WebSocket, pairing, inbox, design) is reused. The IDC Python daemon is not run: its typed `{type, payload}` message router moves into hubd as a WebSocket endpoint, so there is one daemon with one set of allowed commands. The app connects over Tailscale (LAN discovery only as a fallback at home). ntfy is then dropped.
 
 Token rules:
@@ -227,9 +271,9 @@ Token rules:
 - Prefer one session per step. Starting single tasks makes each new session read the spec and files again.
 - Request changes resumes the same chat only while it is small. A long chat (e.g. over ~150k tokens of context) gets a fresh session with a short summary of the review comment and the diff instead.
 
-Flow example (approve from phone): I set `verdict: approve` in Obsidian on the phone → Syncthing syncs →
-hubd sees the change and validates it → merges the branch locally → sets `state: approved` → logs it → pushes
-"05a merged" to the phone.
+Flow example (approve from phone): I tap *Approve* in the phone app → it writes a signed file in `phone/inbox/` → Syncthing
+syncs → hubd checks the signature and what I was looking at → merges the branch locally → sets `state: approved` → logs it →
+the phone shows "done".
 
 ---
 
@@ -302,13 +346,20 @@ hubd sees the change and validates it → merges the branch locally → sets `st
 ## 8. Security and privacy rules
 
 - **Sync only between my own devices.** Syncthing with known device ids only. No cloud sync and no shared folders.
-- **The daemon accepts only known commands.** A vault edit can only trigger a fixed set of transitions: approve, request changes, answer a question, tick a manual task, add a deadline. It never runs a command or a prompt written in a file.
+- **The daemon accepts only known commands**, from the PC app or from a signed tap of the phone. A `verdict:` written in a step file does nothing (0.10.0): on Android every app with file access can write there. hubd never runs a command written in a vault file. A tap's text goes to Claude as my words, never to a shell.
 - **No automatic pairing.** IDC today accepts any new device. The Hub version pairs only through a QR code shown on the laptop, and a paired device can be revoked from the laptop.
-- **The phone app accepts only the fixed message types**: approve, request changes, answer, tick, add deadline, clipboard. Anything else is dropped and logged.
-- **The phone cannot start Claude runs** (MVP and v2). Start is laptop-only. A comment from request changes is passed to Claude as text in a resumed chat, and only for a step that is already in review.
+- **The phone may do a fixed list of things** (`docs/phone-format.md`): check, ask changes, approve, answer, tick, plan, write to a chat, and from 0.10.0 start and stop a step or a bulk run, open a chat, make a project, answer a permission question. Anything else is refused and logged.
+- **Why the phone may start runs and allow tool calls** (Anis, 2026-12-23; before, both were for the laptop only):
+  - *Signature*: each tap is signed with the key that `hubd phone pair` made. Another app on the phone can write a file, but not sign one, and a file without a good signature is thrown away.
+  - *Fingerprint*: the app opens, and its key can be used, only with my fingerprint (step 1503). My unlocked phone in another hand cannot do anything.
+  - *Short life*: a start, a stop, a new chat or a new project older than 30 minutes is refused, so nothing starts hours later when the laptop wakes. A permission answer counts only while that same question waits. Each tap is done once.
+  - *Hash*: what the phone shows is not signed. So the answer to a permission question carries the SHA-256 of the exact tool, input and folder I saw, and hubd refuses it when Claude asks for something else. A question takes no answer in its first 0.7 seconds on the screen, so a tap meant for the one before does not count for it.
+  - *No wider than the laptop*: the same methods and refusals as in the PC app. A start names no model and no effort: the step file decides. A chat's place is a name that hubd knows, never a path.
+- **What this does not cover**: the vault's other files (a step's `state:`, `## Questions`, `days/`, `project.md`) are synced and not signed, and hubd reads them as they are. An app with file access on the phone could still change those.
+- **Only a page of this PC may use hubd.** The API has no login, and any web page open in a browser can send to `127.0.0.1`. hubd refuses a request whose `Origin` or `Host` is not this PC (0.10.0, found in the check of step 1515).
 - **Network**: hubd listens on `127.0.0.1` only. In v2 it also listens on the Tailscale interface, for the phone app only, with TLS (`wss://`) or Tailscale's encryption, and a per-device token checked on every connection. Never on `0.0.0.0`. ntfy is reachable only over Tailscale. Notification text is short (project, step id, title) and contains no code or client data.
-- **Remote Control is the only way the phone approves tool calls.** It goes through my logged-in Claude account, not through vault files, so file edits still never trigger the agent. Anyone with my unlocked phone could approve commands on the laptop, so the phone stays locked. Remote Control can be turned off per project.
-- **Claude permissions are never loosened.** hubd never passes `--dangerously-skip-permissions`. Runs use my normal Claude Code permission settings.
+- **Remote Control** is the other way to approve tool calls from the phone, off unless a project turns it on. It goes through my logged-in Claude account, not through hubd, and does not ask for the app's fingerprint.
+- **Claude permissions are never loosened.** hubd never passes `--dangerously-skip-permissions` or another flag that turns permissions off, also not for a run that the phone starts. Runs use my normal Claude Code permission settings; a bulk run, where nobody can answer, has Claude Code's own `auto` mode, as when it is started on the laptop.
 - **Git safety**: merge only into main, only on approve, never force, never delete branches. Approve never pushes: hubd pushes only when Anis asks (night push, `POST /push` or `POST /projects/<p>/push`), only the base branch to its upstream, fast-forward only, never a `sprint/` or `step/` branch, never a project with `push: false`. Stop on conflict and notify. A per-project `merge: manual` turns the merge off.
 - **Client repos stay clean.** No hub files in client repos except the sprint files that already exist. The hook is user-level, not per repo.
 - **`~/.claude` is read-only to hubd**, except for installing its own hook. Skills and settings are edited only by me, in my editor.

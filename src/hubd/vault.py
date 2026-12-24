@@ -138,8 +138,37 @@ def parse_review(lines: list[str]) -> Review:
 def parse_body(body: str) -> tuple[list[Run], Review | None]:
     sections = split_sections(body)
     runs = [parse_run(line) for line in sections.get("Runs", []) if line.startswith("- ")]
+    for line in sections.get("RAM", []):
+        if line.startswith("- "):
+            _read_ram(line, runs)
     review = parse_review(sections["Review"]) if "Review" in sections else None
     return runs, review
+
+
+def _ram_key(run: Run) -> str:
+    return f"{run.started:%Y-%m-%d %H:%M} · session {run.session}"
+
+
+def _read_ram(line: str, runs: list[Run]) -> None:
+    """`- 2026-10-15 22:10 · session 7b1e…a04 · peak 1.23 GB · stopped at 4.5 GB` (or `stopped by
+    all runs`): added to its run."""
+    started, session, *rest = (part.strip() for part in line.removeprefix("- ").split("·"))
+    run = next((r for r in runs if _ram_key(r) == f"{started} · {session}"), None)
+    for part in rest:
+        words = part.split()
+        if run and words[0] == "peak":
+            run.peak = float(words[1])
+        elif run and words[0] == "stopped":
+            run.stopped = float(words[2]) if words[1] == "at" else 0.0
+
+
+def _format_ram(run: Run) -> str:
+    parts = [_ram_key(run)]
+    if run.peak is not None:
+        parts.append(f"peak {run.peak:g} GB")
+    if run.stopped is not None:
+        parts.append(f"stopped at {run.stopped:g} GB" if run.stopped else "stopped by all runs")
+    return "- " + " · ".join(parts)
 
 
 def parse_tasks(text: str) -> list[Task]:
@@ -147,10 +176,31 @@ def parse_tasks(text: str) -> list[Task]:
 
 
 def parse_questions(text: str) -> list[Question]:
+    # An open line is all question, a ` → ` in it too: nobody answered it yet.
     return [
-        Question(text=m["text"], answered=m["mark"] == "x", answer=m["answer"] or None)
+        Question(text=m["text"], answered=True, answer=m["answer"] or None)
+        if m["mark"] == "x"
+        else Question(text=m[0][6:].rstrip(), answered=False)
         for m in _QUESTION.finditer(text)
     ]
+
+
+def answer_question(path: Path, question: str, answer: str) -> None:
+    """`- [ ] question` becomes `- [x] question → answer`; every other byte stays.
+
+    ValueError: no open line says exactly that. An answered line is never changed.
+    """
+    lines = path.read_bytes().decode().split("\n")
+    for i, line in enumerate(lines):
+        bare = line.removesuffix("\r")
+        if bare.startswith("- [ ] ") and bare[6:].rstrip() == question:
+            lines[i] = f"- [x] {question} → {answer}" + line[len(bare) :]
+            _write_atomic(path, "\n".join(lines).encode())
+            return
+    asked = question.split(" → ")[0]  # an answered line is cut at its first ` → `
+    if any(q.answered and q.text == asked for q in parse_questions("\n".join(lines))):
+        raise ValueError("this question is answered already")
+    raise ValueError("this question is not there any more: it was changed or removed")
 
 
 def step_tasks(path: Path) -> list[Task]:
@@ -241,6 +291,34 @@ def parse_deadline(line: str) -> Deadline:
     )
 
 
+def tick_deadline(path: Path, when: date, text: str) -> None:
+    """Tick the open line of `deadlines.md` with this date and text; every other byte stays.
+
+    ValueError: no open line says that any more.
+    """
+    lines = path.read_bytes().decode().split("\n") if path.is_file() else []
+    ticked = False
+    for i, line in enumerate(lines):
+        if not line.startswith("- "):
+            continue
+        try:
+            deadline = parse_deadline(line)
+        except ValueError:
+            continue
+        if (deadline.date, deadline.text) != (when, text):
+            continue
+        if deadline.done:
+            ticked = True
+            continue  # the same one may be there again, still open
+        rest = line[6:] if line.startswith("- [ ] ") else line[2:]
+        lines[i] = f"- [x] {rest}"
+        _write_atomic(path, "\n".join(lines).encode())
+        return
+    if ticked:
+        raise ValueError("this deadline is ticked already")
+    raise ValueError("this deadline is not in deadlines.md any more: it was changed or removed")
+
+
 def load_day(path: Path) -> DayPlan:
     """`days/<date>.md`: the frontmatter is the plan; its `date:` must be the file's name."""
     meta = frontmatter.load(path).metadata
@@ -294,6 +372,17 @@ def save_type(path: Path, kind: str) -> None:
     _save_field(path, "type", kind)
 
 
+def save_look(path: Path, name: str, value: str | None) -> None:
+    """Set or remove `color:` or `short:` in a `project.md` frontmatter."""
+    # Quoted: YAML reads a bare `no` or `on` as a bool.
+    _save_field(path, name, None if value is None else json.dumps(value, ensure_ascii=False))
+
+
+def save_parallel(path: Path, sprints: list[int]) -> None:
+    """Set `parallel: [16]` in a `project.md` frontmatter (none removes it)."""
+    _save_field(path, "parallel", str(sorted(sprints)) if sprints else None)
+
+
 def save_sprint(path: Path, sprint: int) -> None:
     """Set `sprint:` in a step file (`save_step` never writes it); every other byte stays."""
     _save_field(path, "sprint", str(sprint))
@@ -336,10 +425,35 @@ def save_step(path: Path, step: Step) -> None:
         changed["sprint_note"] = json.dumps(step.sprint_note, ensure_ascii=False)
     _set_fields(lines, 1, end, changed, eol, raw={"sprint_note"})
     if step.runs != current.runs:
-        _save_runs(lines, current.runs, step.runs, eol)
+        old, new = _run_lines(current.runs), _run_lines(step.runs)
+        if old != new:
+            _save_runs(lines, old, new, eol)
+        _save_ram(lines, step.runs, eol)
     if step.review and step.review != current.review:
         _save_review(lines, step.review, eol)
     _write_atomic(path, "\n".join(lines).encode())
+
+
+def _run_lines(runs: list[Run]) -> list[Run]:
+    """The runs with only what their lines under `## Runs` say."""
+    return [r.model_copy(update={"peak": None, "stopped": None}) for r in runs]
+
+
+def _save_ram(lines: list[str], runs: list[Run], eol: str) -> None:
+    """Rewrite the lines of `## RAM`; a new section goes before `## Review`."""
+    new = [_format_ram(r) + eol for r in runs if r.peak is not None or r.stopped is not None]
+    heading = _find_heading(lines, "RAM")
+    if heading is None:
+        if not new:
+            return
+        at = _find_heading(lines, "Review")
+        if at is None:
+            at = len(lines) - 1 if lines[-1] == "" else len(lines)
+        lines[at:at] = [f"## RAM{eol}", *new, eol]
+        return
+    end = next((i for i in range(heading + 1, len(lines)) if _HEADING.match(lines[i])), len(lines))
+    kept = [line for line in lines[heading + 1 : end] if not line.startswith("- ")]
+    lines[heading + 1 : end] = [*new, *kept]
 
 
 def _save_runs(lines: list[str], old: list[Run], new: list[Run], eol: str) -> None:
@@ -396,20 +510,6 @@ def _save_review(lines: list[str], review: Review, eol: str) -> None:
     _set_fields(lines, heading + 1, end, values, eol, raw={"comment"})
 
 
-def clear_verdict(path: Path, why: str) -> None:
-    """Empty the `verdict:` line of `## Review`, with `# why` after it for Anis to see."""
-    lines = path.read_bytes().decode().split("\n")
-    if (heading := _find_heading(lines, "Review")) is None:
-        return
-    for i in range(heading + 1, len(lines)):
-        if _HEADING.match(lines[i]):
-            return
-        if (m := _FIELD.match(lines[i])) and m["key"] == "verdict":
-            lines[i] = f"verdict:  # {why}{m['eol']}"
-            _write_atomic(path, "\n".join(lines).encode())
-            return
-
-
 def _format(value: object) -> str | None:
     """A field value as it is written in the file; None = remove the line."""
     if value is None:
@@ -419,7 +519,9 @@ def _format(value: object) -> str | None:
     if isinstance(value, date):
         return value.isoformat()
     if isinstance(value, list):
-        return "[" + ", ".join(map(str, value)) + "]"
+        # Quoted, or YAML reads the step id `02` as 2.
+        items = [f"'{v}'" if re.fullmatch(r"0\d+", str(v)) else str(v) for v in value]
+        return "[" + ", ".join(items) + "]"
     return str(value)
 
 
@@ -454,6 +556,10 @@ def _set_fields(
             continue
         rest = m["rest"]
         comment = c[0] if key not in raw and (c := _COMMENT.search(rest)) else ""
+        if not _COMMENT.sub("", rest).strip():  # a block list: drop its `- x` lines
+            while i + 1 < end and re.match(r"\s*- ", lines[i + 1]):
+                del lines[i + 1]
+                end -= 1
         lead = rest[: len(rest) - len(rest.lstrip())] or " "
         lines[i] = f"{key}:{lead if value else ''}{value}{comment}{m['eol']}"
 
@@ -507,8 +613,8 @@ def live_file(repo: Path, folder: str, step_id: str) -> Path | None:
     return max((p for p in paths if p.is_file()), key=lambda p: p.stat().st_mtime, default=None)
 
 
-def command_field(repo: Path, step_id: str, name: str) -> str | None:
-    """A `name:` value in the frontmatter of the step's `sprint-<id>.md` command."""
+def command_line(repo: Path, step_id: str, name: str) -> str | None:
+    """The text after `name:` in the frontmatter of the step's `sprint-<id>.md` command."""
     commands = [repo / ".claude/commands" / f"sprint-{step_id}.md"]
     commands += sorted((repo / "sprint").glob(f"archive/**/commands/sprint-{step_id}.md"))
     path = next((p for p in commands if p.is_file()), None)
@@ -520,8 +626,20 @@ def command_field(repo: Path, step_id: str, name: str) -> str | None:
     except (OSError, ValueError) as exc:
         print(f"warning: {path}: {exc}", file=sys.stderr)
         return None
-    m = re.search(rf"^{name}:\s*([\w.-]+)\s*$", head[1], re.M) if head else None
-    return m[1] if m else None
+    m = re.search(rf"^{name}:(.*)$", head[1], re.M) if head else None
+    return m[1].strip() if m else None
+
+
+def command_field(repo: Path, step_id: str, name: str) -> str | None:
+    """A one-word `name:` value of the step's command; anything else = None."""
+    value = command_line(repo, step_id, name)
+    return value if value and re.fullmatch(r"[\w.-]+", value) else None
+
+
+def command_needs(repo: Path, step_id: str) -> list[str] | None:
+    """`needs: [1105, 1106]` of the step's command; None = it says nothing, `[]` = no needs."""
+    value = _COMMENT.sub("", f" {command_line(repo, step_id, 'needs') or ''}").strip()
+    return re.findall(r"\w+", value) if value else None
 
 
 def planned_hours(repo: Path, step_id: str) -> float | None:

@@ -204,4 +204,4 @@ def test_init_writes_stignore_once(tmp_path: Path, vault: Path) -> None:
     assert ".obsidian/workspace*" in (vault / ".stignore").read_text()
     (vault / ".stignore").write_text("mine\n")
     assert init.main(cfg) == 0
-    assert (vault / ".stignore").read_text() == "mine\n"
+    assert (vault / ".stignore").read_text() == "mine\n\n/phone/**.tmp\n/hub.toml\n"

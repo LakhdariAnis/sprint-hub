@@ -8,25 +8,50 @@ from datetime import date, datetime
 from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 import frontmatter
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    PlainTextResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, ValidationError
+from pydantic_core import to_json
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Receive, Scope, Send
 
-from hubd import client_report, doctor, reminders, service, syncthing, windows
+from hubd import (
+    client_report,
+    doctor,
+    fence,
+    phone,
+    phone_inbox,
+    pictures,
+    reminders,
+    room,
+    service,
+    syncthing,
+    windows,
+    worktree,
+)
 from hubd.chats import Chats, Full
 from hubd.daemon import Hub, MergeConflict, NotFound, spec_text
 from hubd.explainer import FILE as EXPLAINER_FILE
 from hubd.explainer import Explainers
 from hubd.graph import Graph, GraphifyGraph, Node, find, report_facts, top
+from hubd.idle import HyprlandIdle
 from hubd.importer import git
 from hubd.init import PROJECTS
 from hubd.internship import FakeInternship, FolderInternship, InternshipSource, Mail
-from hubd.model import DayPlan, Project, one_line
+from hubd.model import COLORS, DayPlan, Project, looks, one_line, pixels
 from hubd.notify import Click, NotifySend
 from hubd.runners.base import Unavailable
+from hubd.runners.chat import PROJECTS as SESSIONS
 from hubd.runners.chat import ChatEvent, ChatRunner, ClaudeChat
 from hubd.runners.claude import ClaudeCodeRunner
 from hubd.runners.fake import FakeChat
@@ -39,6 +64,7 @@ from hubd.settings import (
     save_settings,
 )
 from hubd.states import InvalidTransition
+from hubd.step_report import MEDIA
 from hubd.theme import FakeTheme, OmarchyTheme, ThemeSource
 from hubd.theme import read as read_theme
 from hubd.theme import watch as watch_theme
@@ -86,6 +112,34 @@ class RunEnded(BaseModel):
 
 class RunWaiting(RunEnded):
     kind: Literal["turn", "permission", "idle"]
+    background: bool = False  # a turn: work goes on that wakes Claude up again (1206)
+    transcript: str | None = None  # a turn: the session's file, it grows while Claude works
+
+
+class HookAsks(RunEnded):
+    since: float | None = None  # the hook that listens while a chat is open: when it started
+    working: bool = False  # Claude ran tools: no permission prompt is open
+
+
+class HookTook(RunEnded):
+    ids: list[str]
+
+
+class HookPermission(RunEnded):
+    agent: str | None = None  # a subagent asks
+    over: bool = False  # no question: what this Claude asked was answered in the terminal
+    request: str = ""
+    tool: str = ""
+    input: dict = {}
+    folder: str = ""
+
+
+class DemoRoom(BaseModel):
+    free: float | None = None  # None: no step waits for room
+
+
+class ProfileChoice(BaseModel):
+    choice: Literal["auto", "away", "laptop"]
 
 
 class Presence(BaseModel):
@@ -112,6 +166,11 @@ class ChatChange(BaseModel):
     effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
 
 
+class ParallelSprint(BaseModel):
+    sprint: int = Field(ge=1)
+    on: bool
+
+
 class ProjectChange(BaseModel):
     workspace: int | None = Field(None, ge=2, le=9)  # None: its runs open anywhere
     account: Literal["claude", "personal", "backup"] | None = (
@@ -120,6 +179,9 @@ class ProjectChange(BaseModel):
     archived: bool | None = None
     graph: bool | None = None
     type: Literal["ml", "app", "robotics", "report"] | None = None
+    parallel: ParallelSprint | None = None  # one sprint's `parallel` mark on or off (1204)
+    color: Literal[COLORS] | None = None  # null: back to the default, as `short`
+    short: Annotated[str, StringConstraints(pattern=r"^\p{L}{1,2}$")] | None = None
 
 
 class Bulk(BaseModel):
@@ -148,6 +210,11 @@ class Message(BaseModel):
     text: Annotated[str, StringConstraints(pattern=r"\S")]  # not empty, not only spaces
 
 
+def _json(data: list | dict) -> Response:
+    """The same JSON as FastAPI's own, without its walk over every value: for the big answers."""
+    return Response(to_json(data), media_type="application/json")
+
+
 def create_app(
     hub: Hub | None = None,
     demo: bool = False,
@@ -156,16 +223,22 @@ def create_app(
     current: Current | None = None,
     chat: Callable[[ChatEvent], ChatRunner] = FakeChat,
     transcript: Transcript = no_transcript,
+    phone_key: Path | None = None,
+    sessions: Path | None = None,
 ) -> FastAPI:
     """`reminder_hour` set: send deadline reminders (only `hubd serve`, never tests or demo).
 
     `chat` makes the chat runner: FakeChat unless `hubd serve` passes ClaudeChat. `transcript`
-    reads a restarted chat's turns back: `hubd serve` passes `read_claude`.
+    reads a restarted chat's turns back: `hubd serve` passes `read_claude`. `phone_key`: the file
+    of `hubd phone pair`; None accepts no tap. `sessions`: Claude's session files, for the step
+    chats on the phone; None writes none.
     """
     theme = theme or FakeTheme()
     # hub.toml as hubd runs with it; `hour` is the live reminder hour, read by the reminder loop.
     current = current or (load_current(hub.vault / "hub.toml") if hub else Current(Settings()))
     hour = [reminder_hour]
+    if hub:
+        hub.limits = current.settings
 
     def popup(key: tuple[str, str], title: str, body: str, on_click: Click) -> bool:
         return current.settings.notify_waiting and hub.popup(key, title, body, on_click)
@@ -193,10 +266,18 @@ def create_app(
         if hub is None:
             yield
             return
-        chats.restore({p: hub.repo(p) for p in hub.index.projects})
+        chats.restore({p: hub.repo(p) for p in hub.index.projects}, hub.limits.places)
         stop = asyncio.Event()
         tasks = [asyncio.create_task(hub.watch(stop)), asyncio.create_task(chats.loop(stop))]
         tasks.append(asyncio.create_task(hub.bulk_loop(stop)))
+        tasks.append(asyncio.create_task(hub.profile_loop(stop)))
+        tasks.append(asyncio.create_task(hub.message_loop(stop)))
+        tasks.append(asyncio.create_task(hub.account_loop(stop)))
+        done = hub.bulk_path.with_name("phone.json") if hub.bulk_path else None
+        writer = phone.Writer(
+            hub, lambda: current.settings.phone, phone_key, done, sessions, theme, chats
+        )
+        tasks.append(asyncio.create_task(writer.loop(stop)))
         if isinstance(theme, OmarchyTheme):  # FakeTheme (demo, tests) never changes
             tasks.append(asyncio.create_task(watch_theme(theme, hub.emit, stop)))
             tasks.append(asyncio.create_task(windows.loop(stop)))  # the real desktop only
@@ -209,8 +290,10 @@ def create_app(
         await chats.close_all()
         await explainers.close_all()
         await reports.close_all()
+        await hub.close()
 
     app = FastAPI(title="hubd", lifespan=lifespan)
+    app.add_middleware(OnlyHere)
     app.state.chats = chats  # tests reach the idle check through it
     app.state.explainers = explainers
     app.state.reports = reports
@@ -251,10 +334,17 @@ def create_app(
 
     @app.get("/projects")
     def projects() -> list[dict]:
+        shown = looks(hub.index.projects)
         return [
             {
                 "id": k,
                 **p.model_dump(mode="json"),
+                # The result every client shows; `*_set` is what project.md says.
+                "color": shown[k][0],
+                "short": shown[k][1],
+                "color_set": p.color,
+                "short_set": p.short,
+                "icon": pixels(k, p),
                 "repo_missing": hub.repo_missing(k),
                 "graph_status": hub.graphs.get(k) if p.graph else None,
             }
@@ -277,14 +367,23 @@ def create_app(
             await hub.set_graph(project, body.graph)
         if body.type:
             await hub.set_type(project, body.type)
+        if body.parallel:
+            await hub.set_parallel(project, body.parallel.sprint, body.parallel.on)
+        for name in ("color", "short"):
+            if name in body.model_fields_set:
+                await hub.set_look(project, name, getattr(body, name))
         p = hub.index.projects[project]
-        return {
-            "workspace": p.workspace,
-            "account": p.account,
-            "archived": p.archived,
-            "graph": p.graph,
-            "type": p.type,
-        }
+        return (
+            {
+                "workspace": p.workspace,
+                "account": p.account,
+                "archived": p.archived,
+                "graph": p.graph,
+                "type": p.type,
+            }
+            | body.model_dump(include=body.model_fields_set & {"color", "short"})
+            | ({"parallel": p.parallel} if body.parallel else {})
+        )
 
     def node_json(n: Node) -> dict:
         return {"id": n.id, "label": n.label, "file": n.file, "line": n.line,
@@ -425,6 +524,11 @@ def create_app(
     async def internship_searches() -> list[dict]:
         return [asdict(s) for s in await asyncio.to_thread(internship().searches)]
 
+    @app.get("/internship/searches/prompt")
+    async def internship_search_prompt() -> dict:
+        """The prompt `r` copies for claude.ai (1115)."""
+        return {"prompt": await asyncio.to_thread(internship().search_prompt)}
+
     @app.get("/internship/replies")
     async def internship_replies() -> dict:
         """The check-replies suggestions (1008), and a line and error per broken file."""
@@ -453,11 +557,11 @@ def create_app(
     async def internship_skip(reply_id: str) -> dict:
         return await answer(reply_id, False)
 
-    @app.get("/projects/{project}/steps")
-    def project_steps(project: str) -> list[dict]:
+    @app.get("/projects/{project}/steps", response_model=None)
+    def project_steps(project: str) -> Response:
         if project not in hub.index.projects:
             raise NotFound(f"no project {project}")
-        return [hub.step_json(e) for e in hub.index.steps if e.project == project]
+        return _json([hub.step_json(e) for e in hub.index.steps if e.project == project])
 
     @app.get("/steps/{project}/{step_id}")
     def step(project: str, step_id: str) -> dict:
@@ -474,17 +578,39 @@ def create_app(
     async def diffstat(project: str, step_id: str) -> dict:
         return {"stat": await hub.diffstat(project, step_id)}
 
+    @app.get("/steps/{project}/{step_id}/diff")
+    async def step_diff(project: str, step_id: str) -> dict:
+        return await hub.step_diff(project, step_id)
+
+    @app.get("/steps/{project}/{step_id}/report")
+    async def step_report(project: str, step_id: str) -> dict:
+        """Its text, `source` (which file it is), `at`, and the media by name (1105)."""
+        return await hub.report(project, step_id)
+
+    @app.get("/steps/{project}/{step_id}/media/{name}")
+    def step_media(project: str, step_id: str, name: str) -> FileResponse:
+        """A picture or video of its report folder; FileResponse answers range requests (seek)."""
+        path = hub.report_media(project, step_id, name)
+        # A rerun writes the same names again: the browser asks each time.
+        headers = {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
+        return FileResponse(path, media_type=MEDIA[Path(name).suffix.lower()], headers=headers)
+
+    @app.get("/pictures/{folder}/{name}")
+    def picture(folder: str, name: str) -> FileResponse:
+        """A picture that Anis sent from the phone (1513)."""
+        path = hub.pictures / folder / name
+        if not pictures.OURS.fullmatch(f"{folder}/{name}") or not path.is_file():
+            raise NotFound("this picture is not kept any more")
+        headers = {"X-Content-Type-Options": "nosniff"}
+        return FileResponse(path, media_type=MEDIA[path.suffix], headers=headers)
+
     @app.get("/today")
     def today() -> dict[str, list[dict]]:
         return {k: [hub.step_json(e) for e in v] for k, v in hub.today().items()}
 
-    @app.get("/now")
-    def now() -> dict:
-        return hub.now_view()
-
-    @app.get("/week")
-    def week() -> dict:
-        return hub.week()
+    @app.get("/now", response_model=None)
+    def now() -> Response:
+        return _json(hub.now_view())
 
     @app.get("/days/{day}")
     def get_day(day: date) -> dict:
@@ -575,9 +701,13 @@ def create_app(
     def bulk_status(project: str) -> dict:
         return hub.bulk_status(project)
 
+    @app.get("/projects/{project}/bulk/sizes")
+    async def bulk_sizes(project: str) -> dict:
+        return hub.bulk_sizes(project)
+
     @app.delete("/projects/{project}/bulk")
-    async def bulk_cancel(project: str) -> dict:
-        return await hub.bulk_cancel(project)
+    async def bulk_cancel(project: str, sprint: int | None = None) -> dict:
+        return await hub.bulk_cancel(project, sprint)
 
     @app.get("/questions")
     def questions() -> list[dict]:
@@ -638,18 +768,30 @@ def create_app(
         return settings_json()
 
     @app.put("/settings", response_model=None)
-    def put_settings(body: dict) -> JSONResponse | dict:
+    async def put_settings(body: dict) -> JSONResponse | dict:
         try:
-            new = Settings.model_validate(body)
+            # What a page does not send stays: the Settings screen has no `phone`, and an older
+            # page does not know the newest settings.
+            new = Settings.model_validate(current.settings.model_dump() | body)
         except ValidationError as exc:  # nothing written
             return JSONResponse({"detail": reason(exc)}, status_code=422)
         save_settings(hub.vault / "hub.toml", new)
         current.settings, current.error = new, None
+        before, hub.limits = hub.profile_view(), new
+        hub.profile_changed(before)  # its GB
         if hour[0] is not None:
             hour[0] = new.reminder_hour  # the reminder loop reads it on its next check
         if hasattr(hub.runner, "terminal"):
             hub.runner.terminal = new.terminal  # the next start opens it
         return settings_json()
+
+    @app.get("/profile")
+    async def get_profile() -> dict:
+        return hub.profile_view()
+
+    @app.put("/profile")
+    async def put_profile(body: ProfileChoice) -> dict:
+        return hub.choose(body.choice)
 
     @app.get("/events")
     async def events() -> StreamingResponse:
@@ -676,13 +818,25 @@ def create_app(
     async def checked(project: str, step_id: str) -> dict:
         return (await hub.checked(project, step_id)).model_dump(mode="json")
 
+    @app.delete("/steps/{project}/{step_id}/checked")
+    async def unchecked(project: str, step_id: str) -> dict:
+        return (await hub.unchecked(project, step_id)).model_dump(mode="json")
+
     @app.post("/steps/{project}/{step_id}/finish")
     async def finish(project: str, step_id: str) -> dict:
         return (await hub.finish(project, step_id)).model_dump(mode="json")
 
+    @app.post("/steps/{project}/{step_id}/stop")
+    async def stop_step(project: str, step_id: str) -> dict:
+        return (await hub.stop(project, step_id)).model_dump(mode="json")
+
     @app.post("/steps/{project}/{step_id}/reopen")
     async def reopen(project: str, step_id: str) -> dict:
         return (await hub.reopen(project, step_id)).model_dump(mode="json")
+
+    @app.post("/steps/{project}/{step_id}/message")
+    async def step_message(project: str, step_id: str, body: Message) -> dict:
+        return await hub.message(project, step_id, body.text)
 
     @app.post("/steps/{project}/{step_id}/reset")
     async def reset(project: str, step_id: str) -> dict:
@@ -712,6 +866,12 @@ def create_app(
         @app.get("/demo/notifications")
         def demo_notifications() -> list[dict[str, str]]:
             return hub.notifier.sent  # type: ignore[attr-defined]  # RecordingNotifier
+
+        @app.post("/demo/room")
+        async def demo_room(body: DemoRoom) -> dict:
+            hub.ram = None if body.free is None else room.FakeRam(body.free)
+            hub.freed.set()  # what waits is tried at once
+            return hub.room_view()
 
         @app.post("/demo/clock")
         async def demo_clock(body: Clock) -> dict:
@@ -897,12 +1057,60 @@ def create_app(
 
     @app.post("/runs/waiting")
     async def run_waiting(body: RunWaiting) -> dict:  # on the loop: no race on `waited`
-        if body.kind == "turn" and await hub.run_stopped(body.session_id, body.step):
-            return {"sent": False}  # a bulk run's step ended (803): no "Claude answered"
+        if body.kind == "turn":
+            over = await hub.run_stopped(
+                body.session_id, body.step, body.background, body.transcript
+            )
+            given = hub.hook_messages(body.session_id, body.step)
+            if given["ids"]:  # a message goes first: Claude goes on with it (1214)
+                return {"sent": False, **given}
+            if over:  # a bulk run's step ended (803) or goes on: no "Claude answered"
+                return {"sent": False}
         notify = current.settings.notify_waiting  # Settings toggle, applies at once
         return {"sent": hub.run_waiting(body.session_id, body.step, body.kind, notify)}
 
+    @app.post("/runs/messages")
+    async def hook_messages(body: HookAsks) -> dict:
+        return hub.hook_messages(body.session_id, body.step, body.since, body.working)
+
+    @app.post("/runs/messages/took")
+    async def hook_took(body: HookTook) -> dict:
+        return {"took": hub.hook_took(body.session_id, body.step, body.ids)}
+
+    @app.post("/runs/permission")
+    async def hook_permission(b: HookPermission) -> dict:
+        return hub.hook_permission(
+            b.session_id, b.step, b.request, b.agent, b.tool, b.input, b.folder, b.over
+        )
+
     return _with_web(app)
+
+
+class OnlyHere:
+    """Any web page open on this PC can send to 127.0.0.1, and one with a DNS trick can read what
+    comes back. The API has no login, so only a page of this PC may use it."""
+
+    HOSTS = ("127.0.0.1", "localhost", "testserver")  # the last one is FastAPI's test client
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            headers = Headers(scope=scope)
+            asked = [f"//{headers.get('host', '')}"]
+            asked += [headers["origin"]] if "origin" in headers else []  # `null`: a page in a box
+            if not all(_host(url) in self.HOSTS for url in asked):
+                why = JSONResponse({"detail": "only a page of this PC may do this"}, 403)
+                return await why(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
+def _host(url: str) -> str | None:
+    try:
+        return urlsplit(url).hostname
+    except ValueError:
+        return None
 
 
 def _with_web(app: FastAPI) -> FastAPI:
@@ -929,19 +1137,29 @@ def serve_app() -> FastAPI:
         vault / "hub.toml"
     )  # a broken file: defaults, the Settings screen says why
     url = f"http://{HOST}:{PORT}"
+    state = reminders.state_path().with_name("bulk.json")
+    images = state.with_name("pictures")
     hub = Hub(
         vault,
-        lambda _: ClaudeCodeRunner(current.settings.terminal, url),
+        lambda _: ClaudeCodeRunner(current.settings.terminal, url, images=images),
         NotifySend(),
         projects=PROJECTS,
         graph=GraphifyGraph(),
-        state=reminders.state_path().parent / "bulk.json",
+        state=state,
+        folders=worktree.ROOT,
+        ram=room.read,
+        disk=room.disk,
+        idle=HyprlandIdle(),
+        weigh=fence.weigh,
+        home=Path.home(),
     )
     return create_app(
         hub,
         theme=OmarchyTheme(),
         reminder_hour=current.settings.reminder_hour,
         current=current,
-        chat=ClaudeChat,
+        chat=lambda on_event: ClaudeChat(on_event, images=images),
         transcript=read_claude,
+        phone_key=phone_inbox.KEY,
+        sessions=SESSIONS,
     )

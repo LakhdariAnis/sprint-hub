@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -10,7 +11,7 @@ from fastapi.testclient import TestClient
 from test_sprint_branch import STEPS, git, make_hub, step_file
 from test_sprint_branch import repo as repo  # its fixture: steps 201, 202 (sprint 2) and x1
 
-from hubd import bulk
+from hubd import bulk, messages, step_report
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.runners.fake import FakeRunner
@@ -35,15 +36,18 @@ def new_hub(vault: Path, state: Path | None = None) -> Hub:
     return Hub(vault, lambda ended: FakeRunner(ended, delay=60), Recorder(), state=state)
 
 
-def test_only_bulk_runs_get_the_rules(vault: Path, repo: Path) -> None:
+def test_only_bulk_runs_get_the_bulk_rules(vault: Path, repo: Path) -> None:
     hub = make_hub(vault, "sprint")
     asyncio.run(hub.start("demo", "201", in_bulk=True))
     asyncio.run(hub.start("demo", "202"))
     first, second = (s for s, _ in hub.runner.started)
-    assert hub.runner.bulk == {first: bulk.rules("201", repo)}
-    assert f"{repo}/sprint/progress/201.md" in hub.runner.bulk[first]
-    assert f"{repo}/sprint/bulk/201-decisions.md" in hub.runner.bulk[first]
-    assert second not in hub.runner.bulk
+    assert hub.runner.bulk == {first}
+    reports = vault / "projects" / "demo" / "reports"
+    report = f"{step_report.rules(reports / '201', '201')}\n{messages.RULES}"
+    assert hub.runner.rules[first] == f"{bulk.rules('201', repo)}\n{report}"  # one argument
+    assert f"{repo}/sprint/progress/201.md" in hub.runner.rules[first]
+    assert f"{repo}/sprint/bulk/201-decisions.md" in hub.runner.rules[first]
+    assert hub.runner.rules[second] == report.replace("201", "202")
 
 
 def test_bulk_needs_review_sprint(vault: Path, repo: Path) -> None:
@@ -61,6 +65,8 @@ def test_bulk_queues_in_id_order_and_starts_the_first(vault: Path, repo: Path, s
         "running": "201",
         "sprint": 2,
         "stopped": None,
+        "waiting": None,
+        "parallel": {},
     }
     [(session, prompt)] = hub.runner.started
     assert prompt.startswith("/sprint-201 ") and session in hub.runner.bulk
@@ -154,8 +160,21 @@ def commit(repo: Path, hub: Hub, step_id: str, name: str = "", text: str = "") -
     return git(repo, "rev-parse", branch)
 
 
-def stop(hub: Hub, step_id: str) -> bool:
-    return asyncio.run(hub.run_stopped(run(hub, step_id), step_id))
+def stop(hub: Hub, step_id: str, background: bool = False, transcript: Path | None = None) -> bool:
+    path = str(transcript) if transcript else None
+    return asyncio.run(hub.run_stopped(run(hub, step_id), step_id, background, path))
+
+
+def check(hub: Hub, **later: int) -> None:
+    """hubd's check of each minute, `later` from now."""
+    asyncio.run(hub.check_bulk(datetime.now() + timedelta(**later)))
+
+
+def goes_on(hub: Hub, step_id: str) -> bool:
+    """The step still runs, nothing of it is merged and the queue is as it was."""
+    status = hub.bulk_status("demo")
+    entry = hub.entry("demo", step_id)
+    return (status["running"], status["stopped"], entry.step.state) == (step_id, None, "doing")
 
 
 def test_bulk_runs_one_after_the_other(vault: Path, repo: Path, state: Path) -> None:
@@ -176,7 +195,14 @@ def test_bulk_runs_one_after_the_other(vault: Path, repo: Path, state: Path) -> 
     for c in commits:
         git(repo, "merge-base", "--is-ancestor", c, "sprint/2")
     assert len(hub.runner.started) == 3
-    assert hub.bulk_status("demo") == {"queue": [], "running": None, "sprint": 2, "stopped": None}
+    assert hub.bulk_status("demo") == {
+        "queue": [],
+        "running": None,
+        "sprint": 2,
+        "stopped": None,
+        "waiting": None,
+        "parallel": {},
+    }
     assert hub.notifier.sent[-1] == ("Bulk done", "Bulk done: 3 steps of demo, review sprint 2")
     assert not any(title == "Run ended" for title, _ in hub.notifier.sent)
 
@@ -222,6 +248,8 @@ def stopped_at(hub: Hub, step_id: str, reason: str) -> None:
         "running": None,
         "sprint": 2,
         "stopped": {"step": step_id, "reason": reason},
+        "waiting": None,
+        "parallel": {},
     }
     assert hub.notifier.sent[-1] == ("Bulk stopped: demo", f"Bulk stopped at {step_id}: {reason}")
     assert hub.entry("demo", "203").step.state == "todo"
@@ -232,10 +260,98 @@ def test_unticked_checklist_stops(vault: Path, repo: Path, state: Path) -> None:
     asyncio.run(hub.bulk("demo", 3))
     checklist(repo, "201", " ")
     assert stop(hub, "201")
+    check(hub, minutes=14)
+    assert goes_on(hub, "201")  # Claude may have more to say (1206)
+    check(hub, minutes=16)
     assert hub.entry("demo", "201").step.state == "done"  # ended; the window stays open
     assert hub.entry("demo", "202").step.state == "todo"
     stopped_at(hub, "201", "checklist not done")
     assert new_hub(vault, state).bulk_status("demo")["stopped"]["reason"] == "checklist not done"
+
+
+def test_a_turn_with_a_background_task_is_not_the_end(vault: Path, repo: Path, state: Path) -> None:
+    """1117: Claude ended its turn while its tests ran, and hubd merged the step."""
+    hub = new_hub(vault, state)
+    asyncio.run(hub.bulk("demo", 2))
+    checklist(repo, "201", " ")
+    with TestClient(create_app(hub)) as client:
+        body = {"session_id": run(hub, "201"), "step": "201", "kind": "turn", "background": True}
+        assert client.post("/runs/waiting", json=body).json() == {"sent": False}
+    assert goes_on(hub, "201") and hub.notifier.sent == []
+    late = commit(repo, hub, "201")  # the tests are done, Claude woke up and finished
+    checklist(repo, "201")
+    assert stop(hub, "201")  # at once: no check in between
+    assert hub.bulk_status("demo")["running"] == "202"
+    git(repo, "merge-base", "--is-ancestor", late, "sprint/2")
+
+
+def test_a_background_test_of_an_hour_is_waited_for(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 3))
+    checklist(repo, "201", " ")
+    stop(hub, "201", background=True)
+    check(hub, hours=3, minutes=59)
+    assert goes_on(hub, "201")
+    check(hub, hours=4, minutes=1)  # nothing ever came: the cap
+    stopped_at(hub, "201", "over 4 h")
+
+
+def test_a_finished_step_with_a_server_left_on_ends(vault: Path, repo: Path, state: Path) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 2))
+    checklist(repo, "201")
+    stop(hub, "201", background=True)
+    check(hub, minutes=14)
+    assert goes_on(hub, "201")
+    check(hub, minutes=16)
+    assert hub.bulk_status("demo")["running"] == "202"
+
+
+def test_claude_at_work_again_is_not_quiet(
+    vault: Path, repo: Path, state: Path, tmp_path: Path
+) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 3))
+    checklist(repo, "201", " ")
+    session_file = tmp_path / "session.jsonl"
+    session_file.touch()
+    stop(hub, "201", transcript=session_file)
+    wrote = time.time() + 20 * 60
+    os.utime(session_file, (wrote, wrote))
+    check(hub, minutes=30)
+    assert goes_on(hub, "201")
+    check(hub, minutes=36)
+    stopped_at(hub, "201", "checklist not done")
+
+
+@pytest.mark.parametrize("mark", ["x", " "])
+def test_a_waiting_run_whose_process_is_gone_ends(
+    vault: Path, repo: Path, state: Path, mark: str
+) -> None:
+    hub = new_hub(vault, state)
+    asyncio.run(hub.bulk("demo", 3))
+    checklist(repo, "201", mark)
+    stop(hub, "201", background=True)
+    hub = new_hub(vault, state)  # hubd restarts meanwhile: the wait is kept
+    check(hub, minutes=1)
+    assert goes_on(hub, "201")
+    hub.runner.ended.add(run(hub, "201"))
+    check(hub, minutes=2)
+    if mark == "x":
+        assert hub.bulk_status("demo")["running"] == "202"
+    else:
+        stopped_at(hub, "201", "checklist not done")
+
+
+def test_a_stopped_line_does_not_wait_for_the_background(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 3))
+    checklist(repo, "201", " ")
+    bulk.decisions(repo, "201").write_text("STOPPED: no disk space\n")
+    stop(hub, "201", background=True)
+    stopped_at(hub, "201", "no disk space")
 
 
 def test_stopped_line_stops(vault: Path, repo: Path, state: Path) -> None:
@@ -318,6 +434,74 @@ def test_free_workspace_skips_busy_ones(monkeypatch: pytest.MonkeyPatch) -> None
 
     monkeypatch.setattr(bulk.subprocess, "run", boom)
     assert bulk.free_workspace() is None
+
+
+def last(hub: Hub) -> list[tuple]:
+    keys = ("sprint", "state", "steps", "step", "why")
+    return [tuple(run[k] for k in keys) for run in hub.last_bulks("demo")]
+
+
+def ends(hub: Hub, repo: Path, step_id: str) -> None:
+    checklist(repo, step_id)
+    assert stop(hub, step_id)
+
+
+def test_the_last_run_of_each_sprint_is_kept(vault: Path, repo: Path, state: Path) -> None:
+    add_step(vault, repo, "301")
+    hub = new_hub(vault, state)
+    assert last(hub) == []
+    asyncio.run(hub.bulk("demo", 2))
+    assert last(hub) == [(2, "running", ["201", "202"], "201", None)]
+    ends(hub, repo, "201")
+    ends(hub, repo, "202")
+    two = (2, "done", ["201", "202"], None, None)
+    assert last(hub) == [two]
+    asyncio.run(hub.bulk("demo", 1, 3))
+    assert last(hub) == [two, (3, "running", ["301"], "301", None)]
+    again = new_hub(vault, state)  # a restart keeps them
+    assert last(again) == last(hub)
+    ends(hub, repo, "301")
+    asyncio.run(hub.bulk("demo", 1, 2))  # a new run of sprint 2 takes the place of its old one
+    assert last(hub) == [(2, "running", ["203"], "203", None), (3, "done", ["301"], None, None)]
+
+
+def test_a_stopped_run_says_where_why_and_what_did_not_run(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    hub = new_hub(vault, state)
+    asyncio.run(hub.bulk("demo", 3))
+    ends(hub, repo, "201")
+    checklist(repo, "202", " ")
+    asyncio.run(hub.run_ended(run(hub, "202"), "202"))
+    steps = ["201", "202", "203"]
+    assert last(hub) == [(2, "stopped", steps, "202", "checklist not done")]
+    asyncio.run(hub.bulk_cancel("demo"))  # the stop is forgotten
+    assert last(hub) == [(2, "done", ["201", "202"], None, None)]
+
+
+def test_a_cancelled_or_cut_off_run_lists_its_steps_once(
+    vault: Path, repo: Path, state: Path
+) -> None:
+    hub = new_hub(vault)
+    asyncio.run(hub.bulk("demo", 3))
+    hub.runner.errors[run(hub, "201")] = "unknown"
+    asyncio.run(hub.run_ended(run(hub, "201"), "201"))
+    assert last(hub) == [(2, "running", ["202", "203", "201"], None, None)]
+    asyncio.run(hub.check_bulk(datetime.now() + timedelta(minutes=6)))
+    asyncio.run(hub.bulk_cancel("demo"))
+    assert last(hub) == [(2, "running", ["201", "202"], "202", None)]
+    ends(hub, repo, "202")
+    assert last(hub) == [(2, "done", ["201", "202"], None, None)]
+
+
+def test_a_queue_of_an_older_hubd_has_no_last_run(vault: Path, repo: Path, state: Path) -> None:
+    state.parent.mkdir(exist_ok=True)
+    old = {"sprint": 2, "queue": [], "done": 2, "running": None, "started": "2026-12-22T10:00:00"}
+    state.write_text(json.dumps({"demo": old}))
+    hub = new_hub(vault, state)
+    assert last(hub) == []
+    asyncio.run(hub.bulk("demo", 1))
+    assert last(hub) == [(2, "running", ["201"], "201", None)]
 
 
 def test_bulk_can_pick_a_later_sprint(vault: Path, repo: Path, state: Path) -> None:

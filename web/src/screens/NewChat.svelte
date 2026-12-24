@@ -1,14 +1,18 @@
 <script lang="ts">
+  import { inView } from '../scroll'
   import { setContext, tick, untrack } from 'svelte'
   import Header from '../Header.svelte'
   import Markdown from '../Markdown.svelte'
+  import Pictures from '../Pictures.svelte'
   import { answer, answerOf, prefill, asksOf, toolsOf, change, chats, edit, saved, chip, contextOf, loadChat, pills, send, stop, type Ask, type Context } from '../chat.svelte'
   import { costLine } from '../cost'
-  import { keys, useKeys } from '../keys.svelte'
+  import { ask as popup, keys, useKeys } from '../keys.svelte'
+  import { closeRow } from '../open.svelte'
   import { loadProject } from '../nav.svelte'
   import { loadProjects } from '../projects'
   import { filter, options, slashQuery, split, type Opt } from '../slash'
-  import { graphOf, graphStatusOf, lists, steps } from '../store.svelte'
+  import { graphOf, graphStatusOf, key, lists, steps } from '../store.svelte'
+  import { specsWritten } from '../newstep'
   import GraphPane from '../graph/GraphPane.svelte'
   import { MAX, MIN, clamp, read, write } from '../split'
   import { litNote, matcher, type Chips } from '../links'
@@ -21,6 +25,7 @@
   let failed = $state('')
   let sending = $state(false)
   let box = $state<HTMLTextAreaElement>()
+  let typing = $state(false) // the box has the focus
   let log = $state<HTMLElement>()
 
   const turns = $derived(cid ? (chats[cid]?.turns ?? []) : [])
@@ -32,21 +37,21 @@
     const a = waiting
     if (!a?.request || !cid || (choice === 'chat' && !a.wide)) return
     failed = ''
-    await answer(cid, a.request, choice).then(focusBox, (e: Error) => (failed = e.message))
+    await answer(cid, a.request, choice).catch((e: Error) => (failed = e.message))
   }
   // A turn is running: Stop, or Esc Esc.
   const busy = $derived(turns.some((t) => !t.done))
-  async function halt(refocus = false) {
+  async function halt() {
     if (!cid || !busy) return
     failed = ''
-    await stop(cid).then(() => refocus && focusBox(), (e: Error) => (failed = e.message))
+    await stop(cid).catch((e: Error) => (failed = e.message))
   }
   // NORMAL mode (the box has no focus): j k pick a turn, ↵ opens or closes its tool lines.
   let sel = $state<number | null>(null)
   function pick(step: number) {
     if (!turns.length) return
     sel = Math.max(0, Math.min(turns.length - 1, (sel ?? (step > 0 ? -1 : turns.length)) + step))
-    tick().then(() => log?.querySelectorAll('.turn')[sel!]?.scrollIntoView({ block: 'nearest' }))
+    tick().then(() => inView('.log .turn', '.foc'))
   }
   function fold() {
     const turn = sel === null ? undefined : turns[sel]
@@ -59,6 +64,18 @@
     if (!cid || !saved.list?.some((c) => c.id === cid)) return
     failed = ''
     await edit(cid, { open: false }).then(() => (location.hash = '#/chat'), (e: Error) => (failed = e.message))
+  }
+  // `Ctrl+W`: like `x`, then the next open row. A text not sent is asked about first.
+  function leave() {
+    const gone = () => {
+      text = ''
+      failed = ''
+      // A chat that hubd no longer has cannot be closed there: only move on.
+      closeRow(cid ?? '').catch((e: Error) => (failed = e.message))
+    }
+    if (!text.trim() || sending) return gone()
+    box?.blur() // or Enter would send it instead of answering the popup
+    popup({ title: 'Close this chat?', text: 'What you typed is not sent and will be lost.', yes: 'Close', run: gone })
   }
   // The saved chat's name (the vault's, `R` changes it); a chat that was not sent has none.
   const title = $derived(saved.list?.find((c) => c.id === cid)?.title ?? '')
@@ -76,7 +93,6 @@
   async function saveName() {
     const t = draft.trim()
     renaming = false
-    focusBox()
     if (!t || t === title || !cid) return
     failed = ''
     await edit(cid, { title: t }).catch((e: Error) => (failed = e.message))
@@ -89,8 +105,10 @@
       halt()
     } else lastEsc = now
   }
+  // Send, Stop and the card's buttons: a click leaves the focus where it was, in the box or not.
+  const stay = (e: MouseEvent) => e.preventDefault()
   const choices: Record<string, 'allow' | 'deny' | 'chat'> = { a: 'allow', d: 'deny', A: 'chat' }
-  useKeys({ get g() { return graphOn ? () => (open = !open) : undefined }, x: close, R: rename, c: focusBox, i: focusBox, Escape: esc, j: () => pick(1), k: () => pick(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
+  useKeys({ get g() { return graphOn ? () => (open = !open) : undefined }, x: close, close: leave, R: rename, c: focusBox, i: focusBox, Escape: esc, j: () => pick(1), k: () => pick(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
   const verb = (a: Ask) => (a.tool === 'Bash' || a.tool === 'PowerShell' ? 'run' : a.diff !== null || /Edit|Write/.test(a.tool) ? 'change' : 'use')
   const outcome: Record<string, string> = {
     allow: 'Allowed',
@@ -100,14 +118,18 @@
     stopped: 'The chat was stopped',
   }
 
-  // On load, and when the URL names another chat (n again, a link): the cursor goes to the box.
+  // On load, and when the URL names another chat: the box is left, so the page keys work; `i` enters it.
+  // A text filled in for Anis (chatWith) is the exception: Enter sends it, so the cursor goes to its end.
   $effect(() => {
+    const same = untrack(() => cid) === id // the URL catching up with a first send: the box keeps the cursor
     cid = id
     sel = null
     failed = ''
-    if (!id && prefill.text) ((text = prefill.text), (prefill.text = ''))
+    if (!id && prefill.text) {
+      ;((text = prefill.text), (prefill.text = ''))
+      tick().then(() => (focusBox(), box?.setSelectionRange(text.length, text.length)))
+    } else if (!same) box?.blur()
     untrack(() => id && !chats[id] && loadChat(id).catch((e) => (failed = e.message)))
-    tick().then(focusBox)
   })
 
   async function submit() {
@@ -132,7 +154,7 @@
   }
 
   // What the chat on show runs with: its own once it has started, else the pills.
-  const view = $derived((cid && chats[cid]?.model ? chats[cid] : pills) as { model: string; effort: string; project: string | null })
+  const view = $derived((cid && chats[cid]?.model ? chats[cid] : pills) as { model: string; effort: string; project: string | null; place?: string | null })
   // The chip above the box: what hubd will tell Claude (the pills, before the first send), or what it told this chat.
   let preview = $state<Context | string | null>(null)
   $effect(() => {
@@ -209,6 +231,7 @@
     e.preventDefault()
     left = clamp(left + (e.key === 'ArrowLeft' ? -3 : 3))
   }
+  // A chat opened from the phone in a general folder has a place, not a project (1507).
   const projectName = (id: string | null) => (id ? (lists.projects?.find((p) => p.id === id)?.name ?? id) : 'none')
 
   // The / menu: `at` = command row, `opt` = option row, `col` = the column that has the keys. Esc sets `shut` until the next key typed.
@@ -223,6 +246,11 @@
   const opts = $derived(cmd ? options(cmd.name, ctx) : [])
   const nothing = $derived(cmd && !opts.length && cmd.name !== 'clear')
 
+  // The / menu follows its cursor.
+  $effect(() => {
+    void [at, opt, col]
+    tick().then(() => inView('.menu [role=option]', '.foc'))
+  })
   // The project list and the project's steps come when a menu needs them.
   $effect(() => {
     if (!cmds.length) return
@@ -301,12 +329,19 @@
     } else if (e.key === 'Escape') box?.blur()
   }
 
+  // The steps each turn wrote (1114), once hubd has them: one line with a link per step, under the turn that wrote its spec first.
+  const made = $derived.by(() => {
+    const seen = new Set<string>()
+    return turns.map((t) => specsWritten(toolsOf(t)).filter((s) => !seen.has(s) && seen.add(s)).flatMap((s) => (view.project && steps[key(view.project, s)]) || []))
+  })
+
   // Follow the answer down, unless Anis scrolled up to read.
   let stick = true
   const onscroll = () => log && (stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80)
   $effect(() => {
     turns.map((t) => t.me.length + t.blocks.length + answerOf(t).length + (t.end ? 1 : 0)) // re-run on every delta, tool line and card
     failed
+    made.flat().length
     if (stick) tick().then(() => log && (log.scrollTop = log.scrollHeight))
   })
 
@@ -330,7 +365,7 @@
     {/snippet}
     {#if renaming}
       <input class="name" aria-label="Chat name" maxlength="100" bind:this={nameBox} bind:value={draft} onblur={() => (renaming = false)}
-        onkeydown={(e) => (e.key === 'Enter' && !e.isComposing ? saveName() : e.key === 'Escape' && ((renaming = false), focusBox()))} />
+        onkeydown={(e) => (e.key === 'Enter' && !e.isComposing ? saveName() : e.key === 'Escape' && (renaming = false))} />
     {:else}{title || 'New chat'}{/if}
   </Header>
   <div class="split" class:on={shared} style:--left="{left}%" bind:this={grid}>
@@ -341,7 +376,7 @@
         {#if cid && chats[cid]?.earlier_hidden}<div class="dim xs" role="status">earlier turns not shown</div>{/if}
         {#each turns as t, i}
           <div class="turn" class:foc={i === sel} aria-current={i === sel ? 'true' : undefined}>
-            <div class="me">{t.me}</div>
+            <div class="me">{t.me}{#if t.pictures}<Pictures urls={t.pictures} />{/if}</div>
             {#each t.blocks as b}
               {#if b.kind === 'text'}
                 <div class="ai"><Markdown text={b.text} /></div>
@@ -370,9 +405,9 @@
                   {#if a.diff}<pre class="diff">{#each a.diff.split('\n') as line}<span class:add={line.startsWith('+')} class:del={line.startsWith('-')}>{line}</span>{'\n'}{/each}</pre>{/if}
                   {#if a === waiting}
                     <div class="btns">
-                      <button type="button" class="b ok" onclick={() => decide('allow')}><span class="k" aria-hidden="true">a</span> Allow</button>
-                      <button type="button" class="b" onclick={() => decide('deny')}><span class="k" aria-hidden="true">d</span> Deny</button>
-                      {#if a.wide}<button type="button" class="b" onclick={() => decide('chat')}><span class="k" aria-hidden="true">A</span> Allow for this chat</button>{/if}
+                      <button type="button" class="b ok" onmousedown={stay} onclick={() => decide('allow')}><span class="k" aria-hidden="true">a</span> Allow</button>
+                      <button type="button" class="b" onmousedown={stay} onclick={() => decide('deny')}><span class="k" aria-hidden="true">d</span> Deny</button>
+                      {#if a.wide}<button type="button" class="b" onmousedown={stay} onclick={() => decide('chat')}><span class="k" aria-hidden="true">A</span> Allow for this chat</button>{/if}
                       <span class="note dim xs">Claude waits. No answer in 10 min denies it. a d A work in the box while it is empty.</span>
                     </div>
                   {:else}
@@ -380,6 +415,9 @@
                   {/if}
                 </div>
               {/if}
+            {/each}
+            {#each made[i] as s (s.step)}
+              <div class="made" role="status">New step: <a href="#/steps/{encodeURIComponent(s.project)}/{encodeURIComponent(s.step)}">{s.step} · {s.title}</a></div>
             {/each}
             {#if !t.blocks.length && !t.done}<div class="think">thinking…</div>{/if}
             {#if t.error}<div class="err" role="alert">{t.error}</div>{/if}
@@ -403,7 +441,7 @@
               {/each}
             </div>
             <div class="cmds" role="listbox" aria-label="Options of /{cmd?.name}">
-              {#each opts as o, i}
+              {#each opts as o, i (o.value)}
                 <button type="button" tabindex="-1" role="option" aria-selected={col === 1 && i === opt} class:on={col === 1 && i === opt} class:foc={col === 1 && i === opt} onmousedown={(e) => e.preventDefault()} onclick={() => choose(o)}>
                   <span class="cn">{#if i < 9}<span class="dim num">{i + 1}</span>{/if}{o.label}</span><span class="dim xs">{o.value === current(cmd.name) ? 'current' : (o.desc ?? '')}</span>
                 </button>
@@ -419,18 +457,18 @@
           {/if}
           <div class="in">
           <label class="sr" for="msg">Message</label>
-          <textarea id="msg" rows="1" placeholder="Message Claude…" bind:this={box} bind:value={text} {onkeydown} oninput={typed}></textarea>
-          {#if cid}<span class="meta" title="This chat's model and project">{view.model} · {projectName(view.project)}</span>{/if}
+          <textarea id="msg" rows="1" placeholder={typing ? 'Message Claude…' : 'i to type'} onfocus={() => (typing = true)} onblur={() => (typing = false)} bind:this={box} bind:value={text} {onkeydown} oninput={typed}></textarea>
+          {#if cid}<span class="meta" title="This chat's model and where it runs">{view.model} · {view.place ?? projectName(view.project)}</span>{/if}
           {#if busy}
-            <button type="button" class="go" aria-label="Stop (Esc Esc)" title="Stop (Esc Esc)" onclick={() => halt(true)}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
+            <button type="button" class="go" aria-label="Stop (Esc Esc)" title="Stop (Esc Esc)" onmousedown={stay} onclick={halt}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
           {:else}
-            <button type="submit" class="go" aria-label="Send" title="Send (↵)" disabled={!text.trim() || sending}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+            <button type="submit" onmousedown={stay} class="go" aria-label="Send" title="Send (↵)" disabled={!text.trim() || sending}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
           {/if}
           </div>
         </div>
         <div class="pills">
           <div class="pg">
-            <button type="button" class="pill" disabled={!!cid} onclick={() => ask('project')}><span class="dim">project</span> {projectName(view.project)}</button>
+            <button type="button" class="pill" disabled={!!cid} onclick={() => ask('project')}><span class="dim">{view.place ? 'place' : 'project'}</span> {view.place ?? projectName(view.project)}</button>
             {#if pills.sprint}<button type="button" class="pill" disabled={!!cid} onclick={() => ask('sprint')}><span class="dim">sprint</span> {pills.sprint}</button>{/if}
             {#if pills.step}<button type="button" class="pill" disabled={!!cid} onclick={() => ask('step')}><span class="dim">step</span> {pills.step}</button>{/if}
           </div>
@@ -501,6 +539,8 @@
   .think { color: var(--fgd); font-size: 13px; }
   .turn { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-left: 10px; margin-left: -10px; }
   .turn.foc { box-shadow: inset 3px 0 0 var(--ac); }
+  .made { overflow-wrap: anywhere; color: var(--fg2); }
+  .made a { color: var(--ac); }
   .cost { overflow-wrap: anywhere; font-size: 12px; color: var(--fgm); }
   .name { font: inherit; color: inherit; background: var(--dk); border: 1px solid var(--ac); border-radius: 5px; padding: 0 6px; height: 30px; width: min(420px, 100%); outline: none; }
   .stopped { align-self: flex-start; padding: 0 8px; border: 1px solid var(--sel); border-radius: 999px; font-size: 11px; color: var(--fgd); }
@@ -545,7 +585,7 @@
   .go:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   .hint { text-align: center; font-size: 11px; color: var(--fgd); }
   .rel { position: relative; }
-  .chip { max-width: 100%; font-size: 12.5px; color: var(--fgm); overflow-wrap: anywhere; }
+  .chip { max-width: 100%; font-size: 12.5px; color: var(--fgm); white-space: normal; overflow-wrap: anywhere; }
   .pills { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; }
   .pg { display: flex; flex-wrap: wrap; gap: 8px; }
   .pill { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid var(--sel); border-radius: 999px; background: none; color: inherit; cursor: pointer; }

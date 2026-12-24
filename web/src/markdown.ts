@@ -14,6 +14,7 @@ export type Block =
   | List
   | { t: 'table'; head: Run[][]; rows: Run[][][] }
   | { t: 'p'; runs: Run[] }
+  | { t: 'media'; name: string; cap: string; video: boolean }
 
 // `code`, [text](url), **bold**, *italic*. A closing `*` follows a non-space, so `a * b * c` and `*.py and *.ts` stay text.
 const INLINE = /`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|\*\*(.+?)\*\*|\*([^*\s](?:[^*]*[^*\s])?)\*/g
@@ -48,17 +49,32 @@ const HEAD = /^(#{1,6})\s+(.*)/
 const ITEM = /^(\s*)([-*]|\d+\.)\s+(.*)/
 const ROW = /^\s*\|.*\|\s*$/
 const RULE = /^\s*\|(\s*:?-+:?\s*\|)+\s*$/
+const EMBED = /^\s*!\[([^\]]*)\]\((.+)\)\s*$/
+// A bare file name of the report's folder: no path, no address. The same kinds as hubd's media route.
+const MEDIA = /^[^/\\:]+\.(png|jpe?g|webp|gif|mp4|webm)$/i
+const fileName = (s: string) => {
+  try {
+    const name = decodeURIComponent(s)
+    return MEDIA.test(name) ? name : null
+  } catch {
+    return null
+  }
+}
 const cells = (l: string) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => inline(c.trim()))
 
 // An open fence at the end (the answer is still streaming) is a code block too.
-export function parse(src: string): Block[] {
+// `media` (reports only): a line `![caption](file)` is a picture or a video; with any other address it stays plain text.
+export function parse(src: string, media = false): Block[] {
   const out: Block[] = []
   const lines = src.split('\n')
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]
     const last = out.at(-1)
     let m: RegExpMatchArray | null
-    if ((m = l.match(FENCE))) {
+    if (media && (m = l.match(EMBED))) {
+      const name = fileName(m[2])
+      out.push(name ? { t: 'media', name, cap: m[1], video: /\.(mp4|webm)$/i.test(name) } : { t: 'p', runs: [{ t: 'text', s: l.trim() }] })
+    } else if ((m = l.match(FENCE))) {
       const code: string[] = []
       while (++i < lines.length && !FENCE.test(lines[i])) code.push(lines[i])
       out.push({ t: 'code', lang: m[1], text: code.join('\n') })

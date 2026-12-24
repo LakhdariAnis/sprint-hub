@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "written_at": "2026-12-22T14:35:10+01:00",
+  "key_check": null,
+  "theme": null,
+  "profile": {
+    "choice": "auto",
+    "now": "laptop"
+  },
+  "projects": [],
+  "sprints": [],
+  "steps": [],
+  "bulk": [],
+  "needs": [],
+  "questions": [],
+  "deadlines": [],
+  "plan": [
+    {
+      "date": "2026-12-22",
+      "started": false,
+      "lanes": [],
+      "goals": {}
+    },
+    {
+      "date": "2026-12-23",
+      "started": false,
+      "lanes": [],
+      "goals": {}
+    }
+  ],
+  "places": [],
+  "chats": [],
+  "acks": {}
+}

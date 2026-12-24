@@ -1,0 +1,821 @@
+{
+  "version": 1,
+  "written_at": "2026-12-22T14:35:10+01:00",
+  "key_check": "9a5eeb7e",
+  "theme": {
+    "mode": "dark",
+    "colors": {
+      "bg": "#2d353b",
+      "dk": "#21272c",
+      "dkr": "#181d20",
+      "lt": "#343f44",
+      "sel": "#3d484d",
+      "mu": "#475258",
+      "fg": "#d3c6aa",
+      "fg2": "#9da9a0",
+      "fg3": "#4f585e",
+      "ac": "#7fbbb3",
+      "r": "#e67e80",
+      "y": "#dbbc7f",
+      "o": "#e09d7f",
+      "g": "#a7c080",
+      "c": "#83c092",
+      "b": "#7fbbb3",
+      "m": "#d699b6"
+    }
+  },
+  "profile": {
+    "choice": "auto",
+    "now": "laptop"
+  },
+  "projects": [
+    {
+      "id": "demo",
+      "name": "demo",
+      "short": "de",
+      "color": "b",
+      "icon": "..1......|..111....|..1111...|..111111.|..1111111|..111111.|..1111...|..111....|..1......",
+      "lane": "A",
+      "sprint": 1,
+      "hours_left": 3,
+      "state": "needs you",
+      "mails": null,
+      "new_chat": true,
+      "all_sprints": [
+        {"sprint": 1, "goal": "A game to play", "closed": false},
+        {"sprint": 2, "goal": "Play with two", "closed": false}
+      ]
+    },
+    {
+      "id": "internship",
+      "name": "Internship",
+      "short": "in",
+      "color": "y",
+      "icon": "...111...|...1.1...|111111111|1.......1|1.......1|1111.1111|1.......1|1.......1|111111111",
+      "lane": "@",
+      "sprint": null,
+      "hours_left": null,
+      "state": "needs you",
+      "mails": {
+        "check": 3,
+        "send": 2,
+        "reply": 2
+      },
+      "new_chat": false,
+      "all_sprints": []
+    },
+    {
+      "id": "notes",
+      "name": "notes",
+      "short": "no",
+      "color": "m",
+      "icon": ".111111..|.1....11.|.1.11..1.|.1.....1.|.1.111.1.|.1.....1.|.1.111.1.|.1.....1.|.1111111.",
+      "lane": "B",
+      "sprint": 3,
+      "hours_left": 5,
+      "state": "running",
+      "mails": null,
+      "new_chat": true,
+      "all_sprints": [
+        {"sprint": 1, "goal": "First version", "closed": true},
+        {"sprint": 2, "goal": "Better pages", "closed": true},
+        {"sprint": 3, "goal": "Search and export", "closed": false},
+        {"sprint": 4, "goal": "Share a note", "closed": false},
+        {"sprint": 5, "goal": "Print and publish", "closed": false}
+      ]
+    },
+    {
+      "id": "robot-arm",
+      "name": "robot arm",
+      "short": "ra",
+      "color": "g",
+      "icon": ".111.....|.1.1111..|.111..11.|..1....1.|..1...1.1|..1...1.1|..1......|.111.....|1111111..",
+      "lane": null,
+      "sprint": 2,
+      "hours_left": 8.5,
+      "state": "quiet",
+      "mails": null,
+      "new_chat": true,
+      "all_sprints": [
+        {"sprint": 0, "goal": "Order the parts", "closed": true},
+        {"sprint": 1, "goal": "The arm moves", "closed": false},
+        {"sprint": 2, "goal": "Pick up a cube", "closed": false}
+      ]
+    }
+  ],
+  "sprints": [
+    {
+      "project": "demo",
+      "sprint": 1,
+      "parallel": false,
+      "review": "step",
+      "total": 4,
+      "done": 3,
+      "checked": 2,
+      "branch": null,
+      "base": "main",
+      "why_not": "review: step, approve each step",
+      "busy": "104",
+      "bulk_no": "bulk needs review: sprint",
+      "needs": {},
+      "with_me": {},
+      "models": {}
+    },
+    {
+      "project": "notes",
+      "sprint": 3,
+      "parallel": false,
+      "review": "sprint",
+      "total": 4,
+      "done": 1,
+      "checked": 0,
+      "branch": "sprint/3",
+      "base": "main",
+      "why_not": "step 301 is doing; step 302 is doing; step 303 is todo",
+      "busy": "301",
+      "bulk_no": "notes has a bulk run going; empty its queue first",
+      "needs": {
+        "303": [
+          "302"
+        ]
+      },
+      "with_me": {},
+      "models": {
+        "303": "sonnet"
+      }
+    },
+    {
+      "project": "notes",
+      "sprint": 4,
+      "parallel": true,
+      "review": "sprint",
+      "total": 2,
+      "done": 0,
+      "checked": 0,
+      "branch": "sprint/4",
+      "base": "main",
+      "why_not": "step 401 is changes; step 402 is todo",
+      "busy": null,
+      "bulk_no": null,
+      "needs": {
+        "402": [
+          "401"
+        ]
+      },
+      "with_me": {},
+      "models": {
+        "401": "opus",
+        "402": "sonnet"
+      }
+    },
+    {
+      "project": "robot-arm",
+      "sprint": 1,
+      "parallel": false,
+      "review": "sprint",
+      "total": 2,
+      "done": 2,
+      "checked": 2,
+      "branch": "sprint/1",
+      "base": "develop",
+      "why_not": null,
+      "busy": null,
+      "bulk_no": null,
+      "needs": {},
+      "with_me": {},
+      "models": {}
+    },
+    {
+      "project": "robot-arm",
+      "sprint": 2,
+      "parallel": false,
+      "review": "sprint",
+      "total": 2,
+      "done": 1,
+      "checked": 0,
+      "branch": "sprint/2",
+      "base": "develop",
+      "why_not": "step 22 is todo",
+      "busy": null,
+      "bulk_no": null,
+      "needs": {},
+      "with_me": {},
+      "models": {
+        "22": "sonnet"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "project": "demo",
+      "step": "101",
+      "title": "Set up the repo",
+      "sprint": 1,
+      "state": "done",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": "2026-12-22T10:24:00+01:00",
+      "minutes": 24,
+      "checked": true,
+      "tasks": [],
+      "about": null,
+      "blocked": null,
+      "report": {
+        "path": "projects/demo/reports/101/report.md",
+        "pictures": 2,
+        "videos": 0
+      },
+      "chat": "phone/chats/demo/101.json"
+    },
+    {
+      "project": "demo",
+      "step": "102",
+      "title": "Serve the API",
+      "sprint": 1,
+      "state": "done",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": "2026-12-22T11:20:00+01:00",
+      "minutes": 41,
+      "checked": true,
+      "tasks": [],
+      "about": null,
+      "blocked": null,
+      "report": {
+        "path": "projects/demo/reports/102/report.md",
+        "pictures": 1,
+        "videos": 0
+      },
+      "chat": "phone/chats/demo/102.json"
+    },
+    {
+      "project": "demo",
+      "step": "103",
+      "title": "Show the list",
+      "sprint": 1,
+      "state": "done",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": "2026-12-22T13:02:00+01:00",
+      "minutes": 33,
+      "checked": false,
+      "tasks": [],
+      "about": null,
+      "blocked": null,
+      "report": {
+        "path": "projects/demo/reports/103/report.md",
+        "pictures": 2,
+        "videos": 1
+      },
+      "chat": "phone/chats/demo/103.json"
+    },
+    {
+      "project": "demo",
+      "step": "104",
+      "title": "Release notes",
+      "sprint": 1,
+      "state": "doing",
+      "by": "claude",
+      "run": "asks",
+      "started_at": "2026-12-22T14:05:00+01:00",
+      "done_at": null,
+      "minutes": null,
+      "checked": false,
+      "tasks": [
+        {
+          "text": "Collect the changes",
+          "state": "done"
+        },
+        {
+          "text": "Write the notes",
+          "state": "doing"
+        }
+      ],
+      "about": null,
+      "blocked": null,
+      "report": null,
+      "chat": "phone/chats/demo/104.json"
+    },
+    {
+      "project": "notes",
+      "step": "300",
+      "title": "Choose the note format",
+      "sprint": 3,
+      "state": "done",
+      "by": "me",
+      "run": null,
+      "started_at": null,
+      "done_at": null,
+      "minutes": null,
+      "checked": false,
+      "tasks": [],
+      "about": null,
+      "blocked": null,
+      "report": null,
+      "chat": null
+    },
+    {
+      "project": "notes",
+      "step": "301",
+      "title": "Parse the notes",
+      "sprint": 3,
+      "state": "doing",
+      "by": "claude",
+      "run": "running",
+      "started_at": "2026-12-22T14:23:00+01:00",
+      "done_at": null,
+      "minutes": 18,
+      "checked": false,
+      "tasks": [
+        {
+          "text": "Read the files",
+          "state": "done"
+        },
+        {
+          "text": "Parse the titles",
+          "state": "done"
+        },
+        {
+          "text": "Parse the dates",
+          "state": "doing"
+        }
+      ],
+      "about": null,
+      "blocked": null,
+      "report": null,
+      "chat": "phone/chats/notes/301.json"
+    },
+    {
+      "project": "notes",
+      "step": "302",
+      "title": "Search the notes",
+      "sprint": 3,
+      "state": "doing",
+      "by": "claude",
+      "run": "asks",
+      "started_at": "2026-12-22T14:10:00+01:00",
+      "done_at": null,
+      "minutes": null,
+      "checked": false,
+      "tasks": [
+        {
+          "text": "Index the text",
+          "state": "done"
+        },
+        {
+          "text": "Add the query",
+          "state": "doing"
+        }
+      ],
+      "about": null,
+      "blocked": null,
+      "report": null,
+      "chat": "phone/chats/notes/302.json"
+    },
+    {
+      "project": "notes",
+      "step": "303",
+      "title": "Export",
+      "sprint": 3,
+      "state": "todo",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": null,
+      "minutes": null,
+      "checked": false,
+      "tasks": [],
+      "about": {
+        "goal": "One note, or all of them, can be saved as a file.",
+        "tasks": [
+          "Save one note as Markdown",
+          "Save all notes as one zip",
+          "Ask before a file is replaced"
+        ]
+      },
+      "blocked": "needs 302",
+      "report": null,
+      "chat": null
+    },
+    {
+      "project": "notes",
+      "step": "401",
+      "title": "Sync the notes between two laptops",
+      "sprint": 4,
+      "state": "changes",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": "2026-12-22T12:40:00+01:00",
+      "minutes": 27,
+      "checked": false,
+      "tasks": [
+        {
+          "text": "Copy the files",
+          "state": "done"
+        },
+        {
+          "text": "Merge two edits",
+          "state": "todo"
+        }
+      ],
+      "about": null,
+      "blocked": null,
+      "report": {
+        "path": "projects/notes/reports/401/report.md",
+        "pictures": 0,
+        "videos": 0
+      },
+      "chat": "phone/chats/notes/401.json"
+    },
+    {
+      "project": "notes",
+      "step": "402",
+      "title": "Résumé des notes – ein sehr langer Titel, der auf dem Handy über mehrere Zeilen geht und trotzdem lesbar bleibt",
+      "sprint": 4,
+      "state": "todo",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": null,
+      "minutes": null,
+      "checked": false,
+      "tasks": [],
+      "about": {
+        "goal": null,
+        "tasks": [
+          "Résumé jeder Notiz schreiben"
+        ]
+      },
+      "blocked": "needs 401",
+      "report": null,
+      "chat": null
+    },
+    {
+      "project": "robot-arm",
+      "step": "11",
+      "title": "Mount the motors",
+      "sprint": 1,
+      "state": "done",
+      "by": "me",
+      "run": null,
+      "started_at": null,
+      "done_at": null,
+      "minutes": null,
+      "checked": true,
+      "tasks": [],
+      "about": null,
+      "blocked": null,
+      "report": null,
+      "chat": null
+    },
+    {
+      "project": "robot-arm",
+      "step": "12",
+      "title": "Move one joint",
+      "sprint": 1,
+      "state": "done",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": "2026-12-20T21:10:00+01:00",
+      "minutes": 52,
+      "checked": true,
+      "tasks": [],
+      "about": null,
+      "blocked": null,
+      "report": {
+        "path": "projects/robot-arm/reports/12/report.md",
+        "pictures": 1,
+        "videos": 1
+      },
+      "chat": "phone/chats/robot-arm/12.json"
+    },
+    {
+      "project": "robot-arm",
+      "step": "21",
+      "title": "Read the encoder",
+      "sprint": 2,
+      "state": "done",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": "2026-12-21T20:10:00+01:00",
+      "minutes": 36,
+      "checked": false,
+      "tasks": [],
+      "about": null,
+      "blocked": null,
+      "report": {
+        "path": "projects/robot-arm/reports/21/report.md",
+        "pictures": 1,
+        "videos": 0
+      },
+      "chat": "phone/chats/robot-arm/21.json"
+    },
+    {
+      "project": "robot-arm",
+      "step": "22",
+      "title": "Hold a position",
+      "sprint": 2,
+      "state": "todo",
+      "by": "claude",
+      "run": null,
+      "started_at": null,
+      "done_at": null,
+      "minutes": null,
+      "checked": false,
+      "tasks": [],
+      "about": null,
+      "blocked": null,
+      "report": null,
+      "chat": null
+    }
+  ],
+  "bulk": [
+    {
+      "project": "notes",
+      "sprint": 3,
+      "state": "running",
+      "steps": [
+        "303"
+      ],
+      "step": null,
+      "why": null,
+      "waiting": {
+        "step": "303",
+        "reason": "waiting for RAM: needs 3 GB, 0.6 GB free for it",
+        "since": "2026-12-22T14:05:00+01:00"
+      }
+    },
+    {
+      "project": "notes",
+      "sprint": 4,
+      "state": "stopped",
+      "steps": [
+        "401",
+        "402"
+      ],
+      "step": "401",
+      "why": "merge conflict in sync.py",
+      "waiting": null
+    },
+    {
+      "project": "robot-arm",
+      "sprint": 2,
+      "state": "done",
+      "steps": [
+        "21"
+      ],
+      "step": null,
+      "why": null,
+      "waiting": null
+    }
+  ],
+  "needs": [
+    {
+      "kind": "mail",
+      "project": "internship",
+      "step": null,
+      "sprint": null,
+      "text": "3 to check, 2 to send, 2 replies",
+      "since": "2026-12-22T09:00:00+01:00"
+    },
+    {
+      "kind": "stopped",
+      "project": "notes",
+      "step": "401",
+      "sprint": 4,
+      "text": "merge conflict in sync.py",
+      "since": "2026-12-22T12:41:00+01:00"
+    },
+    {
+      "kind": "check",
+      "project": "demo",
+      "step": "103",
+      "sprint": 1,
+      "text": "done: look at it, then check it",
+      "since": "2026-12-22T13:02:00+01:00"
+    },
+    {
+      "kind": "permission",
+      "project": "demo",
+      "step": "104",
+      "sprint": 1,
+      "text": "Claude asks for a permission",
+      "since": "2026-12-22T14:20:00+01:00"
+    },
+    {
+      "kind": "question",
+      "project": "notes",
+      "step": "302",
+      "sprint": 3,
+      "text": "Should the search ignore case?",
+      "since": "2026-12-22T14:31:00+01:00"
+    },
+    {
+      "kind": "question",
+      "project": "notes",
+      "step": "302",
+      "sprint": 3,
+      "text": "Which folders are left out: `drafts/` or `old/`? (recommended: `drafts/`)",
+      "since": "2026-12-22T14:32:00+01:00"
+    }
+  ],
+  "questions": [
+    {
+      "project": "notes",
+      "step": "302",
+      "text": "Should the search ignore case?",
+      "options": [
+        "Yes",
+        "No"
+      ],
+      "recommended": null
+    },
+    {
+      "project": "notes",
+      "step": "302",
+      "text": "Which folders are left out: `drafts/` or `old/`? (recommended: `drafts/`)",
+      "options": [
+        "`drafts/`",
+        "`old/`"
+      ],
+      "recommended": "`drafts/`"
+    },
+    {
+      "project": "robot-arm",
+      "step": "22",
+      "text": "How stiff should it hold?",
+      "options": [],
+      "recommended": null
+    }
+  ],
+  "deadlines": [
+    {
+      "date": "2026-12-20",
+      "text": "Compilation TP report",
+      "tags": [
+        "school"
+      ],
+      "link": null,
+      "tick": true
+    },
+    {
+      "date": "2026-12-23",
+      "text": "Search the notes",
+      "tags": [],
+      "link": "notes/302",
+      "tick": false
+    },
+    {
+      "date": "2026-12-25",
+      "text": "Release notes",
+      "tags": [
+        "work"
+      ],
+      "link": "demo/104",
+      "tick": true
+    }
+  ],
+  "plan": [
+    {
+      "date": "2026-12-22",
+      "started": true,
+      "lanes": [
+        {
+          "project": "demo",
+          "mode": "with-me",
+          "goal": "104",
+          "title": "Release notes"
+        },
+        {
+          "project": "notes",
+          "mode": "alone",
+          "goal": "302",
+          "title": "Search the notes"
+        }
+      ],
+      "goals": {
+        "demo": [
+          "103",
+          "104"
+        ],
+        "notes": [
+          "301",
+          "302",
+          "303"
+        ],
+        "robot-arm": [
+          "22"
+        ]
+      }
+    },
+    {
+      "date": "2026-12-23",
+      "started": false,
+      "lanes": [
+        {
+          "project": "demo",
+          "mode": "with-me",
+          "goal": "104",
+          "title": "Release notes"
+        },
+        {
+          "project": "notes",
+          "mode": "alone",
+          "goal": "303",
+          "title": "Export"
+        }
+      ],
+      "goals": {
+        "demo": [
+          "104"
+        ],
+        "notes": [
+          "301",
+          "302",
+          "303"
+        ],
+        "robot-arm": [
+          "22"
+        ]
+      }
+    }
+  ],
+  "places": ["personal", "work"],
+  "chats": [
+    {
+      "chat": "7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10",
+      "project": "notes",
+      "place": null,
+      "title": "What is in the export file?",
+      "model": "sonnet",
+      "effort": "medium",
+      "used_at": "2026-12-22T14:33:40+01:00",
+      "open": true,
+      "run": "running",
+      "error": null,
+      "file": "phone/free-chats/7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10.json",
+      "action": "20261222T133300Z-e1f2a3b4"
+    },
+    {
+      "chat": "c0a8f3de-5b7a-4c0e-8f51-3d2b1a09e876",
+      "project": "demo",
+      "place": null,
+      "title": "Clean the build folder",
+      "model": "opus",
+      "effort": "high",
+      "used_at": "2026-12-22T14:20:00+01:00",
+      "open": true,
+      "run": "asks",
+      "error": null,
+      "file": "phone/free-chats/c0a8f3de-5b7a-4c0e-8f51-3d2b1a09e876.json",
+      "action": null
+    },
+    {
+      "chat": "1be0c5a4-9d1f-4c7e-8a33-0c9f5d2e7b61",
+      "project": null,
+      "place": "personal",
+      "title": "Compare the two CV versions…",
+      "model": "sonnet",
+      "effort": "medium",
+      "used_at": "2026-12-19T09:12:30+01:00",
+      "open": false,
+      "run": null,
+      "error": "claude did not start: not logged in",
+      "file": null,
+      "action": null
+    }
+  ],
+  "acks": {
+    "20261222T133300Z-e1f2a3b4": {
+      "result": "done",
+      "reason": null,
+      "at": "2026-12-22T14:33:02+01:00"
+    },
+    "20261221T201500Z-7e6f5a4b": {
+      "result": "refused",
+      "reason": "step 401 ran again since: read the new report first",
+      "at": "2026-12-21T21:15:09+01:00"
+    },
+    "20261222T120100Z-0a1b2c3d": {
+      "result": "done",
+      "reason": null,
+      "at": "2026-12-22T13:01:04+01:00"
+    },
+    "20261222T133110Z-c4d5e6f7": {
+      "result": "done",
+      "reason": null,
+      "at": "2026-12-22T14:32:02+01:00"
+    },
+    "20261222T133200Z-d2c3b4a5": {
+      "result": "waiting",
+      "reason": "Claude waits for a permission on the laptop",
+      "at": "2026-12-22T14:32:06+01:00"
+    }
+  }
+}

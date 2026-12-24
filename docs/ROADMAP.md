@@ -1,6 +1,6 @@
 # sprint-hub v2 — Roadmap
 
-Status: 2026-12-22. This file sets the **scope and order** of v2. It overrides the `MVP` / `v2` / `later` tags in
+Status: 2026-12-24. This file sets the **scope and order** of v2. It overrides the `MVP` / `v2` / `later` tags in
 `docs/HUB-DESIGN.md`. HUB-DESIGN stays the long-term picture. This file says what gets built, and when.
 
 A version takes one or more sprints. Sprint sizes follow the `new-sprint` skill (≤ 15 h planned of an 18 h budget). Sprints have an order, not a calendar week (Anis, 2026-12-22); the sprint table is in `sprint/README.md`. Each version ends with something that runs, tests that pass in CI and a short demo.
@@ -91,8 +91,8 @@ deadlines file + reminders (asyncio loop + notify-send), overdue on Today, manua
 **Weekly planning** (new, from Anis 2026-10-16), same rules as the `new-sprint` skill:
 - Read `hours:` from step frontmatter. Actual hours = agent time (run start → run-ended hook, recorded by hubd for every run) + Anis's own time not overlapping a run (entered on approve), written as `Time: <h> h (agent <a> h)` in PROGRESS.
 - Sprint bar on the Project screen: planned / 15 h and actual / 18 h; turns red over budget.
-- **Week view** on Today: this week's `work` sprint and `personal` sprint across all projects, hours done vs planned, days left in the week. Warns on two sprints in one track, or none in `work`.
-- **Project ETA**: remaining sprints and hours, finish week, with the calibration factor (actual ÷ planned over the last 3 closed sprints).
+- **Week view** on Today (removed in 0.7.0): this week's `work` sprint and `personal` sprint across all projects, hours done vs planned, days left in the week. Warns on two sprints in one track, or none in `work`.
+- **Project ETA**: remaining sprints and hours, finish week (weeks removed in 0.7.0), with the calibration factor (actual ÷ planned over the last 3 closed sprints).
 - Data only from the md files (zero tokens). No calendar sync.
 
 
@@ -170,38 +170,118 @@ No new tool.
   `POST /internship/replies/step`, no screen or Tomorrow rule calls it yet (questions in `sprint/questions/1008.md`,
   open); a search run starts as a chat because steps cannot be created from the app before 1.0.0.
 
-### 0.7.0 — Reports and review (Sprint 11)
-Added 2026-12-22 (Anis), ahead of 1.0.0. Anis runs steps in bulk, then checks them one by one. This version makes the
-checking fast and fixes what annoys him every day.
+### 0.7.0 — Reports and review (Sprint 11). Built 2026-12-22, steps 1101–1118
+Released once Anis approves the sprint. Added 2026-12-22 (Anis), ahead of 1.0.0. Anis runs steps in bulk, then checks
+them one by one. This version makes the checking fast and fixes what annoys him every day.
 - **A report per step, in every project**: `~/Hub/projects/<p>/reports/<id>/report.md` with pictures and short videos next
   to it. Md, not HTML: the hub draws it now, the phone app reads the same files in 0.8.0. Videos are made small, and leave
   the vault when the sprint closes.
-- **One Review page**: every finished step that waits, its report, `y` checked, `c` changes, `d` code.
+- **One Review page** (`0`): every finished step that waits, its report, `y` checked, `u` undo, `c` changes, `d` code, then the
+  sprint's approve. One browser test walks it all, from planning the day to the approved sprint.
 - **Fixes**: selected rows never hide under a list's header, a readable collapsed sidebar, a chat does not take the
   keyboard when it opens, today can be planned (also after midnight), a step with no code no longer blocks its sprint.
 - **Dependencies** (`needs:`) and **a new step from the app** (`n`, written in a chat), both moved here from 1.0.0.
 - **Internship**: searching happens on claude.ai with a prompt the hub prepares; Claude Code checks and records.
 - **Removed**: calendar weeks (week view, finish week, overdue flags). Remote Control is off by default.
 - Not built: step runs inside the hub's own chat (the terminal does the job, the gain would mostly be looks).
+- Changed from the plan: a need is *in* when it is merged into the same sprint or approved, checked alone is not enough; a new
+  step needs the `new-sprint-step` skill in Claude; the claude.ai search is started by hand from a copied prompt.
+- Moved, no step yet: hubd takes a run that waits for a background command for finished (seen in 1117: it merged early and
+  stopped the bulk run); a colour per project fixed in `project.md`.
 - No new tool. ffmpeg is already on the machine and optional: without it, videos stay as they are.
 
-### 0.8.0 — Phone app (Sprint 12)
-Moved up from Parked on 2026-12-22 (Anis): the rule "only after the internship applications are sent" is dropped for it.
-A native Android app, reusing the IDC app (`~/Projects/IDC`) where it fits. It only reads and writes the md files of the
-vault `~/Hub`; Syncthing copies them between phone and laptop, and hubd acts on a changed file, as it already does for
-approve (705). No server, no Tailscale, no Remote Control.
-- First version: projects and steps, plan today and tomorrow, read a report with its pictures and videos, approve or ask
-  for changes, answer questions, tick deadlines.
-- Limits, by design: a change arrives with the next sync, not at once; the laptop must be on for anything to run; live
-  permission prompts cannot be answered from the phone; the app never starts a run by itself.
-- To settle first: what happens when phone and laptop change the same file (Syncthing makes a `sync-conflict` copy), how
-  far questions in the repo's `sprint/questions/` reach the vault, and which file edits hubd must learn to act on.
-- **Before its first step (rule 2)**: an ADR for the app, and ADR 0002 (Syncthing) still lacks its Decision. TODO(Anis): Decision and Why
-  of both. Syncthing is not installed on the laptop yet.
-- Steps get written when Sprint 11 closes.
+### 0.8.0 — Two sprints at once and the phone app (Sprint 12). Built 2026-12-22, steps 1201–1222
+Released once Anis approves the sprint.
 
-### 1.0.0 — Insight (Sprints 13–14)
-Tokens per step, chat history (Sprint 13); the Chats and Planning chat screens from the mockups (Sprint 14).
+**Two sprints at once** (1201–1208, added by Anis): a sprint marked parallel runs in its own folder with its own bulk queue,
+beside the current one, and each is approved on its own. In the same steps, moved here from 0.7.0: a bulk run waits for
+Claude's background command, and each project keeps one colour and short name.
+
+**The phone app** (1209–1222). Moved up from Parked (Anis): the rule "only after the internship applications are sent" is
+dropped for it. A native Android app in Kotlin. Syncthing copies files between phone and laptop: no server, no Tailscale, no
+Remote Control.
+- **The files** (`docs/phone-format.md`): hubd writes one state file and the step chats, the app writes a new signed file
+  per tap. Nobody edits a file of the other, so Syncthing makes no conflict copies.
+- **On the phone**: what needs Anis and what runs; reports with pictures and video; checked, ask changes, approve a step or a
+  sprint; answer questions; plan today and tomorrow; tick deadlines; read a step chat and write to it.
+- **Checked together** (1222): `scripts/phone-walk.py` taps through the app on the emulator against a demo hubd, from a running
+  step to the approved sprint, and through a laptop that is off, files in the wrong order, a file twice and a forged one.
+- Changed from the plan: Kotlin, not Flutter, so nothing of the IDC app is reused. The app does not read or write the vault's md
+  files, but for the reports it shows. Messages to step chats were not in the first list.
+- Limits, by design: a change arrives with the next sync, not at once; the laptop must be on for anything to run; live
+  permission prompts cannot be answered from the phone; the app never starts a run by itself, but **a message can make a
+  finished step run again**.
+- Moved, no step yet: take a project out of the day plan from the phone; turn off `verdict:` in synced step files, which are
+  not signed; own hours count twice when two sprints ran on the same days; after a parallel sprint is approved first, the
+  next one does not become current by itself.
+- New tools: Kotlin with Gradle, and Syncthing, which is not installed on the laptop yet. ADR 0005 (the app) has its options, and
+  ADR 0002 (Syncthing) still lacks its Decision. TODO(Anis): Decision and Why of both.
+
+### 0.9.0 — The phone app in its new design (Sprint 13). Built 2026-12-23, steps 1301–1315
+Released once Anis approves the sprint.
+
+Designed with Anis first (1301, 1302): one page per project instead of four tabs, and one list of everything behind `+`.
+- **What the phone gets from the laptop**: the colours of the running Omarchy theme, a pixel icon per project, what a step
+  will do before it runs, a bulk run as one thing to check, the reports of approved sprints. Old finished steps stay away.
+- **Chats** always arrive, or phone and laptop say why not.
+- **The app**: the new look, the project page, the list, report, chat, tomorrow, settings, a few swipes, and notifications
+  that open the right place. No server: the app itself makes them.
+- Only new fields in `docs/phone-format.md`: the app of 0.8.0 still reads the files.
+- **Checked together** (1315): `scripts/phone-walk.py` answers a question, asks changes, gets the notification of the rerun with
+  the app closed, checks, plans tomorrow and approves the sprint, on the emulator against a demo hubd; also a bulk run and the
+  bad cases of 1222. Not on a real phone yet.
+- Changed from the design: solid bars instead of glass, because scrolling comes first; no `+ chat`, `+ project` or resting
+  projects in the list.
+- Waits for Anis's yes, so not in these steps: start or stop a run from the phone, a new chat or project, allow a command,
+  mails and applications on the phone.
+- No new tool.
+
+### 0.9.1 — Bulk runs that never fill the PC (Sprint 14, steps 1401–1408)
+Added 2026-12-23 (Anis), ahead of 1.0.0: the PC froze on 22 and 23 December while runs filled its 16 GB.
+A RAM limit per run, a queue that waits until there is room, and two profiles: Away and Laptop.
+- **Fence** (1401): every step run lives in a systemd scope with a RAM limit the kernel keeps. A run that takes too much loses
+  the program that took it; the desktop and the other runs go on. Not in the fence: Docker containers, chats in the app and
+  terminals Anis opens himself. How it works: `docs/HUB-DESIGN.md`, section 5.
+- **Room** (1402–1404): steps have a size, a bulk step starts only when it fits, one emulator at a time, and hubd learns from
+  the real peaks. Since 1402 a step waits in its queue until it fits; since 1403 one run at a time has the emulator,
+  a step that waits long gets its turn, and nothing starts on a full disk. Since 1404 hubd keeps each run's real RAM peak and
+  guesses the size of a step without `Size:` from it: `docs/HUB-DESIGN.md`, section 5.
+- **Away and Laptop** (1405–1407): how much the runs may take, and what waits and why, on the laptop and on the phone.
+  Since 1405 hubd knows the two profiles: 9 GB when nobody is at the PC, 4.5 GB when Anis is, by itself or by his choice.
+  Hyprland says whether somebody is there: `docs/HUB-DESIGN.md`, section 5. Now shows it on the laptop (1406), the project
+  page and the settings on the phone (1407).
+- **Checked together** (1408): `scripts/night.py` runs three bulk runs at once against a real hubd, everything 1 to 30, with
+  stand-ins for `claude` that take RAM: the budget is never passed, the big step gets its turn, one run at a time has the
+  emulator, a program that goes wild is stopped alone, and a restart of hubd in the middle loses nothing. Not a real night yet.
+- No new tool: systemd already runs hubd.
+
+### 0.10.0 — The phone steers (Sprint 15). Built 2026-12-24, steps 1501–1515
+Released once Anis approves the sprint.
+
+Added 2026-12-23 (Anis), ahead of 1.0.0. He decided in the terminal that the phone may do more, and that the app then opens only
+with a fingerprint.
+- **Safe first** (1502, 1503): only signed taps change something, so a `verdict:` in a step file does nothing any more; a tap
+  that starts or stops something counts for 30 minutes; a permission answer holds the hash of what he saw. Why this is safe:
+  `docs/HUB-DESIGN.md`, section 8.
+- **Start and stop** a step or a bulk run (1504, 1505), a full `+` page with every project and all its sprints (1506).
+- **Chats** without a step, a new chat in any project or a general folder, a new project (1507–1509).
+- **Permission questions** answered on the phone (1510, 1511).
+- **A microphone** in every message field, and pictures from the phone to Claude (1512–1514).
+- **Checked together** (1515): `scripts/phone-walk.py steer` opens the app with a finger, starts a step, answers its permission question,
+  stops it, opens a chat, allows one command and denies one, sends a picture and stops Claude, on the emulator against a demo
+  hubd. Not on a real phone yet. The review closed one hole: hubd refuses requests from a web page that is not on this PC.
+- Known gaps: the vault's other files are not signed (`docs/HUB-DESIGN.md`, section 8); a step started alone from the phone stays
+  open when Claude is done; a phone clock that runs up to 1 hour ahead makes the 30 minutes longer by that much.
+- Not in it: internship mails and applications on the phone.
+- No new tool.
+
+### 0.11.0 — Usage and resources (Sprint 16, steps 1601–1612)
+Added 2026-12-23 (Anis). The real usage of the Claude accounts and what each project, run and chat takes of the PC, on the
+laptop and the phone; Esc Esc stops Claude; animations; files Claude made to share from the phone; a screen share, only for a
+test (1609 to 1611 wait for a try with Anis).
+
+### 1.0.0 — Insight (Sprints 17–18)
+Tokens per step, chat history (Sprint 17); the Chats and Planning chat screens from the mockups (Sprint 18).
 Tokens and chats read the undocumented Claude logs through `UsageSource` (rule 4).
 
 ### Parked (not planned)

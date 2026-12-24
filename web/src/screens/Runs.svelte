@@ -1,7 +1,8 @@
 <script lang="ts">
-  // The Search runs tab of the Internship project (1007): the rows of search-log.md, newest first. `r` starts a run.
+  // The Search runs tab of the Internship project (1007): the rows of search-log.md, newest first. `r` starts a search on claude.ai, `c` checks its results in a chat.
+  import { inView } from '../scroll'
   import { say } from '../keys.svelte'
-  import { RUN_PROMPT, loadSearches, newLine, runDate, type Search } from '../internship'
+  import { CHECK_PROMPT, CLAUDE_AI, loadSearchPrompt, loadSearches, newLine, runDate, type Search } from '../internship'
   import { chatWith } from '../chat.svelte'
   import { internship } from '../store.svelte'
 
@@ -10,6 +11,7 @@
   let failed = $state<string | null>(null)
   let at = $state(0)
   let detail = $state(false) // `enter`: the full text of the run
+  let byHand = $state<string | null>(null) // the search prompt, when the clipboard refused it
 
   const load = () => loadSearches().then((r) => ((runs = r), (failed = null)), (e: Error) => (failed = e.message))
   $effect(() => {
@@ -25,27 +27,43 @@
     at = Math.max(0, Math.min(idx + d, list.length - 1))
   }
   export function enter() {
+    byHand = null
     if (sel) detail = !detail
   }
   export function escape() {
+    if (byHand !== null) return !(byHand = null)
     return detail ? !(detail = false) : false
   }
-  // No step is made: creating a step from the app comes with 1.0.0, so the run starts as a chat the same way a step would be asked.
-  export function start() {
-    say('No step is made (steps cannot be created from the app yet): a New chat opens with "run internship search". Enter sends it.')
-    chatWith(project, RUN_PROMPT)
+  // Copy first: the new tab takes the focus, and without it the clipboard refuses.
+  export async function start() {
+    let prompt: string
+    try {
+      prompt = await loadSearchPrompt()
+    } catch (e) {
+      return say(`No search prompt: ${(e as Error).message}`, true)
+    }
+    try {
+      await navigator.clipboard.writeText(prompt)
+      byHand = null
+      say('Prompt copied: paste it on claude.ai, Research on; then c')
+    } catch {
+      byHand = prompt
+      say('Cannot copy: select the prompt and copy it by hand', true)
+    }
+    window.open(CLAUDE_AI, '_blank', 'noopener')
   }
+  export const check = () => chatWith(project, CHECK_PROMPT)
 
   $effect(() => {
     void [idx, list.length]
-    for (const el of document.querySelectorAll('.runs .lr.f')) el.scrollIntoView({ block: 'nearest' })
+    inView('.runs .lr')
   })
   const empty = $derived(failed ?? (runs ? 'No run in search-log.md yet. r starts one.' : '…'))
 </script>
 
 <div class="runs">
   <section class="pn f lst" aria-label="Search runs">
-    <div class="ph">Search runs<span class="r">search-log.md · <span class="kb">r</span> new run</span></div>
+    <div class="ph">Search runs<span class="r"><span class="file">search-log.md ·</span> <span class="kb">r</span> search on claude.ai <span class="kb">c</span> check results</span></div>
     <div class="th row"><span>Date</span><span>What was searched</span><span>What was new</span></div>
     <div class="scroll">
       {#each list as s, i (s.date)}
@@ -61,7 +79,12 @@
       {/each}
     </div>
   </section>
-  {#if detail && sel}
+  {#if byHand !== null}
+    <section class="pn rd" aria-label="Search prompt">
+      <div class="ph">Copy this by hand<span class="r"><span class="kb">Esc</span> close</span></div>
+      <div class="body scroll"><pre>{byHand}</pre></div>
+    </section>
+  {:else if detail && sel}
     {@const d = runDate(sel)}
     <section class="pn rd" aria-label="Run">
       <div class="ph">{d.day}<span class="r"><span class="kb">↵</span> close</span></div>
@@ -83,6 +106,7 @@
   .pad { padding: 12px 16px; margin: 0; }
   .scroll { overflow-y: auto; min-height: 0; flex: 1; }
   .lst { min-height: 0; }
+  .lst .ph, .lst .ph .r { white-space: nowrap; }
   .row { padding: 8px 14px; display: grid; align-items: center; gap: 14px; cursor: pointer; min-width: 0; grid-template-columns: 190px minmax(0, 1fr) minmax(0, 1.3fr); }
   .row:hover { background: var(--lt); }
   .row.f:hover { background: var(--sel); }
@@ -96,10 +120,12 @@
   .what { color: var(--fg2); }
   .body { padding: 14px 18px; display: flex; flex-direction: column; gap: 6px; }
   .body p { margin: 0 0 8px; font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
+  pre { margin: 0; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
   h3 { margin: 6px 0 0; font: 11px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fgm); font-weight: 400; }
   /* Half screen: the full text goes under the list, the searched column goes. */
   @container (max-width: 1060px) {
     .runs { padding: 8px 16px 14px; gap: 12px; }
+    .file { display: none; }
     .runs:has(.rd) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 52%); }
     .row { grid-template-columns: 112px minmax(0, 1fr); }
     .row > .what { display: none; }

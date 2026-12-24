@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { inView } from './scroll'
   import { tick, untrack } from 'svelte'
   import { keys, openPush, press } from './keys.svelte'
   import { loadProject, nav } from './nav.svelte'
   import { items, search, type Item } from './palette'
   import { loadProjects } from './projects'
+  import { CHOICES, choiceName, setProfile } from './profile'
   import { key, lists, steps, typeOf } from './store.svelte'
 
   // Rows drawn: the match is done on everything, so a short query on 500 steps stays one cheap paint.
@@ -20,7 +22,8 @@
   })
   // Not in `items()`: it is pure, and this one opens a panel.
   const push: Item = { kind: 'action', label: 'Push', sub: 'P', go: '', run: openPush, hay: [['Push', 0]], at: 'Push' }
-  const all = $derived([push, ...items(Object.values(steps), lists.projects ?? [], current, nav.route?.name === 'project' ? nav.route.project : undefined, nav.route?.name === 'project' ? typeOf(nav.route.project) : undefined)])
+  const profiles: Item[] = CHOICES.map((c) => ({ kind: 'action', label: `Runs: ${choiceName(c)}`, sub: 'v', go: '', run: () => void setProfile(c), hay: [[`Runs: ${choiceName(c)}`, 0], ['profile', 0]], at: c }))
+  const all = $derived([push, ...profiles, ...items(Object.values(steps), lists.projects ?? [], current, nav.route?.name === 'project' ? nav.route.project : undefined, nav.route?.name === 'project' ? typeOf(nav.route.project) : undefined)])
   const found = $derived(search(all, q))
   const rows = $derived(found.slice(0, MAX))
 
@@ -48,7 +51,7 @@
   })
   $effect(() => {
     void at
-    list?.querySelector('.on')?.scrollIntoView({ block: 'nearest' })
+    if (list) inView('.list [role=option]', '.on')
   })
 
   const focus = (n: HTMLElement) => n.focus()

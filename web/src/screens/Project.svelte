@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import { inView } from '../scroll'
   import Header from '../Header.svelte'
   import Workspace from '../Workspace.svelte'
   import Copy from '../Copy.svelte'
@@ -15,16 +16,16 @@
   import Runs from './Runs.svelte'
   import CloseSprint from '../CloseSprint.svelte'
   import BulkRun from '../BulkRun.svelte'
-  import BulkLine from '../BulkLine.svelte'
-  import { going, stopBulk } from '../bulk'
+  import BulkLine, { stopQueue } from '../BulkLine.svelte'
+  import { besideHint, going, lines, startable } from '../bulk'
   import { hub } from '../hub.svelte'
-  import { chatAbout } from '../chat.svelte'
+  import { chatAbout, chatNewStep } from '../chat.svelte'
   import { ask, jump, say, useKeys } from '../keys.svelte'
   import { tick, untrack } from 'svelte'
-  import { ACCOUNTS, ACTUAL_MAX, PLANNED_MAX, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, sprintReviewHash, waitingSprints, needsWork, noEnd, setAccount, setArchived, setGraph, setWorkspace, type Step } from '../steps'
+  import { ACCOUNTS, ACTUAL_MAX, PLANNED_MAX, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, sprintReviewHash, waitingSprints, needsWork, noEnd, setAccount, setArchived, setGraph, setParallel, setWorkspace, type Step } from '../steps'
   import { accountOf, archivedOf, etas, graphOf, graphStatusOf, internship as seen, key, lists, put, bulks, steps as store, typeOf, workspaceOf } from '../store.svelte'
   import { watchEta } from '../hub.svelte'
-  import { etaLine, factorNote } from '../week'
+  import { etaLine, factorNote } from '../sprints'
 
   let { project }: { project: string } = $props()
   // The page has three tabs; Graph exists while the project's graph is on. `lit`: what a chip of the explainer lights there.
@@ -56,40 +57,29 @@
     const w = needsWork(steps)
     return groups.find((g) => w && g.steps.includes(w))
   })
-  let gi = $state(0)
-  let si = $state(0)
+  // The cursor is on a sprint and a step, not on a place in the list: rows that come, go or move never put it on another one.
+  let onSprint = $state('')
+  let onStep = $state<string>()
   let col = $state<'s' | 't'>('t')
+  const gi = $derived(Math.max(0, groups.findIndex((g) => g.key === onSprint)))
   const group = $derived(groups[gi])
+  const si = $derived(Math.max(0, group?.steps.findIndex((s) => s.step === onStep) ?? 0))
   const cur = $derived(group?.steps[si])
+  const place = (g: number, s: number) => ((onSprint = groups[g]?.key ?? ''), (onStep = groups[g]?.steps[s]?.step))
   const pick = (i: number) => {
     col = 's'
-    want = null
-    if (i !== gi) (gi = i), (si = 0)
+    if (i !== gi) place(i, 0)
   }
-  // `Close sprint` (palette): the panel for the sprint under the cursor. After it closes, the cursor follows that sprint to its new place in the list.
+  // `Close sprint` (palette): the panel for the sprint under the cursor.
   let closing = $state<{ sprint: number | null } | null>(null)
-  let want = $state<string | null>(null)
-  // `B`: queue the next steps (a panel), or stop the queue that goes (asks first). `x` forgets a stop.
+  // `B`: queue the next steps (a panel; beside a queue that goes, the parallel sprints), or stop a queue (asks first). `x` stops a queue or forgets a stop.
   let bulking = $state(false)
   const bulkKey = () => {
     if (lists.projects?.find((p) => p.id === project)?.reviewMode !== 'sprint') return say('bulk needs review: sprint', true)
     const b = bulks[project]
-    if (!going(b)) return (bulking = true)
-    const next = b.queue.length
-    ask({
-      title: `Stop the queue of ${project}?`,
-      text: `${b.running ? `${b.running} goes on.` : 'Nothing is running.'} ${next ? `${next} queued ${next === 1 ? 'step' : 'steps'} (${b.queue.join(' ')}) will not start.` : 'Nothing else is queued.'}`,
-      yes: 'Stop the queue',
-      run: async () => {
-        const why = await stopBulk(project)
-        say(why ?? 'Queue stopped', !!why)
-      },
-    })
-  }
-  const dismissStop = async () => {
-    if (!bulks[project]?.stopped || going(bulks[project])) return
-    const why = await stopBulk(project)
-    say(why ?? 'Dismissed', !!why)
+    const busy = lines(b).some((l) => going(l.b))
+    if (!busy || startable(b, steps, parallel ?? []).length) return (bulking = true)
+    stopQueue(project, parallel ? besideHint(b, steps, parallel) : '')
   }
   // `ReviewSprint` (palette) and Enter on a sprint row: the sprint's review, when it has steps waiting.
   const reviewable = (sprint: number | null) => sprint !== null && waitingSprints(steps).some((r) => r.sprint === sprint)
@@ -99,17 +89,29 @@
   }
   const closeKey = () => group && (closing = { sprint: group.sprint })
   const closed = (g: { sprint: number | null }) => g.sprint !== null && eta?.status[g.sprint] === 'closed'
-  $effect(() => {
-    const i = want === null ? -1 : groups.findIndex((g) => g.key === want)
-    if (i >= 0 && i !== gi) untrack(() => (gi = i))
-  })
+  // null: the running hubd is older and has no `parallel` field, so the mark is not offered.
+  const parallel = $derived(lists.projects?.find((p) => p.id === project)?.parallel ?? null)
+  const isParallel = (sprint: number | null) => sprint !== null && !!parallel?.includes(sprint)
+  async function toggleParallel() {
+    const row = lists.projects?.find((p) => p.id === project)
+    if (!row?.parallel) return say('This hubd cannot mark a sprint parallel: update it and restart', true)
+    if (row.reviewMode !== 'sprint') return say('A parallel sprint needs review: sprint', true)
+    const n = group?.sprint
+    if (n == null) return say('This group is no sprint', true)
+    const on = !row.parallel.includes(n)
+    const why = await setParallel(project, n, on)
+    if (why) return say(why, true)
+    const now = lists.projects?.find((p) => p.id === project)
+    if (now?.parallel) now.parallel = on ? [...now.parallel.filter((x) => x !== n), n] : now.parallel.filter((x) => x !== n)
+    say(on ? `Sprint ${n} is parallel: B starts it beside the others` : `Sprint ${n} is not parallel`)
+  }
   const clamp = (n: number, len: number) => Math.max(0, Math.min(n, len - 1))
   const href = (s: Step) => `#/steps/${encodeURIComponent(project)}/${encodeURIComponent(s.step)}`
   const open = (s: Step) => {
     back.set(project, { sprint: group.key, step: s.step })
     location.hash = href(s)
   }
-  const move = (d: number) => (col === 's' ? pick(clamp(gi + d, groups.length)) : (si = clamp(si + d, group?.steps.length ?? 0)))
+  const move = (d: number) => (col === 's' ? pick(clamp(gi + d, groups.length)) : place(gi, clamp(si + d, group?.steps.length ?? 0)))
   const left = () => (col = 's')
   const right = () => (col = 't')
   // `W`: a number box in the header; ↵ saves 2 to 9, empty clears it, Esc leaves it.
@@ -185,17 +187,18 @@
     get 2() { return onMails(() => show('apps')) },
     get 3() { return onMails(() => show('leads')) },
     get 4() { return onMails(() => show('runs')) },
-    r: () => tab === 'runs' && runs?.start(),
+    r: () => (tab === 'runs' ? runs?.start() : internship && tab === 'mails' ? mails?.check() : undefined),
     f: inRows((r) => r.follow()),
     o: inRows((r) => r.open()),
     y: inMails(() => mails?.checked()),
-    // n is New chat everywhere except the Replies folder, where it skips a suggestion.
-    get n() { return internship && tab === 'mails' && mails?.inReplies() ? () => mails?.skip() : undefined },
+    // n writes a new step in a chat. An internship project has no steps: there it is New chat, or in the Replies folder it skips a suggestion.
+    get n() { return !internship ? () => chatNewStep(project, group?.sprint ?? null) : tab === 'mails' && mails?.inReplies() ? () => mails?.skip() : undefined },
     W: editWorkspace,
     CloseSprint: closeKey,
     ReviewSprint: reviewKey,
     B: bulkKey,
-    x: dismissStop,
+    get m() { return internship ? undefined : onSteps(toggleParallel) },
+    x: () => stopQueue(project),
     G: graphKey,
     A: toggleAccount,
     X: archiveKey,
@@ -211,7 +214,7 @@
     ArrowRight: () => (tab === 'mails' ? mails?.step(1) : onRows ? rows?.chance(1) : onSteps(right)()),
     Enter: () => (tab === 'mails' ? mails?.enter() : tab === 'runs' ? runs?.enter() : onRows ? rows?.enter() : onSteps(() => (col === 's' ? (group && reviewable(group.sprint) ? reviewKey() : right()) : cur && open(cur)))()),
     Escape: () => !(onRows ? rows?.escape() : tab === 'runs' && runs?.escape()) && (location.hash = archivedOf(project) ? '#/archived' : '#/projects'),
-    c: () => (internship ? inMails(() => mails?.copy())() : chatAbout(project)),
+    c: () => (internship ? (tab === 'runs' ? runs?.check() : inMails(() => mails?.copy())()) : chatAbout(project)),
     w: () => jump(project),
   })
   // The list has no spec text, so the preview loads the selected step once; the store keeps it.
@@ -243,15 +246,14 @@
         g = gs.findIndex((x) => w && x.steps.includes(w))
         i = gs[g]?.steps.indexOf(w!) ?? 0
       }
-      gi = Math.max(g, 0)
-      si = Math.max(i, 0)
+      place(Math.max(g, 0), Math.max(i, 0))
     })
   })
 
-  // The selected rows stay in view, instantly.
+  // The selected rows stay in view, instantly. The ETA and bulk lines above shrink the lists when they arrive.
   $effect(() => {
-    void [gi, si, col]
-    for (const el of document.querySelectorAll('.body .lr.f')) el.scrollIntoView({ block: 'nearest' })
+    void [gi, si, col, eta, bulks[project]]
+    inView('.body .lr')
   })
 
   // The task list is the only scroller of the info column: show the current task.
@@ -296,7 +298,6 @@
     {#if eta}
       <span class="line">{etaLine(eta)}</span>
       {#if factorNote(eta)}<span class="note">{factorNote(eta)}</span>{/if}
-      {#each eta.flags as f}<span class="flag">⚠ {f.text}</span>{/each}
     {/if}
   </div>
 {/if}
@@ -305,7 +306,7 @@
   <p class="dim pad">Cannot load {project}. Is hubd running?</p>
 {:else}
   {#if tab === 'mails'}
-    <Mails bind:this={mails} onrow={(row) => ((seen.row = row), show('leads'))} />
+    <Mails {project} bind:this={mails} onrow={(row) => ((seen.row = row), show('leads'))} />
   {:else if tab === 'apps'}
     <Tracker kind="apps" bind:this={rows} />
   {:else if tab === 'leads'}
@@ -320,37 +321,38 @@
   <div class="body">
     <section class="pn list" class:f={col === 's'}>
       <div class="ph"><span class="full">Sprints</span><span class="short">#</span><span class="n">{groups.length}</span></div>
+      <div class="scroll">
       {#each groups as g, i (g.key)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div class="lr gh row" class:f={i === gi} role="button" tabindex="0" aria-label={g.sprint === null ? "Steps" : `Sprint ${g.sprint}`} aria-pressed={i === gi} onclick={() => pick(i)} onfocus={() => pick(i)}>
-          <span class="nb g-{closed(g) ? 'done' : g.state}">{g.sprint ?? '–'}{#if g === work}<span class="mark" title="Holds the step that needs work">●</span>{/if}</span>
+          <span class="nb g-{closed(g) ? 'done' : g.state}">{g.sprint ?? '–'}{#if g === work}<span class="mark" title="Holds the step that needs work">●</span>{/if}{#if isParallel(g.sprint)}<span class="pmark short" title="parallel">∥</span>{/if}</span>
           <span class="gt full">
-            <b>{g.sprint === null ? 'Steps' : `Sprint ${g.sprint}`}</b>
+            <b>{g.sprint === null ? 'Steps' : `Sprint ${g.sprint}`}{#if isParallel(g.sprint)}<span class="par">parallel</span>{/if}</b>
             <span class="gs">{g.done}/{g.steps.length} steps · {closed(g) ? 'closed' : g.state}</span>
           </span>
         </div>
       {:else}
         <p class="dim pad">No steps in this project.</p>
       {/each}
+      </div>
     </section>
 
     <section class="pn list" class:f={col === 't'}>
-      <div class="stick">
-        <div class="ph">Steps<span class="n">{group?.steps.length ?? 0}</span><span class="r"><span class="kb">↵</span> open</span></div>
+        <div class="ph">Steps<span class="n">{group?.steps.length ?? 0}</span>{#if isParallel(group?.sprint ?? null)}<span class="par">parallel</span>{/if}<span class="r"><span class="kb">↵</span> open</span></div>
         {#if group && group.sprint !== null}
           <div class="budget" aria-label="Sprint {group.sprint} hours">
             {@render meter('planned', group.planned, PLANNED_MAX)}
             {@render meter('actual', group.actual, ACTUAL_MAX)}
           </div>
         {/if}
-      </div>
+      <div class="scroll">
       {#each group?.steps ?? [] as s, i (s.step)}
         {@const done = s.tasks.filter((t) => t.state === 'done').length}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <div class="lr grid row" class:f={i === si} role="link" tabindex="0" onclick={() => ((col = 't'), (si = i))} ondblclick={() => open(s)} onfocus={() => ((col = 't'), (si = i))}>
+        <div class="lr grid row" class:blocked={s.blocked_by?.length} class:f={i === si} role="link" tabindex="0" onclick={() => ((col = 't'), place(gi, i))} ondblclick={() => open(s)} onfocus={() => ((col = 't'), place(gi, i))}>
           <span class="dot s-{s.state}"></span>
           <span class="id">{s.step}</span>
-          <span class="tt"><span class="t">{s.title}</span>{#if s.bulk_no}<span class="need" title={s.bulk_no}>needs you</span>{/if}</span>
+          <span class="tt"><span class="t">{s.title}</span>{#if s.blocked_by?.length}<span class="wait" title={s.blocked_why}>needs {s.blocked_by.join(', ')}</span>{/if}{#if s.bulk_no}<span class="need" title={s.bulk_no}>needs you</span>{/if}</span>
           {#if s.state === 'doing' && s.tasks.length}
             <span class="prog"><span class="pbar" style="--x: var(--b)"><i style="width: {(done / s.tasks.length) * 100}%"></i></span><span class="id">{done}/{s.tasks.length}</span></span>
           {:else}
@@ -359,6 +361,7 @@
           <span class="sc"><span class="chip s-{s.state}">{s.state}</span></span>
         </div>
       {/each}
+      </div>
     </section>
 
     <section class="pn">
@@ -401,12 +404,12 @@
   {/if}
 {/if}
 {#if bulking}
-  <BulkRun {project} {steps} cancel={() => (bulking = false)} done={() => (bulking = false)} />
+  <BulkRun {project} {steps} parallel={parallel ?? []} cancel={() => (bulking = false)} done={() => (bulking = false)} />
 {/if}
 {#if closing}
   <CloseSprint {project} sprint={closing.sprint} status={closing.sprint === null ? undefined : eta?.status[closing.sprint]}
     cancel={() => (closing = null)}
-    done={() => ((want = closing && closing.sprint !== null ? String(closing.sprint) : null), (closing = null), watchEta(project))} />
+    done={() => ((closing = null), watchEta(project))} />
 {/if}
 </div>
 
@@ -414,11 +417,10 @@
   .wsin { font: inherit; color: inherit; background: var(--dk); border: 1px solid var(--ac); border-radius: 5px; padding: 0 6px; height: 26px; width: 72px; outline: none; }
   .gone { flex: none; margin: 0; padding: 8px 28px; color: var(--y); overflow-wrap: anywhere; }
   .dim { color: var(--fgd); }
-  /* Under the header: one line of ETA, its factor, and the sprints that are late or in the wrong week. Wraps, never cuts. */
+  /* Under the header: the hours left and their factor. Wraps, never cuts. */
   .eta { flex: none; display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 0 28px 8px; font: 12.5px var(--mono); color: var(--fg2); overflow-wrap: anywhere; }
   .eta .line { color: var(--fg); }
   .eta .graph.failed { color: var(--y); }
-  .eta .flag { color: var(--y); }
   .pad { padding: 12px 16px; margin: 0; }
   .tabs { flex: none; display: flex; gap: 4px; padding: 0 28px; margin-top: -14px; border-bottom: 1px solid var(--sel); } /* in the gap under the header: it costs 15 px */
   .tabs button { font: inherit; color: var(--fg2); background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 6px 14px; display: flex; gap: 8px; align-items: center; cursor: pointer; }
@@ -430,11 +432,8 @@
   .body { flex: 1; min-height: 0; padding: 8px 28px 22px; display: grid; grid-template-columns: 220px minmax(0, 5fr) minmax(0, 4fr); gap: 20px; align-items: stretch; }
   .page { height: 100%; display: flex; flex-direction: column; container-type: size; }
   .short { display: none; }
-  .list { overflow-y: auto; }
-  .ph { position: sticky; top: 0; background: var(--dk); z-index: 1; }
-  .stick { position: sticky; top: 0; z-index: 1; flex: none; background: var(--dk); }
   /* The selected sprint's budget, next to the sprint list and above its steps. Red only past the limit. */
-  .budget { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 16px; border-bottom: 1px solid var(--sel); font: 12px var(--mono); color: var(--fg2); }
+  .budget { flex: none; display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 16px; border-bottom: 1px solid var(--sel); font: 12px var(--mono); color: var(--fg2); }
   .m { flex: 1 1 170px; min-width: 0; display: flex; align-items: center; gap: 8px; --x: var(--b); }
   .m .pbar { flex: 1; min-width: 16px; }
   .v { white-space: nowrap; }
@@ -461,8 +460,15 @@
   .id { font: 12.5px var(--mono); color: var(--fg2); }
   .tt { min-width: 0; display: flex; align-items: center; gap: 8px; }
   .tt .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .par { font: 11px var(--mono); color: var(--ac); border: 1px solid var(--ac); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+  .gt .par { margin-left: 6px; }
+  .pmark { position: absolute; bottom: -5px; right: -5px; font: 600 10px var(--mono); line-height: 1; color: var(--ac); background: var(--dk); border-radius: 3px; padding: 1px 2px; }
   /* A step a bulk run stops before: it needs Anis. */
   .need { flex: none; font: 11px var(--mono); color: var(--y); border: 1px solid var(--y); border-radius: 4px; padding: 0 5px; }
+  /* Blocked (1113): dimmed, still readable. */
+  .wait { flex: none; font: 11px var(--mono); color: var(--fg2); border: 1px solid var(--mu); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+  .row.blocked .t { color: var(--fg2); }
+  .row.blocked :is(.dot, .id, .sc, .prog) { opacity: 0.6; }
   .mdl { font: 11.5px var(--mono); border: 1px solid var(--mu); border-radius: 4px; padding: 0 6px; color: var(--fg2); }
   .prog { display: flex; align-items: center; gap: 6px; }
   .prog .pbar { flex: 1; }
@@ -515,8 +521,8 @@
     .grid.row { min-height: 34px; }
     .desc { height: calc(2 * 1.55em); -webkit-line-clamp: 2; line-clamp: 2; }
   }
-  /* Both narrow and short: Step info drops its header, the branch line and the GOAL label. */
-  @container (max-width: 600px) and (max-height: 640px) {
+  /* Both narrow and short (743x730 too, where the hours line wraps): Step info drops its header, the branch line and the GOAL label. */
+  @container (max-width: 600px) and (max-height: 700px) {
     .body > .pn:last-child > .ph, .br, .gl { display: none; }
     .pn .pv { padding: 6px 12px; gap: 4px; }
   }

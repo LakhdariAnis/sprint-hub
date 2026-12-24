@@ -16,6 +16,7 @@ import shutil
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 from typing import Protocol
 
@@ -72,6 +73,13 @@ Checked Gmail from <since> to <today>: <n> replies. <notes: replies with no row,
    add only the new replies. Never write a `- done:` line: sprint-hub writes it.
 7. Say how many replies you found and stop.
 """
+
+# The tracker columns the search on claude.ai is not asked for: Anis's own record of each row.
+PRIVATE = {"status", "date_applied", "follow_up_date", "notes"}
+# The lines of SEARCH-STATE.md's Scope that go to claude.ai; the rest is about mails and Anis.
+SCOPE = ("- Countries", "- Funded")
+# Pointers to files claude.ai does not have: "(see X)", "(…: see X)", "against … in CLAUDE.md".
+_SEE = re.compile(r"\s*\((?:[^()]*: )?see [^()]*\)| against [^:\n]*\.md\b")
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _FILE = re.compile(r"(followups/)?[\w.-]+\.md")  # a mail's name under its folder, no `..`
@@ -177,6 +185,10 @@ class InternshipSource(Protocol):
         """Newest first, as the log is written."""
         ...
 
+    def search_prompt(self) -> str:
+        """What `r` on Search runs copies for claude.ai, built from the files each time."""
+        ...
+
     def replies(self) -> Replies:
         """The suggestions of every `outreach/replies/<date>.md`; other files there are mails."""
         ...
@@ -207,7 +219,11 @@ class FolderInternship:
         out = self.root / "outreach"
         return [
             parse_mail(
-                path, folder, path.relative_to(out / folder).as_posix(), rows, self.root.name
+                path,
+                folder,
+                path.name if path.parent.name == folder else f"followups/{path.name}",
+                rows,
+                self.root.name,
             )
             for folder in FOLDERS
             for path in sorted(
@@ -240,6 +256,14 @@ class FolderInternship:
         if not path.is_file():
             return []
         return parse_searches(path.read_text(encoding="utf-8"))
+
+    def search_prompt(self) -> str:
+        def read(name: str) -> str:
+            path = self.root / name
+            return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+        tracker = self.tracker()
+        return search_prompt(read("SEARCH.md"), read("SEARCH-STATE.md"), tracker)
 
     def replies(self) -> Replies:
         replies, errors = [], []
@@ -408,9 +432,14 @@ def link(to: str, rows: list[Row]) -> int | None:
         return None
     to = to.lower()
     return next(
-        (i for i, r in enumerate(rows) if to in _EMAIL.findall(r.cells.get("contact", "").lower())),
+        (i for i, r in enumerate(rows) if to in _emails(r.cells.get("contact", ""))),
         None,
     )
+
+
+@lru_cache(maxsize=4096)  # Now asks for every mail and every row each time
+def _emails(contact: str) -> list[str]:
+    return _EMAIL.findall(contact.lower())
 
 
 def row_of(cells: dict[str, str]) -> Row:
@@ -477,6 +506,34 @@ def _value(cell: str) -> str:
 def _quote(value: str) -> str:
     """As `csv` writes a cell: quoted only when it must be."""
     return '"' + value.replace('"', '""') + '"' if re.search(r'[,"\r\n]', value) else value
+
+
+def search_prompt(rules: str, state: str, tracker: Tracker) -> str:
+    """Only SEARCH.md's look-for, exclude and fit sections, the scope lines, each row's company
+    and role, and the public column names: no other cell of the tracker."""
+
+    def section(text: str, title: str) -> str:
+        m = re.search(rf"^## (?:\d+\. )?{title}[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+        return _SEE.sub("", m[1]).strip() if m else ""
+
+    scope = [s for s in section(state, "Scope").splitlines() if s.startswith(SCOPE)]
+    skip = dict.fromkeys(
+        f"- {r.cells.get('company', '').strip()}: {r.cells.get('role', '').strip()}"
+        for r in tracker.rows
+    )
+    columns = [c for c in tracker.columns if c not in PRIVATE]
+    parts = [
+        ("", "Search the web for internships for me. Read official pages and open each link. "
+         "Never invent a role, a link or an email: write UNSURE."),
+        ("What to look for", section(rules, "What to look for")),
+        ("What to leave out", section(rules, "Exclude")),
+        ("Scope", "\n".join(scope)),
+        ("Fit and chance", section(rules, "Score fit")),
+        ("Already known: skip these", "\n".join(skip)),
+        ("Result", "One markdown table, one row per role, best chance first, with these columns:\n"
+         f"| {' | '.join(columns)} |" if columns else "One markdown table, one row per role."),
+    ]  # fmt: skip
+    return "\n\n".join(f"## {t}\n{body}" if t else body for t, body in parts if body) + "\n"
 
 
 def parse_searches(text: str) -> list[Search]:

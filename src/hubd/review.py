@@ -9,6 +9,7 @@ from hubd.bulk import decisions
 from hubd.close import _id_key, step_times
 from hubd.context import _entries, cap
 from hubd.importer import git
+from hubd.model import Step
 from hubd.vault import StepEntry
 
 CAP = 1_000_000  # bytes of one diff the page gets; the stat is never cut
@@ -54,7 +55,7 @@ def sprint(repo: Path, base: str, number: int, entries: list[StepEntry]) -> dict
                 "tasks": [{"text": t.text, "state": t.state.name} for t in entry.tasks],
                 "hours": times.get(s.step),
                 "sprint_commit": commit,
-                "note": s.sprint_note,
+                "note": "nothing to merge" if _own(s) else s.sprint_note,
                 "decisions": _decisions(repo, s.step),
                 # Each merge commit's first parent is `sprint/<n>` before it: only its own work.
                 **(
@@ -70,7 +71,7 @@ def sprint(repo: Path, base: str, number: int, entries: list[StepEntry]) -> dict
         "base": base,
         "branch": branch,
         **diff(repo, f"{base}...{branch}"),
-        "ready": all(_merged(e) for e in entries),
+        "ready": all(merged(e) for e in entries),
         "steps": steps,
     }
 
@@ -82,16 +83,22 @@ def not_ready(entries: list[StepEntry]) -> str | None:
         s = entry.step
         if s.state != "done":
             why.append(f"step {s.step} is {s.state}")
-        elif not _merged(entry):
+        elif not merged(entry):
             why.append(f"step {s.step}: {s.sprint_note or 'not merged into the sprint'}")
     return "; ".join(why) or None
 
 
-def _merged(entry: StepEntry) -> bool:
-    """`done`, merged into the sprint, and no later run left a conflict (or another failure)."""
+def merged(entry: StepEntry) -> bool:
+    """`done`, merged into the sprint or with no code to merge (1109), no conflict or failure."""
     s = entry.step
-    ok = s.sprint_note in (None, "nothing to merge")
-    return s.state == "done" and bool(s.sprint_commit) and ok
+    if s.sprint_note == "nothing to merge" or _own(s):
+        return s.state == "done"
+    return s.state == "done" and bool(s.sprint_commit) and s.sprint_note is None
+
+
+def _own(step: Step) -> bool:
+    """Anis's own step, with no branch: ticked by hand, so no run ever wrote its note."""
+    return step.by == "me" and not step.branch
 
 
 def _decisions(repo: Path, step_id: str) -> list[str]:

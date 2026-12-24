@@ -296,3 +296,31 @@ def test_the_template_asks_for_the_format_the_parser_reads() -> None:
     assert error is None and [(r.row, r.old, r.new) for r in replies] == [(2, "sent", "rejected")]
     for rule in ("Never send", "Write only `outreach/replies/<today>.md`", "sent-log.csv"):
         assert rule in CHECK_REPLIES
+
+
+def test_search_prompt_has_the_rows_to_skip_and_nothing_private(vault: Path) -> None:
+    c = client(vault)
+    prompt = c.get("/internship/searches/prompt").json()["prompt"]
+    for want in (
+        "embedded systems, robotics and edge AI:",
+        "Unpaid roles.",
+        "Countries: Germany + Luxembourg only.",
+        "- Acme Robotics: Embedded robotics internship",
+        "| company | role | country | link | source | fit_1to5 | chance | paid | deadline |",
+    ):
+        assert want in prompt, want
+    rows = c.get("/internship/tracker").json()["rows"]
+    private = ("contact", "notes", "status")
+    for value in (r["cells"][k] for r in rows for k in private if k != "status"):
+        assert not value or value not in prompt, value
+    for gone in ("@", "CLAUDE.md", "SEARCH-STATE", "No follow-ups", "Demo Student", "drafted"):
+        assert gone not in prompt, gone
+
+
+def test_search_prompt_is_built_from_the_files_each_time(vault: Path) -> None:
+    c = client(vault)
+    (vault / "internship" / "SEARCH.md").unlink()
+    with (vault / "internship" / "tracker.csv").open("a") as f:
+        f.write("New Co,Firmware intern,Germany,,,,,,,new,,,,\n")
+    prompt = c.get("/internship/searches/prompt").json()["prompt"]
+    assert "- New Co: Firmware intern" in prompt and "What to look for" not in prompt

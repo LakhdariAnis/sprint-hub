@@ -9,12 +9,19 @@ export type Lane = {
   state: 'idle' | 'outside shift' | 'running' | 'asks' | 'waits' | 'needs you' | 'stopped' | 'at goal'
   step?: string
   reason?: string
-  current: { step: string; title: string; state: string; tasks: [number, number]; minutes: number; median: number } | null
+  current: { step: string; title: string; state: string; tasks: [number, number]; minutes: number; median: number; needs?: string | null } | null
   next: { step: string; title: string; how: string }[]
+  sprint?: number // set: the card of a parallel sprint's own queue (1205), beside the day plan
+  waiting?: string | null // why its next step waits, in hubd's words (1406)
 }
+type At = { project: string; step: string }
+// The PC: GB the runs count as taken and GB free (null: not read), what runs and what waits (1406).
+export type Room = { used: number; free: number | null; running: At[]; waiting: (At & { reason: string })[] }
+export type Choice = 'auto' | 'away' | 'laptop'
+export type Profile = { choice: Choice; now: 'away' | 'laptop'; gb: number }
 // The @ lane (1010): what waits in the Internship project. `folder` is where Enter opens Mails; `command` is the first mail in To send (the hub never sends: `c` copies it).
 export type MailLane = { project: string; check: number; send: number; reply: number; why: string; folder: 'to-check' | 'to-send' | 'replies'; command: string | null; file: string | null }
-export type Need = { kind: 'check' | 'question' | 'permission' | 'needs you' | 'stopped' | 'mail'; lane: string | null; project: string; step: string | null; title: string | null; why: string; action: 'check' | 'answer' | 'open' | 'start'; since: string; mail?: MailLane }
+export type Need = { kind: 'check' | 'question' | 'permission' | 'account' | 'needs you' | 'stopped' | 'mail'; lane: string | null; project: string; step: string | null; title: string | null; why: string; action: 'check' | 'answer' | 'open' | 'start'; since: string; mail?: MailLane; sprint?: number | null }
 export type SquareItem = { lane: string; project: string; step: string; state: string; checked: boolean }
 export type NowView = {
   version: number
@@ -23,17 +30,30 @@ export type NowView = {
   steps: { done: number; planned: number; items: SquareItem[] }
   strip: { lane: string; project: string; from: string; to: string }[]
   lanes: Lane[]
+  parallel?: (Omit<Lane, 'lane'> & { lane: string | null; sprint: number })[] // absent from an older hubd, as `two`
+  two?: string[] // the projects with two sprints running
   needs: Need[]
   mail: MailLane | null
+  room?: Room // absent from an older hubd, as `profile`
+  profile?: Profile
 }
 
-// Colours by lane position, from the theme tokens.
-const tints = ['--b', '--g', '--m', '--y', '--o', '--c']
-export const tint = (i: number) => `var(${tints[i % tints.length]})`
+// The cards of Now in order: each lane of the started day, then its parallel sprints; those of a project with no lane last.
+export function cardsOf(v: NowView): Lane[] {
+  const lanes = v.day.started ? v.lanes : []
+  const par: Lane[] = (v.parallel ?? []).map((p) => ({ ...p, lane: p.lane ?? '·' }))
+  return [...lanes.flatMap((l) => [l, ...par.filter((p) => p.project === l.project)]), ...par.filter((p) => !lanes.some((l) => l.project === p.project))]
+}
+export const cardKey = (l: Lane) => `${l.project}/${l.sprint ?? ''}`
+
+// The lane would go on, but its step has a need still open (1113).
+export const waitsOnNeed = (l: Lane) => !!l.current?.needs && (l.state === 'idle' || l.state === 'outside shift')
 
 // Colour and words of a lane's state; `min` is the minutes its step has run.
 export function stateOf(l: Lane): { text: string; color: string; live: boolean } {
   const min = l.current?.minutes ?? 0
+  if (l.waiting && !['running', 'asks', 'stopped'].includes(l.state)) return { text: 'Waiting for room', color: 'var(--m)', live: false }
+  if (waitsOnNeed(l)) return { text: 'Waits for a step', color: 'var(--y)', live: false }
   switch (l.state) {
     case 'running': return { text: `Agent running · ${fmtMin(min)}`, color: 'var(--b)', live: true }
     case 'asks': return { text: 'Asks you', color: 'var(--ac)', live: true }
@@ -79,8 +99,12 @@ export function startWhy(l: Lane): string | null {
 export const actLabel = (n: Need) => n.mail ? { 'to-check': 'Check mails', 'to-send': 'Send mails', replies: 'Read replies' }[n.mail.folder] : (n.action === 'check' ? 'Check' : n.action === 'answer' ? 'Answer' : 'Open') + ` ${n.step}`
 export const stepHash = (p: string, id: string) => `#/steps/${encodeURIComponent(p)}/${encodeURIComponent(id)}`
 
+// Who a need is from and what happened; the sprint only when the project has two running (1205).
+const DID: Partial<Record<Need['kind'], string>> = { question: 'asks', check: 'finished', stopped: 'stopped' }
+export const needName = (n: Need) => `${n.project} · ${n.sprint ? `sprint ${n.sprint} · ` : ''}${n.step} ${DID[n.kind] ?? 'needs you'}`
+
 // The strip of the day: each span as wide as it lasted, in the order they happened.
-export function stripBars(v: NowView): { lane: string; w: number }[] {
+export function stripBars(v: NowView): { lane: string; project: string; w: number }[] {
   const mins = (t: string) => new Date(t).getTime() / 60000
-  return v.strip.map((s) => ({ lane: s.lane, w: Math.max(mins(s.to) - mins(s.from), 1) }))
+  return v.strip.map((s) => ({ lane: s.lane, project: s.project, w: Math.max(mins(s.to) - mins(s.from), 1) }))
 }

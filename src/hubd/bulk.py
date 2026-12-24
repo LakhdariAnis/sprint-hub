@@ -3,6 +3,8 @@
 import json
 import re
 import subprocess
+from contextlib import suppress
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from hubd import session
@@ -11,6 +13,7 @@ from hubd.vault import _write_atomic, live_file, parse_tasks
 
 CAP_HOURS = 4  # a bulk run still going after this stops the queue
 RETRY_MINUTES = 5  # a run cut off by an API error (connection…): wait, go on, retry it last
+WAIT_MINUTES = 15  # a turn ended too early and Claude was silent this long: the run is over
 STOP_ERRORS = {"authentication_failed", "rate_limit"}  # every later step would fail too
 
 # Appended to a bulk run's system prompt (`--append-system-prompt`); `{step}` is its id,
@@ -28,14 +31,21 @@ the last line of sprint/bulk/{step}-decisions.md (`STOPPED: <reason>`) and end t
 - Untracked files that block `git switch` or a merge: compare them with the branch copy \
 (`cmp`), remove only identical copies, else stop.
 - Stop the containers and simulations you started before you end.
-- Keep the checklist up to date; when it is all ticked, write the step report and end the turn.
+- Keep the checklist up to date; when it is all ticked, write the step report (below) and end \
+the turn.
+"""
+
+# One more rule when another sprint of the repo runs in its own folder (1203).
+BESIDE = """\
+- Another sprint of this repo runs at the same time, in another folder: a fixed port may be taken, \
+use another one, and never stop a program you did not start.
 """
 
 _BULK_NO = re.compile(r"^Bulk:\s*no\b[\s—–:-]*(.*)$", re.M | re.I)
 
 
-def rules(step_id: str, repo: Path) -> str:
-    return RULES.format(step=step_id, repo=repo)
+def rules(step_id: str, repo: Path, beside: bool = False) -> str:
+    return RULES.format(step=step_id, repo=repo) + (BESIDE if beside else "")
 
 
 def bulk_no(spec: str | None) -> str | None:
@@ -71,6 +81,16 @@ def ticked(repo: Path, step_id: str) -> bool:
     return bool(tasks) and all(t.state == TaskState.done for t in tasks)
 
 
+def quiet(wait: dict, now: datetime) -> bool:
+    """Nothing came from Claude for `WAIT_MINUTES`: no turn end, no line in its session file."""
+    last = datetime.fromisoformat(wait["since"])
+    if wait.get("transcript"):
+        with suppress(OSError):  # no such file: the turn end alone counts
+            wrote = Path(wait["transcript"]).expanduser().stat().st_mtime
+            last = max(last, datetime.fromtimestamp(wrote))
+    return now - last >= timedelta(minutes=WAIT_MINUTES)
+
+
 def prepare(repo: Path) -> None:
     """`sprint/bulk/` made, and ignored by git unless it already is."""
     (repo / "sprint" / "bulk").mkdir(parents=True, exist_ok=True)
@@ -91,6 +111,34 @@ def load(path: Path | None) -> dict[str, dict]:
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def last_run(q: dict) -> dict | None:
+    """What a queue's run did, for the phone: its `steps` in order, the `step` that runs or stopped
+    it, and `why`. `ran` has those that started, `left` those a stop kept from it.
+
+    None: no step of it started or waits, or a hubd before 0.9.0 ran it."""
+    waiting = None if q.get("stopped") or not q.get("queue") else q.get("waiting")
+    if not (q.get("ran") or waiting) or q.get("sprint") is None:
+        return None
+    ahead = [*q.get("queue", []), *q.get("left", [])]
+    stopped = q.get("stopped") or {}
+    going = q.get("running") or q.get("queue") or q.get("retry_at")
+    return {
+        "sprint": q["sprint"],
+        "state": "stopped" if stopped else "running" if going else "done",
+        "steps": [s for s in q.get("ran", []) if s not in ahead] + ahead,  # cut off: ahead again
+        "step": stopped.get("step") or q.get("running"),
+        "why": stopped.get("reason"),
+        "at": q.get("started", ""),  # "": nothing started yet, any run that did is newer
+        "waiting": waiting,
+    }
+
+
+def past(old: dict) -> dict[str, dict]:
+    """Sprint -> its last run, to keep in the queue that takes the place of `old`."""
+    run = last_run(old)
+    return old.get("past", {}) | ({str(run["sprint"]): run} if run else {})
 
 
 def save(path: Path | None, state: dict[str, dict]) -> None:
