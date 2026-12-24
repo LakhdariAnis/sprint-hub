@@ -99,7 +99,7 @@ Out of scope: habits, streaks, generic personal todos, time blocking, calendar s
 - **Approve from Obsidian** `MVP`, off since 0.10.0: a `verdict:` in a step file does nothing (section 8). Approve in the phone app.
 - **Approve permission prompts** `MVP`: through Claude Code Remote Control in the Claude mobile app (see Core loop). From 0.10.0 also in the phone app, with a signed answer (section 8).
 - **Push notifications** `MVP`: ntfy for "done", "question", "merge conflict" and deadline reminders.
-- **Phone app** `v2`: a native Android app built from my IDC app (`~/Projects/IDC`). Today, review queue (report, diffstat, checklist), approve, request changes, answer questions, add and tick deadlines, live checklist of running steps. Native notifications over its own connection replace ntfy. Built in Kotlin in 0.8.0; from 0.10.0 it also starts and stops runs (section 8).
+- **Phone app** `v2`: a native Android app built from my IDC app (`~/Projects/IDC`). Today, review queue (report, diffstat, checklist), approve, request changes, answer questions, add and tick deadlines, live checklist of running steps. Native notifications over its own connection replace ntfy. Built in Kotlin in 0.8.0; from 0.10.0 it opens with a fingerprint, starts and stops runs, opens chats and projects, takes speech and pictures, and answers permission questions (section 8).
 - **Clipboard sync** `v2`: kept from IDC as a bonus (phone to laptop clipboard).
 - **Pairing** `v2`: QR code shown on the laptop gives the phone a secret token. No automatic pairing.
 
