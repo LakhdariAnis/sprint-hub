@@ -5,7 +5,9 @@ Shows `phone/state.json` from the vault that Syncthing copies to the phone (`doc
 - Needs Java 21 and an Android SDK: `ANDROID_HOME`, or `sdk.dir=<path>` in `local.properties` (not in git).
 - Build and check: `./gradlew testDebugUnitTest lintDebug assembleRelease`. APK: `app/build/outputs/apk/release/`.
 - The APK for a real phone: `../scripts/release-apk.sh` (own key in `~/.config/sprint-hub/`, see `docs/phone.md`).
-- Try it without a phone: `./emulator.sh start`, `app`, `files`, `stop`. No window opens.
+- Try it without a phone: `./emulator.sh start`, `app`, `files`, `finger`, `stop`. No window opens.
+- It opens only with a finger (`Lock.kt`, `LockPage.kt`, `Secret.kt`): `adb -s emulator-5580 emu finger touch 1`, then
+  `emu finger remove`. `screencap` shows black while Android's sheet is up: `adb emu screenrecord screenshot <folder>` does not.
 - Only Compose and `activity-compose`: the app has to start fast. No internet permission.
 - The app opens on the project used last (`ProjectPage.kt`). Open projects are tabs on top. + (`ListPage.kt`) has what needs him anywhere (`Waiting.kt`, the same list gives the dots), the plan, all projects and the settings.
   `Tabs.kt` knows which project opens, where back goes and who gets a dot; `Strips.kt` what stands above the steps.
