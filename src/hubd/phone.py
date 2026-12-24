@@ -44,7 +44,7 @@ _YES_NO = re.compile(
 
 def state(hub: Hub) -> dict:
     """The whole file but `written_at`; `Writer` fills in the parts that are `None` or
-    empty here: `key_check`, `theme` and `acks`."""
+    empty here: `key_check`, `theme`, `chats` and `acks`."""
     now = hub.now_view()
     index = hub.index
     # The internship project shows counts only: its steps and questions can name companies.
@@ -95,6 +95,8 @@ def state(hub: Hub) -> dict:
         ],
         "deadlines": _deadlines(hub, counts),
         "plan": plan,
+        "places": [n for n, p in hub.limits.places.items() if Path(p).expanduser().is_dir()],
+        "chats": [],
         "acks": {},
     }
 
@@ -180,11 +182,34 @@ def _projects(hub: Hub, now: dict, shown: list[str], tables: dict[str, list[Spri
                 "mails": {k: mail.get(k, 0) for k in ("check", "send", "reply")}
                 if internship
                 else None,
+                "new_chat": not internship and (r := hub.repo(p)) is not None and r.is_dir(),
                 # goals can name companies
                 "all_sprints": [] if internship else _rows(tables.get(p, [])),
             }
         )
     return out
+
+
+def free_chats(hub: Hub, chats: Chats, opened: dict[str, str]) -> list[dict]:
+    """The chats without a step. `opened`: chat -> the tap that opened it."""
+    return [
+        {
+            "chat": c.id,
+            "project": c.project,
+            "place": c.place,
+            "title": _short(c.title, ROW),
+            "model": c.model,
+            "effort": c.effort,
+            "used_at": _moment(c.stamp),
+            "open": c.open,
+            "run": "asks" if c.asking else "running" if c.busy else None,
+            "error": phone_chats.failed(c),
+            "file": path if (hub.vault / path).is_file() else None,
+            "action": opened.get(c.id),
+        }
+        for c in phone_chats.recent(hub, chats)
+        for path in [f"{FOLDER}/{phone_chats.FREE}/{c.id}.json"]
+    ]
 
 
 def _rows(table: list[Sprint]) -> list[dict]:
@@ -519,9 +544,9 @@ class Writer:
         `sessions`: where Claude keeps its session files (None, demo and tests: no chats).
         `theme`: the PC's colours (None: the file has none).
         `chats`: the chats without a step (None: the phone sees and opens none)."""
-        self.hub, self.on, self.key, self.theme = hub, on, key, theme
+        self.hub, self.on, self.key, self.theme, self.free = hub, on, key, theme, chats
         self.inbox = phone_inbox.Inbox(hub, done, lambda entry: done_at(hub, entry), chats)
-        self.chats = phone_chats.ChatFiles(hub, sessions)
+        self.chats = phone_chats.ChatFiles(hub, sessions, chats, self.inbox.said)
         self.path = hub.vault / FOLDER / "state.json"
         self.last: dict | None = None  # what the file says; None: not written since the start
         self.reports: dict[str, list[dict]] | None = None  # what `phone/reports/` says
@@ -557,6 +582,8 @@ class Writer:
             # reads files: hubd goes on meanwhile
             new = await asyncio.to_thread(state, self.hub)
             new |= {"key_check": check, "acks": self.inbox.acks()}
+            if self.free:
+                new["chats"] = free_chats(self.hub, self.free, self.inbox.opened())
             if self.theme:
                 new["theme"] = await asyncio.to_thread(for_phone, self.theme)
             if refresh or acked or new != self.last:

@@ -32,7 +32,7 @@ class App:
 
     def __init__(self, vault: Path, tmp_path: Path) -> None:
         self.vault, self.tmp, self.n = vault, tmp_path, 0
-        self.key = tmp_path / "phone.key"
+        self.key, self.sessions = tmp_path / "phone.key", tmp_path / "claude"
         self.key.write_text(KEY["key"])
         self.settings = Settings(phone=True, places={"personal": str(vault / "general")})
         (vault / "general").mkdir(exist_ok=True)
@@ -45,8 +45,9 @@ class App:
             create_app(
                 self.hub,
                 current=Current(self.settings),
-                chat=lambda on: FakeChat(on, delay=0.01),
+                chat=lambda on: FakeChat(on, delay=0.01, sessions=self.sessions),
                 phone_key=self.key,
+                sessions=self.sessions,
             )
         )
         self.client.__enter__()
@@ -66,9 +67,17 @@ class App:
         now = datetime.now().astimezone() - timedelta(minutes=ago)
         tap_id = f"20261224T100000Z-{self.n:08x}"
         tap = {"version": 1, "id": tap_id, "made_at": now.isoformat(), "action": action}
-        write(self.vault / "phone" / "inbox", tap | fields, tap_id)
-        self.hub.tapped = True
+        self.arrives(tap_id, write(self.tmp / "app", tap | fields, tap_id).read_text())
         return tap_id
+
+    def arrives(self, tap_id: str, text: str) -> Path:
+        """Renamed into the inbox, as the app and Syncthing do: hubd never reads half a file."""
+        (self.vault / "phone" / "inbox").mkdir(parents=True, exist_ok=True)
+        path = self.vault / "phone" / "inbox" / f"{tap_id}.json"
+        path.with_suffix(".tmp").write_text(text)
+        path.with_suffix(".tmp").rename(path)
+        self.hub.tapped = True
+        return path
 
     def ack(self, tap_id: str) -> tuple[str, str | None]:
         until(lambda: tap_id in written(self.hub)["acks"])
@@ -181,16 +190,12 @@ def test_a_chat_of_the_internship_project_takes_nothing_from_the_phone(app: App)
 
 def test_the_same_tap_twice_makes_one_chat(app: App) -> None:
     tap_id = app.put("new_chat", **NEW | {"project": "demo", "text": "Once"})
-    file = app.vault / "phone" / "inbox" / f"{tap_id}.json"
-    text = file.read_text()
+    text = (app.tmp / "app" / f"{tap_id}.json").read_text()
     assert app.ack(tap_id) == DONE
-    until(lambda: not file.exists())
-    file.write_text(text)  # Syncthing brings it back
-    app.hub.tapped = True
+    file = app.arrives(tap_id, text)  # Syncthing brings it back
     until(lambda: not file.exists())
     app.restart()
-    file.write_text(text)
-    app.hub.tapped = True
+    app.arrives(tap_id, text)
     until(lambda: not file.exists())
     [entry] = chatlog.load(chatlog.path_of(app.vault, "demo"))
     assert entry.id == chat_id(tap_id)

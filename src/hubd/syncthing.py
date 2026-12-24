@@ -77,30 +77,36 @@ def fetch(config_dirs: list[Path] = CONFIG_DIRS) -> dict:
 
 def late_chats(vault: Path, now: float, config_dirs: list[Path] = CONFIG_DIRS) -> list[str]:
     """The phone's chat files that changed over `LATE` seconds ago and that Syncthing still has an
-    older copy of, or none: it does not watch their folder. `<project>/<step>.json`.
+    older copy of, or none: it does not watch their folder. `chats/<project>/<step>.json` or
+    `free-chats/<chat>.json`.
     Raises Unreachable.
 
     shortcut: a chat that changed less than `LATE` ago is not judged, so one that Claude writes in
     all the time shows up at its first quiet minute. Remember the times between two looks if hubd
     ever checks this by itself."""
     changed = {}
-    for path in (vault / "phone" / "chats").glob("*/*.json"):
+    phone = vault / "phone"
+    for path in [*phone.glob("chats/*/*.json"), *phone.glob("free-chats/*.json")]:
         with suppress(OSError):  # hubd just removed it
             if now - (at := path.stat().st_mtime) > LATE:
-                changed[f"{path.parent.name}/{path.name}"] = at
+                changed[str(path.relative_to(phone))] = at
     if not changed:
         return []
     with _api(config_dirs) as get:
         ids = {_path(f): f["id"] for f in get("/rest/config")["folders"]}
         folder = ids[os.path.normpath(vault)]
-        query = urllib.parse.urlencode({"folder": folder, "prefix": "phone/chats"})
-        has = {
-            f"{project['name']}/{file['name']}": datetime.fromisoformat(file["modTime"]).timestamp()
-            for project in get(f"/rest/db/browse?{query}")
-            for file in project.get("children", [])
-        }
+        query = urllib.parse.urlencode({"folder": folder, "prefix": "phone"})
+        has = dict(_files(get(f"/rest/db/browse?{query}")))
     # A second apart is the same: the two do not keep the same fractions.
     return sorted(name for name, at in changed.items() if at - has.get(name, 0.0) > 1)
+
+
+def _files(tree: list[dict], above: str = "") -> Iterator[tuple[str, float]]:
+    """Each file below a folder as `/rest/db/browse` gives it, and when it changed."""
+    for item in tree:
+        name = above + item["name"]
+        yield from _files(item.get("children", []), f"{name}/")
+        yield name, datetime.fromisoformat(item["modTime"]).timestamp() if "modTime" in item else 0
 
 
 def missing_ignores(vault: Path) -> list[str]:

@@ -53,24 +53,31 @@ def test_late_chats(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     now = time.time()
     # file -> seconds since it changed, and since the change Syncthing knows of (None: no copy)
     chats = {
-        "a/same.json": (300, 300),
-        "a/old.json": (300, 3000),
-        "a/just.json": (20, 3000),  # its watcher may still be waiting
-        "b/none.json": (300, None),
-        "b/new.json": (5, None),
+        "chats/a/same.json": (300, 300),
+        "chats/a/old.json": (300, 3000),
+        "chats/a/just.json": (20, 3000),  # its watcher may still be waiting
+        "chats/b/none.json": (300, None),
+        "chats/b/new.json": (5, None),
+        "free-chats/same.json": (300, 300),
+        "free-chats/old.json": (300, 3000),
     }
-    vault, known = tmp_path / "Hub", {"a": [], "b": []}
+    vault, known = tmp_path / "Hub", {"a": [], "b": [], "free-chats": []}
     for name, (changed, seen) in chats.items():
-        path = vault / "phone" / "chats" / name
+        path = vault / "phone" / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
         os.utime(path, (now - changed, now - changed))
         if seen:
             at = datetime.fromtimestamp(now - seen).astimezone().isoformat()
-            known["a"].append({"name": path.name, "modTime": at.replace("+", "123+")})  # 9 digits
-    tree = [{"name": p, "children": files} if files else {"name": p} for p, files in known.items()]
+            known[path.parent.name].append(
+                {"name": path.name, "modTime": at.replace("+", "123+")}
+            )  # 9 digits
+    a, b, free = [
+        {"name": p, "children": files} if files else {"name": p} for p, files in known.items()
+    ]
+    tree = [{"name": "chats", "children": [a, b]}, free, {"name": "x", "modTime": "2026-12-22"}]
     config = {"folders": [{"id": "h 1", "path": f"{vault}/", "devices": []}]}
-    answers = {"/rest/config": config, "/rest/db/browse?folder=h+1&prefix=phone%2Fchats": tree}
+    answers = {"/rest/config": config, "/rest/db/browse?folder=h+1&prefix=phone": tree}
 
     class Browse(Fake):
         def do_GET(self) -> None:
@@ -81,7 +88,11 @@ def test_late_chats(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     server = HTTPServer(("127.0.0.1", 0), Browse)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     dirs = config_xml(tmp_path, f"127.0.0.1:{server.server_port}")
-    assert syncthing.late_chats(vault, now, dirs) == ["a/old.json", "b/none.json"]
+    assert syncthing.late_chats(vault, now, dirs) == [
+        "chats/a/old.json",
+        "chats/b/none.json",
+        "free-chats/old.json",
+    ]
     config["folders"] = []
     with pytest.raises(syncthing.Unreachable):  # not a folder of Syncthing
         syncthing.late_chats(vault, now, dirs)

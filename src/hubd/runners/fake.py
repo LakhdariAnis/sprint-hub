@@ -1,9 +1,11 @@
 """A runner that behaves like Claude without Claude: ticks the checklist, then reports the end."""
 
 import asyncio
+import json
 import re
 import shutil
 from asyncio import sleep
+from datetime import UTC, datetime
 from pathlib import Path
 
 from hubd import fence, step_report
@@ -282,9 +284,12 @@ class FakeChat:
     explainer prompt asks the graph and gets EXPLAINER; the client report prompt gets REPORT.
     A "new-sprint-step" message writes a step's spec and command, a card for each (1114); ending
     in "(command first)", in the other order.
+
+    `sessions`: it writes each chat down there, in the lines of Claude's own session files.
     """
 
-    def __init__(self, on_event: ChatEvent, delay: float = 0.05):
+    def __init__(self, on_event: ChatEvent, delay: float = 0.05, sessions: Path | None = None):
+        self.sessions = sessions
         self.on_event = on_event
         self.delay = delay
         self.turns: dict[str, asyncio.Task[None]] = {}  # the turn under way, per open chat
@@ -334,6 +339,7 @@ class FakeChat:
     async def _turn(self, chat_id: str, text: str, previous: asyncio.Task[None] | None) -> None:
         if previous:
             await asyncio.gather(previous, return_exceptions=True)
+        self._note(chat_id, "user", {"type": "text", "text": text})
         reply = REPLY
         delay = self.delay * 40 if text.startswith("stall") else self.delay  # time to press Stop
         if text.startswith("md "):
@@ -358,6 +364,7 @@ class FakeChat:
             await self.on_event(chat_id, GRAPH_TOOL if graph else TOOL)
             await sleep(delay)
             await self.on_event(chat_id, GRAPH_RESULT if graph else TOOL_RESULT)
+        self._note(chat_id, "assistant", {"type": "text", "text": "".join(reply)})
         for piece in reply[3:]:
             await self.on_event(chat_id, {"type": "text", "text": piece})
             await sleep(delay)
@@ -369,6 +376,15 @@ class FakeChat:
             "output_tokens": 380,
         }
         await self.on_event(chat_id, end | {"duration_ms": int(delay * 1000 * len(reply))})
+
+    def _note(self, chat_id: str, who: str, block: dict) -> None:
+        if self.sessions:
+            line = {"type": who, "timestamp": datetime.now(UTC).isoformat()}
+            line["message"] = {"role": who, "content": [block]}
+            path = self.sessions / "-fake" / f"{chat_id}.jsonl"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a") as f:
+                f.write(json.dumps(line, separators=(",", ":")) + "\n")
 
     async def _new_step(self, chat_id: str, text: str, delay: float) -> list[str]:
         """What the `new-sprint-step` skill writes, the next free id of the sprint; the reply."""

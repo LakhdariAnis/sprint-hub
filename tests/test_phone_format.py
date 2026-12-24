@@ -19,10 +19,11 @@ KEY = json.loads((PHONE / "key.json").read_text())
 INBOX = sorted((PHONE / "inbox").glob("*.json"))
 BAD = sorted((PHONE / "bad").glob("*.json"))
 CHATS = ["chats/notes/301.json", "chats/robot-arm/12.json"]
+FREE = "free-chats/7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10.json"
 STATES = ["state.json", "state-empty.json"]
 
 FIELDS = {
-    "projects": "id name short color icon lane sprint hours_left state mails all_sprints",
+    "projects": "id name short color icon lane sprint hours_left state mails new_chat all_sprints",
     "sprints": "project sprint parallel review total done checked branch base why_not busy bulk_no "
     "needs with_me models",
     "steps": "project step title sprint state by run started_at done_at minutes checked tasks "
@@ -32,6 +33,7 @@ FIELDS = {
     "questions": "project step text options recommended",
     "deadlines": "date text tags link tick",
     "plan": "date started lanes goals",
+    "chats": "chat project place title model effort used_at open run error file action",
 }
 ACTIONS = {
     "checked": "project step done_at",
@@ -66,6 +68,7 @@ WORDS = {
     ("steps", "state"): {"todo", "doing", "done", "changes"},
     ("steps", "by"): {"claude", "me"},
     ("steps", "run"): {"running", "asks", "gone", None},
+    ("chats", "run"): {"running", "asks", None},
     ("bulk", "state"): {"running", "done", "stopped"},
     ("needs", "kind"): {
         "check",
@@ -97,7 +100,7 @@ def test_every_example_file_is_known() -> None:
     taps = {str(p.relative_to(PHONE)) for p in INBOX + BAD}
     old = {n for n in names if n.startswith("reports/") and n.endswith(".json")}
     assert old == {"reports/robot-arm.json"}
-    assert names - old == {*STATES, "key.json", "ask.json", *CHATS} | taps
+    assert names - old == {*STATES, "key.json", "ask.json", *CHATS, FREE} | taps
     assert len(BAD) == 1
 
 
@@ -175,7 +178,7 @@ def test_state_has_every_field(name: str) -> None:
 def has_every_field(state: dict) -> None:
     """Also for the file hubd writes: `test_phone.py`."""
     assert set(state) == {
-        *("version", "written_at", "key_check", "theme", "profile", "acks"),
+        *("version", "written_at", "key_check", "theme", "profile", "places", "acks"),
         *FIELDS,
     }
     assert state["version"] == 1
@@ -264,6 +267,14 @@ def fits_together(state: dict) -> None:
     for q in state["questions"]:
         assert (q["project"], q["step"]) in steps
         assert q["recommended"] is None or q["recommended"] in q["options"]
+    assert all(re.fullmatch(r"\w[\w -]{0,29}", name) for name in state["places"])
+    for c in state["chats"]:
+        assert c["project"] is None or c["project"] in projects
+        assert c["project"] is None or c["place"] is None
+        assert is_moment(c["used_at"]) and c["title"]
+        assert c["file"] in (None, f"phone/free-chats/{c['chat']}.json")
+    used = [datetime.fromisoformat(c["used_at"]) for c in state["chats"]]
+    assert used == sorted(used, reverse=True) and len(used) <= 20
     for d in state["deadlines"]:
         assert date.fromisoformat(d["date"])
     for day in state["plan"]:
@@ -310,6 +321,12 @@ def test_taps_match_the_state() -> None:
             assert all(steps[of[0], s]["sprint"] == of[1] for s in tap.get("steps", []))
             [run] = [b for b in state["bulk"] if (b["project"], b["sprint"]) == of]
             assert (run["state"] == "running") == (tap["action"] == "stop_bulk")
+        if tap["action"] == "new_chat":
+            open_ = [p["id"] for p in state["projects"] if p["new_chat"]]
+            assert tap["project"] in open_ or tap["place"] in state["places"]
+        if tap["action"] in ("chat_message", "stop_chat", "permission"):
+            [chat] = [c for c in state["chats"] if c["chat"] == tap["chat"]]
+            assert chat["run"] == ("asks" if tap["action"] == "permission" else "running")
         if tap["action"] == "answer":
             assert tap["question"] in [q["text"] for q in state["questions"]]
         if tap["action"] == "deadline":
@@ -364,10 +381,30 @@ def test_chat() -> None:
         assert m["action"] is None or acks[m["action"]]["result"] == "done"
 
 
+def is_free_chat(chat: dict) -> None:
+    """Also for the files hubd writes: `test_phone_free_chats.py`."""
+    top = {"version", "chat", "written_at", "readable", "why", "cut", "messages"}
+    assert set(chat) == top
+    assert is_moment(chat["written_at"])
+    assert bool(chat["why"]) != chat["readable"]
+    for m in chat["messages"]:
+        assert set(m) == {"from", "at", "text", "action"}
+        assert m["from"] in ("claude", "me", "work")
+
+
+def test_a_chat_without_a_step() -> None:
+    chat, state = load(FREE), load("state.json")
+    is_free_chat(chat)
+    [listed] = [c for c in state["chats"] if c["file"] == f"phone/{FREE}"]
+    first = chat["messages"][0]
+    assert (listed["chat"], listed["action"]) == (chat["chat"], first["action"])
+    assert state["acks"][first["action"]]["result"] == "done"
+
+
 def test_the_document_names_every_field_and_action() -> None:
     words = set(re.findall(r"[a-z_][a-z_0-9]*", " ".join(re.findall(r"`[^`\n]+`", DOC))))
     named = " ".join(
-        [*FIELDS, *FIELDS.values(), *ACTIONS, *ACTIONS.values(), COLORS, "theme profile"]
+        [*FIELDS, *FIELDS.values(), *ACTIONS, *ACTIONS.values(), COLORS, "theme profile places"]
         + [PICTURE, ASK]
     ).split()
     assert not {n for n in named if n not in words}

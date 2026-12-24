@@ -395,6 +395,11 @@ class Inbox:
                 out.setdefault(said["chat"], []).append(message)
         return out
 
+    def opened(self) -> dict[str, str]:
+        """Chat -> the `new_chat` tap that opened it."""
+        chats = {k: a["said"]["chat"] for k, a in (self.done or {}).items() if a.get("said")}
+        return {chat: tap_id for tap_id, chat in chats.items() if chat == chat_id(tap_id)}
+
     async def read(self, key: str | None) -> list[Path]:
         """Act on every file, in the order of the taps. Returns those to remove once their ack is
         in `state.json`."""

@@ -46,6 +46,15 @@ def test_demo_lists_projects_and_start_runs_fake_runner() -> None:
             time.sleep(0.05)
 
 
+def test_demo_chats_run_in_folders_of_its_own() -> None:
+    with TestClient(demo_app()) as client:
+        settings = client.get("/settings").json()
+        folders = {name: Path(folder) for name, folder in settings["places"].items()}
+        assert folders.keys() == {"personal", "benwhispers"}
+        demo = Path(settings["path"]).parent
+        assert all(f.is_dir() and f.is_relative_to(demo) for f in folders.values())
+
+
 def test_demo_approve_merges_into_the_demo_repo() -> None:
     with TestClient(demo_app()) as client:
         response = client.post("/steps/demo/103/approve")

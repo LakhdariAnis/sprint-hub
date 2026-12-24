@@ -1,14 +1,17 @@
-"""`phone/chats/<project>/<step>.json`: what was said in a step's chat, for the Android app
-(docs/phone-format.md)."""
+"""`phone/chats/<project>/<step>.json` and `phone/free-chats/<chat>.json`: what was said in a step's
+chat, and in a chat without a step, for the Android app (docs/phone-format.md)."""
 
 import asyncio
 import json
 import logging
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from hubd import phone_inbox
+from hubd.chats import Chat, Chats
 from hubd.daemon import Hub
 from hubd.model import State
 from hubd.runners.chat import transcript_roots
@@ -20,6 +23,9 @@ log = logging.getLogger(__name__)
 VERSION = 1
 KEEP = 50  # messages
 MAX_BYTES = 100_000
+FREE = "free-chats"  # the folder of the chats without a step
+MOST = 20  # of them
+DAYS = timedelta(days=7)  # a closed one goes this long after its last message
 EVERY = 5.0  # seconds between two looks at the session files, so between two writes of a file
 STARTING = timedelta(minutes=2)  # a new run may have no session file yet
 # Why a chat is not readable, when it is not the account
@@ -27,18 +33,70 @@ NO_FILE = "Claude wrote nothing down for this chat: it did not start, or its fil
 NOT_READ = "hubd could not open the file Claude keeps this chat in"
 UNKNOWN = "hubd does not know how to read the file Claude keeps this chat in. Read it on the laptop"
 
-Key = tuple[str, str]  # project, step
+Key = Path  # of the file, in `phone/`
+
+
+@dataclass
+class Source:
+    """What one chat file is made of."""
+
+    head: dict[str, str]  # its first fields: which chat it is
+    session: str
+    starting: bool  # it has just begun: Claude's file may still come
+    waits: str | None  # what keeps Claude from starting (1305)
+    # What Anis sent it through hubd. A step's Claude gets it in a text of hubd's own; in a chat
+    # without a step (`own` False) it is in Claude's file like any other message.
+    sent: list[dict]
+    own: bool = True
+
+
+def visible(hub: Hub) -> set[str]:
+    """The projects whose chats go to the phone. The internship project's can name companies and
+    hold mails."""
+    projects = hub.index.projects.items()
+    return {p for p, s in projects if not s.archived and s.type != "internship"}
+
+
+def recent(hub: Hub, chats: Chats) -> list[Chat]:
+    """The chats without a step that the phone gets, the last used first."""
+    shown, since = visible(hub), hub.now() - DAYS
+    return sorted(
+        (
+            c
+            for c in chats.chats.values()
+            if c.saved
+            and (c.project is None or c.project in shown)
+            and (c.open or c.stamp >= since)
+        ),
+        key=lambda c: c.stamp,
+        reverse=True,
+    )[:MOST]
+
+
+def failed(chat: Chat) -> str | None:
+    """Why the last message got no whole answer, such as a Claude that did not start."""
+    events = chat.turns[-1]["events"] if chat.turns else []
+    why = next((e["message"] for e in reversed(events) if e["kind"] == "error"), None)
+    return why if why is None or len(why) <= 300 else why[:299] + "…"
 
 
 class ChatFiles:
-    """Keeps the chat file of every step that has a run and is not approved."""
+    """Keeps the chat file of every step that has a run and is not approved, and of the last chats
+    without a step."""
 
-    def __init__(self, hub: Hub, sessions: Path | None) -> None:
-        """`sessions`: where Claude keeps its session files; None (demo and tests): no files."""
-        self.hub, self.sessions = hub, sessions
-        self.folder = hub.vault / "phone" / "chats"
+    def __init__(
+        self,
+        hub: Hub,
+        sessions: Path | None,
+        chats: Chats | None = None,
+        said: Callable[[], dict[str, list[dict]]] = dict,
+    ) -> None:
+        """`sessions`: where Claude keeps its session files; None (demo and tests): no files.
+        `chats`: those without a step, and `said` what Anis wrote in each from the phone."""
+        self.hub, self.sessions, self.free, self.from_phone = hub, sessions, chats, said
+        self.folder = hub.vault / "phone"
         self.said: dict[Key, Said] = {}
-        self.sent: dict[str, list[dict]] = {}  # session -> what Anis sent it through hubd
+        self.sent: dict[str, list[dict]] = {}  # session of a step -> what Anis sent it
         self.wrote: dict[Key, dict] = {}  # what each file says, but `written_at`
         self.at = -EVERY  # `hub.clock` of the last look
         self.error = ""
@@ -49,14 +107,9 @@ class ChatFiles:
         if self.sessions is None or now - self.at < EVERY:
             return False
         self.at = now
-        # The internship project's chats can name companies and hold mails.
-        shown = {
-            p
-            for p, s in self.hub.index.projects.items()
-            if not s.archived and s.type != "internship"
-        }
-        wanted = self._wanted(shown)
+        shown = visible(self.hub)
         self.sent = self._sent()
+        wanted = self._wanted(shown) | self._wanted_free()
         try:
             changed = await asyncio.to_thread(self._sync, wanted, shown)  # hubd goes on meanwhile
         except Exception as exc:  # the phone's files never stop hubd; tried again in `EVERY`
@@ -67,20 +120,39 @@ class ChatFiles:
         self.error = ""
         return changed
 
-    def _wanted(self, shown: set[str]) -> dict[Key, tuple[str, bool, str | None]]:
-        """Each step's session, whether its run has just started, and what keeps Claude from
-        starting (1305)."""
-        return {
-            (e.project, e.step.step): (
-                e.step.runs[-1].session,
-                self.hub.now() - e.step.runs[-1].started < STARTING,
+    def _wanted(self, shown: set[str]) -> dict[Key, Source]:
+        out = {}
+        for e in self.hub.index.steps:
+            step = e.step
+            if e.project not in shown or step.state == State.approved or not step.runs:
+                continue
+            if Path(step.step).name != step.step:  # it becomes a file name
+                continue
+            run = step.runs[-1]
+            out[Path("chats", e.project, f"{step.step}.json")] = Source(
+                {"project": e.project, "step": step.step},
+                run.session,
+                self.hub.now() - run.started < STARTING,
                 self._waits(e),
+                self.sent.get(run.session, []),
             )
-            for e in self.hub.index.steps
-            if e.project in shown
-            and e.step.state != State.approved
-            and e.step.runs
-            and Path(e.step.step).name == e.step.step  # it becomes a file name
+        return out
+
+    def _wanted_free(self) -> dict[Key, Source]:
+        if self.free is None:
+            return {}
+        said, now = self.from_phone(), self.hub.now()
+        return {
+            Path(FREE, f"{c.id}.json"): Source(
+                {"chat": c.id},
+                c.id,
+                now - c.created < STARTING,
+                failed(c),
+                said.get(c.id, []),
+                own=False,
+            )
+            for c in recent(self.hub, self.free)
+            if Path(c.id).name == c.id
         }
 
     def _waits(self, entry: StepEntry) -> str | None:
@@ -100,15 +172,19 @@ class ChatFiles:
                 sent.setdefault(m["session"], []).append(message)
         return sent
 
-    def _sync(self, wanted: dict[Key, tuple[str, bool, str | None]], shown: set[str]) -> bool:
+    def _sync(self, wanted: dict[Key, Source], shown: set[str]) -> bool:
         # Made before the first chat and never removed: Syncthing does not watch a folder that was
         # removed and made again, so its chats came once an hour (1305).
-        for project in shown:
-            if _own(self.folder / project):
-                (self.folder / project).mkdir(parents=True, exist_ok=True)
+        folders = [self.folder / "chats" / project for project in shown]
+        if self.free is not None:
+            folders.append(self.folder / FREE)
+        for folder in folders:
+            if _own(folder):
+                folder.mkdir(parents=True, exist_ok=True)
         there = {
-            (p.parent.name, p.stem): p
-            for p in self.folder.glob("*/*.json")
+            p.relative_to(self.folder): p
+            for pattern in ("chats/*/*.json", f"{FREE}/*.json")
+            for p in self.folder.glob(pattern)
             if p.is_file() and _own(p.parent)
         }
         changed = False
@@ -118,12 +194,12 @@ class ChatFiles:
         for key in (self.said.keys() | self.wrote.keys()) - wanted.keys():
             self.said.pop(key, None)
             self.wrote.pop(key, None)
-        files = self._session_files({session for session, *_ in wanted.values()})
-        for key, (session, starting, waits) in wanted.items():
-            if not _own(self.folder / key[0]):
+        files = self._session_files({source.session for source in wanted.values()})
+        for key, source in wanted.items():
+            if not _own((self.folder / key).parent):
                 continue
-            new = self._chat(key, files.get(session), waits)
-            if not new["readable"] and starting and not waits:
+            new = self._chat(key, files.get(source.session), source)
+            if not new["readable"] and source.starting and not source.waits:
                 continue
             if key in there and key not in self.wrote:
                 self.wrote[key] = _read(there[key])  # by the hubd before this one
@@ -143,7 +219,7 @@ class ChatFiles:
                     found.setdefault(path.stem, []).append(path)
         return {s: max(paths, key=_changed) for s, paths in found.items()}
 
-    def _chat(self, key: Key, path: Path | None, waits: str | None = None) -> dict:
+    def _chat(self, key: Key, path: Path | None, source: Source) -> dict:
         said, why = self.said.get(key), NO_FILE
         if path is None:
             self.said.pop(key, None)
@@ -154,7 +230,7 @@ class ChatFiles:
             try:
                 said.read()
             except OSError as exc:
-                log.warning("phone: the chat of %s %s was not read (%s)", *key, exc)
+                log.warning("phone: %s was not written, its chat was not read (%s)", key, exc)
                 self.said.pop(key)
                 said, why = None, NOT_READ
         readable = said is not None and said.known
@@ -162,16 +238,17 @@ class ChatFiles:
             why = UNKNOWN
         messages, cut = [], readable and said.cut
         if readable:
-            mine = self.sent.get(path.stem, [])
-            messages = _merged(list(said.messages), mine, cut)
+            messages, mine = list(said.messages), source.sent
+            if not source.own:
+                messages, mine = _named(messages, mine)
+            messages = _merged(messages, mine, cut)
             cut |= len(messages) > KEEP
             messages = messages[-KEEP:]
         chat = {
             "version": VERSION,
-            "project": key[0],
-            "step": key[1],
+            **source.head,
             "readable": readable,
-            "why": None if readable else waits or why,
+            "why": None if readable else source.waits or why,
             "cut": cut,
             "messages": messages,
         }
@@ -184,8 +261,7 @@ class ChatFiles:
         return chat
 
     def _write(self, key: Key, chat: dict) -> None:
-        project, step = key
-        path = self.folder / project / f"{step}.json"
+        path = self.folder / key
         path.parent.mkdir(parents=True, exist_ok=True)
         at = self.hub.now().astimezone().isoformat(timespec="seconds")
         _write_atomic(path, _bytes(chat | {"written_at": at}))
@@ -201,6 +277,20 @@ def _merged(said: list[dict], mine: list[dict], cut: bool) -> list[dict]:
                 out.append(first)
         out.append(m)
     return out + rest
+
+
+def _named(said: list[dict], sent: list[dict]) -> tuple[list[dict], list[dict]]:
+    """`said` with the tap that each message from the phone came with, and those of `sent` that are
+    not in it (yet)."""
+    out, rest = [], list(sent)
+    for m in said:
+        if m["from"] == "me":
+            fits = (s for s in rest if s["text"] == m["text"] and (not m["at"] or _at(s) <= _at(m)))
+            if one := next(fits, None):
+                rest.remove(one)
+                m = m | {"action": one["action"]}
+        out.append(m)
+    return out, rest
 
 
 def _at(message: dict) -> datetime:
