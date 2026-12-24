@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -33,7 +32,6 @@ class PartsActivity : ComponentActivity() {
         Ink.palette = Palette.of(intent.getStringExtra("theme")) ?: Palette.FIRST
         val bars = if (Ink.palette.light) SystemBarStyle.light(TRANSPARENT, TRANSPARENT) else SystemBarStyle.dark(TRANSPARENT)
         enableEdgeToEdge(bars, bars)
-        glassOn = intent.getStringExtra("glass") == "on"
         val sheet = intent.getStringExtra("show") == "sheet"
         setContent {
             CompositionLocalProvider(LocalTint provides projectColor("m")) {
@@ -77,7 +75,7 @@ private val sprint = Group(
 
 @Composable
 private fun TopBar() = Row(
-    Modifier.statusBarsPadding().padding(horizontal = 10.dp).fillMaxWidth().glass().padding(6.dp),
+    Modifier.fillMaxWidth().padding(6.dp),
     Arrangement.spacedBy(6.dp),
     Alignment.CenterVertically,
 ) {
@@ -88,17 +86,17 @@ private fun TopBar() = Row(
 
 @Composable
 private fun BottomBar() = Column(
-    Modifier.navigationBarsPadding().padding(10.dp, 0.dp, 10.dp, 8.dp),
+    Modifier.fillMaxWidth().bar().navigationBarsPadding().padding(10.dp, 8.dp),
     Arrangement.spacedBy(8.dp),
 ) {
     var text by remember { mutableStateOf("") }
     Toast("Ticked: Show it in class") {}
-    MessageField(text, "what next in notes?", { text = it }, Modifier.glass()) {}
+    MessageField(text, "what next in notes?", { text = it }, Modifier.panel()) {}
 }
 
 @Composable
 private fun Parts() = Column(
-    Modifier.verticalScroll(rememberScrollState()).padding(LocalBars.current).padding(14.dp, 10.dp),
+    Modifier.verticalScroll(rememberScrollState()).padding(14.dp, 10.dp),
     Arrangement.spacedBy(12.dp),
 ) {
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {

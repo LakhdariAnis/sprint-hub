@@ -70,7 +70,7 @@ fun ReportPage(folder: File?, none: Boolean = false, step: Step? = null, above: 
     var zoomed by rememberSaveable(folder) { mutableStateOf<String?>(null) }
     zoomed?.let { name -> folder?.let { FullScreen(it, name, change) { zoomed = null } } }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(LocalBars.current).padding(14.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         Arrangement.spacedBy(10.dp),
     ) {
         above()

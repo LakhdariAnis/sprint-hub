@@ -13,6 +13,6 @@ Shows `phone/state.json` from the vault that Syncthing copies to the phone (`doc
   + (`ListPage.kt`) is a tile for each project, those that need him first (`Waiting.kt`, the same list gives the dots), with the plan and the settings.
   `Tabs.kt` knows which project opens, where back goes and who gets a dot; `Strips.kt` what stands above the steps.
 - The look: colours come from `theme` in `state.json` (`Theme.kt`), the parts are in `Look.kt` and `Marks.kt`, the bars in
-  `Glass.kt`. Every part on one page: install the debug build and start `PartsActivity` (its manifest says how).
+  `Frame.kt`. Every part on one page: install the debug build and start `PartsActivity` (its manifest says how).
 - A question is answered on the project page. *Tomorrow* (on the + page) sets the goals: one tap on a step. A deadline and a project taken out are sent 5 seconds later, with Undo.
 - A tap on a step opens its plan, its chat or its report, whichever fits. `Markdown.kt` reads only what reports use; other markdown stays text.

@@ -76,7 +76,7 @@ fun DecideBar(
         }
     }
     Column(
-        Modifier.fillMaxWidth().glass().padding(6.dp),
+        Modifier.fillMaxWidth(),
         Arrangement.spacedBy(8.dp),
     ) {
         val status = tapText(tap) ?: if (step.checked) "Checked" else null

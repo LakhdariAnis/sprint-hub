@@ -166,7 +166,7 @@ fun App(
     val screen = remember(phone, places) { phone.with { go(PAIR) } }
     val bottom = @Composable {
         if (page != CHAT) {
-            Column(Modifier.bottomEdge().padding(horizontal = 10.dp).padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().bar().bottomEdge().roomIfAny(10.dp, 8.dp), Arrangement.spacedBy(8.dp)) {
                 state?.deadlines?.lastOrNull { deadlineKey(it) in phone.held }?.let {
                     Toast("Ticked: ${plain(it.text)}") { phone.undo(deadlineKey(it)) }
                 }
@@ -219,8 +219,6 @@ fun App(
                     step,
                     state,
                     now,
-                    // With the keyboard open this is its height: the field stays above it.
-                    Modifier.padding(LocalBars.current).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
                 )
                 REPORT -> ReportPage(
                     reportFolder(File(folder), of.orEmpty(), key.orEmpty().substringAfter('/')),
@@ -262,10 +260,8 @@ fun Top(
     end: @Composable () -> Unit = {},
 ) = Row(
     Modifier
-        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
-        .padding(horizontal = 10.dp)
         .fillMaxWidth()
-        .glass()
+        .padding(horizontal = 4.dp)
         .heightIn(min = 54.dp)
         .padding(horizontal = 6.dp, vertical = 5.dp),
     Arrangement.spacedBy(6.dp),
@@ -285,7 +281,6 @@ private fun Welcome(folder: String, pickProblem: Boolean, onAllow: () -> Unit, o
     Modifier
         .fillMaxSize()
         .verticalScroll(rememberScrollState())
-        .padding(LocalBars.current)
         .bottomEdge()
         .padding(16.dp),
     Arrangement.spacedBy(14.dp),
