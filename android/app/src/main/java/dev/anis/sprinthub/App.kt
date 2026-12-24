@@ -198,6 +198,9 @@ fun App(
                     val what = if (it.step != null) it.step else "${it.steps.size} steps"
                     Toast("Checked $what") { phone.undo(it.id) }
                 }
+                if (page == PLAN_OF_STEP && step != null && project != null) {
+                    project.groups.find { it.sprint == step.sprint }?.let { StartBar(project, it, step, now, told = true) }
+                }
                 if (page == REPORT && step != null) {
                     DecideBar(
                         step,

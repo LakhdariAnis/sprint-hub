@@ -14,7 +14,7 @@ fun whoText(by: String, mode: String?): String = when {
 /** Under the title of the page of a step that is not running. */
 fun planLine(step: Step): String = "${step.step}, ${if (step.state == "todo") "not started" else stepText(step)}"
 
-/** A step before it runs: what it will do. It cannot be started from the phone. */
+/** A step before it runs: what it will do. Its start button stands under the page, see [StartBar]. */
 @Composable
 fun StepPage(seen: Seen, step: Step?, folder: String) = Screen(seen, folder) {
     if (step == null) {
@@ -22,7 +22,15 @@ fun StepPage(seen: Seen, step: Step?, folder: String) = Screen(seen, folder) {
         return@Screen
     }
     step.about?.goal?.let { item(key = "goal") { Words(plain(it), size = 17.sp) } }
-    step.blocked?.let { item(key = "blocked") { Warn("It cannot start yet: $it.") } }
+    val project = seen.state?.projects?.find { it.id == step.project }
+    val group = project?.groups?.find { it.sprint == step.sprint }
+    val why = if (group?.starts == true) {
+        whyNotStart(group, step).takeIf { step.by != "me" }
+            ?: "a bulk run has it in line".takeIf { step.step in inLine(project, group) }
+    } else {
+        step.blocked
+    }
+    why?.let { item(key = "blocked") { Warn("It cannot start yet: $it.") } }
     val tasks = step.about?.tasks.orEmpty()
     if (tasks.isNotEmpty()) {
         heading(if (step.by == "me") "What you will do" else "What Claude will do")
