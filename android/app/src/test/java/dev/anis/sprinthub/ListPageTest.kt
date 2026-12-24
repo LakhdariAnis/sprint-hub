@@ -15,7 +15,7 @@ class ListPageTest {
     @Test
     fun `a tile says what waits, else what runs, else what is left`() {
         fun line(id: String) = tiles(state.projects, emptyList(), Link.READY).single { it.project.id == id }.line
-        assertTrue(line("demo").startsWith("104 wants to run a command"))
+        assertTrue(line("demo").startsWith("104 waits for a permission"))
         // Nothing of notes is left to answer: the run that waits for room.
         assertEquals("303 waits for RAM", tiles(listOf(quiet("notes", project("notes").bulk)), emptyList(), Link.READY).single().line)
         val runs = quiet("a", groups = listOf(group(step("301", "running"))))

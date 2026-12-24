@@ -106,7 +106,7 @@ fun App(
     val dayOffset = chosenDay ?: opensOn(now)
     LaunchedEffect(open, state) {
         if (open == null || state == null) return@LaunchedEffect
-        if (canOpen(open, projects)) {
+        if (canOpen(open, projects, state.chats)) {
             if (open == DAY) chosenDay = null // the clock knows which day it asks about
             show(places.goFromBell(open))
         } else if (isOld(state.writtenAt, OffsetDateTime.now())) {

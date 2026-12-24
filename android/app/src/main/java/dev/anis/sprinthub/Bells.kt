@@ -8,7 +8,7 @@ import java.time.OffsetDateTime
 /** What can ring, in the order of the settings. The names are kept on the phone: a new name forgets the switch. */
 enum class Kind(val words: String) {
     ASKS("Claude asks"),
-    COMMAND("A command waits"),
+    COMMAND("Claude waits for a permission"),
     STEP_DONE("A step is done"),
     BULK_DONE("A bulk run is done"),
     BULK_STOPPED("A bulk run stopped"),
@@ -67,7 +67,7 @@ data class Notice(
     val keys: Set<String>,
 ) {
     /** A new thing takes the place of the notification with the same tag. */
-    val tag = "$kind/$project/$step"
+    val tag = "$kind/$project/$step" + if (place.startsWith("$TALK:")) "/$place" else ""
 }
 
 /** [notices]: what waits now. [keys]: all that is known now, also what needs no notification of its own. */
@@ -78,8 +78,18 @@ private const val NIGHT_ENDS = 5
 
 /** [told]: the keys of the last time. */
 fun news(state: State, taps: List<Tap>, told: Set<String>, now: OffsetDateTime): News {
-    val all = state.projects.map { news(it, taps, told) } + listOfNotNull(planNews(state, taps, now))
+    val all = state.projects.map { news(it, taps, told) } + talkNews(state) + listOfNotNull(planNews(state, taps, now))
     return News(all.flatMap { it.notices }, all.flatMap { it.keys }.toSet())
+}
+
+/** A chat without a step has no line in `needs`. Its title is Anis's first message, so it is not named here. */
+private fun talkNews(state: State): List<News> = state.chats.filter { it.run == "asks" }.map { talk ->
+    val name = state.projects.find { it.id == talk.project }?.name ?: talk.place
+    val key = "${Kind.COMMAND}/$TALK/${talk.chat}"
+    val title = listOfNotNull(name, "chat").joinToString(" ")
+    val text = "Claude waits for a permission"
+    val notice = Notice(Kind.COMMAND, talk.project, null, title, text, "$TALK:${talk.chat}", setOf(key))
+    News(listOf(notice), notice.keys)
 }
 
 private fun news(project: Project, taps: List<Tap>, told: Set<String>): News {
@@ -110,7 +120,7 @@ private fun news(project: Project, taps: List<Tap>, told: Set<String>): News {
     for ((of, same) in asks.groupBy({ it.first to it.second }, { it.third })) {
         val (kind, step) = of
         val text = when (kind) {
-            Kind.COMMAND -> "Claude wants to run a command"
+            Kind.COMMAND -> "Claude waits for a permission"
             Kind.ACCOUNT -> "Cannot start: the Claude account waits for you"
             Kind.BULK_STOPPED -> "The run stopped"
             else -> "Claude asks you"
@@ -193,10 +203,12 @@ fun List<Tap>.acked(acks: Map<String, Ack>): List<Tap> = map { tap ->
 }
 
 /** Whether a notification's [place] can be opened: anyone can send the app one. */
-fun canOpen(place: String, projects: List<Project>): Boolean = place == DAY || place == LIST ||
+fun canOpen(place: String, projects: List<Project>, chats: List<Talk> = emptyList()): Boolean =
+    place == DAY || place == LIST || chats.any { place == "$TALK:${it.chat}" } ||
     place.substringBefore(':') in setOf(PROJECT, CHAT, REPORT) &&
     projects.any { it.id == place.substringAfter(':', "").substringBefore('/') }
 
 /** From a notification: back goes to the project it is about. */
 fun List<String>.goFromBell(place: String): List<String> =
-    if (place == DAY || place == LIST) goTo(place) else goTo("$PROJECT:${place.substringAfter(':').substringBefore('/')}").goTo(place)
+    // A chat without a step can have no project: back goes to the list, which has it.
+    if (place.startsWith("$TALK:")) goTo(LIST).goTo(place) else if (place == DAY || place == LIST) goTo(place) else goTo("$PROJECT:${place.substringAfter(':').substringBefore('/')}").goTo(place)

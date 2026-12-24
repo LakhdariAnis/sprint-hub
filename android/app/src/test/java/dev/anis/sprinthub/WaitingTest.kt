@@ -38,7 +38,7 @@ class WaitingTest {
         assertEquals(
             listOf(
                 "? notes: bulk run stopped at 401 > chat:notes/401",
-                "? demo: 104 wants to run a command > chat:demo/104",
+                "? demo: 104 waits for a permission > chat:demo/104",
                 "? notes: 302 asks you > chat:notes/302",
                 // By when its last run ended.
                 "! robot-arm: sprint 1 can be approved > project:robot-arm",
@@ -80,7 +80,7 @@ class WaitingTest {
             bulk("stopped", "103", "104", step = "104")
         }
         assertEquals(
-            listOf("? demo: bulk run stopped at 104, 1 to read > chat:demo/104", "? demo: 104 wants to run a command > chat:demo/104"),
+            listOf("? demo: bulk run stopped at 104, 1 to read > chat:demo/104", "? demo: 104 waits for a permission > chat:demo/104"),
             lines(all).filter { "demo" in it },
         )
     }
