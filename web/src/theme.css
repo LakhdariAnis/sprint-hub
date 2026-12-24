@@ -37,6 +37,12 @@
 .flash::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--flash, var(--x, var(--ac))); opacity: 0; pointer-events: none; }
 .dot.s-doing, .pulse.live, .breathe { animation: breathe 2.4s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: 0.45; } }
+/* A dialog comes from below, a button gives way. */
+.back { animation: fade var(--t-move) var(--ease); }
+.back > *, dialog[open] { animation: up var(--t-slow) var(--ease); }
+@keyframes up { from { opacity: 0; transform: translateY(48px); } }
+button, a.tb { transition: transform var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease); }
+button:active:not(:disabled), a.tb:active { transform: scale(0.965); opacity: 0.8; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes unfold { from { opacity: 0; transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) {
