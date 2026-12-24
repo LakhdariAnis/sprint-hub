@@ -761,6 +761,11 @@ def test_what_can_start_and_stop(hub: Hub) -> None:
     assert (four["busy"], four["bulk_no"]) == (None, None)  # parallel: a folder of its own
     assert (three["needs"], three["with_me"]) == ({"303": ["302"]}, {})
     assert (four["needs"], four["with_me"]) == ({}, {"401": "Anis picks"})
+    hub.index.projects["notes"].model = "haiku"
+    hub.entry("notes", "303").step.model = None
+    three = phone.state(hub)["sprints"][0]
+    assert list(three["models"]) == ["303"]  # the others run or are done
+    assert three["models"]["303"] == "haiku"
     hub.entry("notes", "302").run_gone = True  # it stopped there: its work is in the folder
     hub.bulks["notes"] = {"sprint": 3, "queue": ["303"], "running": None}
     state = phone.state(hub)

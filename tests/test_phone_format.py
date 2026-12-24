@@ -24,7 +24,7 @@ STATES = ["state.json", "state-empty.json"]
 FIELDS = {
     "projects": "id name short color icon lane sprint hours_left state mails",
     "sprints": "project sprint parallel review total done checked branch base why_not busy bulk_no "
-    "needs with_me",
+    "needs with_me models",
     "steps": "project step title sprint state by run started_at done_at minutes checked tasks "
     "about blocked report chat",
     "bulk": "project sprint state steps step why waiting",
@@ -241,6 +241,13 @@ def fits_together(state: dict) -> None:
         assert s["busy"] is None or steps[s["project"], s["busy"]]["run"]
         assert set(s["needs"]) == {k for k, x in mine.items() if x["blocked"]}
         assert set(s["with_me"]) <= set(mine)
+        to_run = {
+            k
+            for k, x in mine.items()
+            if x["by"] == "claude" and (x["state"] in ("todo", "changes") or x["run"] == "gone")
+        }
+        assert set(s["models"]) == to_run
+        assert all(s["models"].values())
     for run in state["bulk"]:
         assert (run["project"], run["sprint"]) in sprints
         assert run["steps"] and all((run["project"], s) in steps for s in run["steps"])
