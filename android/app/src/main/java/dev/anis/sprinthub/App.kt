@@ -1,6 +1,8 @@
 package dev.anis.sprinthub
 
-import androidx.activity.compose.BackHandler
+import android.animation.ValueAnimator
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,12 +24,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -35,7 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
 import java.time.OffsetDateTime
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun App(
@@ -65,6 +72,7 @@ fun App(
     val projects = state?.projects.orEmpty()
     val shown = remember(tabs, state) { tabs.shown(projects) }
     // Where Anis has been, see [places].
+    val scope = rememberCoroutineScope()
     var been by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val places = places(been, shown)
     fun show(next: List<String>) {
@@ -73,8 +81,28 @@ fun App(
     }
     fun go(place: String) = show(places.goTo(place))
     fun back() = show(places.dropLast(1))
-    BackHandler(places.size > 1) { back() }
     val place = places.last()
+    // The way the page came, worked out once for each new list of places.
+    val before = remember { mutableListOf<String>() }
+    val way = remember(places) {
+        pageWay(before, places, shown.open).also {
+            before.clear()
+            before.addAll(places)
+        }
+    }
+    // How far Android's back gesture has come: the page goes with the finger.
+    val drag = remember { Animatable(0f) }
+    PredictiveBackHandler(places.size > 1) { progress ->
+        try {
+            progress.collect { if (ValueAnimator.areAnimatorsEnabled()) drag.snapTo(it.progress) }
+            back()
+            drag.snapTo(0f)
+        } catch (stopped: CancellationException) {
+            // Let go: the page comes back. This coroutine is over, so another one moves it.
+            scope.launch { drag.animateTo(0f, Motion.move(Motion.PAGE)) }
+            throw stopped
+        }
+    }
     val page = place.substringBefore(':')
     // "<project>/<step>" of a chat, a report or a plan.
     val key = place.substringAfter(':', "").takeIf { '/' in it }
@@ -250,7 +278,14 @@ fun App(
         ShareSheet(state, now, ::go)
         Frame(top, bottom) {
         val swipes = if (page != PROJECT) Modifier else Modifier.swipe { way -> beside(shown, way)?.let { go("$PROJECT:$it") } }
-        Box(Modifier.windowInsetsPadding(sides).then(swipes)) { saved.SaveableStateProvider(place) {
+        val moved = Modifier
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                translationX = drag.value * BACK_FAR.toPx()
+                alpha = 1 - 0.6f * drag.value
+            }
+            .comesIn(place, x = PAGE_FAR * way, run = way != 0)
+        Box(Modifier.windowInsetsPadding(sides).then(swipes).then(moved)) { saved.SaveableStateProvider(place) {
             when (page) {
                 // Paired: back to where Anis was.
                 PAIR -> PairPage { typed -> onPair(typed).also { if (it == null) back() } }
@@ -295,6 +330,10 @@ fun App(
         } }
     } }
 }
+
+/** How far off a page comes from, and how far the back gesture takes it. */
+private val PAGE_FAR = 32.dp
+private val BACK_FAR = 96.dp
 
 private val sides @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
 

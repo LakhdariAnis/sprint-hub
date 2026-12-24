@@ -103,7 +103,7 @@ private fun Parts() = Column(
         Words("Sprint 3", size = 15.sp, bold = true, mono = true)
         Words("5 h left", color = Ink.soft, size = 14.sp, mono = true)
     }
-    SprintBar(sprint)
+    SprintBar(sprint, "notes/3")
     AskPanel("? 302 asks you", "Should the search ignore upper and lower case?") {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button("Yes", Modifier.weight(1f), main = true, asIs = true) {}

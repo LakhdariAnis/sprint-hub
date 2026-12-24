@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -105,7 +106,7 @@ fun ChatPage(vault: File, key: String, step: Step?, state: State?, now: OffsetDa
             emptyList()
         }
         val keys = asks.map { it.key } + permits.map { PERMIT + it.request }
-        Messages(vault, lines, note, chat?.cut == true, keys, Modifier.weight(1f)) { key ->
+        Messages(vault, lines, note, chat?.cut == true, keys, Modifier.weight(1f), read != null) { key ->
             asks.find { it.key == key }?.let { StripPanel(it, project!!, {}, here = step!!.step) }
             permits.find { PERMIT + it.request == key }?.let { PermitCard(it, chat?.asks?.contains(it) != true) }
         }
@@ -258,8 +259,14 @@ fun Messages(
     /** What waits for Anis, by key, under the messages; [ask] draws one. */
     asks: List<String>,
     modifier: Modifier,
+    /** The chat file has been looked at: what is here now is not new. */
+    loaded: Boolean,
     ask: @Composable (String) -> Unit,
 ) {
+    // A message keeps its name when the laptop's line takes the place of the one this phone sent.
+    val fresh = remember { Fresh() }
+    // Before the list composes its new rows, which it does when it is measured.
+    SideEffect { if (loaded) fresh.see(lines.map { it.said.action ?: it.key }) }
     // Upside down: item 0 is the newest, so the list opens at the bottom and the keyboard does not move it.
     val list = rememberLazyListState()
     val atBottom by remember { derivedStateOf { list.atBottom() } }
@@ -282,7 +289,10 @@ fun Messages(
             verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Top),
         ) {
             items(asks.asReversed(), key = { "ask $it" }) { ask(it) }
-            items(lines.asReversed(), key = { it.key }) { Bubble(vault, it) }
+            items(lines.asReversed(), key = { it.key }) {
+                val new = remember { fresh.take(it.said.action ?: it.key) }
+                Box(Modifier.comesIn(Unit, y = 14.dp, time = Motion.MESSAGE, run = new)) { Bubble(vault, it) }
+            }
             if (cut) item(key = "cut") { Words("Older messages are on the laptop.", color = Ink.soft, size = 13.sp) }
             if (note != null) item(key = "note") { Words(note, color = Ink.soft, size = 14.sp) }
         }
