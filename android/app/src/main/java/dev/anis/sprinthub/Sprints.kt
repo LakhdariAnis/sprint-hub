@@ -73,11 +73,14 @@ fun opensByItself(panel: Panel, project: Project, taps: List<Tap>): Boolean = pa
 /** At the end of the line of a sprint. */
 fun panelEnd(panel: Panel, project: Project, taps: List<Tap>): String {
     val read = panel.group?.steps.orEmpty().count { toRead(it, taps) }
-    return when {
-        read > 0 -> "$read to read"
-        panel.time == When.NOW -> project.hoursLeft?.let(::hoursText) ?: "now"
-        panel.time == When.DONE -> "done"
-        panel.time == When.LATER -> "later"
+    val toRead = "$read to read".takeIf { read > 0 }
+    // The hours are those of the current sprint: they stay, also with something to read.
+    if (panel.time == When.NOW) {
+        return listOfNotNull(toRead, project.hoursLeft?.let(::hoursText)).joinToString(", ").ifEmpty { "now" }
+    }
+    return toRead ?: when (panel.time) {
+        When.DONE -> "done"
+        When.LATER -> "later"
         else -> "open"
     }
 }

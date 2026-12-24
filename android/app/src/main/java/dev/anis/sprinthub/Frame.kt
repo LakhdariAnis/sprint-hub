@@ -29,10 +29,16 @@ fun topColor(): Color = LocalTint.current.let { if (it.isSpecified) lerp(Ink.bg,
 
 /** A page that fills the screen between two solid bars, from edge to edge: nothing floats and nothing scrolls under them. */
 @Composable
-fun Frame(top: @Composable () -> Unit, bottom: @Composable () -> Unit, content: @Composable () -> Unit) =
+fun Frame(
+    top: @Composable () -> Unit,
+    bottom: @Composable () -> Unit,
+    /** False: the page has nothing on top, so no bar is drawn there. */
+    topBar: Boolean = true,
+    content: @Composable () -> Unit,
+) =
     Column(Modifier.fillMaxSize().background(Ink.bg)) {
         Column(
-            Modifier.fillMaxWidth().bar(topColor(), atTop = true)
+            Modifier.fillMaxWidth().then(if (topBar) Modifier.bar(topColor(), atTop = true) else Modifier)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
         ) { top() }
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }

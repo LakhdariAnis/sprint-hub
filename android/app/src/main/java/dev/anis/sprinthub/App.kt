@@ -139,7 +139,7 @@ fun App(
                     step != null -> reportLine(step, project?.name)
                     unsent -> "Saved here, waiting for the laptop"
                     page == DAY -> dateText(now.toLocalDate().plusDays(dayOffset.toLong()))
-                    page == LIST -> "${needText(needing)}, ${seenText(state.writtenAt, now)}"
+                    page == LIST -> "${needText(needing)}. ${seenText(state.writtenAt, now)}"
                     else -> seenText(state.writtenAt, now)
                 },
                 warn = trouble != null || needing > 0 || state != null && (isOld(state.writtenAt, now) || unsent),
@@ -166,7 +166,8 @@ fun App(
     val screen = remember(phone, places) { phone.with { go(PAIR) } }
     val bottom = @Composable {
         if (page != CHAT) {
-            Column(Modifier.fillMaxWidth().bar().bottomEdge().roomIfAny(10.dp, 8.dp), Arrangement.spacedBy(8.dp)) {
+            // Two columns: the bar is there, over the buttons of the phone, also with nothing to put in it.
+            Column(Modifier.fillMaxWidth().bar().bottomEdge()) { Column(Modifier.roomIfAny(10.dp, 8.dp).fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 state?.deadlines?.lastOrNull { deadlineKey(it) in phone.held }?.let {
                     Toast("Ticked: ${plain(it.text)}") { phone.undo(deadlineKey(it)) }
                 }
@@ -200,7 +201,7 @@ fun App(
                         if (places.size > 1) back()
                     }
                 }
-            }
+            } }
         }
     }
     CompositionLocalProvider(

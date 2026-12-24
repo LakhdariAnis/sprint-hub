@@ -61,6 +61,7 @@ class SprintsTest {
         // A later one with no step file is there, and empty.
         assertNull(got[2].group)
         assertEquals("later", panelEnd(got[2], notes, emptyList()))
+        assertEquals("1 to read, ${hoursText(notes.hoursLeft!!)}", panelEnd(got[0], notes, emptyList()))
         assertEquals("done", panelEnd(got.last(), notes, emptyList()))
     }
 
