@@ -2,7 +2,8 @@
 """Laptop and phone together (1222): a demo hubd, the emulator, and a stand-in for Syncthing that
 copies `phone/` and the reports both ways. It taps through the app and checks what hubd did.
 
-    android/emulator.sh start && android/emulator.sh app     # once, with the release build
+    # once, with the release build
+    android/emulator.sh start && android/emulator.sh app && android/emulator.sh finger
     uv run python scripts/phone-walk.py [walk] [bad] [bulk] [--shots DIR]
 
 `walk`: a step runs, a question answered, a message, the report, changes, the rerun with the app
@@ -215,7 +216,7 @@ class Phone:
         self.shots = shots
         self.last: list[tuple[str, str, tuple[int, int]]] = []  # `nodes`, until something is tapped
         if "device" not in adb("get-state"):
-            sys.exit("no emulator: android/emulator.sh start, then android/emulator.sh app")
+            sys.exit("no emulator: android/emulator.sh start, app, finger")
 
     def fresh(self) -> None:
         """The app as just installed, with access to the files, no vault."""
@@ -228,6 +229,25 @@ class Phone:
 
     def open(self) -> None:
         adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+        self.unlock()
+
+    def unlock(self) -> None:
+        """Finger 1 when the app asks for it."""
+
+        def is_open() -> bool:
+            here = self.nodes()
+            if self.find("Confirm that it is you", here):
+                self.touch(1)
+            elif here and not self.find("Locked", here):
+                return True
+            return False
+
+        until("the app is open", is_open)
+
+    def touch(self, finger: int) -> None:
+        adb("emu", "finger", "touch", str(finger))
+        time.sleep(0.3)
+        adb("emu", "finger", "remove")
         self.last = []
 
     def nodes(self) -> list[tuple[str, str, tuple[int, int]]]:
@@ -458,6 +478,7 @@ def walk(laptop: Laptop, phone: Phone, sync: Sync) -> None:
     time.sleep(1)
     phone.shot("3b-notification")
     phone.tap("walk 101")
+    phone.unlock()
     phone.see("What changed")
     phone.tap("Checked")
     until("101 is checked", lambda: laptop_step()["checked"])

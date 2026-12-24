@@ -4,7 +4,7 @@ The app shows what needs you and what runs, and you approve, answer, plan and wr
 Syncthing copies the vault `~/Hub` between laptop and phone, from device to device: no cloud, no server.
 Plan about 30 minutes. Commands run on the laptop, in `~/Projects/sprint-hub`.
 
-**The app is on the phone already?** Only [the update](#5-build-the-app-and-install-it) and [the notifications](#9-notifications) are new.
+**The app is on the phone already?** Only [the update](#5-build-the-app-and-install-it), [the fingerprint](#the-app-opens-only-with-a-fingerprint) and [the notifications](#9-notifications) are new.
 
 **Know this first**
 
@@ -70,12 +70,14 @@ The first run of the script makes the signing key `~/.config/sprint-hub/apk.p12`
 **From 0.8.0 to 0.9.0**, or any later update:
 
 1. Restart hubd first (step 7, the last commands): the new app shows only what the new hubd sends.
-2. Run the two commands above again and open the file on the phone. Android says *Update*; the pairing stays.
+2. Run the two commands above again and open the file on the phone. Android says *Update*; the pairing stays, and from
+   0.10.0 on the first fingerprint puts it behind the lock.
 3. Turn the notifications on (step 9).
 
 ## 6. All files access
 
-Open the app. Tap **Open the setting**, turn the switch on, come back. The app has no internet permission.
+The phone needs a fingerprint first: the app opens only with one. Open the app, touch the sensor. Tap **Open the
+setting**, turn the switch on, come back. The app has no internet permission.
 
 ## 7. Turn the phone on in hubd
 
@@ -100,10 +102,32 @@ A minute later the app on the phone shows your projects.
 uv run hubd phone pair
 ```
 
-On the phone tap **Pair this phone**, type the code, tap **Pair**. Without this the app only reads. Once is enough.
+On the phone tap **Pair this phone**, type the code, tap **Pair**. Without this the app only reads. Once is enough, until
+a finger is added to the phone: see the next part.
 
 `uv run hubd doctor` also checks that the key is there, that only you can read it, and that no tap from the phone
 waits in the vault for more than an hour.
+
+### The app opens only with a fingerprint
+
+It asks when it opens, and again after 2 minutes away from it. Until then it shows nothing, its page in the list of
+last apps is empty, and nothing can be sent.
+
+- **The key is locked too**, not only the screen. The key that signs your taps is encrypted with a key in the phone's
+  secure hardware that works only right after your finger. The app keeps it in memory while it is open and forgets it
+  when it locks.
+- **A new finger on the phone** makes that key unusable for ever. The app says so and wants a new code: `uv run hubd
+  phone pair`, wait for Syncthing, tap **Pair again**. So someone who
+  knows your PIN and adds a finger still cannot send anything as you.
+- **Never the PIN or a pattern.** But Android cannot be told "finger, not face": a phone whose face unlock is *strong*
+  (Android's word, few phones have it) may offer that too.
+- **Too many wrong tries:** lock the phone, unlock it with the PIN, come back. After the first five, waiting 30 seconds
+  also works.
+- **Notifications go on** and show only the project and the step. A tap asks for the finger, then opens the page.
+- **What it does not protect:** the files in the folder `Hub`. Whoever holds the unlocked phone can read them in the
+  Files app, or clear the app's data and read there, but not send anything.
+- Before Android 13 a phone cannot leave out only the picture in the list of last apps. There the app marks itself as
+  secret when you leave it, which does the same but is not tried on a real one.
 
 ## 9. Notifications
 
@@ -135,6 +159,8 @@ What was already synced is still on the lost phone.
 | The app's numbers are old | Wake the laptop. Away from home, check "Run on mobile data" in Syncthing-Fork. |
 | The app finds no folder or no file | Step 4 path, then step 7. "Change folder" in the app picks another one. |
 | "This phone only reads" | Step 8. |
+| "A new finger was added" | Step 8 again, with a new code from `uv run hubd phone pair`. |
+| "No fingerprint yet" | Add one in Android's settings. The app has a button that opens the page. |
 | No notifications | Step 9: the switch, the kinds, the muted ones, then the battery setting of both apps. |
 | Doctor: "syncthing is not running" | `systemctl --user enable --now syncthing` |
 | Doctor: "older than an hour" | hubd is not running, or runs without `phone = true`: step 7. |

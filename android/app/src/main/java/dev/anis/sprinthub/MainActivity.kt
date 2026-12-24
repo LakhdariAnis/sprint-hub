@@ -9,14 +9,19 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.Settings
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -24,8 +29,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.edit
@@ -51,9 +58,12 @@ class MainActivity : ComponentActivity() {
     private var allowed by mutableStateOf(false)
     private var now by mutableStateOf(OffsetDateTime.now())
     private var pickProblem by mutableStateOf(false)
-    private val secret by lazy { Secret(File(filesDir, "phone.key")) }
+    private val secret by lazy { Secret(filesDir) }
     private val outbox by lazy { Outbox(File(filesDir, "outbox")) }
-    private var key by mutableStateOf<String?>(null)
+    /** Android's sheet, while it asks for the finger. */
+    private var asking: CancellationSignal? = null
+    /** The page of an open app stood on the window last. */
+    private var opened = false
     private var taps by mutableStateOf(emptyList<Tap>())
     private var sendProblem by mutableStateOf<String?>(null)
     private var bells by mutableStateOf(Bells())
@@ -97,11 +107,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Opened anew, not turned: the process can still be the one of before.
+        if (savedInstanceState == null) lock.close(Locked.ASK)
+        // Android keeps a picture of each app for its list of last apps, taken while this one is still open.
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         open(vaultFolder(this))
         bells = Bells.of(bellPrefs)
         bellPrefs.registerOnSharedPreferenceChangeListener(bellsChanged)
         // Not again when Android makes the page anew, or when it comes from the list of last apps.
-        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+        if (savedInstanceState != null) {
+            toOpen = savedInstanceState.getString(BellService.PLACE)
+        } else if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             toOpen = intent.getStringExtra(BellService.PLACE)
         }
         seen = vault.last()
@@ -110,12 +126,19 @@ class MainActivity : ComponentActivity() {
         wear()
         prefs.getString("tabs", null)?.let { tabs = Tabs.of(it) } ?: openFirst()
         allowed = mayRead()
-        key = secret.load()
         taps = outbox.all()
         setContent {
+            val why = lock.why
+            SideEffect { opened = why == null }
+            // Where he was stays, for after the finger.
+            val kept = rememberSaveableStateHolder()
+            if (why != null) {
+                LockPage(why, ::ask, ::fingerSettings, ::pair)
+                return@setContent
+            }
             // On, but Android was told no since: it shows as off.
             val shown = BellSwitch(bells.copy(on = bells.on && mayRing), refused && !mayRing, ::ring)
-            CompositionLocalProvider(LocalBells provides shown) { App(
+            kept.SaveableStateProvider("app") { CompositionLocalProvider(LocalBells provides shown) { App(
                 open = toOpen,
                 onOpened = { toOpen = null },
                 allowed = allowed,
@@ -126,7 +149,7 @@ class MainActivity : ComponentActivity() {
                 onAllow = ::askAccess,
                 onPick = { picker.launch(null) },
                 phone = Phone(
-                    link(key, seen),
+                    link(lock.key, seen),
                     // A check in its Undo time counts already.
                     taps + checks.filterKeys { it in ticked }.values,
                     sendProblem,
@@ -150,13 +173,22 @@ class MainActivity : ComponentActivity() {
                     prefs.edit { putBoolean("follow", it) }
                     wear()
                 },
-            ) }
+            ) } }
         }
+        // Back after a long time: what stood there before must not flash.
+        window.decorView.viewTreeObserver.addOnPreDrawListener { !lock.hides || !opened }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(BellService.PLACE, toOpen)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(BellService.PLACE)?.let { toOpen = it }
+        // In front already, with the sheet cancelled: Android does not resume it anew.
+        if (started && lock.why != null) ask()
     }
 
     override fun onDestroy() {
@@ -182,6 +214,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        lock.come()
         started = true
         clock.run()
         allowed = mayRead()
@@ -190,8 +223,77 @@ class MainActivity : ComponentActivity() {
         watch()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (Build.VERSION.SDK_INT < 33) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (lock.why != null) ask()
+    }
+
+    override fun onPause() {
+        // The way to stay out of the list of last apps before Android 13, and he can still take screenshots.
+        if (Build.VERSION.SDK_INT < 33) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        super.onPause()
+    }
+
+    /** Android's own sheet: a strong finger or face, never the PIN. */
+    private fun ask() {
+        if (asking != null) return
+        val biometrics = getSystemService(BiometricManager::class.java)
+        val can = if (Build.VERSION.SDK_INT >= 30) {
+            biometrics.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+        } else {
+            @Suppress("DEPRECATION")
+            biometrics.canAuthenticate()
+        }
+        if (can == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED || can == BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE) {
+            return lock.close(Locked.NONE)
+        }
+        val cipher = if (secret.there) secret.cipher() ?: return lock.close(Locked.GONE) else null
+        lock.close(Locked.ASK)
+        val signal = CancellationSignal()
+        asking = signal
+        val answer = object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                if (asking !== signal) return
+                asking = null
+                if (cipher == null) return lock.open(secret.takeOver())
+                val key = secret.open(cipher)
+                if (key == null) lock.close(Locked.GONE) else lock.open(key)
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                if (asking !== signal) return
+                asking = null
+                lock.close(lockedAfter(errorCode))
+            }
+        }
+        val sheet = BiometricPrompt.Builder(this)
+            .setTitle("Confirm that it is you") // Android 15 puts the name of the app over it
+            .setNegativeButton("Cancel", mainExecutor) { _, _ ->
+                answer.onAuthenticationError(BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED, null)
+            }
+            .apply {
+                if (Build.VERSION.SDK_INT >= 30) setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            }
+            .build()
+        if (cipher == null) {
+            sheet.authenticate(signal, mainExecutor, answer)
+        } else {
+            sheet.authenticate(BiometricPrompt.CryptoObject(cipher), signal, mainExecutor, answer)
+        }
+    }
+
+    private fun fingerSettings() = try {
+        @Suppress("DEPRECATION") // the newer one also offers a face
+        startActivity(Intent(Settings.ACTION_FINGERPRINT_ENROLL))
+    } catch (_: ActivityNotFoundException) {
+        startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+    }
+
     override fun onStop() {
         held.flush()
+        lock.leave()
+        asking.also { asking = null }?.cancel()
         started = false
         main.removeCallbacks(clock)
         disk.execute {
@@ -304,7 +406,7 @@ class MainActivity : ComponentActivity() {
         }
 
     private fun send(action: String, fields: Map<String, Any?>, after: (written: Boolean) -> Unit = {}) {
-        val code = key ?: return
+        val code = lock.key ?: return
         val to = vault.folder
         sendProblem = null
         // On the disk thread one after the other: the second of two quick taps finds the first one waiting.
@@ -351,11 +453,12 @@ class MainActivity : ComponentActivity() {
 
     /** Why the code is not taken, or null: the phone is paired. */
     private fun pair(typed: String): String? {
-        codeProblem(typed, seen.state?.keyCheck)?.let { return it }
+        codeProblem(typed, seen.state?.keyCheck, locked = lock.why != null)?.let { return it }
         val new = keyFromCode(typed)!!
-        val other = new != key
+        val other = new != lock.key
         if (!secret.save(new)) return "The code could not be kept on this phone."
-        key = new
+        lock.pairedWith(new)
+        if (lock.why != null) ask()
         // What was signed with another key never gets an answer.
         if (other) {
             taps = emptyList()
@@ -386,6 +489,11 @@ class MainActivity : ComponentActivity() {
 @SuppressLint("SdCardPath")
 fun vaultFolder(context: Context) =
     File(context.getSharedPreferences("app", Context.MODE_PRIVATE).getString("folder", null) ?: "/storage/emulated/0/Hub")
+
+/** One for the whole app: a page made anew stays open. */
+private val lock = Handler(Looper.getMainLooper()).let { main ->
+    Lock(SystemClock::elapsedRealtime, { run, millis -> main.postDelayed(run, millis) }, main::removeCallbacks)
+}
 
 /** One thread for the whole app, so reads never overtake each other. */
 val disk: ExecutorService = Executors.newSingleThreadExecutor()

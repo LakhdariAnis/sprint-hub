@@ -24,6 +24,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.round
@@ -154,15 +155,18 @@ fun Icon(project: Project?, ink: Color) {
     if (squares == null) {
         Words(project?.short ?: "?", color = ink, size = 14.sp, bold = true, lines = 1, mono = true)
     } else {
-        Box(
-            Modifier.size(27.dp).drawBehind {
-                // Squares and not one path: a path of this shape costs the first frame much more.
-                // On whole pixels, else thin lines show between them.
-                fun at(n: Int) = round(n * size.width / 9)
-                for ((x, y) in squares) {
-                    drawRect(ink, Offset(at(x), at(y)), Size(at(x + 1) - at(x), at(y + 1) - at(y)))
-                }
-            },
-        )
+        Pixels(squares, ink, 27.dp)
     }
 }
+
+@Composable
+fun Pixels(squares: List<Pair<Int, Int>>, ink: Color, side: Dp) = Box(
+    Modifier.size(side).drawBehind {
+        // Squares and not one path: a path of this shape costs the first frame much more.
+        // On whole pixels, else thin lines show between them.
+        fun at(n: Int) = round(n * size.width / 9)
+        for ((x, y) in squares) {
+            drawRect(ink, Offset(at(x), at(y)), Size(at(x + 1) - at(x), at(y + 1) - at(y)))
+        }
+    },
+)
