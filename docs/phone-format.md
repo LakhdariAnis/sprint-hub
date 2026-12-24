@@ -191,7 +191,7 @@ the last ones of this list are left out.
 | `run` | `running`: Claude works. `asks`: a permission question is open. `null`: Claude waits for him |
 | `error` | why his last message got no whole answer, such as a Claude that did not start; else `null` |
 | `file` | the path of its chat file, or `null`: not there yet |
-| `action` | the id of the `new_chat` tap that opened it, else `null`. The app then drops its own waiting copy |
+| `action` | the id of the `new_chat` or `new_project` tap that opened it, else `null`. The app then drops its own waiting copy |
 
 **`acks`**: an object, action id → `{"result", "reason", "at"}`, kept 7 days.
 
@@ -199,7 +199,7 @@ the last ones of this list are left out.
 |---|---|
 | `waiting` | only for `message`: the laptop has it, Claude has not. `reason` can say what it waits for, and can change |
 | `done` | it happened. For `message`: Claude got it |
-| `refused` | nothing happened, `reason` says why in plain words. It is always there |
+| `refused` | nothing happened, `reason` says why in plain words. It is always there. Only a `new_project` can stop halfway: `reason` then says what is there |
 
 `waiting` becomes `done` or `refused`, with a new `at`. `done` and `refused` never change.
 
@@ -295,9 +295,8 @@ The file has two fields and no others:
 | `message` | `project`, `step`, `text`, `pictures` | writes to the step's chat; `text` as below. `pictures` (→ Pictures) is new in 0.10.0 and can be missing: no pictures |
 | `profile` | `choice` | sets `profile`: `auto`, `away` or `laptop`. Only later starts depend on it: a step that runs goes on. New in 0.9.1: an older hubd refuses it |
 
-New in 0.10.0. An older hubd refuses them: "hubd does not know the action …". `permission` and
-`new_project`, and every tap with a picture, are checked and then refused with "hubd cannot do this yet", until the step that
-makes them work is in (1509 to 1513).
+New in 0.10.0. An older hubd refuses them: "hubd does not know the action …". `permission`, and every tap with a picture,
+are checked and then refused with "hubd cannot do this yet", until the step that makes them work is in (1510 to 1513).
 
 | `action` | Its fields | What it does |
 |---|---|---|
@@ -318,6 +317,15 @@ makes them work is in (1509 to 1513).
   both, Claude asks before every command and every change of a file. `model` `null` is `sonnet`, `effort` `null` is `medium`.
   Refused: a project with no repo on the laptop, an archived one, the internship project, a name that is not in `places`, a
   folder that is gone.
+- `new_project` makes an empty folder in `~/Projects` (`personal`) or `~/Work` (`work`), runs `git init` in it, adds the
+  project to the vault and opens a chat in it with `text`, as `new_chat` with `model` and `effort` `null`. No GitHub
+  repository, no commit, no push.
+  - The folder's name is also the project's id: `name` without accents, in small letters, every row of other characters than
+    `a` to `z` and `0` to `9` as one `-`, none at the ends. `Été 2027!` is `ete-2027`. The app shows it before he sends.
+  - Refused, and nothing is made: no letter or digit is left; a project or a folder that gives the same name is there, also
+    an archived project, or `FreeRtos` for `freertos`.
+  - Refused halfway (no disk space, Claude does not start, hubd stopped): `reason` says what is made and what is not. hubd
+    never removes the folder, and does not go on by itself.
 - `chat_message` also goes to a chat that Claude left or that was closed on the laptop: it is opened again. While Claude
   works, the message waits in Claude for its turn. `done`: Claude has it.
 - `chat_model`: both are named (`opus`, `sonnet`, `haiku`; `low` to `max`). Refused while Claude answers in the chat.
