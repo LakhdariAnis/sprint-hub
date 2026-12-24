@@ -32,6 +32,8 @@
   --t-slow: 250ms;
   --ease: cubic-bezier(0.33, 1, 0.68, 1); /* easeOutCubic: the same curve as svelte's cubicOut */
 }
+@keyframes fade { from { opacity: 0; } }
+@keyframes unfold { from { opacity: 0; transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) {
   :root { --t-fast: 0s; --t-move: 0s; --t-slow: 0s; }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

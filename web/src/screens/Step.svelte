@@ -452,13 +452,12 @@
   .wait .tx { min-width: 0; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
   @container (max-width: 700px) { .wait { max-height: 104px; } .wait .tx { -webkit-line-clamp: 1; line-clamp: 1; } }
   .note a { color: inherit; font-weight: 600; text-decoration: underline; }
-  .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 12px 20px 0; padding: 10px 14px; border: 1px solid var(--y); border-radius: 8px; background: color-mix(in srgb, var(--y) 8%, transparent); animation: rise 160ms ease-out; }
+  .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 12px 20px 0; padding: 10px 14px; border: 1px solid var(--y); border-radius: 8px; background: color-mix(in srgb, var(--y) 8%, transparent); animation: unfold var(--t-move) var(--ease); }
   .bar .q { color: var(--y); }
   .bar form { display: flex; flex: 1; gap: 8px; min-width: 240px; }
   .bar input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--mu); border-radius: 7px; background: var(--bg); }
   .bar :global(.btn.ghost) { background: transparent; }
   .bar input:focus-visible, .bar .btn:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
-  @keyframes rise { from { opacity: 0; transform: translateY(-4px); } }
   .head .last.ram { color: var(--y); }
   .hd { height: 60px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 24px; border-bottom: 1px solid var(--sel); }
   .crumb { font: 12.5px var(--mono); color: var(--fg2); white-space: nowrap; }

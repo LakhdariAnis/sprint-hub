@@ -135,8 +135,9 @@
   .sbf .lbl { display: flex; align-items: center; gap: 8px; }
   .hide { margin-left: auto; display: flex; align-items: center; gap: 4px; background: none; border: 0; padding: 0; cursor: pointer; color: inherit; }
 
-  /* ^B: the icon rail. Rows keep their height and icons their place, only the width slides and the text goes. */
-  .sb { transition: width 0.16s ease; white-space: nowrap; }
+  /* ^B: the icon rail. Rows keep their height and icons their place, the text goes, and fades back in. */
+  .sb { white-space: nowrap; }
+  .sb:not(.rail) .lbl { animation: fade var(--t-move) var(--ease); }
   .rail { width: 56px; }
   .rail .lbl, .rail .k, .rail .spr, .rail :global(.ws) { display: none; }
   .rail .sl { margin: 0 -10px; }

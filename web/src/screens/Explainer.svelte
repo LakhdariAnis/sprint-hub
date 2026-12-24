@@ -257,7 +257,7 @@
   .src .rf { margin-top: 10px; }
   .bar .rf { display: none; }
 
-  .scroll { flex: 1; min-height: 0; overflow-y: auto; scroll-behavior: smooth; outline: none; }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; outline: none; }
   .wrap { display: grid; grid-template-columns: 200px minmax(0, 760px); gap: 56px; justify-content: center; padding: 40px 28px 120px; }
   .toc { position: sticky; top: 24px; align-self: start; display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
   .toc .tt { font: 11px var(--mono); letter-spacing: 0.1em; color: var(--fgm); padding: 0 10px 8px; }
