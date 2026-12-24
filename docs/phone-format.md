@@ -12,6 +12,7 @@ tests of hubd and of the app read the same ones.
 | `phone/chats/<project>/<step>.json` | hubd | hubd, when the step is approved | the last messages of a step chat |
 | `phone/reports/<project>.json` | hubd | hubd, when the project has none any more | the reports of its approved steps |
 | `phone/inbox/<id>.json` | the app | hubd, after its ack is in `state.json` | one tap |
+| `phone/pictures/<name>` | the app | hubd | a picture that a tap names (→ Pictures). New in 0.10.0 |
 
 - **One writer per file**, so Syncthing never makes a conflict copy. The app never changes a file that exists: not these,
   not a step file, not `deadlines.md`.
@@ -230,7 +231,7 @@ The file has two fields and no others:
 - `id`: `<time>-<random>`, the time in UTC as `YYYYMMDDTHHMMSSZ` and 8 random hex digits, small letters. It is the file
   name without `.json`. Two taps of one phone never have the same second: the later one takes the next. A file whose name and `id` differ is refused.
 - `made_at`: the moment of the tap.
-- `action`: one of the ten below. Nothing else is accepted.
+- `action`: one of those below. Nothing else is accepted.
 
 | `action` | Its fields | What it does |
 |---|---|---|
@@ -242,14 +243,45 @@ The file has two fields and no others:
 | `answer` | `project`, `step`, `question`, `answer` | answers an open question; `question` is its `text` |
 | `deadline` | `date`, `text` | ticks a deadline |
 | `plan` | `date`, `project`, `mode`, `goal` | sets one project's lane of today or tomorrow, or adds it at the end. `goal: null` takes the project out of that day: `mode` is sent all the same and means nothing then, and a step that runs goes on. As Save on the laptop, a lane whose goal can no longer be one is left out |
-| `message` | `project`, `step`, `text` | writes to the step's chat; `text` is not empty, 8000 characters at most |
+| `message` | `project`, `step`, `text`, `pictures` | writes to the step's chat; `text` as below. `pictures` (→ Pictures) is new in 0.10.0 and can be missing: no pictures |
 | `profile` | `choice` | sets `profile`: `auto`, `away` or `laptop`. Only later starts depend on it: a step that runs goes on. New in 0.9.1: an older hubd refuses it |
+
+New in 0.10.0. An older hubd refuses them: "hubd does not know the action …". This hubd checks each one and refuses it with
+"hubd cannot do this yet", until the step that makes it work is in (1504 to 1513).
+
+| `action` | Its fields | What it does |
+|---|---|---|
+| `start_step` | `project`, `step` | starts a step. A stopped one goes on in the same chat |
+| `start_bulk` | `project`, `sprint`, `steps` | starts a bulk run of these steps of one sprint. `steps`: a list of step ids, each once, in the order of the sprint's table, not empty |
+| `stop_step` | `project`, `step` | stops the step's Claude. What it wrote stays, the step can go on later |
+| `stop_bulk` | `project`, `sprint`, `running` | stops the sprint's bulk run. `running` is what happens to the step that runs now: `finish` or `stop` |
+| `stop_chat` | `chat` | stops Claude in a chat without a step |
+| `new_chat` | `project`, `place`, `model`, `effort`, `text`, `pictures` | opens a chat with its first message. One of `project` and `place` is `null`: `place` is the name of a general folder (`personal`), never a path. `model` (`opus`, `sonnet`, `haiku`) and `effort` (`low`, `medium`, `high`, `xhigh`, `max`) are `null` unless Anis changed them |
+| `chat_message` | `chat`, `text`, `pictures` | writes to a chat without a step |
+| `new_project` | `name`, `kind`, `text`, `pictures` | makes a project and opens a chat in it with its first message. `name`: 1 to 60 characters on one line, no `/` or `\`, no `.` or space at the start. `kind`: `personal` or `work` |
+
+- `chat` is the id of a chat without a step. A step's chat is named by `project` and `step`.
+- A start has no model and no effort: the step file decides, and a tap that names one is refused.
+- `text` is 8000 characters at most. It can be empty only when there is a picture.
 
 **`message`**: a step that Claude works on gets it between two tools or at the end of the turn, an idle chat wakes up, a
 closed one is opened again with it. A `done` step is `doing` until Claude answered, then `done` again with a new `done_at`;
 in `changes` the review comment goes along. Refused: an approved step, one with `by: me`, one with no run yet.
 Several messages arrive in the order they were written. To Claude Code a message that came through a hook is a note, not
 an answer of the person at the keyboard: it follows it, but it does not count as his approval of something risky.
+
+### Pictures
+
+Each picture is a file of its own in `phone/pictures/`. The app writes the pictures first, whole, then the tap that names
+them. `pictures` is a list, `[]` with none, 4 at most:
+
+| Field | What |
+|---|---|
+| `name` | the file's name: 32 random hex digits, small letters, and `.jpg`, `.png` or `.webp`. Never a path |
+| `size` | its bytes, 3 MB (3 × 1024 × 1024) at most |
+| `sha256` | the SHA-256 of its bytes, 64 small hex digits |
+
+The picture is not signed, but its hash in the tap is: hubd takes only a file that is exactly that one.
 
 ### Taps on something old
 

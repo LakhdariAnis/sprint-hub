@@ -11,12 +11,21 @@ import stat
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 
 from hubd import bulk
 from hubd.daemon import Hub, NotFound
+from hubd.messages import LONGEST
 from hubd.model import DayProject, State, one_line
 from hubd.states import InvalidTransition
 from hubd.vault import StepEntry, _write_atomic, synced
@@ -31,6 +40,10 @@ MAX_BYTES = 32 * 1024
 MAX_AGE = timedelta(days=7)
 KEEP = timedelta(days=30)  # ids: longer than `MAX_AGE`, Syncthing can bring a file back
 AHEAD = timedelta(hours=1)  # the phone's clock can be a bit off
+MAX_PICTURE = 3 * 1024 * 1024
+NOT_YET = "hubd cannot do this yet"  # the format is there, the step that does it is not
+
+Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
 
 class Dropped(Exception):
@@ -109,17 +122,112 @@ class PlanLane(Tap):
         return DayProject(project=self.project, mode=self.mode, goal=self.goal)
 
 
+class Picture(BaseModel):
+    """A file of its own in `phone/pictures/`: `name` is never a path."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    name: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}\.(jpg|png|webp)$")]
+    size: Annotated[int, Field(ge=1, le=MAX_PICTURE)]
+    sha256: Sha256
+
+
+Pictures = Annotated[list[Picture], Field(max_length=4)]
+
+
 class Message(Tap):
     action: Literal["message"]
     project: str
     step: str
     text: str
+    pictures: Pictures = []  # the app of 0.9.0 does not send it
 
 
 class SetProfile(Tap):
     action: Literal["profile"]
     choice: Literal["auto", "away", "laptop"]
 
+
+class StartStep(Tap):
+    """Also makes a stopped step go on. No model: the step file decides."""
+
+    action: Literal["start_step"]
+    project: str
+    step: str
+
+
+class StartBulk(Tap):
+    action: Literal["start_bulk"]
+    project: str
+    sprint: int
+    steps: Annotated[list[str], Field(min_length=1)]
+
+    @model_validator(mode="after")
+    def _once_each(self) -> "StartBulk":
+        if len(set(self.steps)) != len(self.steps):
+            raise ValueError("a step is named twice")
+        return self
+
+
+class StopStep(Tap):
+    action: Literal["stop_step"]
+    project: str
+    step: str
+
+
+class StopBulk(Tap):
+    action: Literal["stop_bulk"]
+    project: str
+    sprint: int
+    running: Literal["finish", "stop"]  # what the step that runs now does
+
+
+class StopChat(Tap):
+    action: Literal["stop_chat"]
+    chat: str
+
+
+class Written(Tap):
+    """What Anis wrote in a message field, with its pictures."""
+
+    text: Annotated[str, StringConstraints(max_length=LONGEST)]
+    pictures: Pictures
+
+    @model_validator(mode="after")
+    def _something(self) -> "Written":
+        if not (self.text.strip() or self.pictures):
+            raise ValueError("write something first")
+        return self
+
+
+class ChatMessage(Written):
+    action: Literal["chat_message"]
+    chat: str
+
+
+class NewChat(Written):
+    action: Literal["new_chat"]
+    project: str | None
+    place: str | None  # a general folder's name, hubd knows its path
+    model: Literal["opus", "sonnet", "haiku"] | None  # None: hubd's default
+    effort: Literal["low", "medium", "high", "xhigh", "max"] | None
+
+    @model_validator(mode="after")
+    def _one_place(self) -> "NewChat":
+        if (self.project is None) == (self.place is None):
+            raise ValueError("a new chat has a project or a place, one of the two")
+        return self
+
+
+class NewProject(Written):
+    action: Literal["new_project"]
+    # One name, not a path: nothing hidden, no `/`, no line break.
+    name: Annotated[str, StringConstraints(max_length=60, pattern=r"^[^\s./\\\pC][^/\\\pC]*$")]
+    kind: Literal["personal", "work"]
+
+
+# Their format is checked, and then they are refused: NOT_YET.
+LATER = StartStep | StartBulk | StopStep | StopBulk | StopChat | ChatMessage | NewChat | NewProject
 
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
@@ -132,6 +240,14 @@ ACTIONS: dict[str, type[Tap]] = {
     "plan": PlanLane,
     "message": Message,
     "profile": SetProfile,
+    "start_step": StartStep,
+    "start_bulk": StartBulk,
+    "stop_step": StopStep,
+    "stop_bulk": StopBulk,
+    "stop_chat": StopChat,
+    "chat_message": ChatMessage,
+    "new_chat": NewChat,
+    "new_project": NewProject,
 }
 
 
@@ -204,6 +320,8 @@ def parse(name: str, payload: str) -> Tap:
         return ACTIONS[action].model_validate_json(payload)
     except ValidationError as exc:
         error = exc.errors()[0]
+        if not error["loc"]:  # a rule over several fields says it itself
+            raise Refused(str(error["ctx"]["error"])) from None
         field = ".".join(map(str, error["loc"]))
         what = {"missing": "is missing", "extra_forbidden": "is not known"}
         raise Refused(f"`{field}` {what.get(error['type'], 'has a wrong value')}") from None
@@ -289,6 +407,8 @@ class Inbox:
 
     async def _act(self, tap: Tap) -> None:
         """The hub's own methods, as the web app calls them: same rules, same refusals."""
+        if isinstance(tap, LATER) or (isinstance(tap, Message) and tap.pictures):
+            raise Refused(NOT_YET)
         match tap:
             case Checked():
                 await self.hub.checked(tap.project, tap.step)
@@ -364,6 +484,8 @@ class Inbox:
         """hubd stopped after the tap was begun: is what it asks for there?"""
         if isinstance(tap, Message):
             return tap.id in self.hub.messages
+        if isinstance(tap, LATER):
+            return False
         if isinstance(tap, SetProfile):
             return False  # doing it again changes nothing, and a later choice stands
         if isinstance(tap, TickDeadline):
