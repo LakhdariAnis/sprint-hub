@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -18,6 +19,23 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.LifecycleStartEffect
+
+/**
+ * A window of its own over the page. Android keeps what was drawn on it and would show that first when Anis comes back,
+ * before the locked page is there. So it is gone while he is away, and opens again with the page.
+ */
+@Composable
+fun Over(onClose: () -> Unit, properties: DialogProperties, content: @Composable () -> Unit) {
+    var here by remember { mutableStateOf(true) }
+    LifecycleStartEffect(Unit) {
+        here = true
+        onStopOrDispose { here = false }
+    }
+    if (here) Dialog(onClose, properties, content)
+}
 
 private val LOCK = pixels(
     "..11111..|.11...11.|.1.....1.|.1.....1.|111111111|1111.1111|1111.1111|111111111|111111111",

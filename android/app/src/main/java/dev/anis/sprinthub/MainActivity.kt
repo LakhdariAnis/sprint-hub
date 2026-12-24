@@ -176,7 +176,7 @@ class MainActivity : ComponentActivity() {
             ) } }
         }
         // Back after a long time: what stood there before must not flash.
-        window.decorView.viewTreeObserver.addOnPreDrawListener { lock.why == null || !opened }
+        window.decorView.viewTreeObserver.addOnPreDrawListener { !lock.hides || !opened }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

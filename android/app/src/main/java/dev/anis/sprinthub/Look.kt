@@ -56,7 +56,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 
@@ -295,7 +294,7 @@ fun MessageField(
 /** A small question from below. Back, the sign and a tap beside it close it. */
 @Composable
 fun Sheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+    Over(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         (LocalView.current.parent as DialogWindowProvider).window.setGravity(Gravity.BOTTOM)
         Card(Modifier.padding(10.dp).verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {

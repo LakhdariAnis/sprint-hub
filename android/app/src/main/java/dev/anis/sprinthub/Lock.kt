@@ -56,8 +56,12 @@ class Lock(
     var key by mutableStateOf<String?>(null)
         private set
 
-    private var leftAt = 0L
+    /** Null: he is here. */
+    private var leftAt: Long? = null
     private val late = Runnable { close(Locked.ASK) }
+
+    /** Nothing may be drawn. Also true between the moment he comes back too late and [come]: Android can draw first. */
+    val hides get() = why != null || leftAt.let { it != null && now() - it >= AWAY_MILLIS }
 
     /** The right finger. */
     fun open(key: String?) {
@@ -82,6 +86,7 @@ class Lock(
     /** [late] does not run while the phone sleeps, so the time is looked at too. */
     fun come() {
         cancel(late)
-        if (why != null || now() - leftAt >= AWAY_MILLIS) close(Locked.ASK)
+        if (hides) close(Locked.ASK)
+        leftAt = null
     }
 }

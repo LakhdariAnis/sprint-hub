@@ -2,8 +2,10 @@ package dev.anis.sprinthub
 
 import android.hardware.biometrics.BiometricPrompt
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LockTest {
@@ -40,6 +42,20 @@ class LockTest {
         away(3) // the timer never ran
         assertEquals(Locked.ASK, lock.why)
         assertNull(lock.key)
+    }
+
+    @Test
+    fun `nothing is drawn when Android draws before it says that he is back`() {
+        lock.open("key")
+        lock.leave()
+        now += 60_000
+        assertFalse(lock.hides)
+        now += 60_000
+        assertTrue(lock.hides)
+        lock.come()
+        lock.open("key")
+        now += 600_000
+        assertFalse("he only reads", lock.hides)
     }
 
     @Test

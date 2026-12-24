@@ -34,7 +34,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.io.File
 import java.io.IOException
@@ -117,7 +116,7 @@ fun mediaText(kind: String, name: String, missing: Boolean): String = if (missin
 
 /** One picture on the whole screen: pinch or double tap to zoom, drag to move. */
 @Composable
-fun FullScreen(folder: File, name: String, change: Int, onClose: () -> Unit) = Dialog(
+fun FullScreen(folder: File, name: String, change: Int, onClose: () -> Unit) = Over(
     onClose,
     DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
 ) {
