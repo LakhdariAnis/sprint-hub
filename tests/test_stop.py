@@ -1,8 +1,11 @@
 """Anis stops a step or a bulk run, and lets it go on (1504)."""
 
 import asyncio
+import os
+import subprocess
 from datetime import datetime, time, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,11 +13,14 @@ from test_bulk import checklist, new_hub
 from test_bulk import state as state  # fixtures: `review: sprint`, steps 201-203 of sprint 2
 from test_sprint_branch import repo as repo
 
-from hubd import daemon
+from hubd import daemon, fence, room
 from hubd.api import create_app
 from hubd.daemon import BY_YOU, Hub
-from hubd.model import DayPlan, DayProject, State
+from hubd.model import DayPlan, DayProject, Run, State, Step
+from hubd.runners.claude import ClaudeCodeRunner
 from hubd.states import InvalidTransition
+
+PROBLEM = fence.problem  # the real one: conftest turns it off for every test
 
 
 @pytest.fixture
@@ -410,3 +416,45 @@ def test_a_stopped_lane_of_the_day_starts_again(hub: Hub) -> None:
         assert queue(hub) == ("201", ["202"], None) and len(hub.runner.resumed) == 1
 
     asyncio.run(main())
+
+
+# For real: a stand-in for `claude` in `hubtest.slice`, no window
+
+
+def test_nothing_of_the_run_is_left(
+    hub: Hub, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also not a program that left Claude's session and does not listen to a stop."""
+    monkeypatch.setattr(fence, "problem", PROBLEM)
+    monkeypatch.setattr(fence, "RUN", {**fence.RUN, "TimeoutStopSec": "1"})
+    if why := PROBLEM():
+        pytest.skip(f"no user systemd that keeps a RAM limit: {why}")
+    (tmp_path / "bin").mkdir()
+    claude = tmp_path / "bin" / "claude"
+    claude.write_text(
+        "#!/bin/bash\nsetsid bash -c 'trap \"\" TERM HUP; while :; do sleep 0.2; done' &\n"
+        "sleep 60 &\nwait\n"
+    )
+    claude.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{claude.parent}:{os.environ['PATH']}")
+    runner = hub.runner = ClaudeCodeRunner(["sh", "-c", '"$@"; :', "x"], "http://127.0.0.1:1")
+    chat = str(uuid4())
+    step = Step(step="201", title="x", state="todo")
+
+    def pids() -> list[str]:
+        found = [(s / "cgroup.procs").read_text().split() for s in room.scopes(chat)]
+        return [p for one in found for p in one]
+
+    async def main() -> None:
+        await runner.start(step, chat, "opus", tmp_path, "go", project="demo")
+        while len(before := pids()) < 4:  # claude, both its children, and what one of them runs
+            await asyncio.sleep(0.05)
+        assert await hub._halt(Run(started=datetime.now(), model="opus", session=chat))
+        assert not runner.left(chat)
+        assert [p for p in before if Path(f"/proc/{p}").exists()] == []
+
+    try:
+        asyncio.run(asyncio.wait_for(main(), 20))
+    finally:
+        runner.close(chat)
+        subprocess.run(["systemctl", "--user", "stop", "hubtest.slice"], capture_output=True)
