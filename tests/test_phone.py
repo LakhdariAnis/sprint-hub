@@ -773,3 +773,14 @@ def test_what_can_start_and_stop(hub: Hub) -> None:
     assert "has a bulk run going" in state["sprints"][0]["bulk_no"]
     hub.index.projects["notes"].review = "step"
     assert phone.state(hub)["sprints"][0]["bulk_no"] == "bulk needs review: sprint"
+
+
+def test_every_row_of_the_sprint_table_is_named(hub: Hub) -> None:
+    table = hub.vault / REPO / "README.md"
+    later = f"| 9 | work | {'Much to do ' * 20}| 9 h | planned |\n| 3 | work"
+    table.write_text(table.read_text().replace("| 3 | work", later))
+    projects = {p["id"]: p for p in phone.state(hub)["projects"]}
+    row = next(r for r in projects["notes"]["all_sprints"] if r["sprint"] == 9)
+    assert row["closed"] is False and len(row["goal"]) <= 80 and row["goal"].endswith("…")
+    assert 3 in [r["sprint"] for r in projects["notes"]["all_sprints"]]
+    assert projects["jobs"]["all_sprints"] == []  # the internship one: goals can name companies

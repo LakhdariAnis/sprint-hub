@@ -84,6 +84,7 @@ changes on the PC, hubd writes the file again.
 | `hours_left` | hours still to do, the same number as on the Project screen, or `null` when the project has no sprint table |
 | `state` | `needs you`, `running` or `quiet` |
 | `mails` | only the internship project: `{"check": 3, "send": 2, "reply": 2}`, else `null` |
+| `all_sprints` | every row of the project's sprint table: `{"sprint", "goal", "closed"}`, `goal` at most 80 characters or `null`. The only place a sprint without an open step is named. `[]`: no table, or the internship project. New in 0.10.0 |
 
 **`sprints[]`**
 

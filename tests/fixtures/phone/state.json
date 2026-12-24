@@ -39,7 +39,11 @@
       "sprint": 1,
       "hours_left": 3,
       "state": "needs you",
-      "mails": null
+      "mails": null,
+      "all_sprints": [
+        {"sprint": 1, "goal": "A game to play", "closed": false},
+        {"sprint": 2, "goal": "Play with two", "closed": false}
+      ]
     },
     {
       "id": "internship",
@@ -55,7 +59,8 @@
         "check": 3,
         "send": 2,
         "reply": 2
-      }
+      },
+      "all_sprints": []
     },
     {
       "id": "notes",
@@ -67,7 +72,14 @@
       "sprint": 3,
       "hours_left": 5,
       "state": "running",
-      "mails": null
+      "mails": null,
+      "all_sprints": [
+        {"sprint": 1, "goal": "First version", "closed": true},
+        {"sprint": 2, "goal": "Better pages", "closed": true},
+        {"sprint": 3, "goal": "Search and export", "closed": false},
+        {"sprint": 4, "goal": "Share a note", "closed": false},
+        {"sprint": 5, "goal": "Print and publish", "closed": false}
+      ]
     },
     {
       "id": "robot-arm",
@@ -79,7 +91,12 @@
       "sprint": 2,
       "hours_left": 8.5,
       "state": "quiet",
-      "mails": null
+      "mails": null,
+      "all_sprints": [
+        {"sprint": 0, "goal": "Order the parts", "closed": true},
+        {"sprint": 1, "goal": "The arm moves", "closed": false},
+        {"sprint": 2, "goal": "Pick up a cube", "closed": false}
+      ]
     }
   ],
   "sprints": [
