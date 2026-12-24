@@ -1,7 +1,10 @@
 package dev.anis.sprinthub
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,8 +23,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -30,6 +35,28 @@ import java.time.ZoneId
 
 /** What the phone keeps as the last place. */
 private const val LAST = "where"
+
+private val CHAT_ICON =
+    pixels(".........|.1111111.|1.......1|1.1.1.1.1|1.......1|.1111111.|..11.....|..1......|.........").orEmpty()
+
+/** One place to start in, with the icon of its project. */
+@Composable
+private fun Place(name: String, project: Project?, on: Boolean, modifier: Modifier, onClick: () -> Unit) = Row(
+    modifier
+        .clip(Corner)
+        .background(Ink.text.copy(alpha = 0.09f))
+        .then(if (on) Modifier.border(1.dp, Ink.text, Corner) else Modifier)
+        .selectable(on, role = Role.RadioButton, onClick = onClick)
+        .heightIn(min = 52.dp)
+        .padding(horizontal = 12.dp, vertical = 8.dp),
+    Arrangement.spacedBy(10.dp),
+    Alignment.CenterVertically,
+) {
+    Box(Modifier.clearAndSetSemantics {}) {
+        if (project == null) Pixels(CHAT_ICON, Ink.soft, 27.dp) else Icon(project, projectColor(project.color))
+    }
+    Words(name, Modifier.weight(1f), lines = 1)
+}
 
 /** Where, the model in one folded line, the chats without a project, and the field at the bottom. */
 @Composable
@@ -60,12 +87,7 @@ fun NewChatPage(state: State?, now: OffsetDateTime, modifier: Modifier = Modifie
                         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                             for (one in pair) {
                                 val on = one.key == where?.key
-                                Button(
-                                    one.name,
-                                    Modifier.weight(1f).semantics { selected = on },
-                                    main = on,
-                                    asIs = true,
-                                ) {
+                                Place(one.name, state?.projects?.find { it.id == one.project }, on, Modifier.weight(1f)) {
                                     last = one.key
                                     phone.saveDraft(LAST, one.key)
                                 }

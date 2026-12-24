@@ -54,7 +54,7 @@ fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, modif
         phone.taps.filter { it.isMessage && it.result == "done" && it.id in shown }.forEach { phone.dismiss(it.id) }
     }
     val opening = own.find { it.opensChat }
-    val permits = rememberAsks(file, read?.asks)
+    val permits = rememberAsks(file, read?.asks, lines)
     val note = when {
         talk == null && opening == null -> "This chat is not on this phone any more. It is on the laptop."
         talk == null -> null

@@ -624,6 +624,7 @@ def steer(laptop: Laptop, phone: Phone) -> None:
     kept = laptop.work / "state" / "pictures"
     until("the laptop has the picture", lambda: len(list(kept.glob("*/*"))) == 1)
     until("it is in the chat", lambda: said('"pictures":1'))
+    until("the answered question is over", lambda: not phone.find("you said no"))
     until(
         "no copy is left between them",
         lambda: not adb("shell", "ls", f"{ON_PHONE}/phone/pictures").split(),

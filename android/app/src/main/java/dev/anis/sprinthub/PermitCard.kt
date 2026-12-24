@@ -39,11 +39,13 @@ const val PERMIT = "permit "
 
 /**
  * The questions to draw: those that wait, or, when none does any more, the last ones seen while the chat was open, so
- * a card does not vanish under his finger without a word.
+ * a card does not vanish under his finger without a word. Those are over once he writes again ([lines]): the card stands
+ * under the newest message.
  */
 @Composable
-fun rememberAsks(of: Any?, waiting: List<Ask>?): List<Ask> {
-    var last by remember(of) { mutableStateOf(emptyList<Ask>()) }
+fun rememberAsks(of: Any?, waiting: List<Ask>?, lines: List<Line>): List<Ask> {
+    val written = lines.count { it.said.from == "me" }
+    var last by remember(of, written) { mutableStateOf(emptyList<Ask>()) }
     // Null: the chat is not read yet.
     val shown = waiting?.ifEmpty { last } ?: last
     SideEffect { last = shown }

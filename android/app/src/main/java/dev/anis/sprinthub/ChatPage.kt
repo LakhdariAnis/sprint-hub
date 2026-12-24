@@ -97,7 +97,7 @@ fun ChatPage(vault: File, key: String, step: Step?, state: State?, now: OffsetDa
             chatNote(step, it.first, file?.isFile == true, lines.isEmpty(), needs, now, ZoneId.systemDefault())
         }
         val project = state?.projects?.find { it.id == step?.project }
-        val permits = rememberAsks(file, chat?.asks)
+        val permits = rememberAsks(file, chat?.asks, lines)
         val asks = if (project != null && step != null) {
             // With the question itself under it, the line that only says so has nothing left to say.
             chatAsks(project, step.step, phone.taps, phone.link).filter { permits.isEmpty() || it !is Strip.Command }
