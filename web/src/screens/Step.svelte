@@ -459,7 +459,6 @@
   .bar :global(.btn.ghost) { background: transparent; }
   .bar input:focus-visible, .bar .btn:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
   @keyframes rise { from { opacity: 0; transform: translateY(-4px); } }
-  @media (prefers-reduced-motion: reduce) { .bar { animation: none; } }
   .head .last.ram { color: var(--y); }
   .hd { height: 60px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 24px; border-bottom: 1px solid var(--sel); }
   .crumb { font: 12.5px var(--mono); color: var(--fg2); white-space: nowrap; }

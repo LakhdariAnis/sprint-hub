@@ -137,7 +137,6 @@
 
   /* ^B: the icon rail. Rows keep their height and icons their place, only the width slides and the text goes. */
   .sb { transition: width 0.16s ease; white-space: nowrap; }
-  @media (prefers-reduced-motion: reduce) { .sb { transition: none; } }
   .rail { width: 56px; }
   .rail .lbl, .rail .k, .rail .spr, .rail :global(.ws) { display: none; }
   .rail .sl { margin: 0 -10px; }

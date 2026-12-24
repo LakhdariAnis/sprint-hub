@@ -26,6 +26,15 @@
   --mono: 'Liberation Mono', 'Cousine', ui-monospace, monospace;
   --sans: 'IBM Plex Sans', system-ui, sans-serif;
   --read: 'Literata', Georgia, serif;
+  /* Every move (1606): these times and this curve, only transform and opacity. motion.ts reads them for moves made in code. */
+  --t-fast: 120ms;
+  --t-move: 180ms;
+  --t-slow: 250ms;
+  --ease: cubic-bezier(0.33, 1, 0.68, 1); /* easeOutCubic: the same curve as svelte's cubicOut */
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-fast: 0s; --t-move: 0s; --t-slow: 0s; }
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 
 * { box-sizing: border-box; }

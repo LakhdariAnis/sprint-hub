@@ -534,8 +534,4 @@
     .wrap.shut .main { padding-right: 56px; }
   }
   @keyframes breathe { 50% { opacity: 0.45; } }
-  @media (prefers-reduced-motion: reduce) {
-    .big, .sq, .lane, .state, .pulse, .arc, .btn, .ni, .tag { transition: none; }
-    .pulse.live { animation: none; }
-  }
 </style>

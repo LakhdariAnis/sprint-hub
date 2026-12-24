@@ -333,7 +333,4 @@
   .msg { margin-left: auto; color: var(--ac); }
   .msg.bad { color: var(--o); }
 
-  @media (prefers-reduced-motion: reduce) {
-    .seg button, .sw, .knob, .knob::after, .card, .tag, .st, .srow, .sq span, .pill { transition: none; }
-  }
 </style>
