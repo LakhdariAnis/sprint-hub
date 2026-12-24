@@ -262,39 +262,6 @@ fun SignButton(sign: Sign, words: String, modifier: Modifier = Modifier, color: 
         },
 )
 
-/** The field of a chat: `> message` and a sign to send it. */
-@Composable
-fun MessageField(
-    text: String,
-    label: String,
-    onChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    /** With one, the sign that stops Claude stands before *Send*. */
-    onStop: (() -> Unit)? = null,
-    onSend: () -> Unit,
-) = Row(modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-    val tint = LocalTint.current.takeOrElse { Ink.accent }
-    Words(">", Modifier.padding(end = 9.dp).clearAndSetSemantics {}, tint, 14.sp, bold = true, mono = true)
-    BasicTextField(
-        text,
-        onChange,
-        Modifier.weight(1f).semantics { contentDescription = label },
-        textStyle = TextStyle(color = Ink.text, fontSize = 16.sp),
-        cursorBrush = SolidColor(tint),
-        maxLines = 6,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        decorationBox = { field ->
-            Box(Modifier.heightIn(min = 56.dp).padding(vertical = 8.dp), Alignment.CenterStart) {
-                if (text.isEmpty()) Words(label, Modifier.clearAndSetSemantics {}, Ink.soft)
-                field()
-            }
-        },
-    )
-    if (onStop != null) SignButton(Sign.STOP, "Stop Claude", color = Ink.red, onClick = onStop)
-    // Nothing to send yet: it is grey.
-    SignButton(Sign.SEND, "Send", color = if (text.isBlank()) Ink.soft else tint, onClick = onSend)
-}
-
 /** A small question from below. Back, the sign and a tap beside it close it. */
 @Composable
 fun Sheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
