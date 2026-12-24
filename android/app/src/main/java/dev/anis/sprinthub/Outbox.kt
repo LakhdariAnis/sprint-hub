@@ -109,6 +109,12 @@ data class Tap(
     val goal: String? = null,
     /** The steps a `checked_steps` or a `start_bulk` names. */
     val steps: List<String> = emptyList(),
+    /** The chat without a step that a `chat_message`, `stop_chat` or `chat_model` is for. */
+    val chat: String? = null,
+    /** Of a `new_chat`: the general folder. Of it and a `chat_model`: what was chosen. */
+    val place: String? = null,
+    val model: String? = null,
+    val effort: String? = null,
 ) {
     /** It decides about a step or a sprint. */
     val decides get() = action in DECISIONS
@@ -121,10 +127,12 @@ data class Tap(
         "checked_steps" -> "steps/$project/${steps.sorted()}"
         "profile" -> "profile"
         "start_bulk", "stop_bulk" -> "run/$project/$sprint"
+        "stop_chat" -> "stop/$chat"
+        "chat_model" -> "model/$chat"
         else -> "step/$project/$step/$sprint"
     }
 
-    val isMessage get() = action == "message"
+    val isMessage get() = action == "message" || action == "chat_message" || action == "new_chat"
     val waiting get() = result == null || result == "waiting"
 }
 
@@ -172,7 +180,7 @@ class Outbox(private val own: File) {
             tap.decides -> (tap.steps.ifEmpty { listOf(tap.step) }).any { all().waitingFor(tap.project, it, tap.sprint) != null }
             action == "answer" || action == "deadline" -> all().any { it.waiting && it.target == tap.target }
             // Too old, the laptop does not do it any more: a new one can go.
-            tap.startsOrStops -> all().any { it.action == action && it.target == tap.target && it.onItsWay(now) }
+            tap.startsOrStops || action == "stop_chat" -> all().any { it.action == action && it.target == tap.target && it.onItsWay(now) }
             else -> false
         }
         if (twice) return null
@@ -211,6 +219,10 @@ class Outbox(private val own: File) {
             question = text("question"),
             date = text("date"),
             mode = text("mode"),
+            chat = text("chat"),
+            place = text("place"),
+            model = text("model"),
+            effort = text("effort"),
             goal = text("goal"),
             // Step id → done_at of a check, a list of ids of a bulk run.
             steps = body.optJSONObject("steps")?.keys()?.asSequence()?.toList()

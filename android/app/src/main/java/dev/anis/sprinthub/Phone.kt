@@ -85,9 +85,11 @@ class Phone(
     val takeOut: (date: String, project: String) -> Unit = { _, _ -> },
     /** Sends a check after its Undo time. */
     val check: (action: String, fields: Map<String, Any?>) -> Unit = { _, _ -> },
+    /** As [send]; [after] gets the tap, or null when it could not be written. */
+    val post: (action: String, fields: Map<String, Any?>, after: (Tap?) -> Unit) -> Unit = { _, _, _ -> },
 ) {
     fun with(openPairing: () -> Unit) =
-        Phone(link, taps, problem, send, dismiss, openPairing, draft, saveDraft, say, held, tick, undo, takeOut, check)
+        Phone(link, taps, problem, send, dismiss, openPairing, draft, saveDraft, say, held, tick, undo, takeOut, check, post)
 }
 
 val LocalPhone = compositionLocalOf { Phone(Link.NOTHING_TO_ANSWER) }
