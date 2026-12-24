@@ -384,6 +384,14 @@ A question that waits stands in `asks` of its chat's file, of a step or without 
   before it reads the JSON inside. It never copies the `hash` of the file.
 - `why` is not in the hash: the app shows it as Claude's words, beside what it read out of `call`.
 - The question goes out of `asks` within some 5 seconds after it was answered, on the phone or on the laptop.
+- **A step run** asks in its terminal, and that question works all the time: the first answer wins. The phone gets it only
+  with the hook of 0.10.0 (`hubd install-hook`); without it `run` is `asks` and `asks` stays `[]`, so the app says to answer
+  on the laptop. Claude's own questions with options (`AskUserQuestion`) are not here either: they are a message in the chat.
+  After a yes in the terminal the question can stay up to a second longer, or until the command has ended when hubd cannot
+  see it: an answer from the phone does nothing then.
+- **No answer** is never a yes. In a step run Claude waits. In a chat without a step the question ends with a no after 10
+  minutes, as on the PC.
+- The ack is `done` when Claude has the answer, within a second or two.
 - hubd refuses the answer when that question of that chat does not wait any more (answered, over, the chat is closed), and
   when the hash is another one.
 
