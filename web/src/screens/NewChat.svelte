@@ -471,8 +471,8 @@
           <label class="sr" for="msg">Message</label>
           <textarea id="msg" rows="1" placeholder={typing ? 'Message Claude…' : 'i to type'} onfocus={() => (typing = true)} onblur={() => (typing = false)} bind:this={box} bind:value={text} {onkeydown} oninput={typed}></textarea>
           {#if cid}<span class="meta" title="This chat's model and where it runs">{view.model} · {view.place ?? projectName(view.project)}</span>{/if}
-          {#if busy}
-            <button type="button" class="go" aria-label="Stop (Esc Esc)" title="Stop (Esc Esc)" onmousedown={stay} onclick={halt}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
+          {#if busy && !text.trim()}
+            <button type="button" class="go stop" aria-label="Stop (Esc Esc)" title="Stop (Esc Esc)" onmousedown={stay} onclick={halt}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
           {:else}
             <button type="submit" onmousedown={stay} class="go" aria-label="Send" title="Send (↵)" disabled={!text.trim() || sending}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
           {/if}
@@ -583,7 +583,7 @@
   .b.ok .k { color: inherit; opacity: 0.7; }
   .err { padding: 8px 12px; border: 1px solid var(--r); border-radius: 6px; color: var(--r); overflow-wrap: anywhere; }
   .cmp { flex: none; padding: 0 28px 16px; }
-  /* A raised box, as in the Claude app; the round button sits bottom right and turns into Stop while a turn runs. */
+  /* A raised box, as in the Claude app; the round button sits bottom right and is a red Stop while a turn runs and the box is empty. */
   .box { display: flex; flex-direction: column; gap: 6px; background: var(--lt); border: 1px solid var(--mu); border-radius: 16px; padding: 12px 12px 12px 18px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.18); }
   .in { display: flex; align-items: flex-end; gap: 10px; }
   .meta { flex: none; align-self: center; max-width: 40%; font-size: 12px; color: var(--fgm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -593,6 +593,7 @@
   textarea::placeholder { color: var(--fgm); }
   .go { flex: none; width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--ac); color: var(--bg); cursor: pointer; }
   .go svg { width: 18px; height: 18px; }
+  .go.stop { background: var(--r); }
   .go:disabled { background: var(--sel); color: var(--fgm); cursor: default; }
   .go:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   .hint { text-align: center; font-size: 11px; color: var(--fgd); }

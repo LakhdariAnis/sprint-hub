@@ -292,6 +292,11 @@ test('Stop and Esc Esc end a turn mid-way, the text stays marked stopped, the ch
   await box.fill('stall essay')
   await box.press('Enter')
   await expect(page.locator('.ai').first()).toContainText('This is') // the first piece came
+  // With text written the button is Send again; empty, it is Stop.
+  await box.fill('next')
+  await expect(stop).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled()
+  await box.fill('')
   await stop.click()
   await expect(page.getByRole('status').filter({ hasText: /^stopped by you$/ })).toHaveCount(1)
   await expect(page.locator('.ai').first()).toContainText('This is') // text kept
