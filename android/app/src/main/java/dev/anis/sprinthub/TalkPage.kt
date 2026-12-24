@@ -193,3 +193,17 @@ fun Picks(all: List<String>, chosen: String, word: (String) -> String, onPick: (
             ) { if (one != chosen) onPick(one) }
         }
     }
+
+@Composable
+fun TalkRows(rows: List<TalkRow>, go: (String) -> Unit) = Rows {
+    for (row in rows) {
+        ItemRow(
+            row.title,
+            number = ">_",
+            end = row.end,
+            under = row.under,
+            underColor = if (row.waits) Ink.yellow else Ink.soft,
+            last = row === rows.last(),
+        ) { go("$TALK:${row.key}") }
+    }
+}

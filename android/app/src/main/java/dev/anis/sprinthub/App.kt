@@ -198,6 +198,13 @@ fun App(
                     val what = if (it.step != null) it.step else "${it.steps.size} steps"
                     Toast("Checked $what") { phone.undo(it.id) }
                 }
+                if (page == PROJECT && project?.newChat == true) {
+                    SendField(
+                        "new:${project.id}",
+                        "new chat in ${project.name}",
+                        onSent = { go("$TALK:${it.id}") },
+                    ) { text, sent -> phone.post("new_chat", newChatFields(project.id, null, MODEL, EFFORT, text), sent) }
+                }
                 // 1509 puts *+ project* beside *+ chat*.
                 if (page == LIST && state != null) {
                     val offset = opensOn(now)

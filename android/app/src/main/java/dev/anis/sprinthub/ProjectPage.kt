@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -89,6 +90,11 @@ fun ProjectPage(
             item(key = "due") {
                 ItemRow(plain(due.text), number = "due", end = dueText(due.date, now.toLocalDate()), last = true) { go(DAY) }
             }
+        }
+        val talks = talkRows(state.chats, phone.taps, now, ZoneId.systemDefault()) { of, _ -> of == project.id }
+        if (talks.isNotEmpty()) {
+            heading("Chats")
+            item(key = "chats") { TalkRows(talks, go) }
         }
         heading("More")
         item(key = "more") {
