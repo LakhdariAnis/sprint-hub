@@ -259,7 +259,9 @@ class Phone:
         tap = {"version": 1, "id": tap_id, "made_at": now.isoformat(), "action": action}
         tap |= {"project": "demo"}
         if step:
-            tap |= {"step": step, "done_at": self.done_at(step)}
+            tap |= {"step": step}
+            if action not in ("message", "stop_step"):
+                tap |= {"done_at": self.done_at(step)}
         write(self.folder, tap | more, tap_id)
         self.hub.tapped = True  # what the watcher does
         return tap_id
@@ -562,9 +564,9 @@ def test_hubd_killed_in_the_middle(
     tap = app.tap(action, "103", **more)
     real = phone_inbox.Inbox._act
 
-    async def act(inbox: phone_inbox.Inbox, what: phone_inbox.Tap) -> None:
+    async def act(inbox: phone_inbox.Inbox, what: phone_inbox.Tap, found: list) -> None:
         if when != "before":
-            await real(inbox, what)
+            await real(inbox, what, found)
         raise Killed
 
     if when == "acked":
@@ -593,8 +595,8 @@ def test_killed_after_a_sprint_was_approved(
     tap = app.tap("approve_sprint", sprint=2, steps={s: app.done_at(s) for s in STEPS})
     real = phone_inbox.Inbox._act
 
-    async def act(inbox: phone_inbox.Inbox, what: phone_inbox.Tap) -> None:
-        await real(inbox, what)
+    async def act(inbox: phone_inbox.Inbox, what: phone_inbox.Tap, found: list) -> None:
+        await real(inbox, what, found)
         raise Killed
 
     monkeypatch.setattr(phone_inbox.Inbox, "_act", act)
@@ -1035,8 +1037,8 @@ def test_a_message_begun_when_hubd_stopped_is_there_once(
 ) -> None:
     real = phone_inbox.Inbox._act
 
-    async def act(inbox: phone_inbox.Inbox, what: phone_inbox.Tap) -> None:
-        await real(inbox, what)
+    async def act(inbox: phone_inbox.Inbox, what: phone_inbox.Tap, found: list) -> None:
+        await real(inbox, what, found)
         raise KeyboardInterrupt
 
     monkeypatch.setattr(phone_inbox.Inbox, "_act", act)

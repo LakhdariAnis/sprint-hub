@@ -198,7 +198,7 @@ the last ones of this list are left out.
 
 | `result` | Means |
 |---|---|
-| `waiting` | only for `message`: the laptop has it, Claude has not. `reason` can say what it waits for, and can change |
+| `waiting` | the laptop has it, Claude has not. Only for `message`, and since 0.10.0 for any tap whose pictures are not all there (→ Pictures). `reason` can say what it waits for, and can change |
 | `done` | it happened. For `message`: Claude got it |
 | `refused` | nothing happened, `reason` says why in plain words. It is always there. Only a `new_project` can stop halfway: `reason` then says what is there |
 
@@ -216,10 +216,12 @@ the last ones of this list are left out.
 | `asks` | the permission questions of Claude that wait, oldest first (→ Permission questions). Almost always none or one, two at most: the next ones come when these are answered. New in 0.10.0: a file of an older hubd has no `asks` |
 | `messages` | the last 50 at most, oldest first |
 
-**`messages[]`**: `from`, `at`, `text`, `action`.
+**`messages[]`**: `from`, `at`, `text`, `action`, `pictures`.
 - `from`: `claude`, `me` (Anis), or `work`: one line for what Claude did in between, such as `4 commands, 2 files changed`.
 - `at` can be `null`.
 - `action`: the id of the inbox file when Anis sent it from the phone, else `null`. The app then drops its own waiting copy.
+- `pictures`: how many pictures came with it, `0` with none. The pictures themselves are not sent back. `text` can be empty
+  then. New in 0.10.0: a file of an older hubd has none.
 
 - Only what Claude and Anis wrote, never tool output. The rules and the command a run starts with are left out; a review
   comment in it is a message of `me`. One text over 16000 characters ends in `…`.
@@ -297,8 +299,7 @@ The file has two fields and no others:
 | `message` | `project`, `step`, `text`, `pictures` | writes to the step's chat; `text` as below. `pictures` (→ Pictures) is new in 0.10.0 and can be missing: no pictures |
 | `profile` | `choice` | sets `profile`: `auto`, `away` or `laptop`. Only later starts depend on it: a step that runs goes on. New in 0.9.1: an older hubd refuses it |
 
-New in 0.10.0. An older hubd refuses them: "hubd does not know the action …". Every tap with a picture is checked and then
-refused with "hubd cannot do this yet", until the step that makes it work is in (1513).
+New in 0.10.0. An older hubd refuses them: "hubd does not know the action …".
 
 | `action` | Its fields | What it does |
 |---|---|---|
@@ -361,7 +362,22 @@ them. `pictures` is a list, `[]` with none, 4 at most:
 | `size` | its bytes, 3 MB (3 × 1024 × 1024) at most |
 | `sha256` | the SHA-256 of its bytes, 64 small hex digits |
 
-The picture is not signed, but its hash in the tap is: hubd takes only a file that is exactly that one.
+The picture is not signed, but its hash in the tap is: hubd takes only a file that is exactly that one. Each file belongs to
+one tap: the app writes the same picture again, with a new name, to send it again.
+
+What hubd does with them:
+- **Syncthing can bring the tap first.** The ack is then `waiting`, with the reason "its pictures are not on the laptop
+  yet", and nothing happens before all of them are there: Claude never gets the message without them. After 30 minutes the
+  tap is refused. They count from when hubd read the tap, for `new_chat` and `new_project` from `made_at`. The app keeps its
+  pictures until the ack is `done` or `refused`, or for a `message` until its `reason` is another one.
+- The tap is refused when a file is a link or no normal file, has another size or hash, or is no JPEG, PNG or WebP. The first
+  bytes of the file decide that, not its name.
+- A message written later, without pictures, does not wait: it reaches Claude first. A stop from the phone refuses the taps
+  before it that still wait for their pictures.
+- hubd puts its own copy outside the vault, in `~/.local/state/sprint-hub/pictures/`, one folder per chat, and removes the
+  file from `phone/pictures/`, also when it refuses the tap. The copy goes after 30 days.
+- A file in `phone/pictures/` that no tap names goes one day after it came to the laptop.
+- Claude gets the text with the path of each picture under it, and may read that one folder without a question.
 
 ### Permission questions
 

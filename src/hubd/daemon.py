@@ -26,6 +26,7 @@ from hubd import (
     messages,
     night,
     permits,
+    pictures,
     review,
     room,
     session,
@@ -255,6 +256,8 @@ class Hub:
         self.shrink_lock = asyncio.Lock()  # one ffmpeg at a time
         self.again: set[str] = set()  # projects asked for while their build ran
         self.bulk_path = state
+        # What Anis sent from the phone (1513): out of the synced vault, but in demo and tests.
+        self.pictures = state.with_name("pictures") if state else vault / "pictures"
         # project -> its bulk queue (803), `<project>/<n>` -> parallel sprint n's own (1203); kept
         # across restarts
         self.bulks = bulk.load(state)
@@ -548,9 +551,10 @@ class Hub:
 
     def _watchable(self, _: object, path: str) -> bool:
         if Path(path).is_relative_to(self.vault / "phone"):  # the rest are hubd's own files
-            inbox = self.vault / "phone" / "inbox"
+            inbox, images = (self.vault / "phone" / f for f in ("inbox", "pictures"))
             tap = Path(path).parent == inbox and path.endswith(".json") and synced(Path(path))
-            return tap or Path(path) == inbox
+            image = Path(path).parent == images and path.endswith((".jpg", ".png", ".webp"))
+            return tap or image or Path(path) in (inbox, images)
         if not synced(Path(path)):
             return ".sync-conflict-" in path  # never loaded, but Today counts them
         if Path(path).is_dir():  # a new project or steps folder: reload reads the vault again
@@ -1804,6 +1808,7 @@ class Hub:
             "folder": self._own_folder(entry),
             "messages": [
                 {k: m[k] for k in ("id", "text", "at", "reason")}
+                | {"pictures": [pictures.url(p) for p in m.get("pictures", [])]}
                 for m in self._waiting(entry.project, entry.step.step)
             ],
         }
@@ -2977,17 +2982,18 @@ class Hub:
         text: str,
         message_id: str | None = None,
         written: datetime | None = None,
+        images: Collection[str] = (),
     ) -> dict:
         """Anis writes to the step's chat: kept until Claude got it (`deliver`, `hook_messages`).
         `message_id`: the phone's tap; the same one twice is one message. `written`: when, if not
-        now."""
+        now. `images`: the paths of its pictures (1513)."""
         entry = self.entry(project, step_id)
         message_id = message_id or uuid4().hex
         if known := self.messages.get(message_id):
             return known
         if why := _no_chat(entry.step):
             raise InvalidTransition(f"step {step_id}: {why}")
-        if not (text := text.strip()):
+        if not (text := text.strip()) and not images:
             raise InvalidTransition(f"step {step_id}: write something first")
         if len(text) > messages.LONGEST:
             raise InvalidTransition(f"a message can have {messages.LONGEST} characters at most")
@@ -3000,6 +3006,7 @@ class Hub:
             "project": project,
             "step": step_id,
             "text": text,
+            "pictures": [*images],
             "at": (written or self.now()).isoformat(timespec="seconds"),
             "state": "waiting",  # then `sending` (a chat is resumed with it), `got` or `refused`
             "reason": None,  # what it waits for, or why not
@@ -3071,7 +3078,7 @@ class Hub:
                 f"Step {step.step} goes on with this. Its branch is {step.branch}: if another one "
                 "is open in this folder, switch to it before you change a file."
             )
-        return messages.for_claude([m["text"] for m in given], *notes)
+        return messages.for_claude([messages.whole(m) for m in given], *notes)
 
     def _mark(self, given: list[dict], state: str, entry: StepEntry, reply: bool = False) -> None:
         """The new state of messages on their way to the step's last run."""

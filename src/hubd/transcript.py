@@ -15,7 +15,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from hubd.messages import MARK
+from hubd import pictures
+from hubd.messages import MARK, split
 from hubd.runners.base import CHANGES, GO_ON
 from hubd.runners.chat import PROJECTS, _result_text, _tool_input, tool_line, transcript_roots
 
@@ -58,7 +59,9 @@ def _take(turns: list[dict[str, Any]], message: dict[str, Any]) -> None:
         kind = block["type"]
         events = turns[-1]["events"] if turns else None
         if role == "user" and kind == "text":  # what Anis sent: a new turn
-            turns.append({"text": block["text"], "events": [], "done": True})
+            text, paths = split(block["text"])
+            more = {"pictures": [pictures.url(p) for p in paths]} if paths else {}
+            turns.append({"text": text, "events": [], "done": True} | more)
         elif events is None or message.get("isMeta"):
             continue  # an answer with no question before it
         elif kind == "text" and role == "assistant":
@@ -178,7 +181,8 @@ class Said:
             text = asked[1]  # the review comment, in the command of a new chat
         elif _NOT_SAID.match(text) or text.startswith(_OURS):
             return
-        self._add("me", _REMINDER.sub("", text), at)
+        text, paths = split(_REMINDER.sub("", text).strip())
+        self._add("me", text, at, len(paths))
 
     def _work(self, tool: str, given: dict[str, Any], at: Any) -> None:
         if tool == "AskUserQuestion":  # Claude waits for the answer: what it asks is text too
@@ -203,13 +207,14 @@ class Said:
         ]
         self._add("work", ", ".join(parts), at)
 
-    def _add(self, who: str, text: str, at: Any) -> None:
-        if not (text := text.strip()):
+    def _add(self, who: str, text: str, at: Any, pictures: int = 0) -> None:
+        if not (text := text.strip()) and not pictures:
             return
         if len(text) > LONGEST:
             text = text[: LONGEST - 1] + "…"
         self.cut |= len(self.messages) == self.keep
-        self.messages.append({"from": who, "at": _moment(at), "text": text, "action": None})
+        message = {"from": who, "at": _moment(at), "text": text, "action": None}
+        self.messages.append(message | {"pictures": pictures})
 
 
 def _moment(at: Any) -> str | None:

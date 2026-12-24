@@ -28,6 +28,7 @@ from hubd import (
     fence,
     phone,
     phone_inbox,
+    pictures,
     reminders,
     room,
     service,
@@ -589,6 +590,15 @@ def create_app(
         # A rerun writes the same names again: the browser asks each time.
         headers = {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
         return FileResponse(path, media_type=MEDIA[Path(name).suffix.lower()], headers=headers)
+
+    @app.get("/pictures/{folder}/{name}")
+    def picture(folder: str, name: str) -> FileResponse:
+        """A picture that Anis sent from the phone (1513)."""
+        path = hub.pictures / folder / name
+        if not pictures.OURS.fullmatch(f"{folder}/{name}") or not path.is_file():
+            raise NotFound("this picture is not kept any more")
+        headers = {"X-Content-Type-Options": "nosniff"}
+        return FileResponse(path, media_type=MEDIA[path.suffix], headers=headers)
 
     @app.get("/today")
     def today() -> dict[str, list[dict]]:

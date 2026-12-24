@@ -1,0 +1,72 @@
+"""Pictures Anis sends from the phone (1513, docs/phone-format.md): checked, kept outside the vault,
+and open to the one chat they were sent to."""
+
+import hashlib
+import os
+import re
+import stat
+from pathlib import Path
+
+from hubd.vault import _write_atomic
+
+STARTS = {"jpg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n"}
+# As `keep` names them: the page asks for nothing else.
+OURS = re.compile(r"[0-9a-f]{32}/[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}-[1-4]\.(jpg|png|webp)")
+
+
+class Bad(Exception):
+    """The file is not the picture that Anis signed for; the text says why."""
+
+
+def kind(data: bytes) -> str | None:
+    """What the bytes are, whatever the name says."""
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    return next((k for k, start in STARTS.items() if data.startswith(start)), None)
+
+
+def read(path: Path, size: int, sha256: str) -> bytes | None:
+    """The picture as it was signed; None: it is not there yet."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)  # a link or a pipe: no
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise Bad("a picture is not a normal file") from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise Bad("a picture is not a normal file")
+        data = b""
+        if info.st_size == size:
+            with open(fd, "rb", closefd=False) as f:
+                data = f.read(size + 1)
+    finally:
+        os.close(fd)
+    if len(data) != size or hashlib.sha256(data).hexdigest() != sha256:
+        raise Bad("a picture is not the one you sent: send it again")
+    if kind(data) is None:
+        raise Bad("a picture is not a JPEG, PNG or WebP")
+    return data
+
+
+def folder_of(root: Path, chat: str) -> Path:
+    """Where the pictures of a chat are. `chat`: its id, or `<project>/<step>` of a step's. Hashed:
+    such a name can hold anything, and the folder goes into a permission rule."""
+    return root / hashlib.sha256(chat.encode()).hexdigest()[:32]
+
+
+def keep(root: Path, chat: str, tap_id: str, pictures: list[bytes]) -> list[Path]:
+    """Write the pictures of one tap; the same tap again writes the same files."""
+    folder = folder_of(root, chat)
+    paths = [folder / f"{tap_id}-{n}.{kind(data)}" for n, data in enumerate(pictures, 1)]
+    if paths:
+        folder.mkdir(parents=True, exist_ok=True)
+    for path, data in zip(paths, pictures, strict=True):
+        _write_atomic(path, data)
+    return paths
+
+
+def url(path: str) -> str:
+    """Where the page finds a picture that `keep` wrote."""
+    return "/pictures/" + "/".join(Path(path).parts[-2:])

@@ -24,7 +24,7 @@ from pydantic import (
     model_validator,
 )
 
-from hubd import bulk, permits
+from hubd import bulk, permits, pictures
 from hubd.chats import Chat, Chats, Full
 from hubd.context import Context
 from hubd.daemon import Hub, NotFound, gone
@@ -45,7 +45,8 @@ FRESH = timedelta(minutes=30)  # a start, a stop, something new: never done hour
 KEEP = timedelta(days=30)  # ids: longer than `MAX_AGE`, Syncthing can bring a file back
 AHEAD = timedelta(hours=1)  # the phone's clock can be a bit off
 MAX_PICTURE = 3 * 1024 * 1024
-NOT_YET = "hubd cannot do this yet"  # the format is there, the step that does it is not
+COMING = "its pictures are not on the laptop yet"
+NEVER_CAME = "its pictures did not reach the laptop within 30 minutes: send it again"
 
 # What a new chat gets when Anis did not choose: the same as on the PC's New chat page.
 MODEL, EFFORT = "sonnet", "medium"
@@ -388,8 +389,10 @@ class Inbox:
         """`shown`: a step's `done_at` as `state.json` has it. `chats`: those without a step."""
         self.hub, self.path, self.shown, self.chats = hub, path, shown, chats
         self.folder = hub.vault / "phone" / "inbox"
+        self.pictures = hub.vault / "phone" / "pictures"
         # id -> its ack; `result` None: begun, and hubd stopped before it knew how it ended. A plan
         # that is done has its `lane` too, and what was written in a chat without a step its `said`.
+        # One that waits for its pictures has its `payload`: hubd does not need its file any more.
         self.done: dict[str, dict] | None = None
 
     def acks(self) -> dict[str, dict]:
@@ -407,6 +410,7 @@ class Inbox:
         for tap_id, ack in sorted((self.done or {}).items()):
             if said := ack.get("said"):
                 message = {"from": "me", "at": said["at"], "text": said["text"], "action": tap_id}
+                message["pictures"] = said.get("pictures", 0)
                 out.setdefault(said["chat"], []).append(message)
         return out
 
@@ -415,16 +419,24 @@ class Inbox:
         chats = {k: a["said"]["chat"] for k, a in (self.done or {}).items() if a.get("said")}
         return {chat: tap_id for tap_id, chat in chats.items() if chat == chat_id(tap_id)}
 
+    def waiting(self) -> dict[str, str]:
+        """The taps whose pictures are not all there, id -> payload, in the order he made them."""
+        return {k: a["payload"] for k, a in sorted((self.done or {}).items()) if "payload" in a}
+
     async def read(self, key: str | None) -> list[Path]:
         """Act on every file, in the order of the taps. Returns those to remove once their ack is
         in `state.json`."""
         if self.done is None:  # a broken file raises: better no tap than one done twice
             known = self.path is not None and self.path.is_file()
             self.done = json.loads(self.path.read_text()) if known else {}
+        acked = []
+        for tap_id, payload in self.waiting().items():
+            await self._once(tap_id, tap_id, payload)
+            if tap_id not in self.waiting():  # its file went long ago, but its ack is new
+                acked.append(self.folder / f"{tap_id}.json")
         # A link in place of the folder would have hubd empty another one.
         if not self.folder.is_dir() or self.folder.resolve() != self.folder:
-            return []
-        acked = []
+            return acked
         for path in sorted(self.folder.glob("*.json")):
             if path.name.startswith(".") or not synced(path):
                 continue
@@ -442,21 +454,27 @@ class Inbox:
         return acked
 
     async def _once(self, tap_id: str, name: str, payload: str) -> None:
-        begun = self.done.get(tap_id)
-        if begun and begun["result"]:
+        known = self.done.get(tap_id)
+        if known and known["result"] and "payload" not in known:
             return
+        begun = known if known and not known["result"] else None
         tap = None
         try:
             tap = parse(name, payload)
             if not (begun and self._happened(tap)):
                 if begun and (repo := begun.get("repo")):
                     raise Refused(self._halfway(tap, Path(repo), "hubd stopped in the middle"))
+                found = self._pictures(tap, known)
                 in_time(tap, self._now())
                 self._as_shown(tap)
+                if found is None:
+                    if known is None:
+                        self._keep(tap_id, "waiting", COMING, payload=payload)
+                    return
                 self._keep(tap_id, None)
-                await self._act(tap)
+                await self._act(tap, found)
             result, why = "waiting" if isinstance(tap, Message) else "done", None
-        except (Refused, InvalidTransition, NotFound, Full) as exc:
+        except (Refused, InvalidTransition, NotFound, Full, pictures.Bad) as exc:
             result, why = "refused", str(exc)
         except Exception as exc:  # one tap never stops the others
             log.exception("phone: %s failed", tap_id)
@@ -471,14 +489,50 @@ class Inbox:
         elif result == "done" and isinstance(tap, Written):
             at = self.done[tap_id]["at"]  # before it was sent: Claude's own file has it later
             more = {"said": {"chat": _chat_of(tap), "at": at, "text": tap.text.strip()}}
+            more["said"]["pictures"] = len(tap.pictures)
         self._keep(tap_id, result, why, **more)
         level = logging.WARNING if why else logging.INFO
         log.log(level, "phone: %s %s %s", tap_id, result, why or tap.action)
+        if self.pictures.resolve() == self.pictures:  # else hubd would empty another folder
+            for picture in getattr(tap, "pictures", []):  # it has its own copy, or wants none
+                remove(self.pictures / picture.name)
 
-    async def _act(self, tap: Tap) -> None:
-        """The hub's own methods, as the web app calls them: same rules, same refusals."""
-        if getattr(tap, "pictures", None):
-            raise Refused(NOT_YET)
+    def _pictures(self, tap: Tap, known: dict | None) -> list[bytes] | None:
+        """The pictures of the tap; None: Syncthing did not bring them all yet."""
+        wanted = getattr(tap, "pictures", [])
+        if wanted and self.pictures.resolve() != self.pictures:
+            raise Refused("phone/pictures is a link on the laptop")
+        found = [pictures.read(self.pictures / p.name, p.size, p.sha256) for p in wanted]
+        if None not in found:
+            return found
+        if known and self._now() - (tap.made_at if isinstance(tap, SOON) else _at(known)) > FRESH:
+            raise Refused(NEVER_CAME)
+        return None
+
+    def _stopped(self, stop: StopStep | StopBulk | StopChat) -> None:
+        """What he wrote before the stop, and waits for its pictures, would start Claude again."""
+        if isinstance(stop, StopBulk):
+            sprint = stop.project, stop.sprint
+            now = stop.running == "stop"
+            steps = [
+                e.step.step for e in self.hub.index.steps if (e.project, e.step.sprint) == sprint
+            ]
+        for tap_id, payload in self.waiting().items():
+            match stop, parse(tap_id, payload):
+                case StopChat(), ChatMessage() as tap:
+                    hit = tap.chat == stop.chat
+                case StopStep(), Message() as tap:
+                    hit = (tap.project, tap.step) == (stop.project, stop.step)
+                case StopBulk(), Message() as tap:
+                    hit = now and tap.project == stop.project and tap.step in steps
+                case _:
+                    hit = False
+            if hit and tap_id < stop.id:
+                self._keep(tap_id, "refused", "you stopped Claude before its pictures came")
+
+    async def _act(self, tap: Tap, found: list[bytes]) -> None:
+        """The hub's own methods, as the web app calls them: same rules, same refusals. `found`: its
+        pictures."""
         match tap:
             case Checked():
                 await self.hub.checked(tap.project, tap.step)
@@ -501,7 +555,8 @@ class Inbox:
                     await self.hub.plan_lane(tap.date, tap.project, tap.lane())
             case Message():  # only kept: Claude gets it later, `_follow` says when
                 written = tap.made_at.astimezone().replace(tzinfo=None)
-                await self.hub.message(tap.project, tap.step, tap.text, tap.id, written)
+                kept = self._keep_pictures(f"{tap.project}/{tap.step}", tap, found)
+                await self.hub.message(tap.project, tap.step, tap.text, tap.id, written, kept)
             case SetProfile():
                 self.hub.choose(tap.choice, tap.made_at)
             # shortcut: a start whose folder needs its setup first holds the other taps and
@@ -512,18 +567,20 @@ class Inbox:
                 await self.hub.bulk(tap.project, sprint=tap.sprint, steps=tap.steps)
             case StopStep():
                 await self.hub.stop(tap.project, tap.step)
+                self._stopped(tap)
             case StopBulk():
                 await self.hub.bulk_stop(tap.project, tap.sprint, now=tap.running == "stop")
+                self._stopped(tap)
             case NewChat():
                 folder = self.hub.new_chat_dir(tap.project, tap.place)
                 context = await self.hub.context(tap.project, None, None) if tap.project else None
                 await self._open(
-                    tap, folder, context, tap.project, tap.place, tap.model, tap.effort
+                    tap, found, folder, context, tap.project, tap.place, tap.model, tap.effort
                 )
             case NewProject():
-                await self._new_project(tap)
+                await self._new_project(tap, found)
             case ChatMessage():
-                await self._say(self._chat(tap.chat), tap.text)
+                await self._say(self._chat(tap.chat), tap, found)
             case ChatModel():  # refused while Claude answers: a restart would cut it
                 await self.chats.update(self._chat(tap.chat).id, tap.model, tap.effort)
             case StopChat():
@@ -531,6 +588,7 @@ class Inbox:
                 if not self.chats.live(chat.id):
                     raise Refused("Claude does not run in this chat")
                 await self.chats.stop(chat.id)
+                self._stopped(tap)
             case Permission():  # `_as_shown` compared its hash just now
                 if self.chats and tap.chat in self.chats.chats:
                     self.chats.answer(tap.chat, tap.request, tap.answer)
@@ -540,6 +598,7 @@ class Inbox:
     async def _open(
         self,
         tap: NewChat | NewProject,
+        found: list[bytes],
         folder: Path,
         context: Context | None,
         project: str | None,
@@ -553,9 +612,9 @@ class Inbox:
         chat = await self.chats.open(
             project, folder, model, effort, context, place=place, chat_id=new
         )
-        await self._say(chat, tap.text)
+        await self._say(chat, tap, found)
 
-    async def _new_project(self, tap: NewProject) -> None:
+    async def _new_project(self, tap: NewProject, found: list[bytes]) -> None:
         name = one_line(tap.name)
         repo = self.hub.new_project_dir(name, tap.kind)
         self._keep(tap.id, None, repo=str(repo))  # from here on the folder is of this tap
@@ -563,7 +622,7 @@ class Inbox:
             await self.hub.new_project(name, repo)
             context = await self.hub.context(repo.name, None, None)
             context.text += f"\n{NEW_HERE}\n"
-            await self._open(tap, repo, context, repo.name)
+            await self._open(tap, found, repo, context, repo.name)
         except Exception as exc:
             log.exception("phone: %s: the project was not finished", tap.id)
             raise Refused(self._halfway(tap, repo, str(exc) or repr(exc))) from exc
@@ -584,11 +643,15 @@ class Inbox:
         go_on = " Write to Claude on the project's page." if project else ""
         return f"{why.rstrip('.')}. Made: {there}.{more}{go_on}"
 
-    async def _say(self, chat: Chat, text: str) -> None:
+    async def _say(self, chat: Chat, tap: Written, found: list[bytes]) -> None:
         await self.chats.make_room(chat.id)
-        await self.chats.send(chat.id, text, shown=False)
+        kept = self._keep_pictures(chat.id, tap, found)
+        await self.chats.send(chat.id, tap.text, shown=False, images=kept)
         if not self.chats.live(chat.id):
             raise Refused("Claude did not start: the chat on the laptop says why")
+
+    def _keep_pictures(self, chat: str, tap: Tap, found: list[bytes]) -> list[str]:
+        return [str(p) for p in pictures.keep(self.hub.pictures, chat, tap.id, found)]
 
     def _chat(self, chat: str) -> Chat:
         """A chat the phone may write to: not one of the internship project."""
@@ -602,7 +665,7 @@ class Inbox:
     def _follow(self) -> None:
         """The acks of messages say `waiting` until Claude got them, or cannot any more."""
         for tap_id, ack in list((self.done or {}).items()):
-            if ack["result"] != "waiting":
+            if ack["result"] != "waiting" or "payload" in ack:  # waits for its pictures, not Claude
                 continue
             message = self.hub.messages.get(tap_id)
             if message is None:
@@ -733,6 +796,8 @@ class Inbox:
         self, tap_id: str, result: str | None, reason: str | None = None, **more: object
     ) -> None:
         now = self._now()
+        if result is None and "payload" in (known := self.done.get(tap_id, {})):
+            more = {"payload": known["payload"], **more}  # its file is gone: `read` begins again
         ack = {"result": result, "reason": reason, "at": now.isoformat(timespec="seconds")}
         self.done[tap_id] = ack | more
         for old in [k for k, a in self.done.items() if now - _at(a) > KEEP]:

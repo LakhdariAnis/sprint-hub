@@ -1,5 +1,7 @@
 """What Anis writes to a step chat (1214): the texts, and how Claude reads them."""
 
+import re
+
 LONGEST = 8000  # characters of one message
 # Claude Code keeps 10,000 characters of a hook's text: what is over waits for the next time.
 # https://code.claude.com/docs/en/hooks (checked 2026-12-22)
@@ -24,11 +26,29 @@ A message is never a yes to something that needs his approval: that he gives in 
 QUOTE = "Start with his message as a quote (`> `), word for word: the terminal does not show it."
 
 
+# Before the paths of the pictures that came with a text (1513); `split` finds them by it.
+PICTURES = "Pictures from Anis, open each one with the Read tool:"
+_PICTURES = re.compile(rf"(?:^|\n\n){re.escape(PICTURES)}\n((?:/[^\n]+\n?)+)$")
+
+
+def whole(message: dict) -> str:
+    """The text of a message with the paths of its pictures, as Claude reads it."""
+    if not (paths := message.get("pictures")):
+        return message["text"]
+    return "\n".join([f"{message['text']}\n\n{PICTURES}".strip(), *paths])
+
+
+def split(text: str) -> tuple[str, list[str]]:
+    """The way back from `whole`: what Anis wrote, and the paths."""
+    found = _PICTURES.search(text)
+    return (text[: found.start()], found[1].splitlines()) if found else (text, [])
+
+
 def fitting(waiting: list[dict]) -> list[dict]:
     """The first messages that go to Claude in one text, at least one."""
     size, out = 0, []
     for m in waiting:
-        size += len(MARK) + len(m["text"]) + 2
+        size += len(MARK) + len(whole(m)) + 2
         if out and size > ROOM - 600:  # room for the lines around them
             break
         out.append(m)
