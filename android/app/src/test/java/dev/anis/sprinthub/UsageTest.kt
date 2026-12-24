@@ -111,6 +111,20 @@ class UsageTest {
     }
 
     @Test
+    fun `the bulk sheet says what is left of the account, and how old that is`() {
+        val (claude, personal) = parseState(example).usage
+        assertEquals("claude account: 5 h 62 %, week 84 % used, 2 min ago", accountLine("claude", claude, at("14:35:00")))
+        assertEquals(
+            "personal account: 5 h not known, week 96 % used, 2 h ago",
+            accountLine("personal", personal, at("14:35:00")),
+        )
+        assertEquals("backup account: 5 h not known, week not known used, never read", accountLine("backup", null, at("14:35:00")))
+        assertEquals("warn", worst(claude, at("14:35:00")))
+        assertEquals("full", worst(personal, at("14:35:00")))
+        assertNull(worst(null, at("14:35:00")))
+    }
+
+    @Test
     fun `the small line scales and keeps gaps`() {
         assertEquals("▁ █", spark(listOf(0.0, null, 100.0), 0.0, 100.0))
         assertEquals("", spark(emptyList(), 0.0, 100.0))

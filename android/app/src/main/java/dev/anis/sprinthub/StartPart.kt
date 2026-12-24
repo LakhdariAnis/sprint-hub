@@ -107,6 +107,18 @@ private fun BulkSheet(project: Project, group: Group, close: () -> Unit) {
                 )
             }
         }
+        // Here it changes what he does: what is left of the account the run uses.
+        project.account?.let { name ->
+            val account = LocalUsage.current.find { it.name == name }
+            val now = OffsetDateTime.now()
+            val color = when {
+                accountOld(account?.at, now) -> Ink.soft
+                worst(account, now) == "full" -> Ink.red
+                worst(account, now) == "warn" -> Ink.yellow
+                else -> Ink.text
+            }
+            Words(accountLine(name, account, now), color = color, size = 14.sp, mono = true)
+        }
         if (ticked.isEmpty()) {
             Words("Tick a step first.", color = Ink.soft, size = 14.sp)
         } else {

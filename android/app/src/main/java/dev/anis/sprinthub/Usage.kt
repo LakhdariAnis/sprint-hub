@@ -148,6 +148,17 @@ fun resetText(limit: Limit?, now: OffsetDateTime, zone: ZoneId = ZoneId.systemDe
     return if (at.toLocalDate() == today) "new at ${CLOCK.format(at)}" else "new ${DAY_CLOCK.format(at)}"
 }
 
+/** In the bulk sheet: `claude account: 5 h 62 %, week 84 % used, 3 min ago`. */
+fun accountLine(name: String, account: Account?, now: OffsetDateTime): String {
+    fun used(limit: Limit?) = percentOf(limit, now)?.let { "$it %" } ?: "not known"
+    return "$name account: 5 h ${used(account?.fiveHour)}, week ${used(account?.week)} used, ${agoText(account?.at, now)}"
+}
+
+/** The worse of the two limits, for its colour. */
+fun worst(account: Account?, now: OffsetDateTime): String? = listOfNotNull(account?.fiveHour, account?.week)
+    .filter { percentOf(it, now) != null }
+    .maxByOrNull { it.percent }?.level
+
 /** What Settings says of an account: whether it works, never its numbers. */
 fun worksText(account: Account): String = when {
     account.why != null -> account.why

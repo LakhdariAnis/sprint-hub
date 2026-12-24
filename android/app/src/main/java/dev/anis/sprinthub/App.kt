@@ -283,7 +283,7 @@ fun App(
                     // A step of another project opens its tab too; back comes here.
                     if (place.startsWith("$TALK:")) go(place) else show(places.goFromBell(place))
                 }
-                SETTINGS -> SettingsPage(seen, now, folder, pickProblem, onPick, follow, onFollow)
+                SETTINGS -> SettingsPage(seen, now, folder, pickProblem, onPick, follow, onFollow) { go(USAGE) }
                 else -> ProjectPage(seen, project, now, folder, pickProblem, onPick, onClose = {
                     been = emptyList() // else a project from before would come up, not the next tab
                     project?.let { onTabs(tabs.closed(it.id)) }
