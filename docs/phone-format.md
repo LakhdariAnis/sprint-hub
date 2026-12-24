@@ -11,6 +11,7 @@ tests of hubd and of the app read the same ones.
 | `phone/state.json` | hubd | nobody | everything the app's lists show |
 | `phone/chats/<project>/<step>.json` | hubd | hubd, when the step is approved | the last messages of a step chat |
 | `phone/free-chats/<chat>.json` | hubd | hubd, when it is not in `chats` any more | the last messages of a chat without a step. New in 0.10.0 |
+| `phone/resources.json` | hubd | nobody | what takes the PC, live while the app's usage page is open. New in 0.11.0 |
 | `phone/reports/<project>.json` | hubd | hubd, when the project has none any more | the reports of its approved steps |
 | `phone/inbox/<id>.json` | the app | hubd, after its ack is in `state.json` | one tap |
 | `phone/pictures/<name>` | the app | hubd | a picture that a tap names (→ Pictures). New in 0.10.0 |
@@ -45,6 +46,7 @@ tests of hubd and of the app read the same ones.
 | `theme` | the colours of the PC, `null`: hubd cannot read them now, the app keeps the last ones |
 | `profile` | how much of the PC the runs may use (→ `profile`). New in 0.9.1: a file of an older hubd has none |
 | `usage` | how much of each Claude account is used (→ `usage`). New in 0.11.0: a file of an older hubd has none |
+| `resources` | what takes the PC (→ `resources`), `null`: hubd did not measure yet. New in 0.11.0: a file of an older hubd has none |
 | `projects` | every project that is not archived |
 | `sprints` | every sprint with a step in `steps` |
 | `steps` | every step that is not approved, but the old finished ones (→ Old finished steps) |
@@ -87,6 +89,26 @@ once when a limit started again.
 | `resets_at` | when the limit starts again, `null`: Claude did not say. Once it is past, `percent` says nothing any more: show "not known" |
 | `at` | when the numbers were read: their age. `null`: never |
 | `why` | why the last look gave no number, or why one is `null`; `null`: nothing is wrong. With numbers they are those of `at` |
+
+**`resources`**: the PC, and which project, run or chat takes it. The same object is in `resources.json`.
+
+| Field | What |
+|---|---|
+| `at` | when it was measured: the age of all its numbers. hubd measures once a minute, but new numbers alone do not write `state.json`, so they can be 5 minutes old in a file that is up to date. Newer ones: `resources.json` |
+| `pc` | the PC itself, a value it does not have or does not say is `null`, never 0: |
+| `cpu`, `cores` | percent of all cores together, over the last seconds; how many cores |
+| `ram`, `ram_total` | GB in use, without what the kernel gives back when needed; GB there are |
+| `heat` | of the CPU, in °C |
+| `fan` | the fastest one, turns a minute; 0: it stands still |
+| `disk` | GB free on the disk of the vault |
+| `battery`, `plugged` | percent; `true`: on the mains |
+| `line` | for a small line: `cpu`, `ram`, `heat` and `fan`, each a list with one point a minute, oldest first, 30 at most, all four equally long. A point can be `null`. `cpu` is that of the whole minute |
+| `projects` | what each project takes, the most RAM first: `project` (`null`: chats without a project), `ram`, `cpu`, `items`. It can be a project that is not in the `projects` of `state.json`, such as an archived one |
+| `items` | its runs and chats, the most RAM first. `[]` for the internship and an archived project: only their sums |
+| `kind`, `id`, `title` | `step` (`id` is the step), `chat` (`id` as in `chats`), or `job`: Claude writes something for the project, such as its explainer, and there is nothing to open. An item can be a step that ended and left a program running |
+| `ram`, `cpu` | GB and percent of the whole PC, as in `pc`. `null`: not known, never shown as 0 |
+| `programs` | the 5 biggest of it: `name` (the program only, never its command line), `ram`, `cpu`. Their sum can be less than the item's |
+| `other` | `ram` and `cpu` of everything that is not of hubd: the browser, the desktop, terminals. With all of `projects` it is `pc` |
 
 **`projects[]`**
 
@@ -280,6 +302,15 @@ the phone.
 - hubd writes a file only when it changed, so it has no `written_at`. The app reads it only on a project page, where each report stands in its sprint.
 - The videos of a closed sprint move to the laptop, so `videos` can be 0 where the report names one.
 
+## `resources.json`: live numbers
+
+`version` and `resources`, the same object as in `state.json`. hubd writes it about every 10 seconds while the app's usage page
+is open, and only then: the app says so with a `usage_open` tap when the page opens and every minute while it stays open.
+2 minutes without one end it. The file stays, with its old numbers.
+
+- The app shows the newer of the two by `at`, here or in `state.json`, and always how old it is.
+- How old the numbers are when they reach the phone depends on Syncthing. Not measured yet.
+
 ## `inbox/<id>.json`: one tap
 
 The file has two fields and no others:
@@ -326,6 +357,12 @@ New in 0.10.0. An older hubd refuses them: "hubd does not know the action …".
 | `chat_model` | `chat`, `model`, `effort` | the model of a chat without a step, from its next message on |
 | `permission` | `chat`, `request`, `hash`, `answer` | answers a permission question of Claude (→ Permission questions). `answer`: `allow` once, `chat` (allow for this whole chat) or `deny` |
 | `new_project` | `name`, `kind`, `text`, `pictures` | makes a project and opens a chat in it with its first message. `name`: 1 to 60 characters on one line, no `/` or `\`, no `.` or space at the start. `kind`: `personal` or `work` |
+
+New in 0.11.0:
+
+| `action` | Its fields | What it does |
+|---|---|---|
+| `usage_open` | none | the usage page is open: `resources.json` gets new numbers for 2 minutes more. **It has no ack**: hubd removes the file at once, and the app keeps no copy and does not show it as waiting. Older than 2 minutes when hubd reads it: it does nothing |
 
 - `chat` is the id of a chat without a step. A step's chat is named by `project` and `step`, but in `permission`, where
   `chat` is Claude's own id of any chat, copied from the question.
@@ -520,6 +557,7 @@ The screens of the first draft, and the field behind each value that is not fixe
 | all | the colours | `theme` |
 | all | the project's icon | `projects`: `icon` |
 | Step before it runs | what it will do | the step's `about` |
+| Usage | the PC, who takes it | `resources`, of `resources.json` or `state.json` |
 | Project | stop 302, go on 302, run 304 305 | the step's `run`; the sprint's `busy`, `bulk_no`, `needs`, `with_me` |
 
 ## Versions

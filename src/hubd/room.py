@@ -172,7 +172,7 @@ def read(sessions: Collection[str]) -> Ram:
             _read_peak(ram, session, scope)
             mine.add(scope)
     others = set((CGROUPS / fence.SLICE).glob("hubrun-*.scope")) - mine
-    ram.rest = sum(_held(scope) or 0 for scope in others)
+    ram.rest = sum(held(scope) or 0 for scope in others)
     return ram
 
 
@@ -184,7 +184,7 @@ def _read_peak(ram: Ram, session: str, scope: Path) -> None:
     """`memory.peak` and `memory.events` of a run's scope; both are gone with its last program."""
     try:
         peak = int((scope / "memory.peak").read_text()) / GB
-        events = _fields(scope / "memory.events")
+        events = fields(scope / "memory.events")
         # `oom`: the scope reached its own limit; without it, the slice or the PC ran out.
         if events["oom_kill"]:
             limit = int((scope / "memory.max").read_text()) / GB if events["oom"] else 0.0
@@ -204,28 +204,28 @@ def disk(folder: Path) -> tuple[int, float] | None:
 
 def _free() -> float | None:
     try:
-        return _fields(MEMINFO)["MemAvailable:"] * 1024 / GB  # the file says kB
+        return fields(MEMINFO)["MemAvailable:"] * 1024 / GB  # the file says kB
     except (OSError, ValueError, KeyError):
         return None
 
 
 def _used(session: str) -> float | None:
     """What the run's programs hold. A reopened chat can have two scopes for a moment."""
-    found = [held for scope in scopes(session) if (held := _held(scope)) is not None]
+    found = [gb for scope in scopes(session) if (gb := held(scope)) is not None]
     return sum(found) if found else None
 
 
-def _held(scope: Path) -> float | None:
+def held(scope: Path) -> float | None:
     """File cache is left out: the kernel takes it back when needed, and `MemAvailable` counts it
     as free."""
     try:
-        stat = _fields(scope / "memory.stat")
+        stat = fields(scope / "memory.stat")
         held = int((scope / "memory.current").read_text())
         return max(held - stat["inactive_file"] - stat["active_file"], 0) / GB
     except (OSError, ValueError, KeyError):
         return None  # it just ended, or there is no memory controller
 
 
-def _fields(path: Path) -> dict[str, int]:
+def fields(path: Path) -> dict[str, int]:
     """`name number …` per line."""
     return {(w := line.split())[0]: int(w[1]) for line in path.read_text().splitlines() if line}

@@ -20,6 +20,7 @@ from hubd.idle import MINUTES, FakeIdle
 from hubd.internship import FakeInternship
 from hubd.model import DayPlan
 from hubd.notify import Click, NullNotifier
+from hubd.resources import FakePc
 from hubd.room import FakeRam
 from hubd.runners.fake import EXPLAINER, FakeRunner
 from hubd.settings import Current, Settings
@@ -365,7 +366,13 @@ def demo_app() -> FastAPI:
     )
     if with_waiting():
         demo_waiting(hub)
-    app = create_app(hub, demo=True, current=Current(demo_settings(vault)))
+
+    def running() -> list[str]:
+        """The sessions of the runs and chats that the made-up PC shows."""
+        runs = [e.step.runs[-1].session for e in hub._on() if e.step.runs]
+        return [*runs, *app.state.chats.runner.chats]
+
+    app = create_app(hub, demo=True, current=Current(demo_settings(vault)), pc=FakePc(running))
     serve = app.router.lifespan_context
 
     @asynccontextmanager

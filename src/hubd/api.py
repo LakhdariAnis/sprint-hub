@@ -33,6 +33,7 @@ from hubd import (
     phone_inbox,
     pictures,
     reminders,
+    resources,
     room,
     service,
     syncthing,
@@ -226,13 +227,15 @@ def create_app(
     transcript: Transcript = no_transcript,
     phone_key: Path | None = None,
     sessions: Path | None = None,
+    pc: resources.Read | None = None,
 ) -> FastAPI:
     """`reminder_hour` set: send deadline reminders (only `hubd serve`, never tests or demo).
 
     `chat` makes the chat runner: FakeChat unless `hubd serve` passes ClaudeChat. `transcript`
     reads a restarted chat's turns back: `hubd serve` passes `read_claude`. `phone_key`: the file
     of `hubd phone pair`; None accepts no tap. `sessions`: Claude's session files, for the step
-    chats on the phone; None writes none.
+    chats on the phone; None writes none. `pc` reads what the PC and its runs take
+    (`resources.read`); None: not measured.
     """
     theme = theme or FakeTheme()
     # hub.toml as hubd runs with it; `hour` is the live reminder hour, read by the reminder loop.
@@ -262,6 +265,15 @@ def create_app(
     explainers = Explainers(chat, hub.emit, hub.weakspots) if hub else None
     reports = client_report.Reports(chat, hub.emit) if hub else None
 
+    def jobs() -> dict[str, tuple[str, str]]:
+        return {
+            i: (job.project, name)
+            for name, of in (("explainer", explainers), ("client report", reports))
+            for i, job in of.jobs.items()
+        }
+
+    monitor = resources.Monitor(hub, chats, pc, jobs) if hub else None
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if hub is None:
@@ -275,9 +287,10 @@ def create_app(
         tasks.append(asyncio.create_task(hub.message_loop(stop)))
         tasks.append(asyncio.create_task(hub.account_loop(stop)))
         tasks.append(asyncio.create_task(hub.usage_loop(stop)))
+        tasks.append(asyncio.create_task(monitor.loop(stop)))
         done = hub.bulk_path.with_name("phone.json") if hub.bulk_path else None
         writer = phone.Writer(
-            hub, lambda: current.settings.phone, phone_key, done, sessions, theme, chats
+            hub, lambda: current.settings.phone, phone_key, done, sessions, theme, chats, monitor
         )
         tasks.append(asyncio.create_task(writer.loop(stop)))
         if isinstance(theme, OmarchyTheme):  # FakeTheme (demo, tests) never changes
@@ -299,6 +312,7 @@ def create_app(
     app.state.chats = chats  # tests reach the idle check through it
     app.state.explainers = explainers
     app.state.reports = reports
+    app.state.monitor = monitor
 
     @app.exception_handler(InvalidTransition)
     async def conflict(_: Request, exc: InvalidTransition) -> JSONResponse:
@@ -791,6 +805,13 @@ def create_app(
     async def get_usage() -> list[dict]:
         return hub.usage_view()
 
+    @app.get("/resources")
+    async def get_resources() -> dict | None:
+        """The last numbers. For 30 seconds from now new ones follow as events, every 2 seconds:
+        an open page asks again before that. None: nothing was measured yet."""
+        monitor.look(resources.LAPTOP)
+        return monitor.view
+
     @app.get("/profile")
     async def get_profile() -> dict:
         return hub.profile_view()
@@ -1169,4 +1190,5 @@ def serve_app() -> FastAPI:
         transcript=read_claude,
         phone_key=phone_inbox.KEY,
         sessions=SESSIONS,
+        pc=lambda: resources.read(vault),
     )

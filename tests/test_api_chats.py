@@ -519,3 +519,21 @@ def test_a_chat_in_a_general_folder_asks_and_survives_a_restart(vault: Path, hub
                 got = c.get(f"/chats/{chat.id}").json()
                 assert (got["cwd"], got["place"]) == (str(folder), "personal")
                 assert not c.app.state.chats.get(chat.id).scratch  # type: ignore[attr-defined]
+
+
+def test_two_messages_at_once_start_claude_once(hub: Hub) -> None:
+    class Slow(FakeChat):
+        async def open(self, chat_id: str, *args: object) -> None:
+            if chat_id in self.chats:
+                return
+            await asyncio.sleep(0.01)
+            await super().open(chat_id, *args)
+
+    async def go() -> int:
+        chats = create_app(hub, chat=lambda on: Slow(on, delay=0)).state.chats
+        chat = await chats.open(None, hub.vault, "haiku", "low", None)
+        await chats.stop(chat.id)
+        await asyncio.gather(chats.send(chat.id, "one"), chats.send(chat.id, "two"))
+        return len(chats.runner.opened)
+
+    assert asyncio.run(go()) == 2  # the first open, and one for both messages

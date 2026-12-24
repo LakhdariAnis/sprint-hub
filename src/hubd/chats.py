@@ -107,6 +107,7 @@ class Chats:
         self.build = context  # what a project chat is told, built again when it resumes
         self.transcript = transcript
         self.chats: dict[str, Chat] = {}
+        self.starting = asyncio.Lock()
         self.ask_wait = permits.ASK_WAIT
         self.popup = popup
         self.workspace = workspace  # a project's Hyprland workspace, read at each open
@@ -227,16 +228,17 @@ class Chats:
     async def _start(self, chat: Chat) -> None:
         workspace = self.workspace(chat.project) if chat.project else None
         account = self.account(chat.project) if chat.project else "claude"
-        await self.runner.open(
-            chat.id,
-            chat.cwd,
-            chat.model,
-            chat.effort,
-            chat.system,
-            chat.scratch,
-            workspace,
-            account,
-        )
+        async with self.starting:  # two messages at once: the second finds the first one's process
+            await self.runner.open(
+                chat.id,
+                chat.cwd,
+                chat.model,
+                chat.effort,
+                chat.system,
+                chat.scratch,
+                workspace,
+                account,
+            )
 
     async def send(
         self, chat_id: str, text: str, shown: bool = True, images: Sequence[str] = ()

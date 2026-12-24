@@ -446,7 +446,10 @@ class Hub:
         self.emit({"type": f"graph_{status['state']}", "project": project, **status})
 
     def emit(self, event: dict) -> None:
-        self.changes += 1
+        if (
+            event.get("type") != "resources"
+        ):  # the phone's file is not built again for these numbers
+            self.changes += 1
         for queue in self.queues:
             queue.put_nowait(event)
         if event.get("type") in ("step", "tasks") and event.get("sprint_branch"):
