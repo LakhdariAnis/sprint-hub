@@ -4,10 +4,12 @@ copies `phone/` and the reports both ways. It taps through the app and checks wh
 
     # once, with the release build
     android/emulator.sh start && android/emulator.sh app && android/emulator.sh finger
-    uv run python scripts/phone-walk.py [walk] [bad] [bulk] [--shots DIR]
+    uv run python scripts/phone-walk.py [walk] [steer] [bad] [bulk] [--shots DIR]
 
 `walk`: a step runs, a question answered, a message, the report, changes, the rerun with the app
 closed and its notification, checked, tomorrow planned, approve the sprint.
+`steer`: a wrong finger and the right one, a step started, its permission allowed, stopped and gone
+on; a new chat, a command allowed and one denied, a message with a picture, stop.
 `bad`: laptop off, files in the wrong order, a file twice, a forged one.
 `bulk`: a bulk run, a pick between designs in its last report, undo, check all.
 Throwaway vault and key, port 8766; never `~/Hub`.
@@ -306,6 +308,14 @@ class Phone:
                 adb("exec-out", "screencap", "-p", binary=True)
             )
 
+    def photo(self) -> None:
+        """One picture in the gallery."""
+        picture = Path(__file__).parents[1] / "tests/fixtures/phone/reports/demo/103/1.png"
+        to = "/sdcard/Pictures/phone-walk.png"
+        adb("push", str(picture), to)
+        scan = ("--uri", "content://media", "--method", "scan_file", "--arg", to)
+        adb("shell", "content", "call", *scan)
+
     def told(self) -> list[str]:
         """The titles of the notifications of the app."""
         shade = adb("shell", "dumpsys", "notification", "--noredact")
@@ -325,6 +335,7 @@ class Sync(threading.Thread):
         self.vault, self.on = vault, True
         self.sent: dict[Path, int] = {}  # what the phone has of the laptop's files
         self.taps: set[str] = set()  # inbox files both sides had
+        self.pictures: set[str] = set()  # and pictures
 
     def run(self) -> None:
         while True:
@@ -333,17 +344,11 @@ class Sync(threading.Thread):
             time.sleep(0.5)
 
     def once(self) -> None:
-        inbox = self.vault / "phone" / "inbox"
-        inbox.mkdir(parents=True, exist_ok=True)
-        there = set(adb("shell", "ls", f"{ON_PHONE}/phone/inbox").split())
-        for name in sorted(n for n in there if n.endswith(".json")):
-            if name not in self.taps:
-                self.pull(name)
-            elif not (inbox / name).exists():  # hubd is done with it
-                adb("shell", "rm", f"{ON_PHONE}/phone/inbox/{name}")
-                self.taps.discard(name)
+        self.taken("inbox", (".json",), self.taps)
+        self.taken("pictures", (".jpg", ".png"), self.pictures)
         files = [
             *self.vault.glob("phone/chats/*/*.json"),
+            *self.vault.glob("phone/free-chats/*.json"),
             *(p for p in self.vault.glob("projects/*/reports/*/*") if p.is_file()),
             self.vault / "phone" / "state.json",
         ]
@@ -355,11 +360,24 @@ class Sync(threading.Thread):
             adb("shell", "rm", "-f", f"{ON_PHONE}/{path.relative_to(self.vault)}")
             del self.sent[path]
 
-    def pull(self, name: str) -> None:
-        to = self.vault / "phone" / "inbox" / name
-        adb("pull", f"{ON_PHONE}/phone/inbox/{name}", f"{to}.tmp")
+    def taken(self, folder: str, ends: tuple[str, ...], had: set[str]) -> None:
+        """What the phone writes: to the laptop, and gone from the phone once hubd took it."""
+        there = set(adb("shell", "ls", f"{ON_PHONE}/phone/{folder}").split())
+        for name in sorted(n for n in there if n.endswith(ends)):
+            if name not in had:
+                self.pull(name, folder)
+                had.add(name)
+            elif not (self.vault / "phone" / folder / name).exists():
+                adb("shell", "rm", f"{ON_PHONE}/phone/{folder}/{name}")
+                had.discard(name)
+
+    def pull(self, name: str, folder: str = "inbox") -> None:
+        to = self.vault / "phone" / folder / name
+        to.parent.mkdir(parents=True, exist_ok=True)
+        adb("pull", f"{ON_PHONE}/phone/{folder}/{name}", f"{to}.tmp")
         Path(f"{to}.tmp").rename(to)
-        self.taps.add(name)
+        if folder == "inbox":
+            self.taps.add(name)
 
     def push(self, path: Path, name: str | None = None) -> None:
         to = f"{ON_PHONE}/{name or path.relative_to(self.vault)}"
@@ -518,6 +536,124 @@ def walk(laptop: Laptop, phone: Phone, sync: Sync) -> None:
     files = laptop.log("ls-tree", "--name-only", "main").split()
     assert {"dates-101.txt", "dates-102.txt"} <= set(files), files
     print("walk: all of it worked")
+
+
+def steer(laptop: Laptop, phone: Phone) -> None:
+    def run() -> str | None:
+        steps = laptop.state()["steps"]
+        return next(s["run"] for s in steps if (s["project"], s["step"]) == ("walk", "101"))
+
+    def chat() -> dict:
+        return next((c for c in laptop.state()["chats"] if c["project"] == "walk"), {})
+
+    def said(text: str) -> bool:
+        path = laptop.vault / (chat().get("file") or "none")
+        return path.is_file() and text in path.read_text()
+
+    print("-- the finger")
+    adb("shell", "am", "force-stop", APP)
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+    phone.see("Confirm that it is you")
+    phone.touch(2)
+    time.sleep(1)
+    assert phone.find("Confirm that it is you"), "a wrong finger must not open it"
+    phone.back()  # the sheet
+    phone.see("Use your finger")
+    words = " ".join(f"{text} {label}" for text, label, _ in phone.nodes())
+    assert "walk" not in words and "demo" not in words, f"nothing may show: {words}"
+    phone.shot("s1-locked")
+    phone.tap("Use your finger")
+    phone.unlock()
+
+    print("-- a step")
+    (laptop.work / "slow").touch()
+    project(phone)
+    phone.scroll_to(TITLES["101"])
+    phone.tap(TITLES["101"])
+    phone.shot("s2-before")
+    phone.tap("start 101")
+    until("101 runs", lambda: run() == "running")
+    asks = permission(laptop, "rm -r build && make")
+    project(phone)
+    phone.tap(TITLES["101"])
+    phone.see("rm -r build")
+    phone.shot("s3-permission")
+    time.sleep(1)
+    phone.tap("allow once")
+    answer = json.loads(asks.communicate(timeout=60)[0])
+    assert answer["hookSpecificOutput"]["decision"] == {"behavior": "allow"}, answer
+    phone.tap("Stop Claude")
+    phone.tap("stop")
+    until("101 is stopped", lambda: run() == "gone")
+    assert laptop.step("walk", "101")["state"] == "doing"
+    (laptop.work / "slow").unlink()
+    phone.see("go on 101")
+    phone.shot("s4-stopped")
+    phone.tap("go on 101")
+    until("101 is done", lambda: laptop.step("walk", "101")["state"] == "done", 60)
+
+    print("-- a chat")
+    project(phone)
+    phone.write("new chat in walk", "run make test")
+    phone.tap("Send")
+    until("the chat asks", lambda: chat().get("run") == "asks")
+    phone.see("make test")
+    phone.see("allow once")
+    phone.shot("s5-chat")
+    time.sleep(1)
+    phone.tap("allow once")
+    until("Claude is done", lambda: "run" in chat() and chat()["run"] is None)
+    assert not said("Not run"), "it was allowed"
+    phone.write("Message", "run rm notes.txt")
+    phone.tap("Send")
+    until("the chat asks again", lambda: chat()["run"] == "asks")
+    phone.see("allow once")  # its message has "no" in it too, and is there first
+    time.sleep(1)
+    phone.tap("no")
+    until("Claude heard the no", lambda: said("Not run: Anis denied this call"))
+
+    phone.photo()
+    phone.tap("Add a picture")
+    phone.tap("gallery")
+    phone.tap("Photo taken on")
+    phone.tap("Add")
+    phone.see("Take picture 1 out")
+    phone.write("Message", "What is this")
+    phone.shot("s6-picture")
+    phone.tap("Send")
+    kept = laptop.work / "state" / "pictures"
+    until("the laptop has the picture", lambda: len(list(kept.glob("*/*"))) == 1)
+    until("it is in the chat", lambda: said('"pictures":1'))
+    until(
+        "no copy is left between them",
+        lambda: not adb("shell", "ls", f"{ON_PHONE}/phone/pictures").split(),
+    )
+    phone.write("Message", "stall for a while")
+    phone.tap("Send")
+    until("Claude works", lambda: chat()["run"] == "running")
+    phone.tap("Stop Claude")
+    phone.tap("stop")
+    until("the chat is stopped", lambda: chat()["run"] is None)
+    phone.shot("s7-after")
+    assert {a["result"] for a in laptop.state()["acks"].values()} == {"done"}
+    print("steer: all of it worked")
+
+
+def permission(laptop: Laptop, command: str) -> subprocess.Popen:
+    """The real hook beside a permission prompt of 101: a subagent's, `_hooks` speaks for Claude."""
+    event = {"hook_event_name": "PermissionRequest", "tool_name": "Bash", "agent_id": "walk"}
+    event |= {"tool_input": {"command": command}, "cwd": str(laptop.vault / "walk-repo")}
+    event["session_id"] = laptop.step("walk", "101")["runs"][-1]["session"]
+    hook = subprocess.Popen(
+        [sys.executable, "-m", "hubd.hook"],
+        env=os.environ | {"HUB_RUN": "101", "HUB_URL": URL},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    hook.stdin.write(json.dumps(event).encode())
+    hook.stdin.close()
+    hook.stdin = None  # `communicate` would close it again
+    return hook
 
 
 def bad(laptop: Laptop, phone: Phone, sync: Sync) -> None:
@@ -705,8 +841,8 @@ def main() -> None:
             phone.fresh()
             sync.start()
             pair(phone)
-            if part == "bulk":
-                bulk(laptop, phone)
+            if part in ("bulk", "steer"):
+                {"bulk": bulk, "steer": steer}[part](laptop, phone)
             else:
                 {"walk": walk, "bad": bad}[part](laptop, phone, sync)
         except BaseException:
