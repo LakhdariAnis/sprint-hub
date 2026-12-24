@@ -1,8 +1,10 @@
 """`hubd init`: create the vault, one project per `projects.toml` entry. Safe to run again."""
 
 import os
+import re
 import sys
 import tomllib
+import unicodedata
 from pathlib import Path
 
 import yaml
@@ -12,10 +14,19 @@ from hubd.syncthing import ensure_stignore
 from hubd.vault import vault_path
 
 PROJECTS = Path("~/.config/sprint-hub/projects.toml").expanduser()
+KINDS = {"personal": "Projects", "work": "Work"}  # where a new project goes, in the home
 
 
 def slug(name: str) -> str:
     return name.lower().replace(" ", "-")
+
+
+def safe_folder(name: str) -> str:
+    """A folder name from what Anis typed: `Été 2027!` is `ete-2027`. Empty: no letter or digit is
+    left. The app shows the same one before he sends (`folderName` in Projects.kt)."""
+    letters = unicodedata.normalize("NFKD", name)
+    plain = "".join(c for c in letters if not unicodedata.category(c).startswith("M"))
+    return re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")
 
 
 def load_projects(config: Path) -> list[tuple[str, Path]]:
