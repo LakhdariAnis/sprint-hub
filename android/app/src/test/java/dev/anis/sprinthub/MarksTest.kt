@@ -22,7 +22,7 @@ class MarksTest {
         assertEquals("[!]" to "to read", markOf(step("1", "done")).let { it.text to it.words })
         assertEquals("[>]" to "running", markOf(step("1", "doing", run = "running")).let { it.text to it.words })
         assertEquals("[>]" to "asks you", markOf(step("1", "doing", run = "asks")).let { it.text to it.words })
-        assertEquals("[>]" to "terminal closed", markOf(step("1", "doing", run = "gone")).let { it.text to it.words })
+        assertEquals("[=]" to "stopped", markOf(step("1", "doing", run = "gone")).let { it.text to it.words })
         assertEquals("[~]" to "changes asked", markOf(step("1", "changes")).let { it.text to it.words })
         assertEquals("[ ]" to "to do", markOf(step("1")).let { it.text to it.words })
         assertEquals(Mark.WAITS, markOf(step("1", "a new state")))

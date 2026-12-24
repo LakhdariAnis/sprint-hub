@@ -99,6 +99,7 @@ changes on the PC, hubd writes the file again.
 | `bulk_no` | why no bulk run of it can start now; `null`: it can, if `busy` lets it. New in 0.10.0 |
 | `needs` | step id → the steps its `blocked` is about, only for its steps that have one. In a bulk run a step can wait for one that is ticked before it. New in 0.10.0 |
 | `with_me` | step id → why a bulk run cannot take it: Anis has to be there. Only for such steps that did not start or can go on. New in 0.10.0 |
+| `models` | step id → the model a start would use, for each of its steps that Claude still has to start or to go on. Nobody chooses it on the phone. New in 0.10.0: a file of an older hubd has none |
 
 **`steps[]`**
 

@@ -211,15 +211,30 @@ def _sprints(hub: Hub, entries: list[StepEntry], tables: dict[str, list[Sprint]]
                 "bulk_no": hub.bulk_why_not(project, number),
                 "needs": {e.step.step: n for e in mine if (n := hub.blocked_by(e))},
                 "with_me": {e.step.step: why for e in mine if (why := _with_me(e))},
+                "models": {e.step.step: _model(hub, e) for e in mine if _to_run(e)},
             }
         )
     return out
 
 
+def _to_run(entry: StepEntry) -> bool:
+    """Claude still has to start it or to go on with it."""
+    open_ = entry.step.state in (State.todo, State.changes) or gone(entry)
+    return open_ and entry.step.by != "me"
+
+
+def _model(hub: Hub, entry: StepEntry) -> str:
+    """The model a start would use, as `Hub.start` picks it: a stopped step keeps its chat's."""
+    step = entry.step
+    if step.runs and (step.state == State.changes or gone(entry)):
+        return step.runs[-1].model
+    settings = hub.index.projects[entry.project]
+    return step.model or hub.command_model(entry) or settings.model
+
+
 def _with_me(entry: StepEntry) -> str | None:
     """Why a bulk run cannot take a step that is still to start or to go on; None: it can."""
-    open_ = entry.step.state in (State.todo, State.changes) or gone(entry)
-    if not open_ or entry.step.by == "me" or not entry.spec:
+    if not _to_run(entry) or not entry.spec:
         return None
     return bulk.bulk_no(_text(entry.spec))
 

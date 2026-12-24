@@ -107,7 +107,7 @@ data class Tap(
     val date: String? = null,
     val mode: String? = null,
     val goal: String? = null,
-    /** The steps a `checked_steps` names. */
+    /** The steps a `checked_steps` or a `start_bulk` names. */
     val steps: List<String> = emptyList(),
 ) {
     /** It decides about a step or a sprint. */
@@ -120,6 +120,7 @@ data class Tap(
         "plan" -> "plan/$date/$project"
         "checked_steps" -> "steps/$project/${steps.sorted()}"
         "profile" -> "profile"
+        "start_bulk", "stop_bulk" -> "run/$project/$sprint"
         else -> "step/$project/$step/$sprint"
     }
 
@@ -170,6 +171,8 @@ class Outbox(private val own: File) {
         val twice = when {
             tap.decides -> (tap.steps.ifEmpty { listOf(tap.step) }).any { all().waitingFor(tap.project, it, tap.sprint) != null }
             action == "answer" || action == "deadline" -> all().any { it.waiting && it.target == tap.target }
+            // Too old, the laptop does not do it any more: a new one can go.
+            tap.startsOrStops -> all().any { it.action == action && it.target == tap.target && it.onItsWay(now) }
             else -> false
         }
         if (twice) return null
@@ -209,7 +212,9 @@ class Outbox(private val own: File) {
             date = text("date"),
             mode = text("mode"),
             goal = text("goal"),
-            steps = body.optJSONObject("steps")?.keys()?.asSequence()?.toList().orEmpty(),
+            // Step id → done_at of a check, a list of ids of a bulk run.
+            steps = body.optJSONObject("steps")?.keys()?.asSequence()?.toList()
+                ?: body.optJSONArray("steps")?.let { list -> List(list.length()) { list.getString(it) } }.orEmpty(),
         )
     }
 

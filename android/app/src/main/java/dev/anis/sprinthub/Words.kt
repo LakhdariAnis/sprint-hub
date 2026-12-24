@@ -65,7 +65,7 @@ fun troubleLine(trouble: Trouble?): String? = when (trouble) {
 }
 
 fun runChip(run: String): String = when (run) {
-    "gone" -> "terminal closed"
+    "gone" -> "stopped"
     else -> run
 }
 
@@ -113,7 +113,7 @@ fun rowEnd(step: Step, taps: List<Tap>): String? = when (val mark = markOf(step)
         }
     Mark.ASKS -> mark.words
     Mark.RUNS -> if (step.tasks > 0) "${step.tasksDone} of ${step.tasks}" else mark.words
-    Mark.GONE, Mark.WAITS -> null
+    Mark.GONE, Mark.WAITS, Mark.SENT, Mark.IN_LINE -> null
 }
 
 /** Under the title of the row: what is too long for its end. */

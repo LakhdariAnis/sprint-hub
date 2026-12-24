@@ -56,7 +56,12 @@ fun ProjectPage(
         project.mails?.let { item(key = "mails") { MailPanel(it) } }
         for (group in project.groups) {
             if (group !== first) heading(groupTitle(group), groupText(group)) { if (group.total != null) SprintBar(group) }
-            item(key = "steps ${group.sprint}") { StepsPanel(group, go, onChanges) }
+            item(key = "steps ${group.sprint}") { StepsPanel(project, group, now, go, onChanges) }
+            val buttons = acts(project, group, phone.taps, phone.link, now)
+            val note = if (group.starts) noBulkText(project, group) else null
+            if (buttons.isNotEmpty() || note != null) {
+                item(key = "acts ${group.sprint}") { ActButtons(project, group, buttons, note) }
+            }
         }
         if (first == null && project.mails == null) {
             item(key = "no steps") { Words("No open step now. New ones are written on the laptop.", color = Ink.soft) }
@@ -112,7 +117,13 @@ private fun SprintHead(project: Project, group: Group?) {
 }
 
 @Composable
-private fun StepsPanel(group: Group, go: (String) -> Unit, onChanges: (String) -> Unit) = Rows {
+private fun StepsPanel(
+    project: Project,
+    group: Group,
+    now: OffsetDateTime,
+    go: (String) -> Unit,
+    onChanges: (String) -> Unit,
+) = Rows {
     val phone = LocalPhone.current
     for (step in group.steps) {
         key(step.key) {
@@ -125,13 +136,14 @@ private fun StepsPanel(group: Group, go: (String) -> Unit, onChanges: (String) -
                     if (way < 0 && offer.changes) onChanges(step.key)
                 }.graphicsLayer { translationX = moved }
             }
+            val row = rowNow(project, group, step, phone.taps, now)
             Box(swipes) {
                 ItemRow(
                     step.title,
-                    markOf(step),
+                    row.mark,
                     step.step,
-                    end = rowEnd(step, phone.taps),
-                    under = rowUnder(step),
+                    end = rowEnd(step, phone.taps).takeIf { row.mark == markOf(step) },
+                    under = row.under,
                     last = step === group.steps.last(),
                 ) { go(placeOf(step)) }
             }

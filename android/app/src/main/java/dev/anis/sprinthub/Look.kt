@@ -236,6 +236,7 @@ enum class Sign(path: String) {
     BACK("M15 5l-7 7 7 7"),
     CLOSE("M7 7l10 10M17 7L7 17"),
     SEND("M5 12h14M13 6l6 6-6 6"),
+    STOP("M7 7h10v10H7z"),
     PLUS("M12 5v14M5 12h14"),
     REPORT("M7 3h7l4 4v14H7zM14 3v5h4M10 12h5M10 16h5"),
     BELL("M6 17h12M8 17v-7a4 4 0 0 1 8 0v7M12 4v2M11 20h2"),
@@ -268,6 +269,8 @@ fun MessageField(
     label: String,
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** With one, the sign that stops Claude stands before *Send*. */
+    onStop: (() -> Unit)? = null,
     onSend: () -> Unit,
 ) = Row(modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
     val tint = LocalTint.current.takeOrElse { Ink.accent }
@@ -287,6 +290,7 @@ fun MessageField(
             }
         },
     )
+    if (onStop != null) SignButton(Sign.STOP, "Stop Claude", color = Ink.red, onClick = onStop)
     // Nothing to send yet: it is grey.
     SignButton(Sign.SEND, "Send", color = if (text.isBlank()) Ink.soft else tint, onClick = onSend)
 }

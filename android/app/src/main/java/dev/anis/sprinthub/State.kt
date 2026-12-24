@@ -122,6 +122,17 @@ class Group(
     val review: String?,
     val base: String?,
     val whyNot: String?,
+    /** The laptop says what can be started and stopped (0.10.0). False: no button for it. */
+    val starts: Boolean = false,
+    /** The step that has the folder of the sprint now, null: it is free. */
+    val busy: String? = null,
+    /** Why no bulk run of it can start now. */
+    val bulkNo: String? = null,
+    /** Per blocked step the steps it waits for, and per step why a bulk run cannot take it. */
+    val needs: Map<String, List<String>> = emptyMap(),
+    val withMe: Map<String, String> = emptyMap(),
+    /** The model a start of each step would use. */
+    val models: Map<String, String> = emptyMap(),
 )
 
 class Project(
@@ -304,8 +315,10 @@ private fun groups(
     steps: List<Step>,
     current: Int?,
     sprints: Map<Pair<String, Int>, JSONObject>,
-): List<Group> =
-    steps.groupBy { it.sprint }.entries
+): List<Group> {
+    // An older laptop has none of these fields.
+    val knows = sprints.values.any { it.has("busy") }
+    return steps.groupBy { it.sprint }.entries
         .sortedWith(compareBy({ it.key == null || it.key != current }, { it.key ?: Int.MAX_VALUE }))
         .map { (sprint, of) ->
             val row = sprint?.let { sprints[project to it] }
@@ -319,8 +332,18 @@ private fun groups(
                 review = row?.getString("review"),
                 base = row?.getString("base"),
                 whyNot = row?.orNull("why_not") { key -> getString(key) },
+                starts = knows,
+                busy = row?.opt("busy") as? String,
+                bulkNo = row?.opt("bulk_no") as? String,
+                needs = row?.optJSONObject("needs")?.let { o -> o.keys().asSequence().associateWith { o.strings(it) } }.orEmpty(),
+                withMe = row?.optJSONObject("with_me").texts(),
+                models = row?.optJSONObject("models").texts(),
             )
         }
+}
+
+private fun JSONObject?.texts(): Map<String, String> =
+    this?.let { o -> o.keys().asSequence().associateWith { o.getString(it) } }.orEmpty()
 
 internal fun JSONObject.objects(key: String): List<JSONObject> =
     getJSONArray(key).let { list -> List(list.length()) { list.getJSONObject(it) } }

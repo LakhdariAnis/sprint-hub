@@ -96,13 +96,14 @@ fun ChatPage(vault: File, key: String, step: Step?, state: State?, now: OffsetDa
         Messages(vault, lines, note, chat?.cut == true, asks.map { it.key }, Modifier.weight(1f)) { key ->
             asks.find { it.key == key }?.let { StripPanel(it, project!!, {}, here = step!!.step) }
         }
-        step?.let { SayBar(it) }
+        val group = project?.groups?.find { it.sprint == step?.sprint }
+        step?.let { SayBar(it, project, group, now) }
     }
 }
 
 /** The field and *Send*; a phone that only reads says why instead. */
 @Composable
-private fun SayBar(step: Step) {
+private fun SayBar(step: Step, project: Project?, group: Group?, now: OffsetDateTime) {
     val phone = LocalPhone.current
     if (phone.link == Link.NOTHING_TO_ANSWER) return
     val kept = "msg:${step.key}"
@@ -117,12 +118,16 @@ private fun SayBar(step: Step) {
             Button("Pair this phone", onClick = phone.openPairing)
             return@Column
         }
+        if (project != null && group != null) StartBar(project, group, step, now)
         saysAgain(step)?.let { Words(it, color = Ink.yellow, size = 14.sp) }
         phone.problem?.let { Words(it, color = Ink.orange, size = 14.sp) }
+        var stopping by rememberSaveable(step.key) { mutableStateOf(false) }
+        val stops = group != null && canStop(step, group, phone.taps, phone.link, now)
+        if (stopping && stops) StopSheet(project!!, group!!, step.step) { stopping = false }
         MessageField(draft, "Message to ${step.step}", {
             draft = it.take(MOST_TEXT)
             phone.saveDraft(kept, draft)
-        }, Modifier.panel()) {
+        }, Modifier.panel(), onStop = { stopping = true }.takeIf { stops }) {
             val text = draft
             // A second tap before the file is written must not send it twice.
             if (text.isNotBlank() && text != sending) {
@@ -186,7 +191,7 @@ fun chatNote(
     val started = step.startedAt?.let { " at ${atText(it, now, zone)}" }.orEmpty()
     return when {
         needs.any { it.kind == "permission" } -> "No chat yet. Claude waits for a command to be answered at the laptop."
-        step.run == "gone" -> "No chat. Claude's terminal was closed before it wrote anything down."
+        step.run == "gone" -> "No chat. Claude was stopped before it wrote anything down."
         step.run != null -> "No chat yet. Claude started$started and has written nothing down so far."
         step.state == "todo" -> "No chat yet. Claude did not start this step."
         else -> "The laptop has no chat for this step. A message starts Claude."

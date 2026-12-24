@@ -97,7 +97,8 @@
       "busy": "104",
       "bulk_no": "bulk needs review: sprint",
       "needs": {},
-      "with_me": {}
+      "with_me": {},
+      "models": {}
     },
     {
       "project": "notes",
@@ -117,7 +118,10 @@
           "302"
         ]
       },
-      "with_me": {}
+      "with_me": {},
+      "models": {
+        "303": "sonnet"
+      }
     },
     {
       "project": "notes",
@@ -137,7 +141,11 @@
           "401"
         ]
       },
-      "with_me": {}
+      "with_me": {},
+      "models": {
+        "401": "opus",
+        "402": "sonnet"
+      }
     },
     {
       "project": "robot-arm",
@@ -153,7 +161,8 @@
       "busy": null,
       "bulk_no": null,
       "needs": {},
-      "with_me": {}
+      "with_me": {},
+      "models": {}
     },
     {
       "project": "robot-arm",
@@ -169,7 +178,10 @@
       "busy": null,
       "bulk_no": null,
       "needs": {},
-      "with_me": {}
+      "with_me": {},
+      "models": {
+        "22": "sonnet"
+      }
     }
   ],
   "steps": [
