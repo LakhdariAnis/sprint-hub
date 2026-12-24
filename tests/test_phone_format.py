@@ -59,7 +59,7 @@ ACTIONS = {
     "permission": "chat request hash answer",
 }
 PICTURE = "name size sha256"
-ASK = "chat request call hash"
+ASK = "chat request call hash wide why laptop"
 COLORS = "bg dk dkr lt sel mu fg fg2 fg3 ac r y o g c b m"
 ICON = re.compile(r"[1.]{9}(\|[1.]{9}){8}")
 WORDS = {
@@ -101,7 +101,7 @@ def test_every_example_file_is_known() -> None:
     taps = {str(p.relative_to(PHONE)) for p in INBOX + BAD}
     old = {n for n in names if n.startswith("reports/") and n.endswith(".json")}
     assert old == {"reports/robot-arm.json"}
-    assert names - old == {*STATES, "key.json", "ask.json", *CHATS, FREE} | taps
+    assert names - old == {*STATES, "key.json", "ask.json", "ask-long.json", *CHATS, FREE} | taps
     assert len(BAD) == 1
 
 
@@ -144,16 +144,30 @@ def test_a_message_has_an_example_with_and_without_pictures() -> None:
 def test_a_permission_question() -> None:
     """The hash is over `call` as it is; the example tap answers this question."""
     ask = load("ask.json")
-    assert set(ask) == set(ASK.split())
-    assert ask["hash"] == hashlib.sha256(ask["call"].encode()).hexdigest()
+    is_question(ask)
     call = json.loads(ask["call"])
-    assert set(call) == {"tool", "input", "folder"}
     assert ask["call"] == permits.call(call["tool"], call["input"], Path(call["folder"]))
     taps = [json.loads(json.loads(p.read_text())["payload"]) for p in INBOX]
     [tap] = [t for t in taps if t["action"] == "permission"]
     assert {k: tap[k] for k in ("chat", "request", "hash")} == {
         k: ask[k] for k in ("chat", "request", "hash")
     }
+
+
+def is_question(ask: dict) -> None:
+    """Also for the files hubd writes."""
+    assert set(ask) == set(ASK.split())
+    if ask["laptop"]:  # not cut: nothing of it is there, and nothing to answer
+        assert (ask["call"], ask["hash"], ask["wide"]) == (None, None, False)
+        return
+    assert ask["hash"] == hashlib.sha256(ask["call"].encode()).hexdigest()
+    assert set(json.loads(ask["call"])) == {"tool", "input", "folder"}
+
+
+def test_a_question_that_is_too_long() -> None:
+    ask = load("ask-long.json")
+    is_question(ask)
+    assert "too long for the phone" in ask["laptop"]
 
 
 def test_examples_need_the_exact_bytes() -> None:
@@ -367,8 +381,9 @@ def test_old_reports() -> None:
 @pytest.mark.parametrize("name", CHATS)
 def test_chat_has_every_field(name: str) -> None:
     chat = load(name)
-    top = {"version", "project", "step", "written_at", "readable", "why", "cut", "messages"}
-    assert set(chat) == top
+    top = {"version", "project", "step", "written_at", "readable", "why", "cut", "asks"}
+    assert set(chat) == top | {"messages"}
+    assert chat["asks"] == []
     assert is_moment(chat["written_at"])
     assert name == f"chats/{chat['project']}/{chat['step']}.json"
     assert bool(chat["why"]) != chat["readable"]
@@ -387,8 +402,10 @@ def test_chat() -> None:
 
 def is_free_chat(chat: dict) -> None:
     """Also for the files hubd writes: `test_phone_free_chats.py`."""
-    top = {"version", "chat", "written_at", "readable", "why", "cut", "messages"}
+    top = {"version", "chat", "written_at", "readable", "why", "cut", "asks", "messages"}
     assert set(chat) == top
+    for ask in chat["asks"]:
+        is_question(ask)
     assert is_moment(chat["written_at"])
     assert bool(chat["why"]) != chat["readable"]
     for m in chat["messages"]:

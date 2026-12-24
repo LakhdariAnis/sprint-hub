@@ -2,5 +2,8 @@
   "chat": "c0a8f3de-5b7a-4c0e-8f51-3d2b1a09e876",
   "request": "5f0c1d2e3b4a",
   "call": "{\"tool\": \"Bash\", \"input\": {\"command\": \"rm -r build/ && echo \\\"\\u00e9 \\u2192 ok\\\"\\nls -l\", \"description\": \"Remove the old build\"}, \"folder\": \"/home/demo/Projects/demo\"}",
-  "hash": "c5ee4f429cfaca26ce4e69c98aa3fd088c14d092f344421b3eb238ae66e82eb3"
+  "hash": "c5ee4f429cfaca26ce4e69c98aa3fd088c14d092f344421b3eb238ae66e82eb3",
+  "wide": true,
+  "why": "The old build is in the way. I remove it and look what is left.",
+  "laptop": null
 }

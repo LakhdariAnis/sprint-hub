@@ -6,11 +6,11 @@ import json
 import logging
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from hubd import phone_inbox
+from hubd import permits, phone_inbox
 from hubd.chats import Chat, Chats
 from hubd.daemon import Hub
 from hubd.model import State
@@ -48,6 +48,7 @@ class Source:
     # without a step (`own` False) it is in Claude's file like any other message.
     sent: list[dict]
     own: bool = True
+    asks: list[dict] = field(default_factory=list)  # Claude's permission questions that wait
 
 
 def visible(hub: Hub) -> set[str]:
@@ -78,6 +79,24 @@ def failed(chat: Chat) -> str | None:
     events = chat.turns[-1]["events"] if chat.turns else []
     why = next((e["message"] for e in reversed(events) if e["kind"] == "error"), None)
     return why if why is None or len(why) <= 300 else why[:299] + "…"
+
+
+def questions(chat: Chat) -> list[dict]:
+    """The permission cards of a chat without a step that wait for Anis."""
+    waiting = [(r, wide, call) for r, (f, wide, call) in chat.asking.items() if not f.done()]
+    why = _why(chat) if waiting else None
+    return [permits.question(chat.id, r, call, why, wide) for r, wide, call in waiting]
+
+
+def _why(chat: Chat) -> str | None:
+    """What Claude wrote right before the tool it asks for."""
+    turn = next((t for t in chat.turns if not t["done"]), None)
+    for event in reversed(turn["events"] if turn else []):
+        if event["kind"] == "text":
+            return event["text"].strip() or None
+        if event["kind"] == "tool_result":  # what is before it was about another tool
+            return None
+    return None
 
 
 class ChatFiles:
@@ -150,6 +169,7 @@ class ChatFiles:
                 failed(c),
                 said.get(c.id, []),
                 own=False,
+                asks=questions(c),
             )
             for c in recent(self.hub, self.free)
             if Path(c.id).name == c.id
@@ -250,9 +270,10 @@ class ChatFiles:
             "readable": readable,
             "why": None if readable else source.waits or why,
             "cut": cut,
+            "asks": source.asks[: permits.PHONE_ASKS],
             "messages": messages,
         }
-        room = MAX_BYTES - 1000  # for the fields around the messages
+        room = MAX_BYTES - 1000 - len(_bytes(chat["asks"]))  # 1000: the other fields
         for n, message in enumerate(reversed(messages)):
             room -= len(_bytes(message)) + 1
             if room < 0:
@@ -302,7 +323,7 @@ def _own(folder: Path) -> bool:
     return folder.resolve() == folder
 
 
-def _bytes(value: dict) -> bytes:
+def _bytes(value: dict | list) -> bytes:
     # Half of an emoji can be in a session file: UTF-8 has no bytes for it.
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode(errors="replace")
 

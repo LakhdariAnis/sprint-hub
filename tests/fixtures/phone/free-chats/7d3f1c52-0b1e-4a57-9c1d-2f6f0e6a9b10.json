@@ -5,6 +5,7 @@
   "readable": true,
   "why": null,
   "cut": false,
+  "asks": [],
   "messages": [
     {
       "from": "me",

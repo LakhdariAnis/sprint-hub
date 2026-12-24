@@ -23,6 +23,9 @@ FILES = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 GRAPH_READS = ("query", "path", "affected", "explain")
 DIFF_LINES = 12  # lines of a card's diff
 ASK_WAIT = 10 * 60  # seconds a card waits for Anis, then the call is denied
+PHONE_MAX = 30_000  # bytes of a call in a chat file of the phone; a longer one is not sent at all
+PHONE_ASKS = 2  # of them in one file, which has 100 KB; the next ones come when these are answered
+WHY = 600  # characters
 
 
 def flags(scratch: bool) -> list[str]:
@@ -111,6 +114,27 @@ def call(tool: str, tool_input: dict[str, Any], folder: Path) -> str:
 
 def call_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def too_long(call: str) -> bool:
+    """Never cut for the phone: Anis would allow what he did not see."""
+    return len(json.dumps(call)) > PHONE_MAX
+
+
+def question(chat: str, request: str, call: str, why: str | None, wide: bool) -> dict[str, Any]:
+    """A question that waits, as the phone gets it (docs/phone-format.md)."""
+    out = {"chat": chat, "request": request, "call": call, "hash": call_hash(call)}
+    out |= {"wide": wide, "why": why, "laptop": None}
+    if too_long(call):
+        asked = json.loads(call)
+        text = (
+            f"{asked['tool']} in {asked['folder']}: too long for the phone ({len(call)} characters)"
+        )
+        out |= {"call": None, "hash": None, "wide": False}
+        out["laptop"] = f"{text}. You can only answer it on the laptop."
+    if why and len(why) > WHY:
+        out["why"] = why[: WHY - 1] + "…"
+    return out
 
 
 def short(tool: str, tool_input: dict[str, Any]) -> str:

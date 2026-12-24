@@ -206,6 +206,7 @@ def answer_with(app: Phone, more: dict, answered: bool = False) -> tuple:
         write(app.folder, made | fields)
         app.hub.tapped = True
         await app.writer.tick()
+        await asyncio.sleep(0.01)
         waits = not ask.done()
         if waits and not answered:
             chats.answer(CHAT, request, "deny")
@@ -215,8 +216,9 @@ def answer_with(app: Phone, more: dict, answered: bool = False) -> tuple:
     return asyncio.run(run())
 
 
-def test_a_permission_answer_that_fits_is_not_done_yet(app: Phone) -> None:
-    assert answer_with(app, {}) == ("refused", NOT_YET, True)  # Claude still waits
+@pytest.mark.parametrize("answer", ["allow", "chat", "deny"])
+def test_a_permission_answer_that_fits(app: Phone, answer: str) -> None:
+    assert answer_with(app, {"answer": answer}) == ("done", None, False)  # Claude goes on
 
 
 def test_a_permission_answer_for_another_command(app: Phone) -> None:
