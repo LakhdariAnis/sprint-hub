@@ -52,13 +52,6 @@ fun places(been: List<String>, tabs: Tabs): List<String> {
 fun List<String>.goTo(place: String): List<String> =
     filter { it != place && !(it == LIST && place.startsWith("$PROJECT:")) } + place
 
-/** A tap in the list: a chat or a report opens the tab of its project too, and back comes to the list. */
-fun List<String>.goFromList(place: String): List<String> {
-    if (place == DAY || place.startsWith("$PROJECT:")) return goTo(place)
-    val project = place.substringAfter(':').substringBefore('/')
-    return goTo("$PROJECT:$project").goTo(LIST).goTo(place)
-}
-
 /** The project that is on screen, or under what is. */
 fun projectOf(places: List<String>): String? =
     places.last { it.startsWith("$PROJECT:") }.substringAfter(':').ifEmpty { null }

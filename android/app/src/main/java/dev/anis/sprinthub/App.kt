@@ -73,16 +73,6 @@ fun App(
     }
     fun go(place: String) = show(places.goTo(place))
     fun back() = show(places.dropLast(1))
-    // The tabs as they were before the last x in the list, and whose it was: for Undo.
-    var closed by remember { mutableStateOf<Pair<Tabs, String>?>(null) }
-    val wait = LocalAccessibilityManager.current
-    LaunchedEffect(closed, places.last()) {
-        if (closed == null) return@LaunchedEffect
-        if (places.last() == LIST) {
-            delay(wait?.calculateRecommendedTimeoutMillis(5_000, containsControls = true) ?: 5_000)
-        }
-        closed = null
-    }
     BackHandler(places.size > 1) { back() }
     val place = places.last()
     val page = place.substringBefore(':')
@@ -122,6 +112,7 @@ fun App(
     // The list is of all projects: it keeps the colour of the tab it was opened from.
     val tint = if (page == LIST) projects.find { it.id == tabs.current } else project
     val color = tint?.let { projectColor(it.color) } ?: Color.Unspecified
+    val needing = if (page == LIST) projects.count { needsHim(it, phone.taps, phone.link) } else 0
     val trouble = troubleLine(seen.trouble).takeIf { page == CHAT || page == REPORT }
     val top = @Composable {
         if (page == PROJECT) {
@@ -131,7 +122,7 @@ fun App(
                 when {
                     page == PAIR -> "Pair this phone"
                     page == DAY -> if (dayOffset == 0) "Today" else "Tomorrow"
-                    page == LIST -> "Everything"
+                    page == LIST -> "Projects"
                     page == SETTINGS -> "Settings"
                     page == OLD_REPORTS -> "Old reports"
                     page == CHAT -> step?.title ?: "${project?.name ?: of} ${key?.substringAfter('/')}"
@@ -150,12 +141,12 @@ fun App(
                     page == OLD_REPORTS -> project?.name.orEmpty()
                     unsent -> "Saved here, waiting for the laptop"
                     page == DAY -> dateText(now.toLocalDate().plusDays(dayOffset.toLong()))
+                    page == LIST -> "${needText(needing)}, ${seenText(state.writtenAt, now)}"
                     else -> seenText(state.writtenAt, now)
                 },
-                warn = trouble != null || state != null && (isOld(state.writtenAt, now) || unsent),
+                warn = trouble != null || needing > 0 || state != null && (isOld(state.writtenAt, now) || unsent),
                 project = project,
-                // The list closes with its x, on the right.
-                onBack = if (page == LIST) null else ::back,
+                onBack = ::back,
             ) {
                 if (page == CHAT && step?.report != null) {
                     SignButton(Sign.REPORT, "Open the report") { go("$REPORT:${step.key}") }
@@ -170,10 +161,7 @@ fun App(
                         color = if (muted) Ink.soft else Ink.text,
                     ) { ring.change(ring.bells.turned(step.key)) }
                 }
-                if (page == LIST) {
-                    SignButton(Sign.SETTINGS, "Settings") { go(SETTINGS) }
-                    SignButton(Sign.CLOSE, "Close the list", onClick = ::back)
-                }
+                if (page == LIST) SignButton(Sign.SETTINGS, "Settings") { go(SETTINGS) }
             }
         }
     }
@@ -181,12 +169,6 @@ fun App(
     val bottom = @Composable {
         if (page != CHAT) {
             Column(Modifier.bottomEdge().padding(horizontal = 10.dp).padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
-                closed?.takeIf { page == LIST }?.let { (before, name) ->
-                    Toast("$name is closed, its work goes on") {
-                        onTabs(before)
-                        closed = null
-                    }
-                }
                 state?.deadlines?.lastOrNull { deadlineKey(it) in phone.held }?.let {
                     Toast("Ticked: ${plain(it.text)}") { phone.undo(deadlineKey(it)) }
                 }
@@ -197,6 +179,13 @@ fun App(
                 phone.taps.lastOrNull { it.action.startsWith("checked") && it.id in phone.held }?.let {
                     val what = if (it.step != null) it.step else "${it.steps.size} steps"
                     Toast("Checked $what") { phone.undo(it.id) }
+                }
+                // 1508 and 1509 put *+ chat* and *+ project* beside it.
+                if (page == LIST && state != null) {
+                    val offset = opensOn(now)
+                    val today = now.toLocalDate()
+                    Words(planText(state, today.plusDays(offset.toLong()), today), color = Ink.soft, size = 13.sp, mono = true)
+                    Button(if (offset == 0) "today" else "tomorrow", mark = ">>", say = "Plan") { go(DAY) }
                 }
                 if (page == PLAN_OF_STEP && step != null && project != null) {
                     project.groups.find { it.sprint == step.sprint }?.let { StartBar(project, it, step, now, told = true) }
@@ -246,12 +235,7 @@ fun App(
                 PLAN_OF_STEP -> StepPage(seen, step, folder)
                 OLD_REPORTS -> OldReports(seen, project, folder, ::go)
                 DAY -> PlanPage(seen, now, folder, dayOffset) { chosenDay = it }
-                LIST -> ListPage(seen, shown.open, now, folder, onClose = {
-                    closed = tabs to it.name
-                    onTabs(tabs.closed(it.id))
-                    // Else the page under the list is one of a tab before, not the one on the tabs.
-                    been = listOf(LIST)
-                }) { show(places.goFromList(it)) }
+                LIST -> ListPage(seen, now, folder, ::go)
                 SETTINGS -> SettingsPage(seen, now, folder, pickProblem, onPick, follow, onFollow)
                 else -> ProjectPage(seen, project, now, folder, pickProblem, onPick, onClose = {
                     been = emptyList() // else a project from before would come up, not the next tab

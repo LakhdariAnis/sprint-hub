@@ -112,7 +112,7 @@ private fun ProjectTab(project: Project, on: Boolean, dot: Boolean, onClick: () 
 }
 
 @Composable
-private fun Dot(modifier: Modifier) {
+fun Dot(modifier: Modifier) {
     val shape = RoundedCornerShape(3.dp)
     Box(modifier.size(11.dp).background(Ink.yellow, shape).border(2.dp, Ink.dark, shape))
 }

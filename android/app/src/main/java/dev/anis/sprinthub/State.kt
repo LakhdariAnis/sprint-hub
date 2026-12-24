@@ -152,7 +152,11 @@ class Project(
     /** The current sprint comes first, then the others by number. The steps are in the order of the laptop. */
     val groups: List<Group>,
     val bulk: List<Bulk> = emptyList(),
+    /** The rows of its sprint table. Empty: it has none, or the laptop does not say (before 0.10.0). */
+    val rows: List<SprintRow> = emptyList(),
 )
+
+class SprintRow(val sprint: Int, val goal: String?, val closed: Boolean)
 
 class Mails(val check: Int, val send: Int, val reply: Int)
 
@@ -276,6 +280,9 @@ fun parseState(text: String): State = try {
                 needs = own,
                 groups = groups(id, steps.filter { step -> step.project == id }, sprint, sprints),
                 bulk = bulk[id].orEmpty(),
+                rows = (if (it.has("all_sprints")) it.objects("all_sprints") else emptyList()).map { row ->
+                    SprintRow(row.getInt("sprint"), row.orNull("goal") { key -> getString(key) }, row.getBoolean("closed"))
+                },
             )
         }.distinctBy { it.id },
     )

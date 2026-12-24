@@ -172,7 +172,7 @@ private fun MailPanel(mails: Mails) = Column(verticalArrangement = Arrangement.s
 @Composable
 private fun NoProject(none: Boolean, onList: () -> Unit) = Nothing(
     if (none) "No project yet" else "No project is open",
-    if (none) "A project you make on the laptop shows up here." else "Closed projects are in the list.",
+    if (none) "A project you make on the laptop shows up here." else "Closed projects are on the + page.",
 ) {
-    if (!none) Button("Open the list", onClick = onList)
+    if (!none) Button("All projects", onClick = onList)
 }
