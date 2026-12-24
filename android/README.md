@@ -12,6 +12,8 @@ Shows `phone/state.json` from the vault that Syncthing copies to the phone (`doc
 - The app opens on the project used last (`ProjectPage.kt`). Open projects are tabs on top. A project shows all its sprints as panels, old reports inside them (`Sprints.kt`).
   + (`ListPage.kt`) is a tile for each project, those that need him first (`Waiting.kt`, the same list gives the dots), with the plan and the settings.
   `Tabs.kt` knows which project opens, where back goes and who gets a dot; `Strips.kt` what stands above the steps.
+- Moves: times and the curve are in `Motion.kt`. Compose ends them at once when Android's animations are off; what loops or
+  follows a finger (breathing mark, back gesture) asks `ValueAnimator.areAnimatorsEnabled()`.
 - The look: colours come from `theme` in `state.json` (`Theme.kt`), the parts are in `Look.kt` and `Marks.kt`, the bars in
   `Frame.kt`. Every part on one page: install the debug build and start `PartsActivity` (its manifest says how).
 - A chat without a step: the field at the bottom of a project page, or *+ chat* on the + page (`NewChatPage.kt`, `TalkPage.kt`,

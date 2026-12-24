@@ -208,7 +208,8 @@ private fun StepRows(
             val hit = remember(row.mark) { Animatable(if (changed) 1f else 0f) }
             LaunchedEffect(hit) { hit.animateTo(0f, Motion.move(Motion.CHANGE, Motion.AFTER)) }
             val color = row.mark.color
-            Box(swipes.drawBehind { if (hit.value > 0f) drawRect(color.copy(alpha = 0.42f * hit.value)) }) {
+            val flash = if (!changed) Modifier else Modifier.drawBehind { drawRect(color.copy(alpha = 0.42f * hit.value)) }
+            Box(swipes.then(flash)) {
                 ItemRow(
                     step.title,
                     row.mark,
@@ -217,7 +218,7 @@ private fun StepRows(
                     under = row.under,
                     last = step === group.steps.last(),
                     onClick = { go(placeOf(step)) },
-                    markScale = { 1 + 0.3f * hit.value },
+                    markScale = if (changed) ({ 1 + 0.3f * hit.value }) else null,
                 )
             }
         }

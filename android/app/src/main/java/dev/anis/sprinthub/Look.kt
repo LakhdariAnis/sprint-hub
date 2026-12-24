@@ -173,8 +173,8 @@ fun ItemRow(
     on: Boolean? = null,
     /** What a screen reader calls a row with [on]. */
     role: Role = Role.Switch,
-    /** How large the mark is drawn, for its small jump. */
-    markScale: () -> Float = { 1f },
+    /** How large the mark is drawn, for its small jump. Null: it stands still. */
+    markScale: (() -> Float)? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val line = Ink.line
@@ -198,9 +198,13 @@ fun ItemRow(
         if (mark != null) {
             MarkText(
                 mark,
-                Modifier.graphicsLayer {
-                    scaleX = markScale()
-                    scaleY = scaleX
+                if (markScale == null) {
+                    Modifier
+                } else {
+                    Modifier.graphicsLayer {
+                        scaleX = markScale()
+                        scaleY = scaleX
+                    }
                 },
             )
         }

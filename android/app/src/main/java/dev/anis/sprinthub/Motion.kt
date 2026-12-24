@@ -96,7 +96,9 @@ fun pageWay(was: List<String>, now: List<String>, open: List<String>): Int {
  */
 @Composable
 fun Modifier.comesIn(key: Any?, x: Dp = 0.dp, y: Dp = 0.dp, time: Int = Motion.PAGE, run: Boolean = true): Modifier {
-    val at = remember(key) { Animatable(if (run) 0f else 1f) }
+    // No layer for what stands there: a long list has one row after the other.
+    if (!remember(key) { run }) return this
+    val at = remember(key) { Animatable(0f) }
     LaunchedEffect(at) { at.animateTo(1f, Motion.move(time)) }
     return graphicsLayer {
         compositingStrategy = CompositingStrategy.ModulateAlpha

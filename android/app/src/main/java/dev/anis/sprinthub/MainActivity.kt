@@ -155,7 +155,7 @@ class MainActivity : ComponentActivity() {
             // Where he was stays, for after the finger.
             val kept = rememberSaveableStateHolder()
             if (why != null) {
-                LockPage(why, ::ask, ::fingerSettings, ::pair)
+                CompositionLocalProvider(LocalIndication provides GiveWay) { LockPage(why, ::ask, ::fingerSettings, ::pair) }
                 return@setContent
             }
             // On, but Android was told no since: it shows as off.
