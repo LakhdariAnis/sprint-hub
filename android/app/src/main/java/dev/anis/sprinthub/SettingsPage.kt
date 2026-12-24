@@ -3,9 +3,15 @@ package dev.anis.sprinthub
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
 import java.time.Duration
 import java.time.OffsetDateTime
 
@@ -118,8 +124,23 @@ fun SettingsPage(
                 }
             }
         }
+        heading("Speak in")
+        item(key = "speech") { LanguageRows() }
         heading("Look")
         item(key = "look") { Rows { ItemRow("Colours follow the PC", last = true, on = follow) { onFollow(!follow) } } }
+    }
+}
+
+/** The language of the microphone, first the phone's. */
+@Composable
+private fun LanguageRows() = Rows {
+    val context = LocalContext.current
+    var chosen by remember { mutableStateOf(speechPrefs(context).getString("language", "").orEmpty()) }
+    for ((tag, name) in SPEECH_LANGUAGES) {
+        ItemRow(name, last = tag == SPEECH_LANGUAGES.last().first, on = tag == chosen, role = Role.RadioButton) {
+            chosen = tag
+            speechPrefs(context).edit { putString("language", tag) }
+        }
     }
 }
 
