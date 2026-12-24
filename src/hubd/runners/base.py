@@ -13,6 +13,12 @@ RunEnded = Callable[[str, str], Awaitable[None]]
 # In the first prompt of a new chat, before Anis's review comment.
 CHANGES = "Changes requested on the earlier run: "
 
+# The prompt of a stopped step that goes on in its chat.
+GO_ON = (
+    "sprint-hub: this run was stopped before step {step} was done, and Anis lets it go on now. "
+    "Look at the checklist and at what is not committed, then go on from there."
+)
+
 
 class Unavailable(Exception):
     """The desktop cannot do it right now (no `hyprctl`, or it refused): the API says 503."""
@@ -46,6 +52,10 @@ class AgentRunner(Protocol):
 
     def close(self, session_id: str) -> None:
         """End this session's Claude, its terminal, and all it started. Nothing when it is gone."""
+        ...
+
+    def left(self, session_id: str) -> bool:
+        """Is anything of this session's run still there: Claude, its terminal, what it started?"""
         ...
 
     def api_error(self, session_id: str) -> str | None:
@@ -92,6 +102,7 @@ class AgentRunner(Protocol):
         account: str = "claude",
         remote: str | None = None,
         rules: str | None = None,
+        bulk: bool = False,
         project: str = "",
         ram: tuple[float, float] = fence.RAM,
     ) -> None: ...

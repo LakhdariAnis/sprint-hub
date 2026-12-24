@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from hubd.runners.base import CHANGES
+from hubd.runners.base import CHANGES, GO_ON
 from hubd.transcript import LONGEST, Said
 
 AT = "2026-12-22T13:29:12.345Z"
@@ -97,6 +97,7 @@ def test_no_tool_output_and_no_command_text(path: Path) -> None:
         + me(secret, isCompactSummary=True)
         + line("assistant", [{"type": "text", "text": secret}], isSidechain=True)
         + line("assistant", [{"type": "thinking", "thinking": secret}])
+        + me(GO_ON.format(step="1"))
         + me("[Request interrupted by user for tool use]")
         + me(f"Go on<system-reminder>{secret}</system-reminder>"),
     )

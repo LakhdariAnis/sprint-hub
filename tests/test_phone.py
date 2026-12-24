@@ -618,7 +618,7 @@ def test_under_100_kb_with_15_projects_and_40_open_steps(
     assert todo and all(len(json.dumps(s["about"])) > 500 for s in todo)
     Writer(hub, lambda: True)._write(state | {"theme": for_phone(FakeTheme())})
     path = tmp_path / "phone" / "state.json"
-    assert path.stat().st_size < 100_000
+    assert path.stat().st_size < phone.LIMIT
     kept = [s["about"] for s in json.loads(path.read_text())["steps"] if s["state"] == "todo"]
     assert all(kept) if states == [State.todo] else any(kept)
     assert all(s["about"] for s in todo)  # `Writer.last` is compared with the next state
@@ -749,3 +749,22 @@ def test_a_bulk_run_of_the_demo_ends_in_the_file(demo: TestClient) -> None:
     has_every_field(state)
     fits_together(state)
     assert by(state["bulk"], project="notes")["steps"] == ["301"]
+
+
+def test_what_can_start_and_stop(hub: Hub) -> None:
+    write_spec = hub.vault / REPO / "401-sync.md"
+    write_spec.write_text("# Step 401\n\nBulk: no — Anis picks\n")
+    hub.entry("notes", "401").spec = write_spec
+    state = phone.state(hub)
+    three, four = state["sprints"]
+    assert (three["busy"], three["bulk_no"]) == ("302", None)
+    assert (four["busy"], four["bulk_no"]) == (None, None)  # parallel: a folder of its own
+    assert (three["needs"], three["with_me"]) == ({"303": ["302"]}, {})
+    assert (four["needs"], four["with_me"]) == ({}, {"401": "Anis picks"})
+    hub.entry("notes", "302").run_gone = True  # it stopped there: its work is in the folder
+    hub.bulks["notes"] = {"sprint": 3, "queue": ["303"], "running": None}
+    state = phone.state(hub)
+    assert (state["sprints"][0]["busy"], by(state["steps"], step="302")["run"]) == ("302", "gone")
+    assert "has a bulk run going" in state["sprints"][0]["bulk_no"]
+    hub.index.projects["notes"].review = "step"
+    assert phone.state(hub)["sprints"][0]["bulk_no"] == "bulk needs review: sprint"

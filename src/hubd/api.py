@@ -803,6 +803,10 @@ def create_app(
     async def finish(project: str, step_id: str) -> dict:
         return (await hub.finish(project, step_id)).model_dump(mode="json")
 
+    @app.post("/steps/{project}/{step_id}/stop")
+    async def stop_step(project: str, step_id: str) -> dict:
+        return (await hub.stop(project, step_id)).model_dump(mode="json")
+
     @app.post("/steps/{project}/{step_id}/reopen")
     async def reopen(project: str, step_id: str) -> dict:
         return (await hub.reopen(project, step_id)).model_dump(mode="json")

@@ -198,9 +198,7 @@ def test_terminal_handing_off_to_a_running_instance_is_fine(
 
 def test_another_run_in_the_same_repo(hub: Hub, spawned: list[list[str]]) -> None:
     asyncio.run(hub.start("try", "902"))
-    refused(
-        hub, "step 902 is running in this folder: .* mark the sprint parallel", spawned, spawns=1
-    )
+    refused(hub, "step 902 is running in this folder.* mark the sprint parallel", spawned, spawns=1)
 
 
 def test_a_manual_step_in_doing_is_not_a_run(hub: Hub) -> None:

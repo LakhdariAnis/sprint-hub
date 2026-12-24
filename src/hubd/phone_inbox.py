@@ -24,7 +24,7 @@ from pydantic import (
 )
 
 from hubd import bulk, permits
-from hubd.daemon import Hub, NotFound
+from hubd.daemon import Hub, NotFound, gone
 from hubd.messages import LONGEST
 from hubd.model import DayProject, State, one_line
 from hubd.states import InvalidTransition
@@ -243,7 +243,7 @@ class Permission(Tap):
 # Done soon or not at all: the laptop may have slept since.
 SOON = StartStep | StartBulk | StopStep | StopBulk | StopChat | NewChat | NewProject
 # Their format is checked, and then they are refused: NOT_YET.
-LATER = SOON | ChatMessage | Permission
+LATER = StopChat | NewChat | NewProject | ChatMessage | Permission
 
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
@@ -459,6 +459,16 @@ class Inbox:
                 await self.hub.message(tap.project, tap.step, tap.text, tap.id, written)
             case SetProfile():
                 self.hub.choose(tap.choice, tap.made_at)
+            # shortcut: a start whose folder needs its setup first holds the other taps and
+            # `state.json` up to 10 minutes. A task per start if that hurts.
+            case StartStep():
+                await self.hub.start(tap.project, tap.step)
+            case StartBulk():
+                await self.hub.bulk(tap.project, sprint=tap.sprint, steps=tap.steps)
+            case StopStep():
+                await self.hub.stop(tap.project, tap.step)
+            case StopBulk():
+                await self.hub.bulk_stop(tap.project, tap.sprint, now=tap.running == "stop")
 
     def _follow(self) -> None:
         """The acks of messages say `waiting` until Claude got them, or cannot any more."""
@@ -529,6 +539,11 @@ class Inbox:
             plan = self.hub.index.days.get(tap.date)
             lanes = [x for x in plan.projects if x.project == tap.project] if plan else []
             return lanes == ([lane] if (lane := tap.lane()) else [])
+        if isinstance(tap, StartBulk):
+            runs = [r for r in self.hub.last_bulks(tap.project) if r["sprint"] == tap.sprint]
+            return any(r["state"] != "stopped" and {*tap.steps} <= {*r["steps"]} for r in runs)
+        if isinstance(tap, StopBulk):
+            return not self.hub.bulk_going(tap.project, tap.sprint, tap.running == "stop")
         try:
             if isinstance(tap, ApproveSprint):
                 steps = [self.hub.entry(tap.project, s).step for s in tap.steps]
@@ -555,6 +570,10 @@ class Inbox:
             case Changes():
                 asked = step.review is not None and step.review.comment == one_line(tap.comment)
                 return asked and step.state in (State.changes, State.doing)
+            case StartStep():
+                return step.state not in (State.todo, State.changes) and not gone(entry)
+            case StopStep():
+                return step.state != State.doing or entry.run_gone
             case _:
                 return step.state == State.approved
 

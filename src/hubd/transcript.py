@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from hubd.messages import MARK
-from hubd.runners.base import CHANGES
+from hubd.runners.base import CHANGES, GO_ON
 from hubd.runners.chat import PROJECTS, _result_text, _tool_input, tool_line, transcript_roots
 
 log = logging.getLogger(__name__)
@@ -95,6 +95,7 @@ LONGEST = 16_000  # characters of one message
 # Claude Code's own lines among the user's: `<command-message>`, `<bash-stdout>`, an interrupt...
 _NOT_SAID = re.compile(r"\s*(<[a-z]+(-[a-z]+)+[ >]|\[Request interrupted by user)")
 _REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
+_OURS = (MARK, GO_ON.partition("{")[0])  # hubd wrote it, and has Anis's messages itself
 _ASKED = re.compile(rf"<command-args>.*?{re.escape(CHANGES)}(.*)</command-args>", re.S)
 
 
@@ -163,7 +164,7 @@ class Said:
             return  # a background command that ended, another agent
         if asked := _ASKED.search(text):
             text = asked[1]  # the review comment, in the command of a new chat
-        elif _NOT_SAID.match(text) or text.startswith(MARK):  # hubd has its messages itself
+        elif _NOT_SAID.match(text) or text.startswith(_OURS):
             return
         self._add("me", _REMINDER.sub("", text), at)
 
