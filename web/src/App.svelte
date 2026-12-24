@@ -11,6 +11,7 @@
   import Projects from './screens/Projects.svelte'
   import Step from './screens/Step.svelte'
   import Settings from './screens/Settings.svelte'
+  import Usage from './screens/Usage.svelte'
   import Now from './screens/Now.svelte'
   import Tomorrow from './screens/Tomorrow.svelte'
   import SprintReview from './screens/SprintReview.svelte'
@@ -52,6 +53,7 @@
       {:else if r.name === 'tomorrow'}{#key dayData.date}<Tomorrow />{/key}
       {:else if r.name === 'questions'}<Questions />
       {:else if r.name === 'review'}<Review />
+      {:else if r.name === 'usage'}<Usage />
       {:else if r.name === 'settings'}{#if sx.settings && sx.doctor}<Settings />{:else}<p style="padding: 12px 16px; margin: 0; color: var(--fgd)">Cannot load settings. Is hubd running?</p>{/if}
       {:else if r.name === 'projects'}<Projects />
       {:else if r.name === 'archived'}<Projects archived />

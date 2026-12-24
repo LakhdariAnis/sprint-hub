@@ -7,6 +7,7 @@ export type Route =
   | { name: 'project'; project: string }
   | { name: 'step'; project: string; id: string }
   | { name: 'questions' }
+  | { name: 'usage' } // accounts, the PC and what takes it (1603)
   | { name: 'review' } // the steps to check, with their reports (1107)
   | { name: 'settings' }
   | { name: 'sprintreview'; project: string; sprint: number }
@@ -22,6 +23,7 @@ export function parse(hash: string): Route {
   if (a === 'graph' && b) return { name: 'graph', project: b }
   if (a === 'archived') return { name: 'archived' }
   if (a === 'questions') return { name: 'questions' }
+  if (a === 'usage') return { name: 'usage' }
   if (a === 'review') return { name: 'review' }
   if (a === 'settings') return { name: 'settings' }
   if (a === 'now') return { name: 'now' }

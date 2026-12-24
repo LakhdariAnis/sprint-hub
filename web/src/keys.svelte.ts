@@ -84,7 +84,7 @@ const openRow = (n: number) => {
   const row = rows()[n]
   if (row) location.hash = hashOf(row)
 }
-const plain: Handlers = { '/': openPalette, P: openPush, v: () => void cycleProfile(), '1': go.c, '2': go.n, '3': go.m, '4': go.p, '5': go.q, '6': go.s, '0': review, b: () => (current.b ? current.b() : toggleRail()), e: () => (current.e ? current.e() : (keys.errors = true)) }
+const plain: Handlers = { '/': openPalette, U: () => (location.hash = '#/usage'), P: openPush, v: () => void cycleProfile(), '1': go.c, '2': go.n, '3': go.m, '4': go.p, '5': go.q, '6': go.s, '0': review, b: () => (current.b ? current.b() : toggleRail()), e: () => (current.e ? current.e() : (keys.errors = true)) }
 for (const n of [7, 8, 9]) plain[n] = () => openRow(n - 7)
 // A normal Chrome tab keeps Ctrl+1…9 for its own tabs; the `--app` window (bin/sprint-hub-app) has none, so the page gets them.
 const ctrl: Handlers = { '1': go.c, '2': go.n, '3': go.m, '4': go.p, '5': go.q, '6': go.s }

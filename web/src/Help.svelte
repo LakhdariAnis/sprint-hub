@@ -18,6 +18,7 @@
     ['c a', 'Review: c asks for changes with a comment (Enter sends); a approves a step of a `review: step` project; on `Approve sprint` (every step checked) Enter or a opens the sprint review'],
     ['d', 'Review: the step’s code changes in place of its report, and back; [ ] pick a file, z opens or closes it'],
     ['0', 'Review: the finished steps to check, with their reports (on the Internship project and in Tomorrow’s strip, 0 keeps its own meaning)'],
+    ['U', 'Usage, from any screen: both Claude accounts and this PC'],
     ['7 … 9', 'the steps and chats under OPEN in the sidebar, newest first'],
     ['b', 'hide / show the sidebar labels'],
     ['v', 'how much the runs may take, from any screen: Auto, Away, Laptop in turn (Auto follows who is at the PC); also the buttons on Now and `Runs:` in the palette'],

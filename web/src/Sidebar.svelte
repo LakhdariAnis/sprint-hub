@@ -20,6 +20,7 @@
     { id: 'projects', key: 4, label: 'Projects', icon: '<path d="M2 5.5h6l1.8 2H18v9H2z"/>' },
     { id: 'questions', key: 5, label: 'Questions', icon: '<circle cx="10" cy="10" r="7.5"/><path d="M7.8 8a2.3 2.3 0 114 1.5c-.8.7-1.8 1-1.8 2.2M10 14.2v.1"/>' },
     { id: 'settings', key: 6, label: 'Settings', icon: '<path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/>' },
+    { id: 'usage', key: 'U', label: 'Usage', icon: '<path d="M3 17V9M8 17V4M13 17v-6M18 17V7"/>' },
     { id: 'review', key: 0, label: 'Review', icon: '<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M6.5 10l2.5 2.5 4.5-5"/>' },
   ]
   const CHAT = tabs[0].icon
