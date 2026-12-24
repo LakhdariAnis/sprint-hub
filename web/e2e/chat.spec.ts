@@ -293,7 +293,7 @@ test('Stop and Esc Esc end a turn mid-way, the text stays marked stopped, the ch
   await box.press('Enter')
   await expect(page.locator('.ai').first()).toContainText('This is') // the first piece came
   await stop.click()
-  await expect(page.getByRole('status').filter({ hasText: /^stopped$/ })).toHaveCount(1)
+  await expect(page.getByRole('status').filter({ hasText: /^stopped by you$/ })).toHaveCount(1)
   await expect(page.locator('.ai').first()).toContainText('This is') // text kept
   await expect(page.locator('.ai').first()).not.toContainText('has one file.')
   await expect(stop).toBeHidden()
@@ -305,13 +305,81 @@ test('Stop and Esc Esc end a turn mid-way, the text stays marked stopped, the ch
   await box.press('Escape') // the first Esc leaves the box, the second one stops
   await expect(stop).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('status').filter({ hasText: /^stopped$/ })).toHaveCount(2)
+  await expect(page.getByRole('status').filter({ hasText: /^stopped by you$/ })).toHaveCount(2)
 
   await box.fill('after')
   await box.press('Enter')
   await answered(page)
   await expect(page.locator('.ai').last()).toContainText('has one file.')
   await expect(page.locator('.cost')).toHaveCount(1)
+})
+
+// Step 1605: Esc twice.
+test('Esc twice stops Claude: slow, with the menu open, with text in the box, and as the turn ends', async ({ page }) => {
+  await page.goto('/#/chat')
+  const box = page.getByRole('textbox', { name: 'Message' })
+  const line = page.getByRole('status').filter({ hasText: 'Esc again to stop' })
+  const stopped = page.getByRole('status').filter({ hasText: /^stopped by you$/ })
+
+  // Claude does not work: no line.
+  await box.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(line).toBeHidden()
+
+  await box.fill('stall essay')
+  await box.press('Enter')
+  await expect(page.locator('.ai').first()).toContainText('This is')
+  // Slow: the line goes after 1.5 s, the next Esc is a first one again.
+  await box.press('Escape')
+  await expect(line).toBeVisible()
+  await expect(line).toBeHidden({ timeout: 3000 })
+  await page.keyboard.press('Escape')
+  await expect(line).toBeVisible()
+  await expect(stopped).toHaveCount(0)
+  // Another key between the two: it starts over.
+  await page.keyboard.press('j')
+  await expect(line).toBeHidden()
+  // The menu takes its Esc.
+  await box.fill('/mo')
+  await box.press('Escape')
+  await expect(page.locator('.menu')).toBeHidden()
+  await expect(line).toBeHidden()
+  // Text in the box stays.
+  await box.fill('not sent yet')
+  await box.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(stopped).toHaveCount(1)
+  await expect(line).toBeHidden()
+  await expect(box).toHaveValue('not sent yet')
+
+  // The turn ends between the two: the line goes, the second Esc stops nothing.
+  await box.fill('say hi')
+  await box.press('Enter')
+  await box.press('Escape')
+  await answered(page)
+  await expect(line).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(stopped).toHaveCount(1)
+
+  // A waiting card takes the first Esc for itself.
+  await page.goto('/#/chat')
+  await page.locator('.pill', { hasText: 'project' }).click()
+  await page.getByRole('listbox', { name: 'Options of /project' }).getByRole('option', { name: /demo/ }).click()
+  await box.fill('run rm -rf build')
+  await box.press('Enter')
+  await expect(page.getByRole('group', { name: 'Permission: Bash' })).toContainText('rm -rf build')
+  await box.press('Escape')
+  await expect(line).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(line).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(stopped).toHaveCount(1)
+
+  // The same chat goes on.
+  await box.fill('after')
+  await box.press('Enter')
+  await answered(page)
+  await expect(page.locator('.ai').last()).toContainText('has one file.')
 })
 
 // Step 609: chats stay in the sidebar's OPEN next to the steps, can be renamed and closed. hubd's restart is covered in pytest (the demo cannot restart).

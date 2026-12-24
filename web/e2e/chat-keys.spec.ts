@@ -96,7 +96,7 @@ test('send, a card answer and Stop keep the focus only where it was', async ({ p
   await ask()
   await box.blur()
   await page.getByRole('button', { name: 'Stop (Esc Esc)' }).click()
-  await expect(page.getByRole('status').filter({ hasText: /^stopped$/ })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: /^stopped by you$/ })).toBeVisible()
   await expect(box).not.toBeFocused()
 })
 

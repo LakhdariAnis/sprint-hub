@@ -8,7 +8,7 @@ import { focusProject } from './steps'
 // `rail`: the sidebar is collapsed to its icon rail (^B). `shown`: the URL hash of the screen on show (nav.svelte.ts).
 const railKey = 'sprint-hub:rail'
 const saved = (() => { try { return localStorage.getItem(railKey) === '1' } catch { return false } })()
-export const keys = $state({ help: false, errors: false, palette: false, push: false, pending: false, rail: saved, shown: null as string | null, notice: null as { text: string; bad: boolean } | null, confirm: null as Ask | null })
+export const keys = $state({ help: false, errors: false, palette: false, push: false, pending: false, rail: saved, shown: null as string | null, notice: null as { text: string; bad: boolean } | null, confirm: null as Ask | null, again: null as string | null })
 // A yes / no popup (Confirm.svelte): y or Enter runs `run`, n or Esc closes; every other key waits.
 // With `choices`: one button each, 1 to 9 runs `run` with that choice instead of y.
 export type Ask = { title: string; text: string; yes: string; run: (choice?: string) => void; choices?: string[] }
@@ -34,6 +34,29 @@ export function say(text: string | null, bad = false) {
 }
 // `w`: the project's workspace; the status line says why when hubd cannot.
 export const jump = (project: string) => focusProject(project).then((why) => why && say(why, true))
+
+// Esc twice stops Claude (1605): the screen arms after the first Esc, `keys.again` is the line shown for 1.5 s,
+// and the second Esc runs `run`, also when the first one already left the screen. Any other key disarms.
+let armed: (() => boolean) | null = null
+let armedTimer: ReturnType<typeof setTimeout> | undefined
+export function escArm(line: string, run: () => boolean) {
+  clearTimeout(armedTimer)
+  armed = run
+  keys.again = line
+  armedTimer = setTimeout(() => escOff(), 1500)
+}
+// `run`: only if it is the one armed.
+export function escOff(run?: () => boolean) {
+  if (run && run !== armed) return
+  clearTimeout(armedTimer)
+  armed = keys.again = null
+}
+// True: this Esc was the second one and did its work. False: nothing armed, or Claude is done: Esc as ever.
+export function escAgain() {
+  const run = armed
+  escOff()
+  return !!run?.()
+}
 
 export const openPalette = () => (keys.palette = true)
 // `P`, from any screen: the night push panel (813).
@@ -134,6 +157,10 @@ addEventListener('keydown', (e) => {
     return
   }
   if (e.key === 'Enter' && el.closest('a, button')) return
+  // A held Esc is one press.
+  if (e.key === 'Escape' && e.repeat) return
+  if (e.key === 'Escape' && !keys.help && !keys.errors && escAgain()) return e.preventDefault()
+  if (e.key !== 'Escape') escOff()
   // A screen that scrolls with Space / Shift+Space (Review) leaves a focused button its own Space.
   if (e.key === ' ' && current.ShiftSpace && el.closest('button, summary')) return
   // Non-Latin layout (Arabic…): `e.key` is not "b", but the physical key is still KeyB.

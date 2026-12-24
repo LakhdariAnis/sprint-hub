@@ -57,6 +57,9 @@
   {#if warned}
     <button class="er" type="button" onclick={() => (keys.errors = true)}>⚠ {warned} {warned === 1 ? 'warning' : 'warnings'}</button>
   {/if}
+  {#if keys.again}
+    <span class="nt" role="status">{keys.again}</span>
+  {/if}
   {#if keys.notice}
     <span class="nt" class:bad={keys.notice.bad} aria-live="polite" title={keys.notice.text}>{keys.notice.text}</span>
   {/if}

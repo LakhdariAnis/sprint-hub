@@ -6,7 +6,7 @@
   import Pictures from '../Pictures.svelte'
   import { answer, answerOf, prefill, asksOf, toolsOf, change, chats, edit, saved, chip, contextOf, loadChat, pills, send, stop, type Ask, type Context } from '../chat.svelte'
   import { costLine } from '../cost'
-  import { ask as popup, keys, useKeys } from '../keys.svelte'
+  import { ask as popup, escAgain, escArm, escOff, keys, useKeys } from '../keys.svelte'
   import { closeRow } from '../open.svelte'
   import { loadProject } from '../nav.svelte'
   import { loadProjects } from '../projects'
@@ -39,7 +39,7 @@
     failed = ''
     await answer(cid, a.request, choice).catch((e: Error) => (failed = e.message))
   }
-  // A turn is running: Stop, or Esc Esc.
+  // A turn is running: Stop, or Esc twice.
   const busy = $derived(turns.some((t) => !t.done))
   async function halt() {
     if (!cid || !busy) return
@@ -97,18 +97,23 @@
     failed = ''
     await edit(cid, { title: t }).catch((e: Error) => (failed = e.message))
   }
-  let lastEsc = 0
+  // The first Esc on a waiting card is the card's and does not count.
+  let cardTook: string | undefined
+  const again = () => (busy ? (halt(), true) : false)
   function esc() {
-    const now = Date.now()
-    if (now - lastEsc < 1000) {
-      lastEsc = 0
-      halt()
-    } else lastEsc = now
+    if (!busy) return
+    if (waiting && waiting.request !== cardTook) return void (cardTook = waiting.request)
+    escArm('Esc again to stop', again)
   }
+  // The line goes with the turn and with the chat.
+  $effect(() => {
+    void [cid, busy]
+    return () => escOff(again)
+  })
   // Send, Stop and the card's buttons: a click leaves the focus where it was, in the box or not.
   const stay = (e: MouseEvent) => e.preventDefault()
   const choices: Record<string, 'allow' | 'deny' | 'chat'> = { a: 'allow', d: 'deny', A: 'chat' }
-  useKeys({ get g() { return graphOn ? () => (open = !open) : undefined }, x: close, close: leave, R: rename, c: focusBox, i: focusBox, Escape: esc, j: () => pick(1), k: () => pick(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
+  useKeys({ get g() { return graphOn ? () => (open = !open) : undefined }, x: close, close: leave, R: rename, c: focusBox, i: focusBox, Escape: esc, ArrowLeft: () => {}, j: () => pick(1), k: () => pick(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
   const verb = (a: Ask) => (a.tool === 'Bash' || a.tool === 'PowerShell' ? 'run' : a.diff !== null || /Edit|Write/.test(a.tool) ? 'change' : 'use')
   const outcome: Record<string, string> = {
     allow: 'Allowed',
@@ -316,7 +321,14 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') esc()
+    if (e.key === 'Escape') {
+      // Held, or ending an input method's text: not a press of Anis's to count.
+      if (e.repeat || e.isComposing) return
+      // The open menu takes it for itself.
+      if (cmds.length) escOff()
+      else if (escAgain()) return void box?.blur()
+      else esc()
+    } else if (e.key !== 'Shift') escOff()
     if (cmds.length && onmenu(e)) e.preventDefault()
     // A card waits and the box is empty: a / d / A answer it from the box too.
     else if (waiting && !text && choices[e.key] && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -421,7 +433,7 @@
             {/each}
             {#if !t.blocks.length && !t.done}<div class="think">thinking…</div>{/if}
             {#if t.error}<div class="err" role="alert">{t.error}</div>{/if}
-            {#if t.stopped}<div class="stopped" role="status">stopped</div>{/if}
+            {#if t.stopped}<div class="stopped" role="status">stopped by you</div>{/if}
             {#if t.end && costLine(t.end)}<div class="cost">{costLine(t.end)}</div>{/if}
           </div>
         {/each}
