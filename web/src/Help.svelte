@@ -19,7 +19,7 @@
     ['d', 'Review: the step’s code changes in place of its report, and back; [ ] pick a file, z opens or closes it'],
     ['0', 'Review: the finished steps to check, with their reports (on the Internship project and in Tomorrow’s strip, 0 keeps its own meaning)'],
     ['U', 'Usage, from any screen: both Claude accounts, this PC, and what every project, run and chat takes of it'],
-    ['j k  ␣', 'Usage: move in the list of who takes RAM and CPU; Space unfolds or folds a row'],
+    ['j k  ␣  ↵  x', 'Usage: move; Space unfolds or folds a row; Enter opens the run or chat (on a project: the project); x stops the run or chat after one question; `everything else` cannot be stopped'],
     ['7 … 9', 'the steps and chats under OPEN in the sidebar, newest first'],
     ['b', 'hide / show the sidebar labels'],
     ['v', 'how much the runs may take, from any screen: Auto, Away, Laptop in turn (Auto follows who is at the PC); also the buttons on Now and `Runs:` in the palette'],

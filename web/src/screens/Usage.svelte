@@ -1,11 +1,14 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { stop as stopChat } from '../chat.svelte'
   import Header from '../Header.svelte'
   import { hub, tintOf } from '../hub.svelte'
-  import { useKeys } from '../keys.svelte'
+  import { ask, say, useKeys } from '../keys.svelte'
   import { loadNow, now as view } from '../now.svelte'
+  import { stepHash } from '../palette'
   import ProjectIcon from '../ProjectIcon.svelte'
   import { inView } from '../scroll'
+  import { stopStep } from '../steps'
   import { key as stepKey, steps } from '../store.svelte'
   import { rowsOf, type Item, type Row } from '../takes'
   import { LEVEL, shownOf, startsOf, type Limit } from '../usage'
@@ -76,7 +79,37 @@
 
   const projectName = (p: string | null) => (p === null ? 'no project' : (hub.names[p] ?? p))
   const nameOf = (i: Item) => (i.kind === 'step' ? `${i.id} ${i.title}` : i.title)
-  useKeys({ j: () => select(at + 1), k: () => select(at - 1), ' ': () => fold(rows[at]) })
+  function go(r: Row | undefined) {
+    if (!r) return
+    if (r.kind === 'item' && r.item.kind === 'step' && r.project) location.hash = stepHash(r.project, r.item.id)
+    else if (r.kind === 'item' && r.item.kind === 'chat') location.hash = `#/chat/${r.item.id}`
+    else if (r.kind === 'item' && r.project) location.hash = `#/projects/${encodeURIComponent(r.project)}`
+    else if (r.kind === 'project' && r.group.project) location.hash = `#/projects/${encodeURIComponent(r.group.project)}`
+    else if (r.kind === 'program') say('A program has no page: Enter on its run or chat opens that')
+  }
+
+  function stop(r: Row | undefined) {
+    if (!r) return
+    if (r.kind === 'other') return say('Not started by hubd: it cannot be stopped from here', true)
+    if (r.kind !== 'item' || r.item.kind === 'job') return say('Only a run or a chat can be stopped: move to its row', true)
+    const { item, project } = r
+    if (item.kind === 'step' && !project) return
+    ask({
+      title: `Stop ${item.kind === 'step' ? `step ${item.id}` : 'this chat'}?`,
+      text:
+        item.kind === 'step'
+          ? `${item.title}: Claude ends, with all it started. What it wrote stays, and starting the step goes on in the same chat. A bulk run it is in stops too.`
+          : `${item.title}: Claude ends, with all it started. The next message goes on in the same chat.`,
+      yes: 'Stop',
+      run: () =>
+        void (item.kind === 'step' ? stopStep(project!, item.id) : stopChat(item.id)).then(
+          () => (say(`Stopped: ${nameOf(item)}`), look()),
+          (e: Error) => say(e.message, true),
+        ),
+    })
+  }
+
+  useKeys({ j: () => select(at + 1), k: () => select(at - 1), ' ': () => fold(rows[at]), Enter: () => go(rows[at]), x: () => stop(rows[at]) })
 
   const gb = (n: number | null) => (n === null ? '–' : `${n.toFixed(1)} GB`)
   const pct = (n: number | null) => (n === null ? '–' : `${Math.round(n)} %`)
@@ -161,7 +194,7 @@
         <div class="scroll tree" role="tree" aria-label="Who takes it">
           {#each rows as r, i (r.key)}
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
-            <div class="lr ur l{r.level}" class:f={i === at} role="treeitem" aria-level={r.level + 1} aria-selected={i === at} aria-expanded={r.open ?? undefined} onclick={() => select(i)}>
+            <div class="lr ur l{r.level}" class:f={i === at} role="treeitem" aria-level={r.level + 1} aria-selected={i === at} aria-expanded={r.open ?? undefined} onclick={() => select(i)} ondblclick={() => go(r)}>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
               <span class="mk" onclick={() => fold(r)}>{r.open === null ? '' : r.open ? '▾' : '▸'}</span>
               <span class="nm">
