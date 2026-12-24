@@ -92,6 +92,16 @@ class OutboxTest {
     }
 
     @Test
+    fun `an open usage page is said, and nothing waits for an answer`() {
+        val outbox = Outbox(own)
+        outbox.look(vault, key, now)
+        val body = JSONObject(JSONObject(inbox.single().readText()).getString("payload"))
+        assertEquals("usage_open", body.getString("action"))
+        assertEquals(listOf("action", "id", "made_at", "version"), body.keys().asSequence().toList().sorted())
+        assertTrue(outbox.all().isEmpty())
+    }
+
+    @Test
     fun `the typed code gives the key`() {
         assertEquals(key, keyFromCode(example.getString("typed")))
         assertEquals(key, keyFromCode(example.getString("code")))

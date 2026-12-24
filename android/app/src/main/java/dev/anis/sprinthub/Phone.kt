@@ -89,9 +89,11 @@ class Phone(
     /** As [send], with the [pictures] of a message; [after] gets the tap, or null when it could not be written. */
     val post: (action: String, fields: Map<String, Any?>, pictures: List<File>, after: (Tap?) -> Unit) -> Unit =
         { _, _, _, _ -> },
+    /** Tells the laptop that the usage page is open. */
+    val look: () -> Unit = {},
 ) {
     fun with(openPairing: () -> Unit) =
-        Phone(link, taps, problem, send, dismiss, openPairing, draft, saveDraft, say, held, tick, undo, takeOut, check, post)
+        Phone(link, taps, problem, send, dismiss, openPairing, draft, saveDraft, say, held, tick, undo, takeOut, check, post, look)
 }
 
 val LocalPhone = compositionLocalOf { Phone(Link.NOTHING_TO_ANSWER) }
