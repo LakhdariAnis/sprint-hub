@@ -188,7 +188,8 @@ fun Picks(all: List<String>, chosen: String, word: (String) -> String, onPick: (
         for (one in all) {
             Button(
                 word(one),
-                Modifier.weight(1f).semantics { selected = one == chosen },
+                // The longer word gets the more room: with a large font "normal" broke in two.
+                Modifier.weight(word(one).length + 4f).semantics { selected = one == chosen },
                 main = one == chosen,
             ) { if (one != chosen) onPick(one) }
         }
