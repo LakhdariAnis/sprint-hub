@@ -44,6 +44,7 @@ tests of hubd and of the app read the same ones.
 | `key_check` | which key the laptop holds (→ Key), `null`: not paired, no tap is accepted |
 | `theme` | the colours of the PC, `null`: hubd cannot read them now, the app keeps the last ones |
 | `profile` | how much of the PC the runs may use (→ `profile`). New in 0.9.1: a file of an older hubd has none |
+| `usage` | how much of each Claude account is used (→ `usage`). New in 0.11.0: a file of an older hubd has none |
 | `projects` | every project that is not archived |
 | `sprints` | every sprint with a step in `steps` |
 | `steps` | every step that is not approved, but the old finished ones (→ Old finished steps) |
@@ -74,6 +75,18 @@ changes on the PC, hubd writes the file again.
 |---|---|
 | `choice` | what Anis set: `auto`, `away` or `laptop` |
 | `now` | what holds now: `away`, the runs may use the PC fully, or `laptop`, they leave room for him. With `auto` it is `away` after 10 minutes without keyboard or mouse, or while the screen is locked |
+
+**`usage[]`**: `claude` first, then each other account that a project uses. hubd asks Claude Code every 5 minutes, and at
+once when a limit started again.
+
+| Field | What |
+|---|---|
+| `account` | `claude`, `personal` or `backup` |
+| `five_hour`, `week` | the 5 hour and the weekly limit: `{"percent", "level", "resets_at"}`. `null`: not known, never shown as 0 |
+| `percent`, `level` | how much is used, a whole number; `ok`, `warn` from 80 or `full` from 95 |
+| `resets_at` | when the limit starts again, `null`: Claude did not say. Once it is past, `percent` says nothing any more: show "not known" |
+| `at` | when the numbers were read: their age. `null`: never |
+| `why` | why the last look gave no number, or why one is `null`; `null`: nothing is wrong. With numbers they are those of `at` |
 
 **`projects[]`**
 

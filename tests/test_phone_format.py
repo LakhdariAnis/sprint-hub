@@ -23,6 +23,7 @@ FREE = "free-chats/7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10.json"
 STATES = ["state.json", "state-empty.json"]
 
 FIELDS = {
+    "usage": "account five_hour week at why",
     "projects": "id name short color icon lane sprint hours_left state mails new_chat all_sprints",
     "sprints": "project sprint parallel review total done checked branch base why_not busy bulk_no "
     "needs with_me models",
@@ -63,6 +64,7 @@ ASK = "chat request call hash wide why laptop"
 COLORS = "bg dk dkr lt sel mu fg fg2 fg3 ac r y o g c b m"
 ICON = re.compile(r"[1.]{9}(\|[1.]{9}){8}")
 WORDS = {
+    ("usage", "account"): {"claude", "personal", "backup"},
     ("projects", "color"): {"ac", "r", "y", "o", "g", "m", "b", "c"},
     ("projects", "state"): {"needs you", "running", "quiet"},
     ("sprints", "review"): {"sprint", "step"},
@@ -211,6 +213,14 @@ def has_every_field(state: dict) -> None:
     assert set(state["profile"]) == {"choice", "now"}
     assert state["profile"]["choice"] in ("auto", "away", "laptop")
     assert state["profile"]["now"] in ("away", "laptop")
+    for account in state["usage"]:
+        limits = [account["five_hour"], account["week"]]
+        assert account["why"] or None not in limits  # no number: it says why
+        assert is_moment(account["at"]) if account["at"] else limits == [None, None]
+        for limit in filter(None, limits):
+            assert set(limit) == {"percent", "level", "resets_at"}
+            assert limit["level"] in ("ok", "warn", "full")
+            assert limit["resets_at"] is None or is_moment(limit["resets_at"])
     assert len(state["plan"]) == 2
     for ack in state["acks"].values():
         assert set(ack) == {"result", "reason", "at"}

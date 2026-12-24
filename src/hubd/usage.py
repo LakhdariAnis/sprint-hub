@@ -50,7 +50,7 @@ def parse(out: str) -> Limits:
             continue
         try:
             if LAST_KNOWN in json.dumps(message.get("message")):
-                raise Unknown("Claude Code could not get new numbers")
+                raise Unknown("Claude could not get new ones")
             rows = (message["usage_report"]["rate_limits"] or {}).get("limits")
             found = {
                 KINDS[row["kind"]]: Limit(float(row["percent"]), _time(row["resets_at"]))
@@ -58,11 +58,11 @@ def parse(out: str) -> Limits:
                 if row["kind"] in KINDS
             }
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
-            raise Unknown("Claude Code answered in a way hubd does not know") from exc
+            raise Unknown("an answer of Claude hubd does not know") from exc
         if not found:
-            raise Unknown("Claude Code could not get the limits of this login")
+            raise Unknown("Claude could not get it")
         return found
-    raise Unknown("Claude Code gave no limits: no Pro or Max login, or it is too old")
+    raise Unknown("no Pro or Max login, or an old Claude Code")
 
 
 def _time(text: str | None) -> datetime | None:
@@ -83,11 +83,11 @@ async def read(account: str, claude: str = "claude") -> Limits:
             stderr=asyncio.subprocess.DEVNULL,
         )
     except OSError as exc:
-        raise Unknown("Claude Code did not start") from exc
+        raise Unknown("Claude did not start") from exc
     try:
         out, _ = await asyncio.wait_for(process.communicate(), TIMEOUT)
     except TimeoutError as exc:
-        raise Unknown("Claude Code did not answer") from exc
+        raise Unknown("Claude did not answer") from exc
     finally:
         if process.returncode is None:  # too slow, or hubd ends
             process.kill()
@@ -103,7 +103,7 @@ class FakeUsage:
 
     async def __call__(self, account: str) -> Limits:
         if account not in self.limits:
-            raise Unknown("Claude Code could not get the limits of this login")
+            raise Unknown("Claude could not get it")
         return self.limits[account]
 
 
@@ -129,7 +129,7 @@ class Account:
         why = self.why
         if why is None and None in limits.values():
             over = any(key in self.limits for key, shown in limits.items() if shown is None)
-            why = "started again, not read since" if over else "Claude Code did not say"
+            why = "started again, not read since" if over else "Claude did not say"
         at = self.at.isoformat(timespec="seconds") if self.at else None
         return {"account": name, **limits, "at": at, "why": why}
 

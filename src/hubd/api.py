@@ -36,6 +36,7 @@ from hubd import (
     room,
     service,
     syncthing,
+    usage,
     windows,
     worktree,
 )
@@ -273,6 +274,7 @@ def create_app(
         tasks.append(asyncio.create_task(hub.profile_loop(stop)))
         tasks.append(asyncio.create_task(hub.message_loop(stop)))
         tasks.append(asyncio.create_task(hub.account_loop(stop)))
+        tasks.append(asyncio.create_task(hub.usage_loop(stop)))
         done = hub.bulk_path.with_name("phone.json") if hub.bulk_path else None
         writer = phone.Writer(
             hub, lambda: current.settings.phone, phone_key, done, sessions, theme, chats
@@ -785,6 +787,10 @@ def create_app(
             hub.runner.terminal = new.terminal  # the next start opens it
         return settings_json()
 
+    @app.get("/usage")
+    async def get_usage() -> list[dict]:
+        return hub.usage_view()
+
     @app.get("/profile")
     async def get_profile() -> dict:
         return hub.profile_view()
@@ -1152,6 +1158,7 @@ def serve_app() -> FastAPI:
         idle=HyprlandIdle(),
         weigh=fence.weigh,
         home=Path.home(),
+        limits_of=usage.read,
     )
     return create_app(
         hub,

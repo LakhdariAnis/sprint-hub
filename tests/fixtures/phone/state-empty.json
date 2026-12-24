@@ -7,6 +7,15 @@
     "choice": "auto",
     "now": "laptop"
   },
+  "usage": [
+    {
+      "account": "claude",
+      "five_hour": null,
+      "week": null,
+      "at": null,
+      "why": "not read yet"
+    }
+  ],
   "projects": [],
   "sprints": [],
   "steps": [],

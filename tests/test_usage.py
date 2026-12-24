@@ -9,8 +9,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+from conftest import Recorder
+from fastapi.testclient import TestClient
 
-from hubd import session, usage
+from hubd import phone, session, usage
+from hubd.api import create_app
+from hubd.daemon import Hub
+from hubd.runners.fake import FakeRunner
 from hubd.usage import Account, FakeUsage, Limit, Unknown
 
 ANSWERS = Path(__file__).parent / "fixtures" / "claude-usage"
@@ -36,14 +41,14 @@ def report(rows: object, text: str = "") -> str:
 @pytest.mark.parametrize(
     ("out", "why"),
     [
-        ((ANSWERS / "none.jsonl").read_text(), "could not get the limits"),
-        (report([]), "could not get the limits"),
+        ((ANSWERS / "none.jsonl").read_text(), "could not get it"),
+        (report([]), "could not get it"),
         (report([{"kind": "session"}]), "does not know"),
         (report("odd"), "does not know"),
-        (report([], "Showing last-known usage"), "could not get new numbers"),
-        ('{"type":"assistant","message":{}}\n', "gave no limits"),
-        ("Invalid API key\n", "gave no limits"),
-        ("", "gave no limits"),
+        (report([], "Showing last-known usage"), "could not get new ones"),
+        ('{"type":"assistant","message":{}}\n', "no Pro or Max"),
+        ("Invalid API key\n", "no Pro or Max"),
+        ("", "no Pro or Max"),
     ],
 )
 def test_no_number_says_why(out: str, why: str) -> None:
@@ -132,3 +137,87 @@ def test_the_fake() -> None:
     assert asyncio.run(fake("claude"))["week"].percent == 38
     with pytest.raises(Unknown):
         asyncio.run(fake("backup"))
+
+
+@pytest.fixture
+def hub(vault: Path, notifier: Recorder) -> Hub:
+    path = vault / "projects" / "demo" / "project.md"
+    path.write_text(path.read_text().replace("---\n", "---\naccount: personal\n", 1))
+    fake = FakeUsage({"claude": limits(), "personal": limits(84, 96)})
+    hub = Hub(vault, lambda ended: FakeRunner(ended, delay=0), notifier, limits_of=fake)
+    hub.now = lambda: NOW.replace(tzinfo=None)
+    return hub
+
+
+def shown(hub: Hub) -> dict[str, tuple]:
+    def percent(limit: dict | None) -> int | None:
+        return limit and limit["percent"]
+
+    return {
+        a["account"]: (percent(a["five_hour"]), percent(a["week"]), a["why"])
+        for a in hub.usage_view()
+    }
+
+
+def test_two_accounts(hub: Hub) -> None:
+    assert shown(hub) == {
+        "claude": (None, None, "not read yet"),
+        "personal": (None, None, "not read yet"),
+    }
+    with hub.subscribe() as events:
+        asyncio.run(hub.read_usage())
+        assert shown(hub) == {"claude": (62, 38, None), "personal": (84, 96, None)}
+        sent = [events.get_nowait() for _ in range(events.qsize())]
+    assert sent[-1] == {"type": "usage", "accounts": hub.usage_view()}
+    assert phone.state(hub)["usage"] == hub.usage_view()
+    assert TestClient(create_app(hub)).get("/usage").json() == hub.usage_view()
+
+
+def test_a_look_that_fails_keeps_the_old_number_and_its_age(hub: Hub) -> None:
+    asyncio.run(hub.read_usage())
+    at = hub.usage_view()[0]["at"]
+    hub.limits_of = FakeUsage({"personal": limits(85, 96)})
+    hub.now = lambda: (NOW + usage.EVERY).replace(tzinfo=None)
+    asyncio.run(hub.read_usage())
+    why = "Claude could not get it"
+    assert shown(hub) == {"claude": (62, 38, why), "personal": (85, 96, None)}
+    assert [a["at"] == at for a in hub.usage_view()] == [True, False]
+
+
+def test_only_what_is_due_is_asked(hub: Hub) -> None:
+    asked = []
+
+    async def ask(account: str) -> usage.Limits:
+        asked.append(account)
+        return limits()
+
+    hub.limits_of = ask
+    asyncio.run(hub.read_usage())
+    asyncio.run(hub.read_usage())
+    assert asked == ["claude", "personal"]
+    hub.now = lambda: (NOW + HOUR).replace(tzinfo=None)  # the 5 hour limit starts again
+    assert shown(hub)["claude"] == (None, 38, "started again, not read since")
+    asyncio.run(hub.read_usage())
+    assert asked == ["claude", "personal"] * 2
+
+
+def test_hubd_ends_in_the_middle_of_a_look(hub: Hub) -> None:
+    ended = []
+
+    async def hang(account: str) -> usage.Limits:
+        try:
+            await asyncio.sleep(60)
+        finally:
+            ended.append(account)
+        return {}
+
+    async def go() -> None:
+        stop = asyncio.Event()
+        loop = asyncio.create_task(hub.usage_loop(stop))
+        await asyncio.sleep(0.05)
+        stop.set()
+        await asyncio.wait_for(loop, 1)
+
+    hub.limits_of = hang
+    asyncio.run(go())
+    assert ended == ["claude"]

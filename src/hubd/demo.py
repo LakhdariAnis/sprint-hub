@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -23,6 +23,7 @@ from hubd.notify import Click, NullNotifier
 from hubd.room import FakeRam
 from hubd.runners.fake import EXPLAINER, FakeRunner
 from hubd.settings import Current, Settings
+from hubd.usage import FakeUsage, Limit, Limits
 from hubd.vault import save_day, save_graph, save_type
 
 # shortcut: the demo data is the test fixture, so it only runs from a source checkout.
@@ -51,6 +52,7 @@ EXTRA = {
     "by: claude\nmodel: sonnet\nsprint: 2\n---\n\n## Runs\n\n## Review\nverdict: approve\n"
     "comment:\n",
     "projects/notes/project.md": "---\nname: notes\nrepo: notes-repo\nmodel: sonnet\n"
+    "account: personal\n"
     "workspace: 2\nmerge: manual\nreview: sprint\nclient: Demo client\npush: false\n---\n"
     "Second demo project.\n",
     # The Internship project (1002): a folder, not a repo; FakeInternship fills it.
@@ -91,6 +93,7 @@ BRANCHES = {
 # The project of the step that waits for room (1406): its own repo, as nothing else runs there.
 WAITING = {
     "projects/site/project.md": "---\nname: site\nrepo: site-repo\nmodel: sonnet\n"
+    "account: backup\n"
     "merge: manual\nreview: sprint\n---\n",
     "projects/site/steps/401.md": "---\nstep: 401\ntitle: Build the start page\nstate: todo\n"
     "by: claude\nmodel: sonnet\nsprint: 4\n---\n\n## Runs\n\n## Review\nverdict:\n"
@@ -338,6 +341,17 @@ def demo_settings(vault: Path) -> Settings:
     return Settings(phone=True, places={name: str(folder) for name, folder in places.items()})
 
 
+def demo_usage() -> FakeUsage:
+    """Each colour of the bar once, and `backup` (only with `with_waiting`) is not known."""
+    now = datetime.now().astimezone().replace(minute=40, second=0, microsecond=0)
+
+    def limits(five: float, hours: int, week: float, days: int) -> Limits:
+        ends = now + timedelta(hours=hours), now + timedelta(days=days)
+        return {"five_hour": Limit(five, ends[0]), "week": Limit(week, ends[1])}
+
+    return FakeUsage({"claude": limits(62, 2, 38, 3), "personal": limits(84, 1, 96, 5)})
+
+
 def demo_app() -> FastAPI:
     vault = demo_vault()
     internship = FakeInternship(vault / "internship")
@@ -347,6 +361,7 @@ def demo_app() -> FastAPI:
         RecordingNotifier(),
         internship=internship,
         idle=FakeIdle(),
+        limits_of=demo_usage(),
     )
     if with_waiting():
         demo_waiting(hub)

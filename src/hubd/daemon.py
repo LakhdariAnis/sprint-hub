@@ -32,6 +32,7 @@ from hubd import (
     session,
     sprint_table,
     step_report,
+    usage,
     video,
     worktree,
 )
@@ -201,6 +202,7 @@ class Hub:
         idle: Idle | None = None,
         weigh: Callable[[str], bool] | None = None,
         home: Path | None = None,
+        limits_of: usage.Read | None = None,
     ):
         """`state`: the file the bulk queues are kept in (None: memory only).
 
@@ -212,6 +214,8 @@ class Hub:
 
         `folders`: where parallel sprints get their folder (None, demo and tests: in the vault).
         `home`: new projects go in its `Projects` and `Work` (the same).
+
+        `limits_of`: reads how much of a Claude account is used (`usage.read`); None: not known.
         """
         self.vault = vault = vault.resolve()  # watchfiles reports absolute paths
         self.folders = folders or vault / "worktrees"
@@ -236,6 +240,8 @@ class Hub:
         self.lacks: dict[tuple[str, str], dict[str, str]] = {}
         self.asked: set[tuple[str, str]] = set()  # to start, also when that was refused
         self.account_error = ""  # logged once
+        self.limits_of = limits_of
+        self.usage: dict[str, usage.Account] = {}  # Claude account -> how much of it is used (1601)
         self.rc_warned = False  # the "no --remote-control" popup is sent once
         # Now's needs (906): when each was first seen, so the list is oldest first.
         # shortcut: memory only, a restart dates them all anew; keep them in day.json if it matters
@@ -2905,6 +2911,42 @@ class Hub:
             await self.check_accounts()
             with suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), ACCOUNT_EVERY)
+
+    def _accounts(self) -> list[str]:
+        """`claude`, which chats without a project use, and those of the projects."""
+        used = {s.account for s in self.index.projects.values() if not s.archived}
+        return ["claude", *sorted(used - {"claude"})]
+
+    def usage_view(self) -> list[dict]:
+        now = self.now().astimezone()
+        return [self.usage.get(a, usage.Account()).view(a, now) for a in self._accounts()]
+
+    async def read_usage(self) -> None:
+        """Ask for the limits of each account that is due, one after the other."""
+        assert self.limits_of
+        for name in self._accounts():
+            account = self.usage.setdefault(name, usage.Account())
+            if not account.due(now := self.now().astimezone()):
+                continue
+            try:
+                account.limits, account.why = await self.limits_of(name), None
+                account.at = self.now().astimezone()
+            except usage.Unknown as exc:
+                account.why = str(exc)
+            account.looked = now
+            self.emit({"type": "usage", "accounts": self.usage_view()})
+
+    async def usage_loop(self, stop: asyncio.Event) -> None:
+        async def look() -> None:
+            while True:
+                await self.read_usage()
+                await asyncio.sleep(MINUTE)
+
+        if self.limits_of:
+            looks = asyncio.create_task(look())
+            await stop.wait()
+            looks.cancel()  # also in the middle of a look: hubd ends at once
+            await asyncio.gather(looks, return_exceptions=True)
 
     async def _reopen(self, project: str, step_id: str, give: bool = False) -> Step:
         """`give`: with the messages that wait as the prompt (1214); none can go: nothing opens."""
