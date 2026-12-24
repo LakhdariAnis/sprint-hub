@@ -6,7 +6,7 @@
   import Pictures from '../Pictures.svelte'
   import { answer, answerOf, prefill, asksOf, toolsOf, change, chats, edit, saved, chip, contextOf, loadChat, pills, send, stop, type Ask, type Context } from '../chat.svelte'
   import { costLine } from '../cost'
-  import { ask as popup, keys, useKeys } from '../keys.svelte'
+  import { ask as popup, escAgain, escArm, escOff, keys, useKeys } from '../keys.svelte'
   import { closeRow } from '../open.svelte'
   import { loadProject } from '../nav.svelte'
   import { loadProjects } from '../projects'
@@ -39,7 +39,7 @@
     failed = ''
     await answer(cid, a.request, choice).catch((e: Error) => (failed = e.message))
   }
-  // A turn is running: Stop, or Esc Esc.
+  // A turn is running: Stop, or Esc twice.
   const busy = $derived(turns.some((t) => !t.done))
   async function halt() {
     if (!cid || !busy) return
@@ -97,18 +97,23 @@
     failed = ''
     await edit(cid, { title: t }).catch((e: Error) => (failed = e.message))
   }
-  let lastEsc = 0
+  // The first Esc on a waiting card is the card's and does not count.
+  let cardTook: string | undefined
+  const again = () => (busy ? (halt(), true) : false)
   function esc() {
-    const now = Date.now()
-    if (now - lastEsc < 1000) {
-      lastEsc = 0
-      halt()
-    } else lastEsc = now
+    if (!busy) return
+    if (waiting && waiting.request !== cardTook) return void (cardTook = waiting.request)
+    escArm('Esc again to stop', again)
   }
+  // The line goes with the turn and with the chat.
+  $effect(() => {
+    void [cid, busy]
+    return () => escOff(again)
+  })
   // Send, Stop and the card's buttons: a click leaves the focus where it was, in the box or not.
   const stay = (e: MouseEvent) => e.preventDefault()
   const choices: Record<string, 'allow' | 'deny' | 'chat'> = { a: 'allow', d: 'deny', A: 'chat' }
-  useKeys({ get g() { return graphOn ? () => (open = !open) : undefined }, x: close, close: leave, R: rename, c: focusBox, i: focusBox, Escape: esc, j: () => pick(1), k: () => pick(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
+  useKeys({ get g() { return graphOn ? () => (open = !open) : undefined }, x: close, close: leave, R: rename, c: focusBox, i: focusBox, Escape: esc, ArrowLeft: () => {}, j: () => pick(1), k: () => pick(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
   const verb = (a: Ask) => (a.tool === 'Bash' || a.tool === 'PowerShell' ? 'run' : a.diff !== null || /Edit|Write/.test(a.tool) ? 'change' : 'use')
   const outcome: Record<string, string> = {
     allow: 'Allowed',
@@ -316,7 +321,14 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') esc()
+    if (e.key === 'Escape') {
+      // Held, or ending an input method's text: not a press of Anis's to count.
+      if (e.repeat || e.isComposing) return
+      // The open menu takes it for itself.
+      if (cmds.length) escOff()
+      else if (escAgain()) return void box?.blur()
+      else esc()
+    } else if (e.key !== 'Shift') escOff()
     if (cmds.length && onmenu(e)) e.preventDefault()
     // A card waits and the box is empty: a / d / A answer it from the box too.
     else if (waiting && !text && choices[e.key] && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -421,7 +433,7 @@
             {/each}
             {#if !t.blocks.length && !t.done}<div class="think">thinking…</div>{/if}
             {#if t.error}<div class="err" role="alert">{t.error}</div>{/if}
-            {#if t.stopped}<div class="stopped" role="status">stopped</div>{/if}
+            {#if t.stopped}<div class="stopped" role="status">stopped by you</div>{/if}
             {#if t.end && costLine(t.end)}<div class="cost">{costLine(t.end)}</div>{/if}
           </div>
         {/each}
@@ -459,8 +471,8 @@
           <label class="sr" for="msg">Message</label>
           <textarea id="msg" rows="1" placeholder={typing ? 'Message Claude…' : 'i to type'} onfocus={() => (typing = true)} onblur={() => (typing = false)} bind:this={box} bind:value={text} {onkeydown} oninput={typed}></textarea>
           {#if cid}<span class="meta" title="This chat's model and where it runs">{view.model} · {view.place ?? projectName(view.project)}</span>{/if}
-          {#if busy}
-            <button type="button" class="go" aria-label="Stop (Esc Esc)" title="Stop (Esc Esc)" onmousedown={stay} onclick={halt}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
+          {#if busy && !text.trim()}
+            <button type="button" class="go stop" aria-label="Stop (Esc Esc)" title="Stop (Esc Esc)" onmousedown={stay} onclick={halt}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
           {:else}
             <button type="submit" onmousedown={stay} class="go" aria-label="Send" title="Send (↵)" disabled={!text.trim() || sending}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
           {/if}
@@ -571,7 +583,7 @@
   .b.ok .k { color: inherit; opacity: 0.7; }
   .err { padding: 8px 12px; border: 1px solid var(--r); border-radius: 6px; color: var(--r); overflow-wrap: anywhere; }
   .cmp { flex: none; padding: 0 28px 16px; }
-  /* A raised box, as in the Claude app; the round button sits bottom right and turns into Stop while a turn runs. */
+  /* A raised box, as in the Claude app; the round button sits bottom right and is a red Stop while a turn runs and the box is empty. */
   .box { display: flex; flex-direction: column; gap: 6px; background: var(--lt); border: 1px solid var(--mu); border-radius: 16px; padding: 12px 12px 12px 18px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.18); }
   .in { display: flex; align-items: flex-end; gap: 10px; }
   .meta { flex: none; align-self: center; max-width: 40%; font-size: 12px; color: var(--fgm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -581,6 +593,7 @@
   textarea::placeholder { color: var(--fgm); }
   .go { flex: none; width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--ac); color: var(--bg); cursor: pointer; }
   .go svg { width: 18px; height: 18px; }
+  .go.stop { background: var(--r); }
   .go:disabled { background: var(--sel); color: var(--fgm); cursor: default; }
   .go:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   .hint { text-align: center; font-size: 11px; color: var(--fgd); }

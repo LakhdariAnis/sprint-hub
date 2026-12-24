@@ -70,6 +70,7 @@
     ['Tab  0 . 1 2 3', 'Tomorrow: Tab moves between the cards and the strip of today\'s time; in the strip ← → pick the project, 0 . 1 2 3 set your time (. is ½, 3 is 3+), saved at once'],
     ['e', 'list the broken files: file, line, message (also click the count in the status line); on Project it is the Explainer tab'],
     ['c  i', 'Chat (it opens with the box unfocused): put the cursor in the message box; Enter sends, Shift+Enter is a new line, Esc leaves the box'],
+    ['Esc Esc', 'stop Claude, the second within 1.5 s: in a chat at once (also the red Stop button where send is, while the box is empty); on a running step it asks first. An open menu, a permission card, a dialog or an input method takes the first Esc'],
     ['Ctrl+W', 'Chat or Step, also from a box: close it (out of OPEN; a chat stays in the vault, a run goes on) and show the next open row, else Now; asks first when text is not sent. Elsewhere the browser asks before the window closes'],
     ['x  R', 'New chat: x closes the chat (out of OPEN, kept in the vault); R renames it'],
     ['a  d  A', 'New chat: answer the permission card: Allow, Deny, Allow for this chat (Esc leaves the box first)'],

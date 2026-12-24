@@ -102,3 +102,56 @@ test('the app shows a refused finish, and ? lists the f key', async ({ page, req
   await page.keyboard.press('?')
   await expect(page.getByRole('dialog').getByText(/finish a doing run/)).toBeVisible()
 })
+
+// Step 1605. hubd's stop itself is tests/test_stop.py: here the call is faked and counted.
+test('Esc twice, or the red Stop button, asks once and stops the run', async ({ page, request }) => {
+  await doing(request, '695', '# Step 695\n- [~] One\n')
+  let stops = 0
+  await page.route('**/steps/finish/695/stop', (route) => (stops++, route.fulfill({ json: {} })))
+  const line = page.getByRole('status').filter({ hasText: 'Esc again to stop 695' })
+  const asks = page.getByRole('alertdialog', { name: 'Stop step 695?' })
+
+  // The first Esc goes back as before; the second one is caught on the project.
+  await open(page, '695')
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/#\/projects\/finish$/)
+  await expect(line).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(asks).toBeVisible()
+  await page.keyboard.press('Escape') // no
+  await expect(asks).toBeHidden()
+  expect(stops).toBe(0)
+
+  // Slow: the line is gone, nothing is asked. ← is not Esc for this.
+  await open(page, '695')
+  await page.keyboard.press('ArrowLeft')
+  await expect(page).toHaveURL(/#\/projects\/finish$/)
+  await expect(line).toBeHidden()
+  await open(page, '695')
+  await page.keyboard.press('Escape')
+  await expect(line).toBeVisible()
+  await expect(line).toBeHidden({ timeout: 3000 })
+  await page.keyboard.press('Escape')
+  await expect(asks).toBeHidden()
+
+  // The finish question takes its Esc.
+  await open(page, '695')
+  await page.keyboard.press('f')
+  await page.keyboard.press('Escape')
+  await expect(line).toBeHidden()
+  await expect(page).toHaveURL(/#\/steps\/finish\/695$/)
+
+  await page.getByRole('button', { name: /^Stop/ }).click()
+  await page.keyboard.press('y')
+  await expect.poll(() => stops).toBe(1)
+
+  // The run ends between the two: nothing is asked.
+  await page.keyboard.press('Escape')
+  await expect(line).toBeVisible()
+  await writeFile(join(vault, 'projects', 'finish', 'steps', '695.md'), step('695').replace('state: doing', 'state: done'))
+  await expect.poll(async () => (await (await request.get('/steps/finish/695')).json()).state).toBe('done')
+  await page.waitForTimeout(500) // the page hears of it
+  await page.keyboard.press('Escape')
+  await expect(asks).toBeHidden()
+  expect(stops).toBe(1)
+})
