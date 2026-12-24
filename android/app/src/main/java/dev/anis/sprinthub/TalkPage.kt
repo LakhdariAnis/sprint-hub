@@ -40,11 +40,13 @@ fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, modif
     val file = remember(vault, talk?.chat) { talk?.let { talkFile(vault, it.chat) } }
     var change by remember { mutableIntStateOf(0) }
     var read by remember(file) { mutableStateOf<Chat?>(null) }
+    var looked by remember(file) { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { change++ }
     file?.parentFile?.let { folder -> Watch(folder, change) { change++ } }
     LaunchedEffect(file, change, state) {
         // One that cannot be read just now leaves the last good one.
         read = withContext(Dispatchers.IO) { file?.let(::loadChat) ?: read?.takeIf { file?.isFile == true } }
+        looked = true
     }
     val zone = ZoneId.systemDefault()
     val own = talkMessages(talk, key, read, phone.taps)
@@ -68,7 +70,7 @@ fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, modif
         // Over the messages: the list is upside down, its "note" is above the oldest one.
         note?.takeIf { lines.isNotEmpty() }?.let { Words(it, Modifier.padding(14.dp, 8.dp), Ink.yellow, 14.sp) }
         val keys = permits.map { PERMIT + it.request }
-        Messages(vault, lines, note.takeIf { lines.isEmpty() }, read?.cut == true, keys, Modifier.weight(1f)) { key ->
+        Messages(vault, lines, note.takeIf { lines.isEmpty() }, read?.cut == true, keys, Modifier.weight(1f), looked) { key ->
             permits.find { PERMIT + it.request == key }?.let { PermitCard(it, read?.asks?.contains(it) != true) }
         }
         FieldBar {

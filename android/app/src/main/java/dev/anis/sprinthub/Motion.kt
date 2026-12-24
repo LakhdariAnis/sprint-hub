@@ -53,6 +53,22 @@ class LastSeen {
 /** One for the whole app: what changed while it was locked still shows. */
 val lastSeen = LastSeen()
 
+/** The messages that were there when a chat opened stand still; each one that comes after slides in, once. */
+class Fresh {
+    private val known = HashSet<String>()
+    private val waiting = HashSet<String>()
+    private var open = false
+
+    /** All messages on screen now. Call it only when the chat has been read. */
+    fun see(ids: List<String>) {
+        for (id in ids) if (known.add(id) && open) waiting.add(id)
+        open = true
+    }
+
+    /** True once: [id] is new. */
+    fun take(id: String) = waiting.remove(id)
+}
+
 /** The pieces of a sprint's bar that fill anew. None when the bar is new or has other steps now. */
 fun filling(was: List<Piece>?, now: List<Piece>): Set<Int> =
     if (was == null || was.size != now.size) emptySet() else now.indices.filter { was[it] != now[it] }.toSet()

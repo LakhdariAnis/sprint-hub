@@ -1,6 +1,7 @@
 package dev.anis.sprinthub
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -54,5 +55,17 @@ class MotionTest {
         assertEquals(setOf(0), filling(listOf(running, waits), listOf(Piece(Mark.READ, 10, 10), waits)))
         assertEquals(emptySet<Int>(), filling(null, listOf(running)))
         assertEquals(emptySet<Int>(), filling(listOf(running), listOf(running, waits)))
+    }
+
+    @Test
+    fun `a message that comes slides in once, those that were there do not`() {
+        val fresh = Fresh()
+        fresh.see(listOf("a", "b"))
+        assertFalse(fresh.take("b"))
+        fresh.see(listOf("a", "b", "c"))
+        assertTrue(fresh.take("c"))
+        assertFalse(fresh.take("c"))
+        fresh.see(listOf("b", "c"))
+        assertFalse(fresh.take("b"))
     }
 }
