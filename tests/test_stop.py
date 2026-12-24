@@ -1,7 +1,7 @@
 """Anis stops a step or a bulk run, and lets it go on (1504)."""
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from pathlib import Path
 
 import pytest
@@ -13,7 +13,7 @@ from test_sprint_branch import repo as repo
 from hubd import daemon
 from hubd.api import create_app
 from hubd.daemon import BY_YOU, Hub
-from hubd.model import State
+from hubd.model import DayPlan, DayProject, State
 from hubd.states import InvalidTransition
 
 
@@ -247,5 +247,166 @@ def test_a_message_after_the_stop_goes_on_too(hub: Hub, monkeypatch: pytest.Monk
         assert not hub.entry("demo", "201").run_gone
         await hub.run_ended(chat, "201")
         assert hub.entry("demo", "201").step.state == State.done
+
+    asyncio.run(main())
+
+
+# A bulk run
+
+
+async def starts(hub: Hub, *steps: str) -> dict:
+    return await hub.bulk("demo", sprint=2, steps=steps)
+
+
+async def ends(hub: Hub, repo: Path, step_id: str) -> None:
+    """Its Claude is done with the whole step."""
+    await asyncio.sleep(0.05)  # the fake writes its checklist unticked first
+    checklist(repo, step_id)
+    await hub.run_stopped(session(hub, step_id), step_id)
+
+
+def queue(hub: Hub) -> tuple[str | None, list[str], str | None]:
+    q = hub.bulk_status("demo")
+    return q["running"], q["queue"], (q["stopped"] or {}).get("step")
+
+
+def test_only_the_steps_he_ticked_run_in_order(hub: Hub) -> None:
+    async def main() -> None:
+        assert (await starts(hub, "203", "201"))["queued"] == ["201", "203"]
+        assert queue(hub) == ("201", ["203"], None)
+
+    asyncio.run(main())
+
+
+def test_all_of_the_steps_or_none(hub: Hub, vault: Path, repo: Path) -> None:
+    spec = repo / "sprint" / "203-s.md"
+    spec.write_text(spec.read_text() + "\nBulk: no — discussion\n")
+    hub.entry("demo", "202").step.needs = ["203"]
+
+    async def main() -> None:
+        await refused(starts(hub, "201", "203"), "step 203: discussion")
+        await refused(starts(hub, "201", "202"), "step 202: needs 203")
+        await refused(starts(hub, "201", "x1"), "step x1 is not in sprint 2")
+        with pytest.raises(daemon.NotFound):
+            await starts(hub, "201", "999")
+        await refused(hub.bulk("demo", sprint=1, steps=["103"]), "step 103 cannot start, it is do")
+        hub.runner.refusal = lambda *_: "claude not on PATH"
+        await refused(starts(hub, "201"), "claude not on PATH")
+        assert hub.bulks == {} and hub.runner.started == [] and hub.notifier.sent == []
+
+    asyncio.run(main())
+
+
+def test_stop_after_the_step_that_runs(hub: Hub, repo: Path) -> None:
+    async def main() -> None:
+        await starts(hub, "201", "202", "203")
+        await hub.bulk_stop("demo", 2)
+        assert queue(hub) == ("201", [], "202") and hub.runner.closed == []
+        [run] = hub.last_bulks("demo")
+        assert (run["state"], run["steps"]) == ("stopped", ["201", "202", "203"])
+        await refused(hub.bulk_stop("demo", 2), "step 201 is the last one of the run")
+        await ends(hub, repo, "201")
+        assert hub.entry("demo", "201").step.state == State.done
+        assert queue(hub) == (None, [], "202") and len(hub.runner.started) == 1
+        assert not [t for t, _ in hub.notifier.sent if t.startswith("Bulk")]  # not "Bulk done"
+        assert [n for n in hub.now_view()["needs"] if n["kind"] == "stopped"] == []
+        await refused(hub.bulk_stop("demo", 2), "has no bulk run going")
+        await starts(hub, "202", "203")
+        assert queue(hub) == ("202", ["203"], None)
+
+    asyncio.run(main())
+
+
+def test_started_again_while_the_last_step_finishes(hub: Hub, repo: Path) -> None:
+    async def main() -> None:
+        await starts(hub, "201", "202", "203")
+        await hub.bulk_stop("demo", 2)
+        await starts(hub, "203")
+        assert queue(hub) == ("201", ["203"], None) and len(hub.runner.started) == 1
+        await ends(hub, repo, "201")
+        assert queue(hub) == ("203", [], None)
+
+    asyncio.run(main())
+
+
+def test_stop_with_the_step_and_all_goes_on(hub: Hub, repo: Path) -> None:
+    async def main() -> None:
+        await starts(hub, "201", "202")
+        chat = session(hub, "201")
+        await hub.bulk_stop("demo", 2, now=True)
+        assert is_stopped(hub, "201") and queue(hub) == (None, [], "201")
+        assert hub.last_bulks("demo")[0]["steps"] == ["201", "202"]
+        await starts(hub, "201", "202")
+        assert queue(hub) == ("201", ["202"], None)
+        assert [s for s, _ in hub.runner.resumed] == [chat] and chat in hub.runner.bulk
+        assert "This run is a bulk run" in hub.runner.rules[chat]
+        await ends(hub, repo, "201")
+        assert queue(hub) == ("202", [], None)
+
+    asyncio.run(main())
+
+
+def test_stop_when_the_step_just_ended(hub: Hub) -> None:
+    """The next one must not start, and the tap is not refused."""
+
+    async def main() -> None:
+        await starts(hub, "201", "202")
+        close = hub._halt
+
+        async def ended(run: object) -> bool:
+            hub.halted.clear()
+            await hub.finish("demo", "201")
+            return await close(run)
+
+        hub._halt = ended
+        await hub.bulk_stop("demo", 2, now=True)
+        assert hub.entry("demo", "201").step.state == State.done
+        assert hub.entry("demo", "202").step.state == State.todo
+        assert queue(hub)[:2] == (None, [])
+
+    asyncio.run(main())
+
+
+def test_stop_a_run_that_waits(hub: Hub) -> None:
+    async def main() -> None:
+        hub._hold = lambda *_: ("ram", "waiting for RAM")
+        await starts(hub, "201", "202")
+        assert hub.bulk_status("demo")["waiting"]
+        await hub.bulk_stop("demo", 2, now=True)
+        assert queue(hub) == (None, [], "201") and not hub.bulk_status("demo")["waiting"]
+        await hub.check_bulk()
+        assert hub.runner.started == []
+
+    asyncio.run(main())
+
+
+def test_a_stopped_queue_says_why_its_last_step_failed(hub: Hub) -> None:
+    async def main() -> None:
+        await starts(hub, "201", "202")
+        await hub.bulk_stop("demo", 2)
+        hub.runner.errors[session(hub, "201")] = "overloaded"  # else it waits and tries again
+        await hub.run_ended(session(hub, "201"), "201")
+        assert queue(hub) == (None, [], "201") and is_stopped(hub, "201")
+        assert "retry_at" not in hub.bulks["demo"]
+        assert hub.last_bulks("demo")[0]["steps"] == ["201", "202"]
+
+    asyncio.run(main())
+
+
+def test_a_stopped_lane_of_the_day_starts_again(hub: Hub) -> None:
+    lane = DayProject(project="demo", mode="alone", goal="202")
+    today = hub.now().date()
+    hub.now = lambda: datetime.combine(today, time(10))  # in a shift
+    hub.index.days[today] = DayPlan(date=today, projects=[lane])
+    for step_id in ("102", "103", "104"):  # the fixture's sprint 1
+        hub.entry("demo", step_id).step.state = State.approved
+
+    async def main() -> None:
+        await hub.start_day(today)
+        assert queue(hub) == ("201", ["202"], None)
+        await hub.bulk_stop("demo", 2, now=True)
+        assert hub.lane_state("demo")["state"] == "stopped"
+        await hub.start_day(today)
+        assert queue(hub) == ("201", ["202"], None) and len(hub.runner.resumed) == 1
 
     asyncio.run(main())
