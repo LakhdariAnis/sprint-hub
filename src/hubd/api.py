@@ -8,6 +8,7 @@ from datetime import date, datetime
 from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 import frontmatter
 from fastapi import FastAPI, Query, Request
@@ -21,6 +22,8 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, ValidationError
 from pydantic_core import to_json
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from hubd import (
     client_report,
@@ -290,6 +293,7 @@ def create_app(
         await hub.close()
 
     app = FastAPI(title="hubd", lifespan=lifespan)
+    app.add_middleware(OnlyHere)
     app.state.chats = chats  # tests reach the idle check through it
     app.state.explainers = explainers
     app.state.reports = reports
@@ -1080,6 +1084,33 @@ def create_app(
         )
 
     return _with_web(app)
+
+
+class OnlyHere:
+    """Any web page open on this PC can send to 127.0.0.1, and one with a DNS trick can read what
+    comes back. The API has no login, so only a page of this PC may use it."""
+
+    HOSTS = ("127.0.0.1", "localhost", "testserver")  # the last one is FastAPI's test client
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            headers = Headers(scope=scope)
+            asked = [f"//{headers.get('host', '')}"]
+            asked += [headers["origin"]] if "origin" in headers else []  # `null`: a page in a box
+            if not all(_host(url) in self.HOSTS for url in asked):
+                why = JSONResponse({"detail": "only a page of this PC may do this"}, 403)
+                return await why(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
+def _host(url: str) -> str | None:
+    try:
+        return urlsplit(url).hostname
+    except ValueError:
+        return None
 
 
 def _with_web(app: FastAPI) -> FastAPI:

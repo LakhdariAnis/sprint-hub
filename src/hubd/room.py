@@ -16,6 +16,7 @@ MEDIUM = SIZES["medium"]
 LAST = 5  # runs a step without a `Size:` line is guessed from (1404)
 OVER = 1.5  # a run is stopped at its size plus half: a guess a bit low must not stop it
 GB = 1024**3
+NO_LIMIT = 1000  # a budget of this many GB, the most Settings takes: no step waits for RAM
 
 _SIZE = re.compile(r"^Size:[ \t]*(\w+)", re.M | re.I)
 # Words with commas or spaces between them; anything else, as in `emulator (headless)`, ends them.
@@ -91,10 +92,10 @@ def wait_for(
     """Why a step of this size waits; None: it fits.
 
     `runs`: each run's size and what it uses now (None: not known). `free`: what the PC can still
-    give (None: not known, nothing is checked). `keep`: what stays free after it.
-    `rest`: as in `Ram`.
+    give (None: not known, nothing is checked; nor with a budget of `NO_LIMIT`). `keep`: what stays
+    free after it. `rest`: as in `Ram`.
     """
-    if free is None:
+    if free is None or budget >= NO_LIMIT:
         return None
     runs = list(runs)
     left = budget - rest - sum(max(s, used or 0) for s, used in runs)
