@@ -11,7 +11,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import suppress
 from pathlib import Path
 
-from hubd import accounts, fence, install, room, session
+from hubd import accounts, fence, install, pictures, room, session
 from hubd.model import Step
 from hubd.runners.base import Unavailable
 from hubd.states import InvalidTransition
@@ -62,10 +62,17 @@ def _processes() -> Iterator[tuple[int, bytes]]:
 
 
 class ClaudeCodeRunner:
-    def __init__(self, terminal: list[str], hub_url: str, settings: Path = install.SETTINGS):
+    def __init__(
+        self,
+        terminal: list[str],
+        hub_url: str,
+        settings: Path = install.SETTINGS,
+        images: Path | None = None,
+    ):
         self.terminal = terminal
         self.hub_url = hub_url
         self.settings = settings  # Claude's settings.json, where the hook must be
+        self.images = images  # the folder of the pictures from the phone (1513)
 
     def refusal(
         self, step_id: str, cwd: Path, fresh: bool, running: str | None, account: str = "claude"
@@ -182,6 +189,7 @@ class ClaudeCodeRunner:
         # `remote`: the name the phone lists; before the prompt, so it is not read as one.
         args = [
             *_linked(cwd),
+            *pictures.allow(self.images, f"{project}/{step.step}"),
             MODEL,
             model,
             SESSION_ID,
@@ -208,7 +216,8 @@ class ClaudeCodeRunner:
         ram: tuple[float, float] = fence.RAM,
     ) -> None:
         # No prompt (a reopen): the chat opens as it was left, waiting for Anis.
-        args = [*_linked(cwd), RESUME, session_id, *_remote(remote), *_auto(bulk), *_append(rules)]
+        args = [*_linked(cwd), *pictures.allow(self.images, f"{project}/{step.step}")]
+        args += [RESUME, session_id, *_remote(remote), *_auto(bulk), *_append(rules)]
         args += [prompt] if prompt else []
         await self._launch(step, cwd, args, workspace, account, project, session_id, ram)
 

@@ -1,5 +1,4 @@
-"""The taps of 0.10.0 (1502): start, stop, chats, a project, pictures. hubd checks their format, and
-says of some that it cannot do them yet."""
+"""The taps of 0.10.0 (1502): start, stop, chats, a project, pictures. hubd checks their format."""
 
 import asyncio
 import json
@@ -13,7 +12,7 @@ from test_phone_inbox import ID, Phone, send, write
 from hubd import permits, phone_inbox
 from hubd.api import create_app
 from hubd.chats import Chat
-from hubd.phone_inbox import NOT_YET, Refused
+from hubd.phone_inbox import COMING, Refused
 
 app = test_phone_inbox.app
 
@@ -34,13 +33,14 @@ NEW = {
 }
 OVER = "this question does not wait any more"
 each = pytest.mark.parametrize("action", NEW)
-# Since 1504 and 1507: test_phone_starts.py, test_phone_chat_taps.py
+# test_phone_starts.py, test_phone_chat_taps.py; those with pictures: test_phone_pictures.py
 WORKS = ("start_step", "start_bulk", "stop_step", "stop_bulk", "stop_chat")
 later = pytest.mark.parametrize("action", [a for a in NEW if a not in WORKS])
 
 
-def says(action: str) -> str:
-    return OVER if action == "permission" else NOT_YET  # no question waits
+def says(action: str) -> tuple[str, str]:
+    """No question waits, and no picture came."""
+    return ("refused", OVER) if action == "permission" else ("waiting", COMING)
 
 
 def parse(action: str, **change: object) -> phone_inbox.Tap:
@@ -49,10 +49,10 @@ def parse(action: str, **change: object) -> phone_inbox.Tap:
 
 
 @later
-def test_valid_but_not_yet(app: Phone, action: str) -> None:
+def test_valid_but_nothing_happens_yet(app: Phone, action: str) -> None:
     before = {p: p.read_bytes() for p in app.hub.vault.rglob("*.md")}
     now = app.hub.now().astimezone().isoformat()
-    assert send(app, action, **NEW[action], made_at=now) == ("refused", says(action))
+    assert send(app, action, **NEW[action], made_at=now) == says(action)
     assert app.hub.messages == {} and app.hub.runner.started == []
     assert {p: p.read_bytes() for p in app.hub.vault.rglob("*.md")} == before
 
@@ -79,25 +79,18 @@ def test_wrong_signature_is_dropped(app: Phone, action: str) -> None:
 
 
 @later
-def test_the_same_tap_twice_is_looked_at_once(app: Phone, action: str, monkeypatch) -> None:
-    calls, in_time = [], phone_inbox.in_time
-
-    def counted(tap: phone_inbox.Tap, now: datetime) -> None:
-        calls.append(tap.id)
-        in_time(tap, now)
-
-    monkeypatch.setattr(phone_inbox, "in_time", counted)
+def test_the_same_tap_twice_changes_nothing(app: Phone, action: str) -> None:
     made = {"version": 1, "id": ID, "made_at": datetime.now().astimezone().isoformat()}
     write(app.folder, made | {"action": action} | NEW[action])
     app.hub.tapped = True
     text = (app.folder / f"{ID}.json").read_text()
     app.tick()
     ack = app.ack(ID)
-    assert ack == ("refused", says(action))
+    assert ack == says(action)
     (app.folder / f"{ID}.json").write_text(text)  # Syncthing brings it back
     app.hub.tapped = True
     app.tick()
-    assert (calls, app.ack(ID), app.waiting()) == ([ID], ack, [])
+    assert (app.ack(ID), app.waiting(), app.hub.messages) == (ack, [], {})
 
 
 @pytest.mark.parametrize(

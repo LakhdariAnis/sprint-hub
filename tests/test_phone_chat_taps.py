@@ -19,7 +19,7 @@ from hubd import chatlog, daemon, phone, phone_chats
 from hubd.api import create_app
 from hubd.chats import Chat, Chats
 from hubd.daemon import Hub
-from hubd.phone_inbox import NOT_YET, Inbox, chat_id
+from hubd.phone_inbox import Inbox, chat_id
 from hubd.runners.fake import FakeChat, FakeRunner
 from hubd.settings import Current, Settings
 from hubd.states import InvalidTransition
@@ -241,13 +241,6 @@ def test_a_late_message_arrives_and_a_late_chat_does_not(app: App) -> None:
     ):
         result, why = app.ack(app.put(action, ago=31, **fields))
         assert result == "refused" and "older than 30 minutes" in why
-
-
-def test_a_picture_waits_for_its_step(app: App) -> None:
-    picture = {"name": f"{'0a' * 16}.jpg", "size": 1, "sha256": "ab" * 32}
-    new = NEW | {"place": "personal", "text": "Look", "pictures": [picture]}
-    assert app.tap("new_chat", **new) == ("refused", NOT_YET)
-    assert app.chats.chats == {}
 
 
 def test_a_fourth_chat_takes_the_place_of_an_idle_one(app: App) -> None:

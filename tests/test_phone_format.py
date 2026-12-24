@@ -395,7 +395,7 @@ def test_chat() -> None:
     assert {m["from"] for m in chat["messages"]} == {"claude", "me", "work"}
     acks = load("state.json")["acks"]
     for m in chat["messages"]:
-        assert set(m) == {"from", "at", "text", "action"}
+        assert set(m) == {"from", "at", "text", "action", "pictures"}
         assert m["at"] is None or is_moment(m["at"])
         assert m["action"] is None or acks[m["action"]]["result"] == "done"
 
@@ -409,7 +409,7 @@ def is_free_chat(chat: dict) -> None:
     assert is_moment(chat["written_at"])
     assert bool(chat["why"]) != chat["readable"]
     for m in chat["messages"]:
-        assert set(m) == {"from", "at", "text", "action"}
+        assert set(m) == {"from", "at", "text", "action", "pictures"}
         assert m["from"] in ("claude", "me", "work")
 
 

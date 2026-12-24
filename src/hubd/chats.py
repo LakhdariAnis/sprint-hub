@@ -3,14 +3,14 @@
 import asyncio
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from hubd import chatlog, focus, permits
+from hubd import chatlog, focus, messages, permits, pictures
 from hubd.context import Context
 from hubd.daemon import NotFound
 from hubd.graph import GraphError, ids_in, read
@@ -54,7 +54,7 @@ class Chat:
     hidden: bool = False  # the session file gave no turns: the page says "earlier turns not shown"
     used: float = field(default_factory=time.monotonic)  # last message or event
     # One turn = the message sent and the events it got (as `chat` events, text deltas joined).
-    # `done`: it ended.
+    # `done`: it ended. `pictures`: where the page finds those that came with the message (1513).
     turns: list[dict[str, Any]] = field(default_factory=list)
     allowed: set[str] = field(default_factory=set)  # tools Anis allowed for this chat
     # Cards waiting for Anis: request id -> (answer, can "Allow for this chat" cover it, the exact
@@ -238,20 +238,24 @@ class Chats:
             account,
         )
 
-    async def send(self, chat_id: str, text: str, shown: bool = True) -> None:
-        """`shown` False: no page wrote it (1507), so an open page of the chat is told of it."""
+    async def send(
+        self, chat_id: str, text: str, shown: bool = True, images: Sequence[str] = ()
+    ) -> None:
+        """`shown` False: no page wrote it (1507), so an open page of the chat is told of it.
+        `images`: the paths of its pictures (1513)."""
         chat = await self.load(chat_id)
         chat.used = time.monotonic()
         if not self.live(chat_id):
             self._room(chat_id)
             await self._start(chat)
-        chat.title = chat.title or chatlog.title_of(text)
+        chat.title = chat.title or chatlog.title_of(text or "Pictures")
         chat.open, chat.stamp = True, datetime.now()
         self._save(chat)
-        chat.turns.append({"text": text, "events": [], "done": False})
+        more = {"pictures": [pictures.url(p) for p in images]} if images else {}
+        chat.turns.append({"text": text, "events": [], "done": False} | more)
         if not shown:  # before Claude's first word on it
-            self.emit({"type": "chat", "id": chat_id, "kind": "sent", "text": text})
-        await self.runner.send(chat_id, text)
+            self.emit({"type": "chat", "id": chat_id, "kind": "sent", "text": text} | more)
+        await self.runner.send(chat_id, messages.whole({"text": text, "pictures": images}))
 
     def _save(self, chat: Chat) -> None:
         """The chat's line in the vault (written on the first send, then kept up to date)."""

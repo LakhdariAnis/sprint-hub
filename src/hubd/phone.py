@@ -29,6 +29,7 @@ FOLDER = "phone"  # in the vault
 DEADLINE_DAYS = 30
 EVERY = 5.0  # seconds between two writes, at least
 REFRESH = 300.0  # with no change `written_at` is written again: "laptop seen"
+LOOK = 10  # seconds between two looks for the pictures of a tap that waits
 TICK = 1.0
 LIMIT = (
     100 * 1024
@@ -558,6 +559,7 @@ class Writer:
         self.pending = False
         self.error = ""
         self.retry = -REFRESH  # `hub.clock`: the inbox is not read before this
+        self.looked = -REFRESH  # and when it was read last
 
     async def tick(self) -> None:
         """Write if due. A change waits one tick, so what comes with it goes in the same write.
@@ -567,9 +569,16 @@ class Writer:
         if await self.chats.tick():
             self.seen = None  # a step's `chat` changed
         key = phone_inbox.load_key(self.key)
+        if self.inbox.waiting() and self.hub.clock() - self.looked >= LOOK:
+            self.hub.tapped = True  # their 30 minutes can be over, and the watcher can miss one
         acked = await self._taps(key)
         now, check = self.hub.clock(), phone_inbox.key_check(key)
         refresh = self.last is None or now - self.wrote >= REFRESH
+        if refresh:
+            try:
+                await asyncio.to_thread(self.inbox.tidy)
+            except Exception as exc:
+                self._failed(exc, "old pictures were not removed", again=False)
         self.hub.tapped |= refresh  # in case the watcher missed one
         paired = self.last is not None and self.last["key_check"] != check
         changed, was = paired or self.hub.changes != self.seen, self.pending
@@ -604,6 +613,7 @@ class Writer:
         now = self.hub.clock()
         if not self.hub.tapped or now < self.retry:
             return []
+        self.looked = now
         self.hub.tapped = False  # first: a file that comes from here on sets it again
         try:
             return await self.inbox.read(key)

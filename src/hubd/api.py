@@ -28,6 +28,7 @@ from hubd import (
     fence,
     phone,
     phone_inbox,
+    pictures,
     reminders,
     room,
     service,
@@ -590,6 +591,15 @@ def create_app(
         headers = {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
         return FileResponse(path, media_type=MEDIA[Path(name).suffix.lower()], headers=headers)
 
+    @app.get("/pictures/{folder}/{name}")
+    def picture(folder: str, name: str) -> FileResponse:
+        """A picture that Anis sent from the phone (1513)."""
+        path = hub.pictures / folder / name
+        if not pictures.OURS.fullmatch(f"{folder}/{name}") or not path.is_file():
+            raise NotFound("this picture is not kept any more")
+        headers = {"X-Content-Type-Options": "nosniff"}
+        return FileResponse(path, media_type=MEDIA[path.suffix], headers=headers)
+
     @app.get("/today")
     def today() -> dict[str, list[dict]]:
         return {k: [hub.step_json(e) for e in v] for k, v in hub.today().items()}
@@ -1096,13 +1106,15 @@ def serve_app() -> FastAPI:
         vault / "hub.toml"
     )  # a broken file: defaults, the Settings screen says why
     url = f"http://{HOST}:{PORT}"
+    state = reminders.state_path().with_name("bulk.json")
+    images = state.with_name("pictures")
     hub = Hub(
         vault,
-        lambda _: ClaudeCodeRunner(current.settings.terminal, url),
+        lambda _: ClaudeCodeRunner(current.settings.terminal, url, images=images),
         NotifySend(),
         projects=PROJECTS,
         graph=GraphifyGraph(),
-        state=reminders.state_path().parent / "bulk.json",
+        state=state,
         folders=worktree.ROOT,
         ram=room.read,
         disk=room.disk,
@@ -1115,7 +1127,7 @@ def serve_app() -> FastAPI:
         theme=OmarchyTheme(),
         reminder_hour=current.settings.reminder_hour,
         current=current,
-        chat=ClaudeChat,
+        chat=lambda on_event: ClaudeChat(on_event, images=images),
         transcript=read_claude,
         phone_key=phone_inbox.KEY,
         sessions=SESSIONS,

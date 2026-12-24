@@ -196,6 +196,7 @@ class ChatFiles:
                 at = datetime.fromisoformat(m["ended"]).astimezone().isoformat(timespec="seconds")
                 tap = m["id"] if re.fullmatch(phone_inbox.ID, m["id"]) else None
                 message = {"from": "me", "at": at, "text": m["text"], "action": tap}
+                message["pictures"] = len(m.get("pictures", []))
                 sent.setdefault(m["session"], []).append(message)
         return sent
 

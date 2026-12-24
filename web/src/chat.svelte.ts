@@ -1,8 +1,8 @@
 import type { End } from './cost'
 import { newStepText } from './newstep'
 
-// Chats of this session, by id (hubd keeps them in memory; 609 makes them last). A turn is the message sent and the answer to it: text, tool lines and permission cards in the order Claude produced them.
-export type Turn = { me: string; blocks: Block[]; done: boolean; error?: string; stopped?: boolean; end?: End }
+// Chats of this session, by id (hubd keeps them in memory; 609 makes them last). A turn is the message sent (`pictures`: from the phone, 1513, where to load them) and the answer to it: text, tool lines and permission cards in the order Claude produced them.
+export type Turn = { me: string; pictures?: string[]; blocks: Block[]; done: boolean; error?: string; stopped?: boolean; end?: End }
 export type Block = ({ kind: 'text'; text: string }) | ({ kind: 'tool' } & Tool) | ({ kind: 'ask' } & Ask)
 // A tool call (608): `line` is the collapsed line, `input` and `result` show when `open`. `result` is undefined until the call returns.
 export type Tool = { id?: string; name: string; line: string; input: string; result?: string; error?: boolean; nodes?: string[]; open: boolean }
@@ -21,7 +21,7 @@ export const chats = $state<Record<string, { turns: Turn[] } & Partial<Meta>>>({
 export const pills = $state({ project: null as string | null, model: 'sonnet', effort: 'medium', sprint: null as string | null, step: null as string | null })
 
 // What hubd sends on `/events` for a chat (`chat` events) and in GET /chats/<id> turns, less the fields 608 uses.
-type Ev = { kind: string; text?: string; message?: string; answer?: string; tool_id?: string; name?: string; line?: string; input?: string; error?: boolean; nodes?: string[] } & Partial<Ask> & End
+type Ev = { kind: string; text?: string; pictures?: string[]; message?: string; answer?: string; tool_id?: string; name?: string; line?: string; input?: string; error?: boolean; nodes?: string[] } & Partial<Ask> & End
 
 // Events of a message sent mid-turn wait for the turn before it, as in hubd.
 function take(turn: Turn, e: Ev) {
@@ -55,7 +55,7 @@ export async function answer(id: string, request: string, choice: 'allow' | 'den
 
 export function onChat(e: Ev & { id: string }) {
   // A message from the phone (1507): the page did not write it, so it adds the turn now.
-  if (e.kind === 'sent') return void chats[e.id]?.turns.push({ me: e.text ?? '', blocks: [], done: false })
+  if (e.kind === 'sent') return void chats[e.id]?.turns.push({ me: e.text ?? '', pictures: e.pictures, blocks: [], done: false })
   const turns = chats[e.id]?.turns.filter((t) => !t.done) ?? []
   // A stop ends every turn waiting, as in hubd; any other event belongs to the oldest.
   for (const turn of e.kind === 'stopped' ? turns : turns.slice(0, 1)) take(turn, e)
@@ -70,7 +70,7 @@ const reason = async (r: Response) => {
 export async function loadChat(id: string) {
   const r = await fetch(`/chats/${id}`)
   if (!r.ok) throw r.status === 404 ? new Error('This chat is gone: hubd was restarted.') : await reason(r)
-  const { turns, model, effort, project, place, context, earlier_hidden } = (await r.json()) as Meta & { turns: { text: string; events: Ev[]; done: boolean }[] }
+  const { turns, model, effort, project, place, context, earlier_hidden } = (await r.json()) as Meta & { turns: { text: string; pictures?: string[]; events: Ev[]; done: boolean }[] }
   chats[id] = {
     model,
     effort,
@@ -79,7 +79,7 @@ export async function loadChat(id: string) {
     context,
     earlier_hidden,
     turns: turns.map((t) => {
-      const turn: Turn = { me: t.text, blocks: [], done: false }
+      const turn: Turn = { me: t.text, pictures: t.pictures, blocks: [], done: false }
       t.events.forEach((e) => take(turn, e))
       turn.done = t.done
       return turn

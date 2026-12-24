@@ -12,37 +12,43 @@
       "from": "work",
       "at": null,
       "text": "4 commands, 2 files changed",
-      "action": null
+      "action": null,
+      "pictures": 0
     },
     {
       "from": "claude",
       "at": "2026-12-22T14:29:12+01:00",
       "text": "Parser is done, **14 tests** pass. Next: the dates in the note titles.\n\n- `2026-12-22` works\n- other formats are next",
-      "action": null
+      "action": null,
+      "pictures": 0
     },
     {
       "from": "me",
       "at": "2026-12-22T14:32:02+01:00",
       "text": "Also accept dates like 22.12.2026",
-      "action": "20261222T133110Z-c4d5e6f7"
+      "action": "20261222T133110Z-c4d5e6f7",
+      "pictures": 0
     },
     {
       "from": "work",
       "at": "2026-12-22T14:33:30+01:00",
       "text": "1 command, 1 file changed",
-      "action": null
+      "action": null,
+      "pictures": 0
     },
     {
       "from": "claude",
       "at": "2026-12-22T14:34:31+01:00",
       "text": "Added. Both date formats are tested now.",
-      "action": null
+      "action": null,
+      "pictures": 0
     },
     {
       "from": "me",
       "at": "2026-12-22T14:34:38+01:00",
       "text": "Good",
-      "action": null
+      "action": null,
+      "pictures": 0
     }
   ]
 }

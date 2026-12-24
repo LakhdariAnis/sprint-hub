@@ -169,9 +169,9 @@ def test_hubd_killed_in_the_middle(
         tap(app, "start_bulk", sprint=2, steps=["201", "202"])
     tap_id, real = put(app, action, **fields), phone_inbox.Inbox._act
 
-    async def act(inbox: phone_inbox.Inbox, what: phone_inbox.Tap) -> None:
+    async def act(inbox: phone_inbox.Inbox, what: phone_inbox.Tap, found: list) -> None:
         if when == "after":
-            await real(inbox, what)
+            await real(inbox, what, found)
         raise Killed
 
     monkeypatch.setattr(phone_inbox.Inbox, "_act", act)

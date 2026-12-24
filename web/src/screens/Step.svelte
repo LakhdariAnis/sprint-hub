@@ -4,6 +4,7 @@
   import Copy from '../Copy.svelte'
   import Inline from '../Inline.svelte'
   import Report from '../Report.svelte'
+  import Pictures from '../Pictures.svelte'
   import Spec from '../Spec.svelte'
   import Workspace from '../Workspace.svelte'
   import { hub } from '../hub.svelte'
@@ -305,7 +306,7 @@
     <!-- 1214: written from the phone, on its way to Claude. -->
     <section class="wait" aria-label="Messages that wait">
       <div class="q">{s.messages.length === 1 ? 'Your message waits' : `Your ${s.messages.length} messages wait`} for Claude{#if s.messages[0].reason}: {s.messages[0].reason}{/if}</div>
-      {#each s.messages as m (m.id)}<div class="ms"><span class="tm">{m.at.slice(11, 16)}</span><span class="tx" title={m.text}>{m.text}</span></div>{/each}
+      {#each s.messages as m (m.id)}<div class="ms"><span class="tm">{m.at.slice(11, 16)}</span><span class="tx" title={m.text}>{m.text}</span>{#if m.pictures?.length}<Pictures urls={m.pictures} small />{/if}</div>{/each}
     </section>
   {/if}
   <div class="body" class:finished>
