@@ -45,11 +45,13 @@ fun rememberAsks(of: Any?, waiting: List<Ask>?): List<Ask> {
     return shown
 }
 
-/** The whole command or edit, why, and the answers. [gone]: it does not wait any more. */
+/** The whole command or edit, why, and the answers. [left]: it is not in the chat file any more. */
 @Composable
-fun PermitCard(ask: Ask, gone: Boolean) {
+fun PermitCard(ask: Ask, left: Boolean) {
     val phone = LocalPhone.current
     val tap = phone.taps.answerTo(ask)
+    // The laptop says `done` some seconds before the question leaves the file: no buttons come back meanwhile.
+    val gone = left || tap?.result == "done"
     val call = remember(ask.call) { ask.call?.let(::readCall) }
     val tint = if (gone) Ink.soft else Ink.yellow
     Card(tint = tint.takeIf { !gone }) {
