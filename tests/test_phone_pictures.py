@@ -167,6 +167,7 @@ def test_the_folder_is_a_link(phone: Phone, tmp_path: Path) -> None:
     tap = write(phone, signed(name(1), JPG))
     phone.tick()
     assert phone.ack(tap) == ("refused", "phone/pictures is a link on the laptop")
+    later(phone, days=40)
     assert (other / name(1)).read_bytes() == JPG
 
 
@@ -266,6 +267,37 @@ def test_a_stop_ends_what_waits(phone: Phone, monkeypatch) -> None:
     phone.tap("stop_bulk", sprint=sprint, running="stop")
     phone.tick()
     assert phone.ack(after) == stopped
+
+
+# What goes
+
+
+def test_pictures_nobody_signed_for_go_after_a_day(phone: Phone) -> None:
+    stray = comes(phone, name(1), JPG)
+    odd = comes(phone, "notes.txt", b"x")
+    syncing = comes(phone, ".syncthing.x.jpg", b"x")
+    wanted = comes(phone, name(2), JPG)
+    later(phone, hours=23)
+    assert stray.exists()
+    write(phone, signed(name(2), JPG), signed(name(3), JPG))
+    phone.tick()
+    now = phone.hub.now() + timedelta(hours=2)
+    phone.hub.now = lambda: now
+    phone.writer.inbox.tidy()
+    assert [p.exists() for p in (stray, odd, syncing, wanted)] == [False, False, True, True]
+
+
+def test_hubds_own_go_after_30_days(phone: Phone) -> None:
+    comes(phone, name(1), JPG)
+    write(phone, signed(name(1), JPG))
+    phone.tick()
+    [path] = phone.hub.pictures.glob("*/*")
+    later(phone, days=29)
+    phone.writer.inbox.tidy()
+    assert path.exists()
+    later(phone, days=2)
+    phone.writer.inbox.tidy()
+    assert not path.parent.exists()
 
 
 # Chats without a step

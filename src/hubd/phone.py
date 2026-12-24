@@ -574,6 +574,11 @@ class Writer:
         acked = await self._taps(key)
         now, check = self.hub.clock(), phone_inbox.key_check(key)
         refresh = self.last is None or now - self.wrote >= REFRESH
+        if refresh:
+            try:
+                await asyncio.to_thread(self.inbox.tidy)
+            except Exception as exc:
+                self._failed(exc, "old pictures were not removed", again=False)
         self.hub.tapped |= refresh  # in case the watcher missed one
         paired = self.last is not None and self.last["key_check"] != check
         changed, was = paired or self.hub.changes != self.seen, self.pending

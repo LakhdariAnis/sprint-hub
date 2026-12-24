@@ -5,10 +5,15 @@ import hashlib
 import os
 import re
 import stat
+from collections.abc import Collection, Iterator
+from contextlib import suppress
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from hubd.vault import _write_atomic
 
+KEEP = timedelta(days=30)  # in hubd's own folder
+UNSIGNED = timedelta(days=1)  # in the synced one: the phone can lose the network before the tap
 STARTS = {"jpg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n"}
 # As `keep` names them: the page asks for nothing else.
 OURS = re.compile(r"[0-9a-f]{32}/[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}-[1-4]\.(jpg|png|webp)")
@@ -70,3 +75,24 @@ def keep(root: Path, chat: str, tap_id: str, pictures: list[bytes]) -> list[Path
 def url(path: str) -> str:
     """Where the page finds a picture that `keep` wrote."""
     return "/pictures/" + "/".join(Path(path).parts[-2:])
+
+
+def old(root: Path, now: datetime) -> Iterator[Path]:
+    """What `keep` wrote over `KEEP` ago."""
+    for path in root.glob("*/*"):
+        with suppress(OSError):
+            if now.timestamp() - path.lstat().st_mtime > KEEP.total_seconds():
+                yield path
+
+
+def unsigned(folder: Path, named: Collection[str], now: datetime) -> Iterator[Path]:
+    """What lies in the synced folder and no tap asked for. By the time it came to this PC, not the
+    file's own one: the laptop can have been off for days."""
+    if not folder.is_dir() or folder.resolve() != folder:  # a link: hubd would empty another one
+        return
+    for path in folder.iterdir():
+        if path.name.startswith(".") or path.name in named:  # `.`: Syncthing is writing it
+            continue
+        with suppress(OSError):
+            if now.timestamp() - path.lstat().st_ctime > UNSIGNED.total_seconds():
+                yield path

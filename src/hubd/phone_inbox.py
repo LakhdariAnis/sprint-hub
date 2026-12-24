@@ -10,6 +10,7 @@ import shutil
 import stat
 import uuid
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
@@ -508,6 +509,22 @@ class Inbox:
         if known and self._now() - (tap.made_at if isinstance(tap, SOON) else _at(known)) > FRESH:
             raise Refused(NEVER_CAME)
         return None
+
+    def tidy(self) -> None:
+        """Old pictures, and those nobody signed for, go."""
+        named = {
+            p.name
+            for tap_id, payload in self.waiting().items()
+            for p in getattr(parse(tap_id, payload), "pictures", [])
+        }
+        now = self._now()
+        for path in pictures.unsigned(self.pictures, named, now):
+            log.warning("phone: %r removed: no tap names this picture", path.name)
+            remove(path)
+        for path in pictures.old(self.hub.pictures, now):
+            remove(path)
+            with suppress(OSError):  # not empty
+                path.parent.rmdir()
 
     def _stopped(self, stop: StopStep | StopBulk | StopChat) -> None:
         """What he wrote before the stop, and waits for its pictures, would start Claude again."""
