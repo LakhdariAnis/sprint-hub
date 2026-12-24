@@ -55,6 +55,10 @@ fun Refused(taps: List<Tap>) {
 fun refusedWhat(tap: Tap): String = when (tap.action) {
     "answer" -> "Answer to ${tap.project} ${tap.step} not taken"
     "deadline" -> "“${tap.text}” not ticked"
+    "start_step" -> "${tap.step} not started"
+    "stop_step" -> "${tap.step} not stopped"
+    "start_bulk" -> "Bulk run of ${tap.steps.joinToString()} not started"
+    "stop_bulk" -> "Bulk run of sprint ${tap.sprint} not stopped"
     else -> "Plan of ${tap.project} not saved"
 }
 

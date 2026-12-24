@@ -84,7 +84,7 @@ fun chatAsks(project: Project, step: String, taps: List<Tap>, link: Link): List<
             is Strip.Command -> strip.takeIf { it.need.step == step }
             is Strip.Stuck -> strip.takeIf { it.need.step == step }
             // An answer the laptop refused, whose question is gone.
-            is Strip.Told -> strip.taps.filter { it.step == step && it.action == "answer" }
+            is Strip.Told -> strip.taps.filter { it.step == step && (it.action == "answer" || it.startsOrStops) }
                 .takeIf { it.isNotEmpty() }?.let(Strip::Told)
             else -> null
         }
@@ -93,7 +93,10 @@ fun chatAsks(project: Project, step: String, taps: List<Tap>, link: Link): List<
 /** Refused ones until he has seen why, and an approval from the tap to its answer: what it is about can be gone. */
 private fun told(project: Project, taps: List<Tap>): List<Tap> {
     val own = taps.filter { it.project == project.id }
-    return own.filter { it.decides && (it.result == "refused" || it.action.startsWith("approve")) } +
+    return own.filter {
+        it.decides && (it.result == "refused" || it.action.startsWith("approve")) ||
+            it.startsOrStops && it.result == "refused"
+    } +
         lostAnswers(own, project.needs)
 }
 

@@ -6,9 +6,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 private val example = File(System.getProperty("fixtures")!!, "state.json").readText()
 private val now = OffsetDateTime.parse("2026-12-22T14:36:00+01:00")
@@ -118,5 +121,49 @@ class StartTest {
     fun `a long run fits on its button, and the models are read`() {
         assertEquals("run 1 2 3 and 2 more", Act.Run(1, listOf("1", "2", "3", "4", "5")).text)
         assertEquals("opus", project("notes").sprint(4).models["401"])
+    }
+}
+
+class StartTapTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private val vault by lazy { folder.newFolder("vault") }
+    private val outbox by lazy { Outbox(folder.newFolder("own")) }
+
+    private fun send(action: String, fields: Map<String, Any?>, at: OffsetDateTime = now) =
+        outbox.send(vault, "0123456789ABCDEFGHJK", action, fields, at)
+
+    private fun sent(tap: Tap) =
+        JSONObject(JSONObject(File(vault, "phone/inbox/${tap.id}.json").readText()).getString("payload"))
+
+    @Test
+    fun `each tap holds what the format says, and no model`() {
+        val p = project("notes")
+        val start = sent(send("start_step", stepStartFields(p.step("401")))!!)
+        assertEquals(setOf("version", "id", "made_at", "action", "project", "step"), start.keys().asSequence().toSet())
+        val run = send("start_bulk", bulkStartFields("notes", 4, listOf("401", "402")))!!
+        assertEquals(listOf("401", "402"), run.steps)
+        assertEquals("""["401","402"]""", sent(run).getJSONArray("steps").toString())
+        assertEquals(4, sent(run).getInt("sprint"))
+        assertEquals("finish", sent(send("stop_bulk", bulkStopFields("notes", 3, false))!!).getString("running"))
+        assertEquals("stop", sent(send("stop_bulk", bulkStopFields("notes", 4, true))!!).getString("running"))
+        assertEquals("301", sent(send("stop_step", stepStartFields(p.step("301")))!!).getString("step"))
+    }
+
+    @Test
+    fun `not twice while the first one can still be done`() {
+        val fields = stepStartFields(project("notes").step("401"))
+        send("start_step", fields)
+        assertNull(send("start_step", fields, now.plusMinutes(1)))
+        assertNotNull(send("start_step", fields, now.plusMinutes(31)))
+    }
+
+    @Test
+    fun `a refused one is said above the steps`() {
+        val tap = send("start_bulk", bulkStartFields("notes", 4, listOf("401")))!!
+        val refused = outbox.update(vault, mapOf(tap.id to Ack("refused", "no room")), now)
+        val told = strips(project("notes"), refused, Link.READY).filterIsInstance<Strip.Told>().single().taps.single()
+        assertEquals("Bulk run of 401 not started", refusedWhat(told))
+        assertEquals("Refused: no room", tapText(told))
     }
 }
