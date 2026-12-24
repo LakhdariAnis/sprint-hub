@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from hubd import permits
+
 ROOT = Path(__file__).parent
 PHONE = ROOT / "fixtures" / "phone"
 DOC = (ROOT.parent / "docs" / "phone-format.md").read_text()
@@ -41,7 +43,19 @@ ACTIONS = {
     "plan": "date project mode goal",
     "message": "project step text",
     "profile": "choice",
+    # 0.10.0
+    "start_step": "project step",
+    "start_bulk": "project sprint steps",
+    "stop_step": "project step",
+    "stop_bulk": "project sprint running",
+    "stop_chat": "chat",
+    "new_chat": "project place model effort text pictures",
+    "chat_message": "chat text pictures",
+    "new_project": "name kind text pictures",
+    "permission": "chat request hash answer",
 }
+PICTURE = "name size sha256"
+ASK = "chat request call hash"
 COLORS = "bg dk dkr lt sel mu fg fg2 fg3 ac r y o g c b m"
 ICON = re.compile(r"[1.]{9}(\|[1.]{9}){8}")
 WORDS = {
@@ -82,7 +96,7 @@ def test_every_example_file_is_known() -> None:
     taps = {str(p.relative_to(PHONE)) for p in INBOX + BAD}
     old = {n for n in names if n.startswith("reports/") and n.endswith(".json")}
     assert old == {"reports/robot-arm.json"}
-    assert names - old == {*STATES, "key.json", *CHATS} | taps
+    assert names - old == {*STATES, "key.json", "ask.json", *CHATS} | taps
     assert len(BAD) == 1
 
 
@@ -99,7 +113,11 @@ def test_tap(path: Path) -> None:
     assert set(file) == {"payload", "sig"}
     assert file["sig"] == mac(file["payload"].encode())
     tap = json.loads(file["payload"])
-    assert set(tap) == {"version", "id", "made_at", "action", *ACTIONS[tap["action"]].split()}
+    fields = {"version", "id", "made_at", "action", *ACTIONS[tap["action"]].split()}
+    if tap["action"] == "message":  # the app of 0.9.0 sends none
+        fields |= tap.keys() & {"pictures"}
+    assert set(tap) == fields
+    assert all(set(p) == set(PICTURE.split()) for p in tap.get("pictures", []))
     assert tap["version"] == 1
     assert tap["id"] == path.stem
     assert re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{8}", tap["id"])
@@ -111,6 +129,26 @@ def test_every_action_has_an_example() -> None:
     taps = [json.loads(json.loads(p.read_text())["payload"]) for p in INBOX]
     assert {t["action"] for t in taps} == set(ACTIONS)
     assert {t["goal"] is None for t in taps if t["action"] == "plan"} == {True, False}
+
+
+def test_a_message_has_an_example_with_and_without_pictures() -> None:
+    taps = [json.loads(json.loads(p.read_text())["payload"]) for p in INBOX]
+    assert {"pictures" in t for t in taps if t["action"] == "message"} == {True, False}
+
+
+def test_a_permission_question() -> None:
+    """The hash is over `call` as it is; the example tap answers this question."""
+    ask = load("ask.json")
+    assert set(ask) == set(ASK.split())
+    assert ask["hash"] == hashlib.sha256(ask["call"].encode()).hexdigest()
+    call = json.loads(ask["call"])
+    assert set(call) == {"tool", "input", "folder"}
+    assert ask["call"] == permits.call(call["tool"], call["input"], Path(call["folder"]))
+    taps = [json.loads(json.loads(p.read_text())["payload"]) for p in INBOX]
+    [tap] = [t for t in taps if t["action"] == "permission"]
+    assert {k: tap[k] for k in ("chat", "request", "hash")} == {
+        k: ask[k] for k in ("chat", "request", "hash")
+    }
 
 
 def test_examples_need_the_exact_bytes() -> None:
@@ -243,6 +281,15 @@ def test_taps_match_the_state() -> None:
             assert sprint["why_not"] is None
             seen = {k[1]: s["done_at"] for k, s in steps.items() if (k[0], s["sprint"]) == of}
             assert tap["steps"] == seen
+        if tap["action"] in ("start_step", "stop_step"):
+            step = steps[tap["project"], tap["step"]]
+            assert (step["run"] is None) == (tap["action"] == "start_step")
+            assert step["blocked"] is None
+        if tap["action"] in ("start_bulk", "stop_bulk"):
+            of = (tap["project"], tap["sprint"])
+            assert all(steps[of[0], s]["sprint"] == of[1] for s in tap.get("steps", []))
+            [run] = [b for b in state["bulk"] if (b["project"], b["sprint"]) == of]
+            assert (run["state"] == "running") == (tap["action"] == "stop_bulk")
         if tap["action"] == "answer":
             assert tap["question"] in [q["text"] for q in state["questions"]]
         if tap["action"] == "deadline":
@@ -301,5 +348,6 @@ def test_the_document_names_every_field_and_action() -> None:
     words = set(re.findall(r"[a-z_][a-z_0-9]*", " ".join(re.findall(r"`[^`\n]+`", DOC))))
     named = " ".join(
         [*FIELDS, *FIELDS.values(), *ACTIONS, *ACTIONS.values(), COLORS, "theme profile"]
+        + [PICTURE, ASK]
     ).split()
     assert not {n for n in named if n not in words}

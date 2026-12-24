@@ -1,0 +1,4 @@
+{
+  "payload": "{\"version\":1,\"id\":\"20261222T133510Z-1a2b3c4d\",\"made_at\":\"2026-12-22T14:35:10+01:00\",\"action\":\"start_step\",\"project\":\"robot-arm\",\"step\":\"22\"}",
+  "sig": "16fbf49c740ee6e30e2349e00435b0637d7c012ff5383159a0318961affa8a7b"
+}

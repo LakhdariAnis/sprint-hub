@@ -1,0 +1,4 @@
+{
+  "payload": "{\"version\":1,\"id\":\"20261222T133610Z-708192a3\",\"made_at\":\"2026-12-22T14:36:10+01:00\",\"action\":\"chat_message\",\"chat\":\"7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10\",\"text\":\"And the second one?\\nLook at src\\/app.py\",\"pictures\":[]}",
+  "sig": "dd1f6cd2e71a2d58892fdddfb6af76baca89ff71a47783b105e78bfe5f7a7b2c"
+}

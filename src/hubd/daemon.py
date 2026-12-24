@@ -67,7 +67,6 @@ from hubd.vault import (
     _load_step,
     _write_atomic,
     answer_question,
-    clear_verdict,
     live_file,
     load_day,
     load_deadlines,
@@ -230,7 +229,6 @@ class Hub:
         self.now_version = 0  # the `now` event's number, one more per change
         self.lock = asyncio.Lock()
         self.blocks: dict[Path, str | None] = {}  # why each step was blocked when last sent
-        self.verdicts: list[StepEntry] = []  # new verdicts a full reload found, acted on by reload
         self.graph = graph or FakeGraph()  # `hubd serve` passes GraphifyGraph
         self.internship = internship  # None: the `type: internship` project's `path:` (1002)
         self.graphs: dict[str, dict] = {}  # project -> its graph's status, for its page
@@ -528,7 +526,6 @@ class Hub:
                             self.tapped = True
                             async with self.lock:
                                 self._reload_all()
-                            await self._act_on_verdicts()
                             if since is not None:  # the vault alone does not hold the repos' files
                                 for path in await asyncio.to_thread(_changed, known, since):
                                     await self.reload(path)
@@ -581,7 +578,6 @@ class Hub:
         if path.is_dir():  # a file written into a new folder before its watch existed has no event
             async with self.lock:
                 self._reload_all()
-            await self._act_on_verdicts()
             return
         async with self.lock:
             parts = path.relative_to(self.vault).parts if path.is_relative_to(self.vault) else ()
@@ -589,8 +585,8 @@ class Hub:
                 old = next((e.step.review for e in self.index.steps if e.path == path), False)
                 self._reload_step(parts[1], path)
                 new = next((e for e in self.index.steps if e.path == path), None)
-                if old is not False and new and _new_verdict(old, new.step.review):
-                    self.verdicts.append(new)
+                if old is not False and new:
+                    _log_verdict(old, new)
             elif len(parts) == 3 and parts[0] == "projects" and parts[2] == "project.md":
                 self._reload_all()
             elif len(parts) == 2 and parts[0] == "days":
@@ -607,7 +603,6 @@ class Hub:
                 await self._reload_spec(project, path)
             else:
                 self._reload_tasks(path)
-        await self._act_on_verdicts()
 
     def _reported(self, path: Path) -> list[tuple[str, str]]:
         """(project, step) of the report `path` is in; a new `reports/` has all of its folders:
@@ -621,38 +616,6 @@ class Hub:
             return []  # `reports/sprint-<n>.md`, the client report: its own events
         return [(parts[1], parts[3])]
 
-    async def _act_on_verdicts(self) -> None:
-        """The new verdicts found under the lock, acted on once it is free (approve takes it)."""
-        while self.verdicts:
-            await self._file_verdict(self.verdicts.pop(0))
-
-    async def _file_verdict(self, entry: StepEntry) -> None:
-        """A verdict Anis wrote in the step file: the hub's approve or request changes, no more.
-
-        Never starts a run (HUB-DESIGN Security: file edits never trigger the agent).
-        """
-        project, step_id, review = entry.project, entry.step.step, entry.step.review
-        assert review and review.verdict
-        if entry.step.state != State.done:
-            why = f"the step is {entry.step.state}, not in review"
-            self._verdict_ignored(project, step_id, why)
-            return
-        try:
-            if review.verdict == "approve":
-                await self.approve(project, step_id, review.hours)
-            else:
-                await self.request_changes(project, step_id, review.comment)
-        except InvalidTransition as exc:
-            if not isinstance(exc, MergeConflict):  # approve already told Anis of a conflict
-                self._verdict_ignored(project, step_id, exc.reason)
-            if review.verdict == "approve":  # cleared, so the same verdict written again acts
-                why = "conflict" if isinstance(exc, MergeConflict) else "not approved"
-                await asyncio.to_thread(clear_verdict, entry.path, why)
-
-    def _verdict_ignored(self, project: str, step_id: str, why: str) -> None:
-        log.warning("%s %s: verdict ignored: %s", project, step_id, why)
-        self.notifier.notify("Verdict ignored", f"{project} {step_id}: {why}")
-
     def _reload_all(self) -> None:
         # shortcut: the whole vault is read again; fine for a few projects.
         old = {e.path: e for e in self.index.steps}
@@ -660,8 +623,7 @@ class Hub:
         for entry in self.index.steps:
             if was := old.get(entry.path):
                 entry.seen, entry.run_gone = was.seen, was.run_gone
-                if _new_verdict(was.step.review, entry.step.review):
-                    self.verdicts.append(entry)  # its own event would find nothing new
+                _log_verdict(was.step.review, entry)  # its own event would find nothing new
         self.emit({"type": "reload"})
         for entry in self.index.steps:  # a spec that came or went with no event: the lists lack it
             if (was := old.get(entry.path)) and was.spec != entry.spec:
@@ -3741,13 +3703,17 @@ def _changed(folders: Collection[Path], since: float) -> list[Path]:
     return found
 
 
-def _new_verdict(old: Review | None, new: Review | None) -> bool:
-    """The file has a verdict the index did not: set, changed, or a new `changes` comment."""
-    if not (new and new.verdict):
-        return False
-    if old is None or old.verdict != new.verdict:
-        return True
-    return new.verdict == "changes" and new.comment != old.comment
+def _log_verdict(old: Review | None, entry: StepEntry) -> None:
+    """A verdict that something else than hubd wrote in the step file changes nothing: on Android
+    every app with file access can write there. Once in the log, when the index did not have it."""
+    new = entry.step.review
+    if new and new.verdict and (old is None or old.verdict != new.verdict):
+        log.warning(
+            "%s %s: `verdict: %s` in the step file is ignored: approve or ask changes in the app",
+            entry.project,
+            entry.step.step,
+            new.verdict,
+        )
 
 
 def _git(repo: Path, *args: str) -> str:

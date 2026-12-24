@@ -1,0 +1,4 @@
+{
+  "payload": "{\"version\":1,\"id\":\"20261222T133640Z-a3b4c5d6\",\"made_at\":\"2026-12-22T14:36:40+01:00\",\"action\":\"permission\",\"chat\":\"c0a8f3de-5b7a-4c0e-8f51-3d2b1a09e876\",\"request\":\"5f0c1d2e3b4a\",\"hash\":\"c5ee4f429cfaca26ce4e69c98aa3fd088c14d092f344421b3eb238ae66e82eb3\",\"answer\":\"allow\"}",
+  "sig": "adb8ea347d1bf30caf8de96c42b2985731793ca56c03619505383996be264f42"
+}

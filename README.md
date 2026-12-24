@@ -106,7 +106,7 @@ minutes: [docs/phone.md](docs/phone.md); `uv run hubd doctor` checks it. The fil
   that is opened again for it, so a message can make a finished step run again.
 - **Notifications**, off until you turn them on: Claude asks, a run ended or stopped. A tap opens that chat or report. The app makes them
   itself from the synced files; it has no internet permission.
-- **Limits**: a tap arrives with the next sync, and the laptop must be awake. Permission prompts, starting a step and starting the day
+- **Limits**: a tap arrives with the next sync, and the laptop must be awake. Until 0.10.0 is ready, permission prompts, starting a step and starting the day
   stay on the laptop. The app says "waiting for the laptop" until hubd answered, and refuses to act on a result you have not seen.
 - **Off by default**: `phone = true` in `~/Hub/hub.toml` turns it on, `uv run hubd phone pair` shows the code to type in the app.
 
@@ -115,10 +115,8 @@ minutes: [docs/phone.md](docs/phone.md); `uv run hubd doctor` checks it. The fil
 - **Close a sprint**: on a Project page put the cursor on a sprint, press `Ctrl+K` and pick "Close sprint". The panel shows
   planned and actual hours, the steps that move to the next sprint and the new factor. Type your own hours (not in a run),
   `Enter` closes, `Esc` cancels.
-- **Approve from Obsidian**: Syncthing syncs the vault `~/Hub` to your phone. In a step file under `## Review`, write
-  `hours:` (optional) and then `verdict: approve` (or `verdict: changes` with a comment). hubd on the laptop acts on it
-  and the page shows it. A verdict on a step that is not in review is ignored. Now warns when Syncthing left a
-  `sync-conflict` copy.
+- **Obsidian** can read the vault `~/Hub` on the phone, but no longer approves: a `verdict:` in a step file does nothing
+  since 0.10.0. Approve in the phone app, whose taps are signed. hubd warns when Syncthing left a `sync-conflict` copy.
 - **Remote Control**: off by default. With `remote_control: true` in `project.md` (or on one step) a run starts with
   `--remote-control "<project> <step id>"`, so it also shows in the Claude app on the phone, where you can answer its
   permission prompts.

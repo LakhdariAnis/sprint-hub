@@ -2,7 +2,9 @@ package dev.anis.sprinthub
 
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.time.OffsetDateTime
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -59,7 +61,7 @@ class OutboxTest {
     @Test
     fun `every example tap is written byte for byte`() {
         val files = File(fixtures, "inbox").listFiles()!!.sorted()
-        assertEquals(11, files.size)
+        assertEquals(22, files.size)
         for (file in files) {
             val text = file.readText()
             val body = JSONObject(JSONObject(text).getString("payload"))
@@ -73,13 +75,26 @@ class OutboxTest {
                 "deadline" -> listOf("date", "text")
                 "plan" -> listOf("date", "project", "mode", "goal")
                 "profile" -> listOf("choice")
-                else -> listOf("project", "step", "text")
+                "start_step", "stop_step" -> listOf("project", "step")
+                "start_bulk" -> listOf("project", "sprint", "steps")
+                "stop_bulk" -> listOf("project", "sprint", "running")
+                "stop_chat" -> listOf("chat")
+                "new_chat" -> listOf("project", "place", "model", "effort", "text", "pictures")
+                "chat_message" -> listOf("chat", "text", "pictures")
+                "new_project" -> listOf("name", "kind", "text", "pictures")
+                "permission" -> listOf("chat", "request", "hash", "answer")
+                // `pictures` is new in 0.10.0: a message without them is written as in 0.9.0.
+                else -> listOf("project", "step", "text") + listOf("pictures").filter(body::has)
             }
             val fields = order.associateWith { name ->
                 when (val value = body.get(name)) {
                     // Android's JSONObject keeps no order to rely on here.
                     is JSONObject -> value.keys().asSequence().sorted()
                         .associateWith { if (value.isNull(it)) null else value.getString(it) }
+                    is JSONArray -> List(value.length()) { n ->
+                        val item = value.get(n)
+                        if (item is JSONObject) listOf("name", "size", "sha256").associateWith { item.get(it) } else item
+                    }
                     JSONObject.NULL -> null
                     else -> value
                 }
@@ -87,6 +102,14 @@ class OutboxTest {
             val payload = payload(body.getString("id"), body.getString("made_at"), action, fields)
             assertEquals(file.name, text, inboxText(payload, sign(key, payload)))
         }
+    }
+
+    @Test
+    fun `the example question has the hash of its exact text`() {
+        val ask = JSONObject(File(fixtures, "ask.json").readText())
+        val digest = MessageDigest.getInstance("SHA-256").digest(ask.getString("call").toByteArray())
+        assertEquals(ask.getString("hash"), digest.joinToString("") { "%02x".format(it) })
+        assertEquals("Bash", JSONObject(ask.getString("call")).getString("tool"))
     }
 
     @Test

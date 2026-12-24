@@ -466,13 +466,15 @@ class Writer:
         done: Path | None = None,
         sessions: Path | None = None,
         theme: ThemeSource | None = None,
+        asked: phone_inbox.Asked = lambda *_: None,
     ):
         """`key`: the file `hubd phone pair` writes (None, demo and tests: never paired).
         `done`: where the ids of the taps are kept (None: memory only).
         `sessions`: where Claude keeps its session files (None, demo and tests: no chats).
-        `theme`: the PC's colours (None: the file has none)."""
+        `theme`: the PC's colours (None: the file has none).
+        `asked`: what a permission card that waits asks for (`Chats.asked`)."""
         self.hub, self.on, self.key, self.theme = hub, on, key, theme
-        self.inbox = phone_inbox.Inbox(hub, done, lambda entry: done_at(hub, entry))
+        self.inbox = phone_inbox.Inbox(hub, done, lambda entry: done_at(hub, entry), asked)
         self.chats = phone_chats.ChatFiles(hub, sessions)
         self.path = hub.vault / FOLDER / "state.json"
         self.last: dict | None = None  # what the file says; None: not written since the start

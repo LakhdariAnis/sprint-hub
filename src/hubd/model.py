@@ -183,7 +183,7 @@ class Review(BaseModel):
 
     verdict: Literal["approve", "changes"] | None = None
     comment: str = ""
-    # Anis's own time for an approve written in the file (`hours: 0.5`); None = not recorded.
+    # From files of before 1502, when an approve could be written here (`hours: 0.5`).
     hours: float | None = Field(None, ge=0)
 
 
