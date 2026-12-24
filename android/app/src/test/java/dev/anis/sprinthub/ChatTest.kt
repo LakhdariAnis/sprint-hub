@@ -172,7 +172,7 @@ class NoChatTest {
         assertTrue(note(step(chat = "c.json"))!!.contains("The laptop has it. Syncthing"))
         assertTrue(note(step(), there = true)!!.contains("cannot read the chat file"))
         assertTrue(note(step("running"))!!.contains("started at 13:58"))
-        assertTrue(note(step("gone"))!!.contains("terminal was closed"))
+        assertTrue(note(step("gone"))!!.contains("was stopped"))
         assertTrue(note(step("asks"), needs = arrayOf(need("permission")))!!.contains("at the laptop"))
         assertTrue(note(step("running"), needs = arrayOf(need("account")))!!.contains("cannot start"))
         assertTrue(note(step(state = "todo"))!!.contains("did not start"))

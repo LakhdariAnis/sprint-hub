@@ -186,7 +186,7 @@ fun chatNote(
     val started = step.startedAt?.let { " at ${atText(it, now, zone)}" }.orEmpty()
     return when {
         needs.any { it.kind == "permission" } -> "No chat yet. Claude waits for a command to be answered at the laptop."
-        step.run == "gone" -> "No chat. Claude's terminal was closed before it wrote anything down."
+        step.run == "gone" -> "No chat. Claude was stopped before it wrote anything down."
         step.run != null -> "No chat yet. Claude started$started and has written nothing down so far."
         step.state == "todo" -> "No chat yet. Claude did not start this step."
         else -> "The laptop has no chat for this step. A message starts Claude."

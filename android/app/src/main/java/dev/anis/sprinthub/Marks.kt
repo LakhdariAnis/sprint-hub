@@ -35,7 +35,10 @@ enum class Mark(val text: String, val words: String) {
     READ("[!]", "to read"),
     RUNS("[>]", "running"),
     ASKS("[>]", "asks you"),
-    GONE("[>]", "terminal closed"),
+    GONE("[=]", "stopped"),
+    /** A start that the laptop has not seen, and a step a bulk run has not come to. */
+    SENT("[.]", "sent"),
+    IN_LINE("[.]", "in line"),
     CHANGES("[~]", "changes asked"),
     WAITS("[ ]", "to do"),
     ;
@@ -44,9 +47,9 @@ enum class Mark(val text: String, val words: String) {
         get() = when (this) {
             CHECKED -> Ink.green
             READ, ASKS -> Ink.yellow
-            RUNS -> Ink.blue
+            RUNS, IN_LINE -> Ink.blue
             GONE, CHANGES -> Ink.orange
-            WAITS -> Ink.soft
+            WAITS, SENT -> Ink.soft
         }
 }
 
