@@ -29,6 +29,10 @@ class State(
     val places: List<String> = emptyList(),
     /** The chats without a step, the last used first. */
     val chats: List<Talk> = emptyList(),
+    /** Per Claude account how much is used, `claude` first. Empty before 0.11.0. */
+    val usage: List<Account> = emptyList(),
+    /** What takes the PC. Null: the laptop did not say. */
+    val resources: Resources? = null,
 )
 
 /** [options] are the answers the question names itself, [recommended] is one of them or null. */
@@ -160,6 +164,8 @@ class Project(
     val rows: List<SprintRow> = emptyList(),
     /** A chat can start in it. */
     val newChat: Boolean = false,
+    /** The Claude account its runs use. Null: a laptop before 0.11.0. */
+    val account: String? = null,
 )
 
 class SprintRow(val sprint: Int, val goal: String?, val closed: Boolean)
@@ -225,6 +231,9 @@ fun parseState(text: String): State = try {
         places = if (root.has("places")) root.strings("places") else emptyList(),
         chats = (if (root.has("chats")) root.objects("chats") else emptyList()).map(::talk).distinctBy { it.chat },
         keyCheck = root.orNull("key_check") { key -> getString(key) },
+        // New in 0.11.0, and only numbers: broken ones never hide the rest.
+        usage = extra { root.objects("usage").map(::accountOf).distinctBy { it.name } }.orEmpty(),
+        resources = extra { root.optJSONObject("resources")?.let(::resourcesOf) },
         profile = root.optJSONObject("profile")?.let { Profile(it.getString("choice"), it.getString("now")) },
         acks = root.getJSONObject("acks").let { all ->
             all.keys().asSequence().associateWith { id ->
@@ -289,6 +298,7 @@ fun parseState(text: String): State = try {
                 groups = groups(id, steps.filter { step -> step.project == id }, sprint, sprints),
                 bulk = bulk[id].orEmpty(),
                 newChat = it.optBoolean("new_chat"),
+                account = it.opt("account") as? String,
                 rows = (if (it.has("all_sprints")) it.objects("all_sprints") else emptyList()).map { row ->
                     SprintRow(row.getInt("sprint"), row.orNull("goal") { key -> getString(key) }, row.getBoolean("closed"))
                 },
@@ -299,6 +309,14 @@ fun parseState(text: String): State = try {
     throw TroubleException(Trouble.BROKEN)
 } catch (e: java.time.format.DateTimeParseException) {
     throw TroubleException(Trouble.BROKEN)
+}
+
+private fun <T> extra(read: () -> T): T? = try {
+    read()
+} catch (_: JSONException) {
+    null
+} catch (_: java.time.format.DateTimeParseException) {
+    null
 }
 
 private fun talk(it: JSONObject) = Talk(

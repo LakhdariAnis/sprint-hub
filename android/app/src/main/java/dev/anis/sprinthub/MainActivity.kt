@@ -197,6 +197,7 @@ class MainActivity : ComponentActivity() {
                     takeOut = ::takeOut,
                     check = ::check,
                     post = ::send,
+                    look = ::sayLooking,
                 ),
                 tabs = tabs,
                 onTabs = ::keep,
@@ -367,7 +368,7 @@ class MainActivity : ComponentActivity() {
         observer?.stopWatching()
         observer = null
         if (!started || !mayRead()) return@execute
-        observer = watchPhone(vault.phone) {
+        observer = watchPhone(vault.phone, setOf("state.json", "resources.json")) {
             // The event comes about 2 ms before the renamed file can be read: at once would give the old one.
             main.removeCallbacks(again)
             main.postDelayed(again, 200)
@@ -501,6 +502,13 @@ class MainActivity : ComponentActivity() {
                 after(tap)
             }
         }
+    }
+
+    /** The usage page is open: the laptop sends new numbers for 2 minutes more. */
+    private fun sayLooking() {
+        val code = lock.key ?: return
+        val to = vault.folder
+        disk.execute { outbox.look(to, code, OffsetDateTime.now()) }
     }
 
     /** Sent only after a few seconds, longer for someone who needs longer to reach Undo. */

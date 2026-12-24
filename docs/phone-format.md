@@ -120,6 +120,7 @@ once when a limit started again.
 | `icon` | the pixels of its icon: 9 rows of 9 with `\|` between them, `1` is a filled square, `.` an empty one. Never `null` |
 | `lane` | the letter in today's plan (`"A"`), `"@"` for the internship project, else `null` |
 | `sprint` | the current sprint, or `null` |
+| `account` | the Claude account its runs use, one of `usage`: `claude`, `personal` or `backup`. New in 0.11.0 |
 | `hours_left` | hours still to do, the same number as on the Project screen, or `null` when the project has no sprint table |
 | `state` | `needs you`, `running` or `quiet` |
 | `mails` | only the internship project: `{"check": 3, "send": 2, "reply": 2}`, else `null` |

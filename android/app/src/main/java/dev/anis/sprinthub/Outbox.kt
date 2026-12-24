@@ -220,6 +220,20 @@ class Outbox(private val own: File) {
         return tap.copy(madeAt = now)
     }
 
+    /**
+     * `usage_open`: the usage page is open. hubd gives it no ack, so no copy is kept and nothing waits; when it cannot
+     * be written the next one comes in a minute.
+     */
+    fun look(vault: File, key: String, now: OffsetDateTime) {
+        val id = tapId(now)
+        val text = payload(id, now.truncatedTo(ChronoUnit.SECONDS).format(MOMENT), "usage_open", emptyMap())
+        try {
+            deliver(vault, id, inboxText(text, sign(key, text)))
+        } catch (_: IOException) {
+            // No vault now.
+        }
+    }
+
     /** A picture under a new name, as the tap says it: each file belongs to one tap. */
     private fun named(picture: File): Pair<ByteArray, Map<String, Any?>> {
         val bytes = picture.readBytes()

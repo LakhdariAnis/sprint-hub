@@ -192,6 +192,7 @@ def _projects(hub: Hub, now: dict, shown: list[str], tables: dict[str, list[Spri
                 "icon": pixels(p, settings),
                 "lane": "@" if internship else lanes.get(p),
                 "sprint": None if internship else days.current_sprint(hub.index, p),
+                "account": settings.account,
                 "hours_left": eta["hours"] if eta["data"] else None,
                 "state": "needs you" if p in waiting else "running" if p in running else "quiet",
                 "mails": {k: mail.get(k, 0) for k in ("check", "send", "reply")}
