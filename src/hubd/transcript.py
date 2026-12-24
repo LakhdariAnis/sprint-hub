@@ -116,6 +116,14 @@ class Said:
         self.cut = False  # older messages were left out
         self.known = False  # a line was understood: the file has the shape hubd knows
         self.commands, self.files = 0, set[str]()  # of the last message, when that is `work`
+        # Claude's last message: its id, its text and the input of each tool it calls. The file has
+        # one line for each part of it.
+        self.last: tuple[str | None, str, list[dict]] = (None, "", [])
+
+    def why(self, tool_input: dict[str, Any]) -> str | None:
+        """What Claude wrote in the message that makes this tool call, its last one."""
+        _, text, calls = self.last
+        return text if tool_input in calls else None
 
     def read(self) -> None:
         """Take the lines that are new since the last call. OSError: the file cannot be read."""
@@ -153,6 +161,10 @@ class Said:
         if kind == "user":
             self._me(line, text, at)
             return
+        message = line["message"].get("id")
+        before = self.last if message and message == self.last[0] else (message, "", [])
+        calls = [b.get("input") for b in blocks if b["type"] == "tool_use"]
+        self.last = message, before[1] + text, before[2] + calls
         if text != "No response requested.":  # Claude Code writes that one itself
             self._add("claude", text, at)
         for block in blocks:

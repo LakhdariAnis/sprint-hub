@@ -6,5 +6,6 @@
   "readable": false,
   "why": "Claude wrote nothing down for this chat: it did not start, or its file is gone",
   "cut": false,
+  "asks": [],
   "messages": []
 }

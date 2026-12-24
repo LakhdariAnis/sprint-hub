@@ -138,6 +138,15 @@ def test_no_hooks(home: Path, repo: Path) -> None:
     assert "run hubd install-hook" in found["hooks"]
 
 
+def test_the_hooks_of_before_1510_are_enough_for_a_run(home: Path, repo: Path) -> None:
+    config = fine(home, repo)
+    old = install.with_hook({})
+    for event in install.OPTIONAL:
+        del old["hooks"][event]
+    write(config / "settings.json", old)
+    assert accounts.missing("personal", repo) == {}
+
+
 def test_nothing_of_claude_is_changed(home: Path, repo: Path) -> None:
     fine(home, repo)
     trust(home / ".claude.json", repo, yes=False)

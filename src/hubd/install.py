@@ -1,4 +1,4 @@
-"""`hubd install-hook` / `uninstall-hook`: the hubd hook in Claude's settings, on five events."""
+"""`hubd install-hook` / `uninstall-hook`: the hubd hook in Claude's settings, on seven events."""
 
 import difflib
 import json
@@ -25,14 +25,22 @@ _LISTEN = {
 }
 # After every round of tools of every session: 2 ms when it is not a hub run, 65 ms when it is.
 _BATCH = {"type": "command", "command": f'[ -z "$HUB_RUN" ] || {COMMAND}'}
+# Stays beside a permission prompt until it is answered, here or on the phone (1510).
+_PERMIT = {"type": "command", "command": COMMAND, "timeout": 7 * 24 * 3600}
+# Does nothing (`:`) and holds nothing up. With a hook on this event Claude writes its message to
+# the session file before it asks, so the phone has the reason too (docs/permission-hook.md).
+_FLUSH = {"type": "command", "command": f": {COMMAND}", "async": True}
 HANDLERS = {
     EVENT: [_RUN],
     "Stop": [_RUN, _LISTEN],
     "Notification": [_RUN],
     "SessionStart": [_LISTEN],
     "PostToolBatch": [_BATCH],
+    "PermissionRequest": [_PERMIT],
+    "PreToolUse": [_FLUSH],
 }
 EVENTS = tuple(HANDLERS)
+OPTIONAL = ("PermissionRequest", "PreToolUse")  # without them only the questions stay here
 
 
 def is_ours(handler: dict) -> bool:

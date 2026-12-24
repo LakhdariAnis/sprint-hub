@@ -18,6 +18,8 @@ def test_install_twice_gives_one_entry() -> None:
         "Notification",
         "SessionStart",
         "PostToolBatch",
+        "PermissionRequest",
+        "PreToolUse",
     ]
 
 
@@ -26,7 +28,7 @@ def test_install_keeps_other_settings_and_hooks() -> None:
     settings = {"model": "opus", "hooks": hooks}
     new = install.with_hook(settings)
     assert new["model"] == "opus"
-    assert new["hooks"]["PreToolUse"] == []
+    assert new["hooks"]["PreToolUse"] == [{"hooks": install.HANDLERS["PreToolUse"]}]
     assert new["hooks"]["SessionEnd"][0] == {"hooks": [OTHER]}
     assert new["hooks"]["Stop"][0] == {"hooks": [OTHER]}
     assert all(install.installed(new, event) for event in install.EVENTS)

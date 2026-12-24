@@ -31,7 +31,8 @@ tests of hubd and of the app read the same ones.
   Otherwise the file would be written and synced every minute.
 - A step id is a string (`"301"`, `"01a"`), a sprint number is a number. `project` is the id: the folder name in
   `projects/`.
-- No secrets, mails, contacts or applications in any of these files. The internship project shows counts only: its steps,
+- No secrets, mails, contacts or applications in any of these files. A command that Claude asks for is there as it is, also
+  when Claude wrote a password in it. The internship project shows counts only: its steps,
   sprints, questions and lane are left out, because they can name companies.
 
 ## `state.json`
@@ -212,6 +213,7 @@ the last ones of this list are left out.
 | `readable` | `false`: hubd could not read Claude's session file; `messages` is `[]`. Writing to the step still works |
 | `why` | why it is not readable, as a text to show: what the Claude account of the project lacks and what to do on the laptop, or what is wrong with Claude's file. `null` when it is `readable`. New in 0.9.0: a file of an older hubd has no `why` |
 | `cut` | `true`: older messages were left out |
+| `asks` | the permission questions of Claude that wait, oldest first (→ Permission questions). Almost always none or one, two at most: the next ones come when these are answered. New in 0.10.0: a file of an older hubd has no `asks` |
 | `messages` | the last 50 at most, oldest first |
 
 **`messages[]`**: `from`, `at`, `text`, `action`.
@@ -238,7 +240,7 @@ The file is at most 100 KB. The title, the state and the checklist of the step a
 
 ## `free-chats/<chat>.json`: a chat without a step
 
-`version`, `chat` (its id), `written_at`, `readable`, `why`, `cut` and `messages`, as in the file of a step chat, and with the
+`version`, `chat` (its id), `written_at`, `readable`, `why`, `cut`, `asks` and `messages`, as in the file of a step chat, and with the
 same limits: the last 50 messages, 100 KB. Its place, title and state are in `state.json`: `chats`, and it is there as long as
 the chat is in that list, so there are 20 at most. What a chat says can go in: only the internship project's chats stay off
 the phone.
@@ -295,8 +297,8 @@ The file has two fields and no others:
 | `message` | `project`, `step`, `text`, `pictures` | writes to the step's chat; `text` as below. `pictures` (→ Pictures) is new in 0.10.0 and can be missing: no pictures |
 | `profile` | `choice` | sets `profile`: `auto`, `away` or `laptop`. Only later starts depend on it: a step that runs goes on. New in 0.9.1: an older hubd refuses it |
 
-New in 0.10.0. An older hubd refuses them: "hubd does not know the action …". `permission`, and every tap with a picture,
-are checked and then refused with "hubd cannot do this yet", until the step that makes them work is in (1510 to 1513).
+New in 0.10.0. An older hubd refuses them: "hubd does not know the action …". Every tap with a picture is checked and then
+refused with "hubd cannot do this yet", until the step that makes it work is in (1513).
 
 | `action` | Its fields | What it does |
 |---|---|---|
@@ -366,17 +368,30 @@ The picture is not signed, but its hash in the tap is: hubd takes only a file th
 `state.json` and the chat files are not signed: another app could show Anis `ls` while Claude asks for `rm -r`. So he signs
 what he saw, and hubd compares it with what Claude really asks.
 
-A question that waits comes with these four fields (the example is `ask.json`; where it stands in the chat's file comes with
-step 1510):
+A question that waits stands in `asks` of its chat's file, of a step or without one, with these fields. The examples are
+`ask.json` and `ask-long.json`:
 
 | Field | What |
 |---|---|
 | `chat`, `request` | the ids that the tap sends back |
 | `call` | a string that holds JSON: `{"tool", "input", "folder"}`, the exact tool, its whole input and the folder it runs in |
 | `hash` | the SHA-256 of the UTF-8 bytes of `call`, 64 small hex digits. Only to test an app with |
+| `wide` | `true`: `chat` (allow this tool for the whole chat) is offered as an answer. Where it is `false`, `chat` allows once |
+| `why` | what Claude wrote right before the question, 600 characters at most, or `null`. A command can say in `call` what it does too: `description` in its `input` |
+| `laptop` | a text: only the laptop can answer this one, because it is too long for the phone (over 30 KB). `call` and `hash` are then `null`: nothing of it is shown cut. Else `null` |
 
 - **The app shows only what it reads out of `call`**, all of it, and makes `hash` in the tap itself from that same string,
   before it reads the JSON inside. It never copies the `hash` of the file.
+- `why` is not in the hash: the app shows it as Claude's words, beside what it read out of `call`.
+- The question goes out of `asks` within some 5 seconds after it was answered, on the phone or on the laptop.
+- **A step run** asks in its terminal, and that question works all the time: the first answer wins. The phone gets it only
+  with the hook of 0.10.0 (`hubd install-hook`); without it `run` is `asks` and `asks` stays `[]`, so the app says to answer
+  on the laptop. Claude's own questions with options (`AskUserQuestion`) are not here either: they are a message in the chat.
+  After a yes in the terminal the question can stay up to a second longer, or until the command has ended when hubd cannot
+  see it: an answer from the phone does nothing then.
+- **No answer** is never a yes. In a step run Claude waits. In a chat without a step the question ends with a no after 10
+  minutes, as on the PC.
+- The ack is `done` when Claude has the answer, within a second or two.
 - hubd refuses the answer when that question of that chat does not wait any more (answered, over, the chat is closed), and
   when the hash is another one.
 

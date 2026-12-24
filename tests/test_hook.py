@@ -197,9 +197,14 @@ def test_an_older_hubd_has_no_message(monkeypatch: pytest.MonkeyPatch, capsys) -
     assert capsys.readouterr().out == ""
 
 
-def test_a_subagent_gets_no_message(posts: list[urllib.request.Request]) -> None:
-    assert hook.main(event(hook_event_name="PostToolBatch", agent_id="a1"), ENV) == 0
-    assert posts == []
+def test_a_subagent_gets_no_message(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    """hubd only hears that what it asked is answered; an older one does not know the path."""
+    hubd = Hubd(monkeypatch, permission=[{"wait": False}, http(405)])
+    for _ in range(2):
+        assert hook.main(event(hook_event_name="PostToolBatch", agent_id="a1"), ENV) == 0
+    over = {"session_id": SESSION, "step": "106", "agent": "a1", "over": True}
+    assert hubd.asked == [("permission", over)] * 2
+    assert capsys.readouterr().out == ""
 
 
 def http(code: int) -> urllib.error.HTTPError:
@@ -249,4 +254,106 @@ def test_listen_ends_with_claude(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_listen_outside_a_hub_run(posts: list[urllib.request.Request]) -> None:
     assert hook.main(event(hook_event_name="Stop"), {}, ("listen",)) == 0
+    assert posts == []
+
+
+# Permission questions (1510)
+
+WAIT = {"wait": True, "answer": None, "message": None}
+OVER = WAIT | {"wait": False}
+
+
+def asks(tool: str = "Bash", **more: object) -> io.StringIO:
+    given = {"tool_name": tool, "tool_input": {"command": "ls"}, "cwd": "/repo"}
+    return event(hook_event_name="PermissionRequest", **given, **more)
+
+
+@pytest.fixture
+def status(tmp_path: Path) -> Path:
+    """The file where Claude says what it does; the test is its hook's parent."""
+    (tmp_path / "sessions").mkdir()
+    return tmp_path / "sessions" / f"{hook.os.getppid()}.json"
+
+
+def env(status: Path) -> dict[str, str]:
+    return ENV | {"CLAUDE_CONFIG_DIR": str(status.parent.parent)}
+
+
+@pytest.mark.parametrize(
+    ("answer", "decision"),
+    [
+        ({"answer": "allow", "message": None}, {"behavior": "allow"}),
+        ({"answer": "deny", "message": "No."}, {"behavior": "deny", "message": "No."}),
+    ],
+)
+def test_an_answer_from_the_phone_goes_to_claude(
+    monkeypatch: pytest.MonkeyPatch, capsys, status: Path, answer: dict, decision: dict
+) -> None:
+    """Also when hubd was down for a while: the same question, asked again."""
+    down = urllib.error.URLError(ConnectionRefusedError())
+    hubd = Hubd(monkeypatch, permission=[WAIT, down, http(500), WAIT, OVER | answer])
+    assert hook.main(asks(), env(status)) == 0
+    out = json.loads(capsys.readouterr().out)
+    name = "PermissionRequest"
+    assert out == {"hookSpecificOutput": {"hookEventName": name, "decision": decision}}
+    first = hubd.asked[0][1]
+    assert len(first.pop("request")) == 12
+    assert first == {
+        "session_id": SESSION,
+        "step": "106",
+        "agent": None,
+        "tool": "Bash",
+        "input": {"command": "ls"},
+        "folder": "/repo",
+    }
+    assert len(hubd.asked) == 5 and hubd.asked[0] != hubd.asked[1]  # popped above
+    assert all(a == hubd.asked[1] for a in hubd.asked[1:])
+
+
+@pytest.mark.parametrize("answer", [http(404), http(405), OVER, {}, {"answer": "yes"}])
+def test_no_answer_leaves_the_question_to_the_terminal(
+    monkeypatch: pytest.MonkeyPatch, capsys, status: Path, answer: object
+) -> None:
+    """An older hubd, a run it does not know, the terminal was first, something odd."""
+    hubd = Hubd(monkeypatch, permission=[WAIT, answer])
+    assert hook.main(asks(), env(status)) == 0
+    assert capsys.readouterr().out == "" and len(hubd.asked) == 2
+
+
+def test_hubd_that_stays_off_allows_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys, status: Path
+) -> None:
+    hubd = Hubd(monkeypatch, permission=[OSError("down")])
+    left = [status_pid := hook.os.getppid()] * 50
+    monkeypatch.setattr(hook.os, "getppid", lambda: left.pop() if left else status_pid + 1)
+    assert hook.main(asks(), env(status)) == 0  # Claude ended
+    assert capsys.readouterr().out == "" and len(hubd.asked) > 40
+
+
+def test_the_terminal_said_yes(monkeypatch: pytest.MonkeyPatch, capsys, status: Path) -> None:
+    hubd = Hubd(monkeypatch, permission=[WAIT, WAIT, WAIT, OVER])
+    says = iter(["busy", "waiting", "waiting", "busy"])  # busy first: the prompt is not there yet
+
+    def sleep(_: float) -> None:
+        status.write_text(json.dumps({"status": next(says)}))
+
+    sleep(0)
+    monkeypatch.setattr(hook.time, "sleep", sleep)
+    assert hook.main(asks(agent_id="a1"), env(status)) == 0
+    assert capsys.readouterr().out == ""
+    sent = [body for _, body in hubd.asked]
+    assert [b.get("over", False) for b in sent] == [False, False, False, True]
+    assert (sent[-1]["request"], sent[-1]["agent"]) == (sent[0]["request"], "a1")
+
+
+@pytest.mark.parametrize("tool", ["AskUserQuestion", "ExitPlanMode"])
+def test_a_question_that_needs_more_than_yes(
+    posts: list[urllib.request.Request], tool: str
+) -> None:
+    assert hook.main(asks(tool), ENV) == 0
+    assert posts == []
+
+
+def test_a_permission_question_outside_a_hub_run(posts: list[urllib.request.Request]) -> None:
+    assert hook.main(asks(), {}) == 0
     assert posts == []

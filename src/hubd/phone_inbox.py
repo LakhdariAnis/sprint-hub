@@ -261,9 +261,6 @@ class Permission(Tap):
 
 # Done soon or not at all: the laptop may have slept since.
 SOON = StartStep | StartBulk | StopStep | StopBulk | StopChat | NewChat | NewProject
-# Their format is checked, and then they are refused: NOT_YET.
-LATER = Permission
-
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
     "checked_steps": CheckedSteps,
@@ -480,7 +477,7 @@ class Inbox:
 
     async def _act(self, tap: Tap) -> None:
         """The hub's own methods, as the web app calls them: same rules, same refusals."""
-        if isinstance(tap, LATER) or getattr(tap, "pictures", None):
+        if getattr(tap, "pictures", None):
             raise Refused(NOT_YET)
         match tap:
             case Checked():
@@ -534,6 +531,11 @@ class Inbox:
                 if not self.chats.live(chat.id):
                     raise Refused("Claude does not run in this chat")
                 await self.chats.stop(chat.id)
+            case Permission():  # `_as_shown` compared its hash just now
+                if self.chats and tap.chat in self.chats.chats:
+                    self.chats.answer(tap.chat, tap.request, tap.answer)
+                else:
+                    await self.hub.answer_permission(tap.chat, tap.request, tap.answer)
 
     async def _open(
         self,
@@ -610,17 +612,26 @@ class Inbox:
             elif message["reason"] != ack["reason"]:
                 self._keep(tap_id, "waiting", message["reason"])
 
+    def _asked(self, tap: Permission) -> str | None:
+        """The exact call Claude waits with, in a chat without a step or in a step's."""
+        if self.chats and tap.chat in self.chats.chats:
+            return self.chats.asked(tap.chat, tap.request)
+        asked = self.hub.permits.waiting(tap.chat).get(tap.request)
+        return asked.call if asked else None
+
     def _as_shown(self, tap: Tap) -> None:
         """Refuse a tap on something Anis has not seen: the step ran again since, or Claude does not
         ask this (any more)."""
         if isinstance(tap, Permission):
-            call = self.chats.asked(tap.chat, tap.request) if self.chats else None
+            call = self._asked(tap)
             if call is None:
-                raise Refused("this question does not wait any more")
+                raise Refused(permits.OVER)
             if permits.call_hash(call) != tap.hash:  # another app can write what the phone shows
                 raise Refused(
                     "Claude asks something else than the phone showed: answer it on the laptop"
                 )
+            if permits.too_long(call):  # the phone did not get it
+                raise Refused("too long for the phone: answer it on the laptop")
         if isinstance(tap, StepTap):
             entry = self.hub.entry(tap.project, tap.step)
             # Not `done`: the hub refuses it, and says what it is now.
@@ -655,8 +666,8 @@ class Inbox:
         """hubd stopped after the tap was begun: is what it asks for there?"""
         if isinstance(tap, Message):
             return tap.id in self.hub.messages
-        if isinstance(tap, LATER):
-            return False
+        if isinstance(tap, Permission):
+            return False  # a question that was answered does not wait any more
         if isinstance(tap, StopChat):
             return bool(self.chats) and not self.chats.live(tap.chat)
         if isinstance(tap, Written):  # a `Message` is not one
