@@ -165,6 +165,9 @@ test('a page slides in, a dialog comes from below, and the next key ends both', 
   await page.keyboard.type('hello')
   await page.keyboard.press('Enter')
   await expect.poll(moving).toContain('me')
+  // hubd keeps 3 Claude processes at most: this one must not take a place from the specs that follow.
+  await expect(page).toHaveURL(/#\/chat\/./)
+  await page.request.post(`/chats/${page.url().split('/').at(-1)}/stop`)
   await ctx.close()
 })
 
