@@ -2,6 +2,7 @@
   import { appear } from '../motion'
   import { inView } from '../scroll'
   import { setContext, tick, untrack } from 'svelte'
+  import Files from '../Files.svelte'
   import Header from '../Header.svelte'
   import Markdown from '../Markdown.svelte'
   import Pictures from '../Pictures.svelte'
@@ -452,6 +453,7 @@
             {#if t.end && costLine(t.end)}<div class="cost">{costLine(t.end)}</div>{/if}
           </div>
         {/each}
+        {#if cid && turns.length}<Files base="/chats/{encodeURIComponent(cid)}" n={turns.filter((t) => t.done).length} />{/if}
         {#if failed}<div class="err" role="alert">{failed}</div>{/if}
       </div>
     </div>
