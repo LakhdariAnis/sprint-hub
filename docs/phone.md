@@ -67,9 +67,10 @@ On the phone, open `Hub/sprint-hub.apk` in the Files app and allow that app to i
 The first run of the script makes the signing key `~/.config/sprint-hub/apk.p12` and its password `apk.pass`.
 **Keep a copy of both.** An update installs over the app only when it is signed with the same key.
 
-**From 0.8.0 to 0.9.0**, or any later update:
+**An update**, such as from 0.9.0 to 0.10.0:
 
-1. Restart hubd first (step 7, the last commands): the new app shows only what the new hubd sends.
+1. Restart hubd first (step 7, the last commands): the new app shows only what the new hubd sends. For 0.10.0 also run
+   `uv run hubd install-hook` once, else permission questions of step chats stay in the terminal.
 2. Run the two commands above again and open the file on the phone. Android says *Update*; the pairing stays, and from
    0.10.0 on the first fingerprint puts it behind the lock.
 3. Turn the notifications on (step 9).
@@ -162,6 +163,8 @@ What was already synced is still on the lost phone.
 | "A new finger was added" | Step 8 again, with a new code from `uv run hubd phone pair`. |
 | "No fingerprint yet" | Add one in Android's settings. The app has a button that opens the page. |
 | No notifications | Step 9: the switch, the kinds, the muted ones, then the battery setting of both apps. |
+| A permission question of a step says to answer on the laptop | `uv run hubd install-hook` once. Runs that start after it ask on the phone. |
+| "older than 30 minutes" on a start or a stop | The laptop got the tap too late. Tap again when it is awake. |
 | Doctor: "syncthing is not running" | `systemctl --user enable --now syncthing` |
 | Doctor: "older than an hour" | hubd is not running, or runs without `phone = true`: step 7. |
 | Now: "N sync conflicts in the vault" | Two sides edited one file. Keep what you want in the original, delete the `.sync-conflict-` copy. |

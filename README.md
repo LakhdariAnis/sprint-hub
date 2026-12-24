@@ -101,12 +101,18 @@ minutes: [docs/phone.md](docs/phone.md); `uv run hubd doctor` checks it. The fil
 - **`+` is the list of everything**: what needs you in any project, the plan, all projects, and the wheel for the settings.
 - **A step opens what fits**: before it runs what it will do, while it runs its chat, after that its report with pictures and video.
   There you tap *Checked*, *Ask changes* or one of the designs it lets you pick from. After a bulk run the last report checks all of its steps.
+- **It opens only with your fingerprint**, and so does the key that signs your taps: without your finger nothing is shown or sent.
+- **Start and stop**: a step from its page, a bulk run from its sprint. A tap that starts or stops something counts for 30 minutes.
+- **Chats and projects**: a new chat in a project or in a general folder, and a new project from one message. Speak a message with the
+  microphone, or add pictures from the gallery or the camera.
+- **Permission questions**: the card shows the whole command and its folder. *allow once*, *no*, or in a chat without a step *allow every …
+  in this whole chat*. The answer counts only for exactly what you saw. Step chats need the hook of 0.10.0 (`uv run hubd install-hook`).
 - **Tomorrow**: the goal and the mode of each project for today and tomorrow, and the deadlines.
 - **Step chats**: read what Claude wrote and write back. Claude gets a message while it works, when it waits, or in a chat
   that is opened again for it, so a message can make a finished step run again.
 - **Notifications**, off until you turn them on: Claude asks, a run ended or stopped. A tap opens that chat or report. The app makes them
   itself from the synced files; it has no internet permission.
-- **Limits**: a tap arrives with the next sync, and the laptop must be awake. Until 0.10.0 is ready, permission prompts, starting a step and starting the day
+- **Limits**: a tap arrives with the next sync, and the laptop must be awake. Starting the day, pushing, mails and applications
   stay on the laptop. The app says "waiting for the laptop" until hubd answered, and refuses to act on a result you have not seen.
 - **Off by default**: `phone = true` in `~/Hub/hub.toml` turns it on, `uv run hubd phone pair` shows the code to type in the app.
 
@@ -335,7 +341,7 @@ outside hubd still goes through review.
     HUBD_REAL=1 uv run pytest tests/test_fence_real.py   # one run over its RAM limit; both show an `Out of memory` popup, on purpose
     cd web && npm run build && npm run e2e   # browser tests on the demo (Playwright), about 6 minutes
     cd android && ./gradlew testDebugUnitTest lintDebug assembleRelease   # the phone app; needs an Android SDK
-    uv run python scripts/phone-walk.py      # laptop and app together, on the emulator (android/emulator.sh start, then app)
+    uv run python scripts/phone-walk.py      # laptop and app together, on the emulator (android/emulator.sh start, app, finger)
 
 The e2e tests (`web/e2e/`) start `hubd --demo` themselves; `HUBD_PORT=8766` keeps them off a hubd you already run. `tests/fixtures/` holds anonymised samples of the
 outside formats (the vault files, the Claude Code hook input), so a change in those formats shows up as a failing test.
@@ -345,4 +351,4 @@ CI (`.github/workflows/ci.yml`) runs the first three on every push and pull requ
 
 Versions and scope: [docs/ROADMAP.md](docs/ROADMAP.md). Long-term design: [docs/HUB-DESIGN.md](docs/HUB-DESIGN.md).
 Built, waiting for approve: 0.7.0 (reports and review), 0.8.0 (two sprints at once, the phone app), 0.9.0 (the phone app in its
-new design) and 0.9.1 (bulk runs that never fill the PC). Released: 0.6.0 (focus: the sprint review, the day flow and the internship project). Next: 0.10.0 (start and stop runs from the phone). The v1 Textual app is on `main` (tag `v0.1.0`).
+new design), 0.9.1 (bulk runs that never fill the PC) and 0.10.0 (the phone starts and stops runs, chats and answers permission questions). Released: 0.6.0 (focus: the sprint review, the day flow and the internship project). Next: 0.11.0 (usage and resources). The v1 Textual app is on `main` (tag `v0.1.0`).

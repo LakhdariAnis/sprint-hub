@@ -30,7 +30,8 @@ fun StepPage(seen: Seen, step: Step?, folder: String) = Screen(seen, folder) {
     } else {
         step.blocked
     }
-    why?.let { item(key = "blocked") { Warn("It cannot start yet: $it.") } }
+    // Just started: the page stands until the chat opens, and nothing is wrong.
+    why?.takeIf { step.run == null || step.run == "gone" }?.let { item(key = "blocked") { Warn("It cannot start yet: $it.") } }
     val tasks = step.about?.tasks.orEmpty()
     if (tasks.isNotEmpty()) {
         heading(if (step.by == "me") "What you will do" else "What Claude will do")

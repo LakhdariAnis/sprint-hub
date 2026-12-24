@@ -255,7 +255,9 @@ A RAM limit per run, a queue that waits until there is room, and two profiles: A
   emulator, a program that goes wild is stopped alone, and a restart of hubd in the middle loses nothing. Not a real night yet.
 - No new tool: systemd already runs hubd.
 
-### 0.10.0 — The phone steers (Sprint 15, steps 1501–1515)
+### 0.10.0 — The phone steers (Sprint 15). Built 2026-12-24, steps 1501–1515
+Released once Anis approves the sprint.
+
 Added 2026-12-23 (Anis), ahead of 1.0.0. He decided in the terminal that the phone may do more, and that the app then opens only
 with a fingerprint.
 - **Safe first** (1502, 1503): only signed taps change something, so a `verdict:` in a step file does nothing any more; a tap
@@ -265,7 +267,13 @@ with a fingerprint.
 - **Chats** without a step, a new chat in any project or a general folder, a new project (1507–1509).
 - **Permission questions** answered on the phone (1510, 1511).
 - **A microphone** in every message field, and pictures from the phone to Claude (1512–1514).
+- **Checked together** (1515): `scripts/phone-walk.py steer` opens the app with a finger, starts a step, answers its permission question,
+  stops it, opens a chat, allows one command and denies one, sends a picture and stops Claude, on the emulator against a demo
+  hubd. Not on a real phone yet. The review closed one hole: hubd refuses requests from a web page that is not on this PC.
+- Known gaps: the vault's other files are not signed (`docs/HUB-DESIGN.md`, section 8); a step started alone from the phone stays
+  open when Claude is done; a phone clock that runs up to 1 hour ahead makes the 30 minutes longer by that much.
 - Not in it: internship mails and applications on the phone.
+- No new tool.
 
 ### 0.11.0 — Usage and resources (Sprint 16, steps 1601–1612)
 Added 2026-12-23 (Anis). The real usage of the Claude accounts and what each project, run and chat takes of the PC, on the

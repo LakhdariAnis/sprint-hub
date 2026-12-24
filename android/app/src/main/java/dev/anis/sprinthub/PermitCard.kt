@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,17 +29,23 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+
+/** A question takes no answer before it stood there this long. */
+private const val SETTLE_MILLIS = 700L
 
 /** The key of a card in the list of a chat. */
 const val PERMIT = "permit "
 
 /**
  * The questions to draw: those that wait, or, when none does any more, the last ones seen while the chat was open, so
- * a card does not vanish under his finger without a word.
+ * a card does not vanish under his finger without a word. Those are over once he writes again ([lines]): the card stands
+ * under the newest message.
  */
 @Composable
-fun rememberAsks(of: Any?, waiting: List<Ask>?): List<Ask> {
-    var last by remember(of) { mutableStateOf(emptyList<Ask>()) }
+fun rememberAsks(of: Any?, waiting: List<Ask>?, lines: List<Line>): List<Ask> {
+    val written = lines.count { it.said.from == "me" }
+    var last by remember(of, written) { mutableStateOf(emptyList<Ask>()) }
     // Null: the chat is not read yet.
     val shown = waiting?.ifEmpty { last } ?: last
     SideEffect { last = shown }
@@ -92,7 +99,15 @@ fun PermitCard(ask: Ask, left: Boolean) {
             return@Card
         }
         phone.problem?.let { Words(it, color = Ink.orange, size = 14.sp) }
-        fun send(answer: String) = phone.send("permission", permissionFields(ask, ask.call, answer))
+        // The next question can come up right under a finger that was meant for the one before.
+        var settled by remember(ask) { mutableStateOf(false) }
+        LaunchedEffect(ask) {
+            delay(SETTLE_MILLIS)
+            settled = true
+        }
+        fun send(answer: String) {
+            if (settled) phone.send("permission", permissionFields(ask, ask.call, answer))
+        }
         // Under each other, never side by side: a finger must not slip from no to yes.
         Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
             val wide = Modifier.fillMaxWidth()
@@ -108,6 +123,7 @@ fun PermitCard(ask: Ask, left: Boolean) {
 /** In the terminal font with no ligatures, so `--` and `->` look like what runs. A long one scrolls inside. */
 @Composable
 private fun CallText(call: Call, soft: Boolean) {
+    val scroll = rememberScrollState()
     val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     val text = buildAnnotatedString {
         call.lines.forEachIndexed { n, line ->
@@ -122,7 +138,7 @@ private fun CallText(call: Call, soft: Boolean) {
     }
     Box(
         Modifier.fillMaxWidth().clip(Corner).background(Ink.darker).heightIn(max = height * 0.35f)
-            .verticalScroll(rememberScrollState()).padding(12.dp, 10.dp),
+            .verticalScroll(scroll).padding(12.dp, 10.dp),
     ) {
         SelectionContainer {
             BasicText(
@@ -136,5 +152,9 @@ private fun CallText(call: Call, soft: Boolean) {
                 ),
             )
         }
+    }
+    // Blank lines can push the rest out of sight: say that there is more.
+    if (scroll.canScrollForward && scroll.maxValue != Int.MAX_VALUE) {
+        Words("↓ more below, scroll in it", color = Ink.yellow, size = 13.sp, mono = true)
     }
 }

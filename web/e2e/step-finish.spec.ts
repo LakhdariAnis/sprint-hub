@@ -76,10 +76,10 @@ test('a run hubd found gone is flagged with the f hint; y confirms too', async (
   await doing(request, '693', '# Step 693\n- [x] One\n')
   // The demo's FakeRunner says every session runs, so the flag is faked here; Today carries the step too.
   const gone = <T extends { step: string }>(s: T) => (s.step === '693' ? { ...s, run_gone: true } : s)
-  await page.route(/\/(today|steps\/finish\/693)$/, async (route) => {
+  await page.route(/\/(today|steps\/finish\/693|projects\/finish\/steps)$/, async (route) => {
     const response = await route.fetch()
     const body = await response.json()
-    await route.fulfill({ response, json: body.running ? { ...body, running: body.running.map(gone) } : gone(body) })
+    await route.fulfill({ response, json: Array.isArray(body) ? body.map(gone) : body.running ? { ...body, running: body.running.map(gone) } : gone(body) })
   })
   await open(page, '693')
   await expect(page.getByText(/The run is gone/)).toBeVisible()

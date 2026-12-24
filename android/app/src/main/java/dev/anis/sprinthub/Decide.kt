@@ -65,9 +65,11 @@ fun DecideBar(
     if (step.state != "done" && tap == null) return
     // An app too old for the laptop can do nothing here: no empty bar.
     if (!offer.changes && !step.checked && unpaired == null && problem == null && tap == null) return
-    // A new result starts with nothing open, but for a text that was never sent.
-    var draft by remember(step.key, step.doneAt) { mutableStateOf(phone.draft(step.key)) }
-    var asking by rememberSaveable(step.key, step.doneAt) { mutableStateOf(draft.isNotEmpty()) }
+    // A new result starts with nothing open, but for a text that was never sent. `doneAt` has whole minutes: a quick
+    // rerun has the same one, so a tap that was answered counts too.
+    val sent = tap?.takeIf { it.waiting }?.id
+    var draft by remember(step.key, step.doneAt, sent) { mutableStateOf(phone.draft(step.key)) }
+    var asking by rememberSaveable(step.key, step.doneAt, sent) { mutableStateOf(draft.isNotEmpty()) }
     var empty by remember(step.key) { mutableStateOf(false) }
     if (askNow) {
         LaunchedEffect(step.key) {
