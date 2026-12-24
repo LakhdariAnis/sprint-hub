@@ -114,6 +114,9 @@ class ClaudeCodeRunner:
                 with suppress(ProcessLookupError):
                     os.kill(pid, signal.SIGTERM)
 
+    def left(self, session_id: str) -> bool:
+        return self.running(session_id) or any(room.scopes(session_id))
+
     def command(
         self,
         step: Step,

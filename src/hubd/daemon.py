@@ -116,6 +116,10 @@ STARTING = timedelta(minutes=2)  # a new run may have no process yet
 MINUTE = 60.0  # seconds until the queues and the profile are looked at again; an event is sooner
 TURN = timedelta(minutes=30)  # a step that had no RAM this long goes before all others
 LAST = "~"  # sorts after every ISO time: a step that has not waited yet
+HALT = (
+    20.0  # seconds a stopped run gets to end; its fence kills what is left after 10 (`fence.RUN`)
+)
+BY_YOU = "stopped by you"  # why a queue stopped, when Anis did it
 CHOICES = ("auto", "away", "laptop")  # who sets how much RAM the runs may take (1405)
 HEARD = 10.0  # seconds since the listening hook of an open chat asked: longer ago, it is not there
 
@@ -249,6 +253,8 @@ class Hub:
         # Sessions in a turn: only a hook of that turn gives them a message. One that listens could
         # take it while the last words are written, and the turn end would close the step.
         self.working: set[str] = set()
+        # Sessions Anis stopped, until their chat is resumed: what their hooks still say is no end.
+        self.halted: set[str] = set()
         self.closed: dict[str, float] = {}  # session -> `clock` when its process was first missed
         self.now = datetime.now  # tests move it: the day's shifts (902)
         self.idle, self.weigh = idle, weigh
@@ -2528,13 +2534,14 @@ class Hub:
                 log.exception("the bulk queues were not looked at")
             await _any_of(stop, self.freed)
 
-    def _bulk_stop(self, key: str, step_id: str, reason: str) -> None:
+    def _bulk_stop(self, key: str, step_id: str, reason: str, tell: bool = True) -> None:
         """Empty the queue `key`, keep the reason, tell Anis. The project's others go on."""
         q, project = self.bulks[key], key.partition("/")[0]
         q["left"] = q["queue"]  # the phone shows what did not run
         q.update(queue=[], running=None, stopped={"step": step_id, "reason": reason})
         self._bulk_changed(key)
-        self.notifier.notify(f"Bulk stopped: {project}", f"Bulk stopped at {step_id}: {reason}")
+        if tell:
+            self.notifier.notify(f"Bulk stopped: {project}", f"Bulk stopped at {step_id}: {reason}")
 
     def _bulk_skip(self, key: str, entry: StepEntry, why: str) -> None:
         """A bulk run cut off by an API error: the step goes back to todo and last in the queue (but
@@ -2863,6 +2870,8 @@ class Hub:
         if step.state != State.doing or entry.run_gone:
             if busy := self._busy(entry):
                 return f"step {busy} works in the same folder: Claude gets it after that"
+        if step.runs[-1].session in self.halted and not entry.run_gone:
+            return "the step is stopping"
         if step.runs[-1].session in self.asking:
             return "Claude waits for a permission on the laptop"
         if self.run_dir(entry) in self.setups:
@@ -3072,10 +3081,7 @@ class Hub:
             new = transition(entry.step, Event.reset, Actor.me)
             if new.runs and self.runner.running(new.runs[-1].session):
                 raise InvalidTransition(f"step {step_id}: its chat is still open, exit it first")
-            if new.runs and new.runs[-1].minutes is None:  # the run line stays, ended now
-                last = new.runs[-1]
-                minutes = max((datetime.now() - last.started) // timedelta(minutes=1), 0)
-                new.runs = [*new.runs[:-1], last.model_copy(update={"minutes": minutes})]
+            new.runs = _ended(new.runs)  # the run line stays
             save_step(entry.path, new)
             entry.step, entry.run_gone = new, False
             self.emit({"type": "step", **self.step_json(entry)})
@@ -3193,8 +3199,8 @@ class Hub:
             entry = self._run_entry(session_id, step_id)
             if entry.step.runs[-1].session != session_id:
                 raise InvalidTransition(f"step {step_id}: {session_id} is not the latest run")
-            if entry.step.state != State.doing:
-                return entry.step  # a late hook: `f` already ended this run
+            if entry.step.state != State.doing or session_id in self.halted:
+                return entry.step  # a late hook: `f` already ended this run, or Anis stopped it
             if error := self.runner.api_error(session_id):
                 return self._cut_off(entry, error)
             if not (key := self._queue_of(entry)):
@@ -3227,7 +3233,7 @@ class Hub:
             entry = self._run_entry(session_id, step_id)
             last = entry.step.runs[-1].session
             key = self._queue_of(entry)
-            if last != session_id or entry.step.state != State.doing:
+            if last != session_id or entry.step.state != State.doing or last in self.halted:
                 return False
             self._asks_changed(entry, session_id, False)  # a turn end: no prompt is open
             first = bool(self._to_give(entry))  # a message
@@ -3324,6 +3330,61 @@ class Hub:
         await self._bulk_after(key, step_id, why)
         return new
 
+    async def stop(self, project: str, step_id: str) -> Step:
+        """Anis stops a step's run: its Claude ends, with all it started. The step stays `doing`
+        with its run gone and what it wrote stays in the folder: `start` goes on in the same chat.
+        A bulk run it was in stops with it."""
+        async with self.lock:  # a start that goes on now has launched it by then
+            entry = self.entry(project, step_id)
+            if entry.step.by == "me":
+                raise InvalidTransition(f"step {step_id}: manual step, tick its tasks")
+            if entry.step.state != State.doing or not entry.step.runs:
+                raise InvalidTransition(f"step {step_id} does not run, it is {entry.step.state}")
+            if entry.run_gone:
+                raise InvalidTransition(f"step {step_id} is stopped already")
+            run = entry.step.runs[-1]
+            if run.session in self.halted:
+                raise InvalidTransition(f"step {step_id} is stopping already")
+            self.halted.add(run.session)
+            waiting = self._waiting(project, step_id)  # else they would open the chat again
+            self._refuse(waiting, entry, f"step {step_id} was stopped before Claude got it")
+        # The lock is free meanwhile: Claude's last hook waits for hubd, and Claude for the hook.
+        await self._measure_runs()  # the kernel forgets it with the run
+        if not await self._halt(run):
+            self.halted.discard(run.session)
+            raise InvalidTransition(
+                f"step {step_id}: Claude did not end, look at its terminal on the laptop"
+            )
+        async with self.lock:
+            entry = self.entry(project, step_id)
+            if entry.step.state != State.doing or entry.step.runs[-1].session != run.session:
+                return entry.step  # finished or reset by hand meanwhile
+            new = entry.step.model_copy(update={"runs": _ended(entry.step.runs)})
+            save_step(entry.path, new)
+            entry.step, entry.run_gone = new, True
+            self.asking.discard(run.session)
+            self.working.discard(run.session)
+            if key := self._queue_of(entry):
+                q = self.bulks[key]
+                q["queue"] = [step_id, *(q["queue"] or q.get("left", []))]  # first when it goes on
+                self._bulk_stop(key, step_id, BY_YOU, tell=False)
+            self.freed.set()
+            self.emit({"type": "step", **self.step_json(entry)})
+            return new
+
+    async def _halt(self, run: Run) -> bool:
+        """End the run's Claude and all it started. False: something is still there after `HALT`."""
+        began, seen = time.monotonic(), False
+        fresh = datetime.now() - run.started < STARTING  # its terminal may still be opening
+        while (waited := time.monotonic() - began) < HALT:
+            if await asyncio.to_thread(self.runner.left, run.session):
+                seen = True
+                await asyncio.to_thread(self.runner.close, run.session)
+            elif seen or not fresh or waited >= CLOSED:
+                return True
+            await asyncio.sleep(0.2)
+        return False
+
     def _close_soon(self, entry: StepEntry, quit: bool = False) -> None:
         """Close a step that is done, and all it started: they keep their RAM. A message, or `o`,
         opens the same chat again. One that stopped stays open: Anis has to look at it.
@@ -3353,10 +3414,7 @@ class Hub:
         """Claude's last answer was an API error: not `done`, the step stays `doing` with its run
         gone, so `o` reopens the chat once it can go on and `R` resets it."""
         new = entry.step.model_copy()
-        if new.runs[-1].minutes is None:
-            last = new.runs[-1]
-            minutes = max((datetime.now() - last.started) // timedelta(minutes=1), 0)
-            new.runs = [*new.runs[:-1], last.model_copy(update={"minutes": minutes})]
+        new.runs = _ended(new.runs)
         new = self._measured(entry, new)
         save_step(entry.path, new)
         entry.step, entry.run_gone = new, True
@@ -3383,10 +3441,8 @@ class Hub:
         new = transition(entry.step, Event.run_ended, Actor.daemon)
         if entry.step.runs:
             self.asking.discard(entry.step.runs[-1].session)
-        if ended_now and new.runs and new.runs[-1].minutes is None:
-            last = new.runs[-1]
-            minutes = max((datetime.now() - last.started) // timedelta(minutes=1), 0)
-            new.runs = [*new.runs[:-1], last.model_copy(update={"minutes": minutes})]
+        if ended_now:
+            new.runs = _ended(new.runs)
         new = self._measured(entry, new)  # its scope is still there while Claude is
         if sprint := self.sprint_branch(entry):
             new.sprint_commit, new.sprint_note = await self._into_sprint(entry, sprint)
@@ -3686,6 +3742,14 @@ def _circle(steps: dict[str, StepEntry], step_id: str, need: str) -> list[str] |
                 seen.add(n)
                 paths.append([*path, n])
     return None
+
+
+def _ended(runs: list[Run]) -> list[Run]:
+    """The runs with the minutes of the last one, which is over now."""
+    if not runs or runs[-1].minutes is not None:
+        return runs
+    minutes = max((datetime.now() - runs[-1].started) // timedelta(minutes=1), 0)
+    return [*runs[:-1], runs[-1].model_copy(update={"minutes": minutes})]
 
 
 def _hours(step: Step) -> float:

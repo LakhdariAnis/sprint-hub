@@ -48,6 +48,12 @@ class FakeRunner:
 
     def close(self, session_id: str) -> None:
         self.closed.append(session_id)
+        if (task := self.tasks.get(session_id)) and not task.done():
+            task.get_loop().call_soon_threadsafe(task.cancel)
+        self.ended.add(session_id)
+
+    def left(self, session_id: str) -> bool:
+        return self.running(session_id)
 
     def api_error(self, session_id: str) -> str | None:
         return self.errors.get(session_id)

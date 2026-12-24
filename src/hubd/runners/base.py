@@ -48,6 +48,10 @@ class AgentRunner(Protocol):
         """End this session's Claude, its terminal, and all it started. Nothing when it is gone."""
         ...
 
+    def left(self, session_id: str) -> bool:
+        """Is anything of this session's run still there: Claude, its terminal, what it started?"""
+        ...
+
     def api_error(self, session_id: str) -> str | None:
         """The API error of Claude's last answer in this session (`rate_limit`…), else None."""
         ...
