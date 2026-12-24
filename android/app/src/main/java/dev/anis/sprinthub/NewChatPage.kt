@@ -106,8 +106,8 @@ fun NewChatPage(state: State?, now: OffsetDateTime, modifier: Modifier = Modifie
         FieldBar {
             if (where != null) {
                 // One text for every place: he can change the place after writing.
-                SendField("newchat", "Message in ${where.name}", onSent = onSent) { text, sent ->
-                    phone.post("new_chat", newChatFields(where.project, where.place, model, effort, text), sent)
+                SendField("newchat", "Message in ${where.name}", onSent = onSent) { text, pictures, sent ->
+                    phone.post("new_chat", newChatFields(where.project, where.place, model, effort, text), pictures, sent)
                 }
             }
         }

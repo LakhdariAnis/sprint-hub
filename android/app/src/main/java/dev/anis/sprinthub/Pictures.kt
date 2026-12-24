@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,7 +31,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -112,6 +116,21 @@ fun mediaText(kind: String, name: String, missing: Boolean): String = if (missin
     "The $kind $name is not on this phone yet. It appears when Syncthing brings it."
 } else {
     "The $kind $name cannot be read."
+}
+
+/** A picture of a message field or of a message, small; [words] say what a tap on it does. */
+@Composable
+fun Thumb(file: File, words: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val side = with(LocalDensity.current) { 64.dp.roundToPx() }
+    // Twice the side, so the cut to a square stays sharp.
+    val image = fromFile(file.parentFile!!, file.name, 0) { decode(it, side * 2, side * side * 8) }?.value
+    Box(
+        modifier.size(64.dp).clip(Corner).background(Ink.dark)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = words },
+    ) {
+        image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+    }
 }
 
 /** One picture on the whole screen: pinch or double tap to zoom, drag to move. */

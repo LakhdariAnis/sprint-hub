@@ -21,8 +21,11 @@ class Chat(
     val asks: List<Ask> = emptyList(),
 )
 
-/** [from] is `claude`, `me` or `work`. [action] is the tap it came from, when the phone sent it. */
-data class Said(val from: String, val at: OffsetDateTime?, val text: String, val action: String?)
+/**
+ * [from] is `claude`, `me` or `work`. [action] is the tap it came from, when the phone sent it. [pictures]: how many
+ * came with it.
+ */
+data class Said(val from: String, val at: OffsetDateTime?, val text: String, val action: String?, val pictures: Int = 0)
 
 /** Null: not a chat this app can read. A newer `version` is not read, as for the state. */
 fun parseChat(text: String): Chat? = try {
@@ -39,6 +42,7 @@ fun parseChat(text: String): Chat? = try {
                     at = it.orNull("at") { key -> OffsetDateTime.parse(getString(key)) },
                     text = it.getString("text"),
                     action = it.orNull("action") { key -> getString(key) },
+                    pictures = it.optInt("pictures"), // an older laptop does not say
                 )
             },
             why = if (root.isNull("why")) null else root.getString("why"),
@@ -59,7 +63,11 @@ fun ownMessages(chat: Chat?, taps: List<Tap>, step: String): List<Tap> {
 
 /** The line under a message of this phone. */
 fun messageState(tap: Tap, now: OffsetDateTime, zone: ZoneId): String = when (tap.result) {
-    null -> "Waiting for the laptop"
+    null -> when (tap.pictures) {
+        0 -> "Waiting for the laptop"
+        1 -> "The picture goes to the laptop"
+        else -> "The pictures go to the laptop"
+    }
     "waiting" -> listOfNotNull("The laptop has it", tap.reason?.replaceFirstChar { it.uppercase() }).joinToString(". ")
     "done" -> gotText(tap.ackAt, now, zone)
     else -> "Not sent: ${tap.reason}"

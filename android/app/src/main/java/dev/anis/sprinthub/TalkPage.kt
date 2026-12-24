@@ -86,8 +86,8 @@ fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, modif
             var stopping by rememberSaveable(talk.chat) { mutableStateOf(false) }
             val works = talk.run != null && stop?.waiting != true && phone.link == Link.READY
             if (stopping && works) StopTalkSheet(talk.chat) { stopping = false }
-            SendField("talk:${talk.chat}", "Message", onStop = { stopping = true }.takeIf { works }) { text, sent ->
-                phone.post("chat_message", chatMessageFields(talk.chat, text), sent)
+            SendField("talk:${talk.chat}", "Message", onStop = { stopping = true }.takeIf { works }) { text, pictures, sent ->
+                phone.post("chat_message", chatMessageFields(talk.chat, text), pictures, sent)
             }
         }
     }
@@ -110,7 +110,7 @@ fun SendField(
     label: String,
     onStop: (() -> Unit)? = null,
     onSent: (Tap) -> Unit = {},
-    send: (text: String, sent: (Tap?) -> Unit) -> Unit,
+    send: (text: String, pictures: List<File>, sent: (Tap?) -> Unit) -> Unit,
 ) {
     val phone = LocalPhone.current
     if (phone.link == Link.NOTHING_TO_ANSWER) return
@@ -121,16 +121,18 @@ fun SendField(
     }
     var draft by remember(kept) { mutableStateOf(phone.draft(kept)) }
     var sending by remember(kept) { mutableStateOf<String?>(null) }
+    val pics = LocalPics.current
     phone.problem?.let { Words(it, color = Ink.orange, size = 14.sp) }
     MessageField(draft, label, {
         draft = it.take(MOST_TEXT)
         phone.saveDraft(kept, draft)
-    }, Modifier.panel(), onStop) {
+    }, Modifier.panel(), onStop, pictures = kept) {
         val text = draft
         // A second tap before the file is written must not send it twice.
-        if (text.isNotBlank() && text != sending) {
+        val pictures = pics.of(kept)
+        if ((text.isNotBlank() || pictures.isNotEmpty()) && text != sending) {
             sending = text
-            send(text) { tap ->
+            send(text, pictures) { tap ->
                 sending = null
                 // Not written: the problem is above, and the text stays.
                 if (tap != null) {

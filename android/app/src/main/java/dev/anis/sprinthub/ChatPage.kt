@@ -123,38 +123,17 @@ fun ChatPage(vault: File, key: String, step: Step?, state: State?, now: OffsetDa
 private fun SayBar(step: Step, project: Project?, group: Group?, now: OffsetDateTime) {
     val phone = LocalPhone.current
     if (phone.link == Link.NOTHING_TO_ANSWER) return
-    val kept = "msg:${step.key}"
-    var draft by remember(step.key) { mutableStateOf(phone.draft(kept)) }
-    var sending by remember(step.key) { mutableStateOf<String?>(null) }
     Column(
         Modifier.fillMaxWidth().padding(10.dp, 8.dp),
         Arrangement.spacedBy(8.dp),
     ) {
-        linkText(phone.link)?.let {
-            Words(it, color = Ink.yellow, size = 14.sp)
-            Button("Pair this phone", onClick = phone.openPairing)
-            return@Column
-        }
-        if (project != null && group != null) StartBar(project, group, step, now)
-        saysAgain(step)?.let { Words(it, color = Ink.yellow, size = 14.sp) }
-        phone.problem?.let { Words(it, color = Ink.orange, size = 14.sp) }
+        if (linkText(phone.link) == null && project != null && group != null) StartBar(project, group, step, now)
         var stopping by rememberSaveable(step.key) { mutableStateOf(false) }
         val stops = group != null && canStop(step, group, phone.taps, phone.link, now)
         if (stopping && stops) StopSheet(project!!, group!!, step.step) { stopping = false }
-        MessageField(draft, "Message to ${step.step}", {
-            draft = it.take(MOST_TEXT)
-            phone.saveDraft(kept, draft)
-        }, Modifier.panel(), onStop = { stopping = true }.takeIf { stops }) {
-            val text = draft
-            // A second tap before the file is written must not send it twice.
-            if (text.isNotBlank() && text != sending) {
-                sending = text
-                phone.say(step.project, step.step, text) {
-                    // Not written: the problem is above, and the text stays.
-                    if (phone.draft(kept).isEmpty() && draft == text) draft = ""
-                    sending = null
-                }
-            }
+        if (linkText(phone.link) == null) saysAgain(step)?.let { Words(it, color = Ink.yellow, size = 14.sp) }
+        SendField("msg:${step.key}", "Message to ${step.step}", onStop = { stopping = true }.takeIf { stops }) { text, pictures, sent ->
+            phone.post("message", messageFields(step.project, step.step, text), pictures, sent)
         }
     }
 }
@@ -178,7 +157,7 @@ fun chatLines(chat: Chat?, own: List<Tap>, now: OffsetDateTime, zone: ZoneId): L
         val state = if (said.from == "me") gotText(said.at, now, zone) else said.at?.let { atText(it, now, zone) }
         Line("$name #$times", said, state)
     }
-    return there + own.map { Line(it.id, Said("me", it.madeAt, it.text.orEmpty(), it.id), messageState(it, now, zone), it) }
+    return there + own.map { Line(it.id, Said("me", it.madeAt, it.text.orEmpty(), it.id, it.pictures), messageState(it, now, zone), it) }
 }
 
 /**
@@ -345,7 +324,8 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
         Column(
             Modifier.background(lerp(Ink.bg, tint, 0.24f), Corner).border(1.dp, lerp(Ink.bg, tint, 0.45f), Corner).padding(12.dp),
         ) {
-            SelectionContainer { Words(line.said.text) }
+            if (line.said.pictures > 0) Had(line.said)
+            if (line.said.text.isNotEmpty()) SelectionContainer { Words(line.said.text) }
             val refused = line.tap?.result == "refused"
             line.state?.let {
                 val color = when {
@@ -362,6 +342,24 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
         }
     }
     else -> Words("── ${line.said.text} ──", color = Ink.soft, size = 13.sp, mono = true)
+}
+
+/** The pictures of a message, while this phone has them; else how many. A tap shows one large. */
+@Composable
+private fun Had(said: Said) {
+    val files = said.action?.let(LocalPics.current.sent).orEmpty()
+    var large by remember { mutableStateOf<File?>(null) }
+    if (files.isEmpty()) {
+        val count = if (said.pictures == 1) "1 picture" else "${said.pictures} pictures"
+        Words(count, color = Ink.soft, size = 13.sp, mono = true)
+    } else {
+        Row(Modifier.padding(bottom = 6.dp), Arrangement.spacedBy(6.dp)) {
+            files.forEachIndexed { n, file ->
+                Thumb(file, "Picture ${n + 1}, open full screen", Modifier.weight(1f, fill = false)) { large = file }
+            }
+        }
+    }
+    large?.let { file -> FullScreen(file.parentFile!!, file.name, 0) { large = null } }
 }
 
 /** As a report, but a picture named in a message is only its words: the chat has no files. */

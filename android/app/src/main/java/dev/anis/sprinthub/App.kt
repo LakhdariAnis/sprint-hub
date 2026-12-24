@@ -205,7 +205,9 @@ fun App(
                         "new:${project.id}",
                         "new chat in ${project.name}",
                         onSent = { go("$TALK:${it.id}") },
-                    ) { text, sent -> phone.post("new_chat", newChatFields(project.id, null, MODEL, EFFORT, text), sent) }
+                    ) { text, pictures, sent ->
+                        phone.post("new_chat", newChatFields(project.id, null, MODEL, EFFORT, text), pictures, sent)
+                    }
                 }
                 if (page == LIST && state != null) {
                     val offset = opensOn(now)
@@ -242,7 +244,9 @@ fun App(
         LocalPhone provides screen,
         LocalOpenChat provides { go("$CHAT:$it") },
         LocalTint provides color,
-    ) { Frame(top, bottom) {
+    ) {
+        ShareSheet(state, now, ::go)
+        Frame(top, bottom) {
         val swipes = if (page != PROJECT) Modifier else Modifier.swipe { way -> beside(shown, way)?.let { go("$PROJECT:$it") } }
         Box(Modifier.windowInsetsPadding(sides).then(swipes)) { saved.SaveableStateProvider(place) {
             when (page) {

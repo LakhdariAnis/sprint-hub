@@ -30,6 +30,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
 
 /** Whether this phone can send, and if not why. */
 enum class Link { READY, UNPAIRED, LAPTOP_UNPAIRED, OTHER_KEY, NOTHING_TO_ANSWER }
@@ -85,8 +86,9 @@ class Phone(
     val takeOut: (date: String, project: String) -> Unit = { _, _ -> },
     /** Sends a check after its Undo time. */
     val check: (action: String, fields: Map<String, Any?>) -> Unit = { _, _ -> },
-    /** As [send]; [after] gets the tap, or null when it could not be written. */
-    val post: (action: String, fields: Map<String, Any?>, after: (Tap?) -> Unit) -> Unit = { _, _, _ -> },
+    /** As [send], with the [pictures] of a message; [after] gets the tap, or null when it could not be written. */
+    val post: (action: String, fields: Map<String, Any?>, pictures: List<File>, after: (Tap?) -> Unit) -> Unit =
+        { _, _, _, _ -> },
 ) {
     fun with(openPairing: () -> Unit) =
         Phone(link, taps, problem, send, dismiss, openPairing, draft, saveDraft, say, held, tick, undo, takeOut, check, post)

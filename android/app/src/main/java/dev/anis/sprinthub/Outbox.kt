@@ -2,6 +2,7 @@ package dev.anis.sprinthub
 
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Duration
 import java.time.LocalDateTime
@@ -33,8 +34,10 @@ fun keyFromCode(typed: String): String? {
 fun sign(key: String, text: String): String {
     val mac = Mac.getInstance("HmacSHA256")
     mac.init(SecretKeySpec(key.toByteArray(), "HmacSHA256"))
-    return mac.doFinal(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    return mac.doFinal(text.toByteArray()).hex()
 }
+
+private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 
 /** What `state.json` says in `key_check` when the laptop holds the same key. */
 fun keyCheck(key: String): String = sign(key, "key").take(8)
@@ -119,6 +122,8 @@ data class Tap(
     val name: String? = null,
     /** Of a `permission`: the question it answers. */
     val request: String? = null,
+    /** How many pictures a message has. */
+    val pictures: Int = 0,
 ) {
     /** It decides about a step or a sprint. */
     val decides get() = action in DECISIONS
@@ -168,19 +173,25 @@ private val SHOWN: Duration = Duration.ofMinutes(10)
  * the same id only once.
  */
 class Outbox(private val own: File) {
-    /** Writes one tap into `phone/inbox/` of [vault]. Throws [IOException] when it cannot: then nothing is sent. */
+    /**
+     * Writes one tap into `phone/inbox/` of [vault], and before it the [pictures] it names. Throws [IOException] when
+     * it cannot: then nothing is sent.
+     */
     fun send(
         vault: File,
         key: String,
         action: String,
         fields: Map<String, Any?>,
         now: OffsetDateTime,
+        pictures: List<File> = emptyList(),
     ): Tap? {
         // hubd goes by the ids: two taps in one second would be in a random order.
         val last = (files(".json") + files(".new")).maxOfOrNull { it.name }?.let(::timeOf)
         val taken = last != null && last.toEpochSecond() >= now.toEpochSecond()
         val id = tapId(if (taken) last.plusSeconds(1) else now)
-        val text = payload(id, now.truncatedTo(ChronoUnit.SECONDS).format(MOMENT), action, fields)
+        val named = pictures.map(::named)
+        val all = if (named.isEmpty()) fields else fields + ("pictures" to named.map { it.second })
+        val text = payload(id, now.truncatedTo(ChronoUnit.SECONDS).format(MOMENT), action, all)
         val tap = tapOf(JSONObject(text))
         // A plan is not refused: the newest of several wins. Nor is a message.
         val twice = when {
@@ -194,6 +205,9 @@ class Outbox(private val own: File) {
         val file = inboxText(text, sign(key, text))
         val unsent = File(own, "$id.new")
         try {
+            // All of them whole before the tap: Syncthing may still bring the tap first, hubd waits then.
+            if (!vault.isDirectory) throw IOException("no vault folder")
+            for ((bytes, field) in named) write(File(vault, "phone/pictures/${field["name"]}"), bytes)
             write(unsent, file)
             deliver(vault, id, file)
         } catch (e: IOException) {
@@ -204,6 +218,14 @@ class Outbox(private val own: File) {
         // What was said about an earlier try is old now.
         if (!tap.isMessage) all().filter { !it.waiting && it.target == tap.target }.forEach { drop(it.id) }
         return tap.copy(madeAt = now)
+    }
+
+    /** A picture under a new name, as the tap says it: each file belongs to one tap. */
+    private fun named(picture: File): Pair<ByteArray, Map<String, Any?>> {
+        val bytes = picture.readBytes()
+        val name = ByteArray(16).also(SecureRandom()::nextBytes).hex() + "." + picture.extension
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).hex()
+        return bytes to linkedMapOf("name" to name, "size" to bytes.size, "sha256" to hash)
     }
 
     private fun tapOf(body: JSONObject): Tap {
@@ -233,6 +255,7 @@ class Outbox(private val own: File) {
             effort = text("effort"),
             name = text("name"),
             request = text("request"),
+            pictures = body.optJSONArray("pictures")?.length() ?: 0,
             goal = text("goal"),
             // Step id → done_at of a check, a list of ids of a bulk run.
             steps = body.optJSONObject("steps")?.keys()?.asSequence()?.toList()
@@ -294,11 +317,13 @@ class Outbox(private val own: File) {
     }
 
     /** Beside it, then renamed: nobody reads half a file. */
-    private fun write(file: File, text: String) {
+    private fun write(file: File, text: String) = write(file, text.toByteArray())
+
+    private fun write(file: File, bytes: ByteArray) {
         val folder = file.parentFile!!
         if (!folder.isDirectory && !folder.mkdirs()) throw IOException("cannot make $folder")
         val tmp = File(file.path + ".tmp")
-        tmp.writeText(text)
+        tmp.writeBytes(bytes)
         if (!tmp.renameTo(file)) {
             tmp.delete()
             throw IOException("cannot write $file")

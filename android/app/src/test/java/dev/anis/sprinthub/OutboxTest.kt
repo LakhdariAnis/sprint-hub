@@ -49,6 +49,48 @@ class OutboxTest {
         assertEquals(listOf(second.id), outbox.all().map { it.id })
     }
 
+    private val message = linkedMapOf<String, Any?>("project" to "demo", "step" to "103", "text" to "")
+
+    private fun picture(end: String, content: String) = temp.newFile("p$content.$end").apply { writeText(content) }
+
+    @Test
+    fun `the pictures are in the vault as the signed tap names them`() {
+        val own = listOf(picture("jpg", "one"), picture("png", "two"))
+        val tap = Outbox(this.own).send(vault, key, "message", message, now, own)!!
+        assertEquals(2, tap.pictures)
+        val body = JSONObject(JSONObject(inbox.single().readText()).getString("payload"))
+        val named = body.getJSONArray("pictures")
+        for ((i, source) in own.withIndex()) {
+            val field = named.getJSONObject(i)
+            assertTrue(Regex("[0-9a-f]{32}\\.${source.extension}").matches(field.getString("name")))
+            val there = File(vault, "phone/pictures/${field.getString("name")}").readBytes()
+            assertEquals(source.readText(), String(there))
+            assertEquals(there.size, field.getInt("size"))
+            val hash = MessageDigest.getInstance("SHA-256").digest(there).joinToString("") { "%02x".format(it) }
+            assertEquals(hash, field.getString("sha256"))
+        }
+    }
+
+    @Test
+    fun `the pictures come first, and without them there is no tap`() {
+        // The inbox cannot be written: the picture is there all the same, so it was written first.
+        File(vault, "phone").mkdirs()
+        File(vault, "phone/inbox").writeText("in the way")
+        assertThrows(IOException::class.java) {
+            Outbox(own).send(vault, key, "message", message, now, listOf(picture("jpg", "one")))
+        }
+        assertEquals(1, File(vault, "phone/pictures").list()!!.size)
+        // The pictures cannot be written: no tap, and none that a later read would send.
+        File(vault, "phone/inbox").delete()
+        File(vault, "phone/pictures").deleteRecursively()
+        File(vault, "phone/pictures").writeText("in the way")
+        assertThrows(IOException::class.java) {
+            Outbox(own).send(vault, key, "message", message, now, listOf(picture("jpg", "two")))
+        }
+        assertTrue(inbox.isEmpty())
+        assertTrue(Outbox(own).all().isEmpty())
+    }
+
     @Test
     fun `the typed code gives the key`() {
         assertEquals(key, keyFromCode(example.getString("typed")))
