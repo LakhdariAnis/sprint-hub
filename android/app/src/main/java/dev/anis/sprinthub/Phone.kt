@@ -53,9 +53,10 @@ fun linkText(link: Link): String? = when (link) {
     Link.READY, Link.NOTHING_TO_ANSWER -> null
 }
 
-/** Why the typed code is not taken, or null when it is the right one. */
-fun codeProblem(typed: String, laptop: String?): String? {
+/** Why the typed code is not taken, or null when it is the right one. [locked]: it stands for the finger, so it must be known. */
+fun codeProblem(typed: String, laptop: String?, locked: Boolean = false): String? {
     val key = keyFromCode(typed) ?: return "A code is 20 letters and digits, as hubd phone pair shows it."
+    if (laptop == null && locked) return "The laptop has not sent its new code yet. Wait for Syncthing and try again."
     if (laptop != null && keyCheck(key) != laptop) {
         return "The laptop has another code. If you made this one just now, wait for Syncthing and try again."
     }
