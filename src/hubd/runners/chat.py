@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from hubd import permits, session
+from hubd import permits, pictures, session
 from hubd.runners import permit
 from hubd.runners.claude import MODEL, RESUME, SESSION_ID
 
@@ -311,10 +311,13 @@ class ClaudeChat:
         on_event: ChatEvent,
         claude: str = "claude",
         projects: Path = PROJECTS,
+        images: Path | None = None,
     ):
+        """`images`: the folder of the pictures from the phone (1513)."""
         self.on_event = on_event
         self.claude = claude
         self.projects = projects
+        self.images = images
         self.chats: dict[str, _Chat] = {}
         self.ask: Ask = no_one
 
@@ -336,6 +339,7 @@ class ClaudeChat:
     ) -> list[str]:
         """`socket` None: nobody answers permission prompts, they are denied."""
         args = [PRINT, INPUT_FORMAT, "stream-json", OUTPUT_FORMAT, "stream-json", VERBOSE, PARTIAL]
+        args += pictures.allow(self.images, chat_id)
         args += permits.flags(scratch)
         if socket is None:
             args += [PERMISSION_PROMPTS, "none"]

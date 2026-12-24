@@ -1,5 +1,6 @@
 """Pictures from the phone (1513): what hubd takes, how long it waits, and what Claude gets."""
 
+import asyncio
 import hashlib
 import os
 import time
@@ -17,6 +18,8 @@ from test_transcript_said import me
 
 from hubd import messages, pictures
 from hubd.phone_inbox import COMING, FRESH, MAX_PICTURE, NEVER_CAME, chat_id
+from hubd.runners.chat import ClaudeChat
+from hubd.runners.claude import ClaudeCodeRunner
 from hubd.transcript import Said, read_claude
 
 app = test_phone_chat_taps.app  # serves; chats without a step
@@ -376,3 +379,35 @@ def test_long_texts_with_pictures_go_one_by_one() -> None:
     waiting = [{"text": "a" * 4000, "pictures": paths}, {"text": "b" * 4000, "pictures": paths}]
     assert messages.fitting(waiting) == waiting[:1]
     assert messages.fitting([{"text": "a" * 4000}, {"text": "b" * 4000}]) != waiting[:1]
+
+
+def test_only_its_own_pictures_open_without_a_question(tmp_path: Path) -> None:
+    root = tmp_path / "pictures"
+    [path] = pictures.keep(root, "demo/102", "20261224T100000Z-00000001", [PNG])
+    rule = f"Read(/{path.parent}/**)"
+    assert pictures.allow(root, "demo/102") == ["--allowedTools", rule]
+    assert rule.startswith("Read(//")  # one `/` would be a path in the project
+    assert pictures.allow(root, "demo/103") != pictures.allow(root, "demo/102")
+    assert pictures.allow(None, "demo/102") == []
+    args = ClaudeChat(None, images=root).args("demo/102", "opus", None)
+    at = args.index("--allowedTools")
+    assert args[at + 1] == rule and args[at + 2].startswith("--")  # takes all up to a flag
+    assert "--allowedTools" not in ClaudeChat(None).args("x", "opus", None)
+
+
+def test_a_step_run_gets_the_rule_too(tmp_path: Path, monkeypatch) -> None:
+    from test_runner_claude import SESSION, STEP
+
+    launched = []
+
+    async def launch(self: object, step: object, cwd: Path, args: list[str], *_: object) -> None:
+        launched.append(args)
+
+    monkeypatch.setattr(ClaudeCodeRunner, "_launch", launch)
+    runner = ClaudeCodeRunner(["foot"], "http://hub", images=tmp_path)
+    asyncio.run(runner.start(STEP, SESSION, "opus", tmp_path, "go", project="demo"))
+    asyncio.run(runner.resume(STEP, SESSION, tmp_path, "go", project="demo"))
+    rule = pictures.allow(tmp_path, f"demo/{STEP.step}")
+    for args in launched:
+        at = args.index("--allowedTools")
+        assert args[at : at + 2] == rule and args[at + 2].startswith("--")

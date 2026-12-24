@@ -72,6 +72,14 @@ def keep(root: Path, chat: str, tap_id: str, pictures: list[bytes]) -> list[Path
     return paths
 
 
+def allow(root: Path | None, chat: str) -> list[str]:
+    """Claude opens the pictures of its own chat without a question: reading only, no other folder.
+    `--allowedTools` takes several rules, so another flag must follow it.
+    https://code.claude.com/docs/en/permissions, https://code.claude.com/docs/en/cli-reference
+    (checked 2026-12-24, and tried with 2.1.354): `//` starts an absolute path."""
+    return ["--allowedTools", f"Read(/{folder_of(root, chat)}/**)"] if root else []
+
+
 def url(path: str) -> str:
     """Where the page finds a picture that `keep` wrote."""
     return "/pictures/" + "/".join(Path(path).parts[-2:])

@@ -1106,13 +1106,15 @@ def serve_app() -> FastAPI:
         vault / "hub.toml"
     )  # a broken file: defaults, the Settings screen says why
     url = f"http://{HOST}:{PORT}"
+    state = reminders.state_path().with_name("bulk.json")
+    images = state.with_name("pictures")
     hub = Hub(
         vault,
-        lambda _: ClaudeCodeRunner(current.settings.terminal, url),
+        lambda _: ClaudeCodeRunner(current.settings.terminal, url, images=images),
         NotifySend(),
         projects=PROJECTS,
         graph=GraphifyGraph(),
-        state=reminders.state_path().parent / "bulk.json",
+        state=state,
         folders=worktree.ROOT,
         ram=room.read,
         disk=room.disk,
@@ -1125,7 +1127,7 @@ def serve_app() -> FastAPI:
         theme=OmarchyTheme(),
         reminder_hour=current.settings.reminder_hour,
         current=current,
-        chat=ClaudeChat,
+        chat=lambda on_event: ClaudeChat(on_event, images=images),
         transcript=read_claude,
         phone_key=phone_inbox.KEY,
         sessions=SESSIONS,
