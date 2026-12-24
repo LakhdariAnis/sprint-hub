@@ -21,7 +21,7 @@
 
 <header class="ub">
   <span class="dot" class:x-g={hub.live} class:x-r={hub.live === false}></span>
-  <span>{hub.live === null ? 'checking hubd…' : hub.live ? 'hubd live' : 'hubd down'}{hub.demo ? ' · demo' : ''}</span>
+  <span class:up={hub.live}>{hub.live === null ? 'checking hubd…' : hub.live ? 'hubd live' : 'hubd down'}{hub.demo ? ' · demo' : ''}</span>
   <!-- One group per account and per thing: a group that does not fit wraps to the hidden second line, so the last groups drop whole. -->
   <span class="slot">
     {#each hub.usage as a (a.account)}
@@ -31,7 +31,7 @@
         {#if s.five || s.week}
           {@render limit('5h', s.five)}
           {@render limit('week', s.week)}
-          {#if s.old}<span class="age">{s.age} old</span>{:else if !(s.five && s.week)}<span class="why">({s.why})</span>{/if}
+          {#if s.old}<span class="age">{s.age} old</span>{:else if !(s.five && s.week)}<span class="why part">({s.why})</span>{/if}
         {:else}
           <span>not known<span class="why">: {s.why}</span></span>
         {/if}
@@ -66,11 +66,12 @@
   .old b, .old .um { opacity: .55; }
   .acc .cap { color: var(--fg); }
   .lim ~ .lim { margin-left: 4px; }
-  /* Half a screen: the percentages of every account first, then when they start again, then the bars. */
-  @container (max-width: 1100px) { .acc .um { display: none; } }
-  @container (max-width: 760px) {
-    .new { display: none; }
-    /* Three accounts: the reason is in the tooltip, or the last account would not fit. */
-    .slot:has(.acc:nth-child(3)) .why { display: none; }
-  }
+  /* No account may wrap to the hidden line: what matters least goes first, the percentages stay. All of it is in the tooltip. */
+  @container (max-width: 1270px) { .um:not(.sys) { display: none; } }
+  @container (max-width: 1620px) { .slot:has(.acc:nth-child(3)) .um:not(.sys) { display: none; } }
+  @container (max-width: 1240px) { .slot:has(.acc:nth-child(3)) :is(.new, .why, .age) { display: none; } }
+  @container (max-width: 1000px) { .new, .part, .acc:has(.why) ~ .acc .why { display: none; } }
+  @container (max-width: 690px) { .up, .why, .age { display: none; } }
+  @container (max-width: 560px) { .slot:has(.acc:nth-child(3)) .lim { display: none; } }
+  @container (max-width: 480px) { .lim { display: none; } }
 </style>

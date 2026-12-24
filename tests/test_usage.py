@@ -117,7 +117,7 @@ def test_a_limit_that_started_again_is_not_known() -> None:
     later = NOW + HOUR
     view = account.view("claude", later)
     assert view["five_hour"] is None and view["week"]["percent"] == 38
-    assert view["why"] == "started again, not read since"
+    assert view["why"] == "started again"
 
 
 def test_when_an_account_is_looked_at_again() -> None:
@@ -196,7 +196,7 @@ def test_only_what_is_due_is_asked(hub: Hub) -> None:
     asyncio.run(hub.read_usage())
     assert asked == ["claude", "personal"]
     hub.now = lambda: (NOW + HOUR).replace(tzinfo=None)  # the 5 hour limit starts again
-    assert shown(hub)["claude"] == (None, 38, "started again, not read since")
+    assert shown(hub)["claude"] == (None, 38, "started again")
     asyncio.run(hub.read_usage())
     assert asked == ["claude", "personal"] * 2
 

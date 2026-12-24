@@ -15,7 +15,7 @@ export function shownOf(a: Account, now: number) {
   const week = live(a.week, now)
   const min = a.at ? Math.max(0, Math.round((now - Date.parse(a.at)) / 60_000)) : 0
   const age = min < 90 ? `${min} min` : min < 48 * 60 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} days`
-  const why = a.why ?? (five && week ? null : 'started again, not read since')
+  const why = a.why ?? (five && week ? null : 'started again')
   return { five, week, why, age, old: !!(five || week) && min >= OLD }
 }
 

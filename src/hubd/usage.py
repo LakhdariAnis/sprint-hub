@@ -58,11 +58,11 @@ def parse(out: str) -> Limits:
                 if row["kind"] in KINDS
             }
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
-            raise Unknown("an answer of Claude hubd does not know") from exc
+            raise Unknown("an answer hubd does not know") from exc
         if not found:
             raise Unknown("Claude could not get it")
         return found
-    raise Unknown("no Pro or Max login, or an old Claude Code")
+    raise Unknown("no Pro or Max login, or an old Claude")
 
 
 def _time(text: str | None) -> datetime | None:
@@ -129,7 +129,7 @@ class Account:
         why = self.why
         if why is None and None in limits.values():
             over = any(key in self.limits for key, shown in limits.items() if shown is None)
-            why = "started again, not read since" if over else "Claude did not say"
+            why = "started again" if over else "Claude did not say"
         at = self.at.isoformat(timespec="seconds") if self.at else None
         return {"account": name, **limits, "at": at, "why": why}
 

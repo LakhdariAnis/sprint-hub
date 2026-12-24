@@ -26,7 +26,7 @@ test('no number: never 0, no age, and hubd’s reason', () => {
 
 test('a limit that started again while hubd is down is not known', () => {
   const s = shownOf(account({ five_hour: limit(62, 0) }), NOW)
-  assert.deepEqual([s.five, s.week?.percent, s.why], [null, 38, 'started again, not read since'])
+  assert.deepEqual([s.five, s.week?.percent, s.why], [null, 38, 'started again'])
 })
 
 test('0 % that Claude gives is a number', () => {
