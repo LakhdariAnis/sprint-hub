@@ -17,6 +17,8 @@ class Chat(
     val messages: List<Said>,
     /** Why it is not [readable], in the laptop's words. New in 0.9.0. */
     val why: String? = null,
+    /** The permission questions that wait, oldest first. */
+    val asks: List<Ask> = emptyList(),
 )
 
 /** [from] is `claude`, `me` or `work`. [action] is the tap it came from, when the phone sent it. */
@@ -40,6 +42,7 @@ fun parseChat(text: String): Chat? = try {
                 )
             },
             why = if (root.isNull("why")) null else root.getString("why"),
+            asks = asks(root),
         )
     }
 } catch (_: JSONException) {
