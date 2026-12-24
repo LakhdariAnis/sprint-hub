@@ -66,7 +66,7 @@
     picked = cardKey(l)
     onNeed = false
     if (!quiet) say_(`lane ${l.lane}: ${l.name}${l.sprint ? `, sprint ${l.sprint}` : ''}`)
-    tick().then(() => inView('.lane', '.focus', reduced() ? 'auto' : 'smooth'))
+    tick().then(() => inView('.lane', '.focus'))
   }
   // The selected need stays in view in the rail.
   $effect(() => {
