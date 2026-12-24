@@ -115,6 +115,8 @@ data class Tap(
     val place: String? = null,
     val model: String? = null,
     val effort: String? = null,
+    /** Of a `new_project`. */
+    val name: String? = null,
 ) {
     /** It decides about a step or a sprint. */
     val decides get() = action in DECISIONS
@@ -132,7 +134,9 @@ data class Tap(
         else -> "step/$project/$step/$sprint"
     }
 
-    val isMessage get() = action == "message" || action == "chat_message" || action == "new_chat"
+    /** It opens a chat without a step, with its text as the first message. */
+    val opensChat get() = action == "new_chat" || action == "new_project"
+    val isMessage get() = action == "message" || action == "chat_message" || opensChat
     val waiting get() = result == null || result == "waiting"
 }
 
@@ -223,6 +227,7 @@ class Outbox(private val own: File) {
             place = text("place"),
             model = text("model"),
             effort = text("effort"),
+            name = text("name"),
             goal = text("goal"),
             // Step id → done_at of a check, a list of ids of a bulk run.
             steps = body.optJSONObject("steps")?.keys()?.asSequence()?.toList()

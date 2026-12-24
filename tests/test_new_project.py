@@ -11,7 +11,7 @@ from hubd.init import safe_folder
 from hubd.states import InvalidTransition
 
 
-# The same names are in FoldersTest.kt: the app shows the folder before Anis sends.
+# The same names are in NewProjectTest.kt: the app shows the folder before Anis sends.
 @pytest.mark.parametrize(
     ("name", "folder"),
     [

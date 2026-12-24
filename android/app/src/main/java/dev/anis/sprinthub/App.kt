@@ -81,7 +81,7 @@ fun App(
     // The chat without a step on screen, and the tap that started it while the laptop does not list it.
     val talkKey = place.substringAfter(':').takeIf { page == TALK }
     val talk = talkKey?.let { talkOf(state?.chats.orEmpty(), it) }
-    val opening = phone.taps.find { it.id == talkKey && it.action == "new_chat" }
+    val opening = phone.taps.find { it.id == talkKey && it.opensChat }
     var talkMore by rememberSaveable(talkKey) { mutableStateOf(false) }
     val of = when {
         page == TALK -> talk?.project ?: opening?.project?.ifEmpty { null }
@@ -134,6 +134,7 @@ fun App(
                     page == LIST -> "Projects"
                     page == SETTINGS -> "Settings"
                     page == NEW_CHAT -> "New chat"
+                    page == NEW_PROJECT -> "New project"
                     page == TALK -> talk?.title ?: opening?.text?.let(::chatTitle) ?: "Chat"
                     page == CHAT -> step?.title ?: "${project?.name ?: of} ${key?.substringAfter('/')}"
                     page == PLAN_OF_STEP -> step?.title ?: "${project?.name ?: of} ${key?.substringAfter('/')}"
@@ -147,7 +148,7 @@ fun App(
                     isOld(state.writtenAt, now) -> seenText(state.writtenAt, now)
                     page == CHAT && step != null -> "${step.step}, ${stepText(step)}"
                     page == TALK -> listOfNotNull(
-                        project?.name ?: talk?.place ?: opening?.place,
+                        project?.name ?: talk?.place ?: opening?.place ?: opening?.name,
                         if (talk == null) "waits for the laptop".takeIf { opening?.waiting == true } else talkState(talk),
                     ).joinToString(", ")
                     page == PLAN_OF_STEP -> step?.let(::planLine).orEmpty()
@@ -185,7 +186,7 @@ fun App(
     val screen = remember(phone, places) { phone.with { go(PAIR) } }
     val bottom = @Composable {
         // Those pages have their own bar, with a field.
-        if (page != CHAT && page != TALK && page != NEW_CHAT) {
+        if (page != CHAT && page != TALK && page != NEW_CHAT && page != NEW_PROJECT) {
             // Two columns: the bar is there, over the buttons of the phone, also with nothing to put in it.
             Column(Modifier.fillMaxWidth().bar().bottomEdge()) { Column(Modifier.roomIfAny(10.dp, 8.dp).fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 state?.deadlines?.lastOrNull { deadlineKey(it) in phone.held }?.let {
@@ -206,16 +207,17 @@ fun App(
                         onSent = { go("$TALK:${it.id}") },
                     ) { text, sent -> phone.post("new_chat", newChatFields(project.id, null, MODEL, EFFORT, text), sent) }
                 }
-                // 1509 puts *+ project* beside *+ chat*.
                 if (page == LIST && state != null) {
                     val offset = opensOn(now)
                     val today = now.toLocalDate()
                     Words(planText(state, today.plusDays(offset.toLong()), today), color = Ink.soft, size = 13.sp, mono = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(if (offset == 0) "today" else "tomorrow", Modifier.weight(1f), mark = ">>", say = "Plan") {
+                        // The longer word gets the more room.
+                        Button(if (offset == 0) "today" else "tomorrow", Modifier.weight(11f), mark = ">>", say = "Plan") {
                             go(DAY)
                         }
-                        Button("+ chat", Modifier.weight(1f), say = "New chat") { go(NEW_CHAT) }
+                        Button("chat", Modifier.weight(8f), mark = "+", say = "New chat") { go(NEW_CHAT) }
+                        Button("project", Modifier.weight(10f), mark = "+", say = "New project") { go(NEW_PROJECT) }
                     }
                 }
                 if (page == PLAN_OF_STEP && step != null && project != null) {
@@ -256,6 +258,10 @@ fun App(
                 TALK -> TalkPage(File(folder), talkKey.orEmpty(), state, now)
                 // The new chat takes the place of this page: back goes to where he came from.
                 NEW_CHAT -> NewChatPage(state, now, go = ::go, onSent = { show(places.dropLast(1).goTo("$TALK:${it.id}")) })
+                // Back goes to the page of the new project, once the laptop has made it.
+                NEW_PROJECT -> NewProjectPage(state, now, go = ::go, onSent = {
+                    show(listOf("$PROJECT:${folderName(it.name.orEmpty())}", "$TALK:${it.id}"))
+                })
                 REPORT -> ReportPage(
                     reportFolder(File(folder), of.orEmpty(), key.orEmpty().substringAfter('/')),
                     none = step != null && step.report == null,

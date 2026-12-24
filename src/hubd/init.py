@@ -23,7 +23,7 @@ def slug(name: str) -> str:
 
 def safe_folder(name: str) -> str:
     """A folder name from what Anis typed: `Été 2027!` is `ete-2027`. Empty: no letter or digit is
-    left. The app shows the same one before he sends (`folderName` in Projects.kt)."""
+    left. The app shows the same one before he sends (`folderName` in NewProjectPage.kt)."""
     letters = unicodedata.normalize("NFKD", name)
     plain = "".join(c for c in letters if not unicodedata.category(c).startswith("M"))
     return re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")
