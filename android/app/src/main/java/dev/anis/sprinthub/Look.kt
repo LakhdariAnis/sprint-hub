@@ -135,9 +135,10 @@ fun Button(
     modifier
         .fillMaxWidth()
         .heightIn(min = 48.dp)
+        // Before the surface: all of the button gives way, not only its word.
+        .clickable(role = Role.Button, onClick = onClick)
         .clip(Corner)
         .background(if (main) color else Ink.text.copy(alpha = 0.09f))
-        .clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = 6.dp, vertical = 8.dp),
     Alignment.Center,
 ) {

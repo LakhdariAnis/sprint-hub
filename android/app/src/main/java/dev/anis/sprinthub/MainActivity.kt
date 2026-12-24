@@ -29,6 +29,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -171,7 +172,8 @@ class MainActivity : ComponentActivity() {
                 clear = attached::clear,
                 sent = { attached.sent[it].orEmpty() },
             )
-            kept.SaveableStateProvider("app") { CompositionLocalProvider(LocalBells provides shown, LocalPics provides pics) { App(
+            val locals = arrayOf(LocalBells provides shown, LocalPics provides pics, LocalIndication provides GiveWay)
+            kept.SaveableStateProvider("app") { CompositionLocalProvider(*locals) { App(
                 open = toOpen,
                 onOpened = { toOpen = null },
                 allowed = allowed,
