@@ -173,10 +173,10 @@ fun StripPanel(strip: Strip, project: Project, go: (String) -> Unit, here: Strin
             if (strip.chat) ChatButton("${project.id}/${strip.question.step}")
         }
         is Strip.Command -> Note(
-            "! ${strip.need.step} wants to run a command",
-            "Answer it at the laptop",
+            "! ${strip.need.step} waits for a permission",
+            // In its chat this line is there only when the question itself is not: an older hubd, or too early.
+            if (here == strip.need.step) "Answer it on the laptop" else "Read it and decide",
             onClick = to(strip.need.step),
-            under = "It waits there. The phone cannot allow it.",
         )
         is Strip.Run -> RunNote(strip, project, go, ::to)
         is Strip.Approve -> when (val approval = strip.approval) {

@@ -117,6 +117,8 @@ data class Tap(
     val effort: String? = null,
     /** Of a `new_project`. */
     val name: String? = null,
+    /** Of a `permission`: the question it answers. */
+    val request: String? = null,
 ) {
     /** It decides about a step or a sprint. */
     val decides get() = action in DECISIONS
@@ -131,6 +133,7 @@ data class Tap(
         "start_bulk", "stop_bulk" -> "run/$project/$sprint"
         "stop_chat" -> "stop/$chat"
         "chat_model" -> "model/$chat"
+        "permission" -> "permission/$chat/$request"
         else -> "step/$project/$step/$sprint"
     }
 
@@ -182,7 +185,7 @@ class Outbox(private val own: File) {
         // A plan is not refused: the newest of several wins. Nor is a message.
         val twice = when {
             tap.decides -> (tap.steps.ifEmpty { listOf(tap.step) }).any { all().waitingFor(tap.project, it, tap.sprint) != null }
-            action == "answer" || action == "deadline" -> all().any { it.waiting && it.target == tap.target }
+            action == "answer" || action == "deadline" || action == "permission" -> all().any { it.waiting && it.target == tap.target }
             // Too old, the laptop does not do it any more: a new one can go.
             tap.startsOrStops || action == "stop_chat" -> all().any { it.action == action && it.target == tap.target && it.onItsWay(now) }
             else -> false
@@ -217,6 +220,7 @@ class Outbox(private val own: File) {
                 when (action) {
                     "answer" -> "answer"
                     "profile" -> "choice"
+                    "permission" -> "answer"
                     else -> "text"
                 },
             ),
@@ -228,6 +232,7 @@ class Outbox(private val own: File) {
             model = text("model"),
             effort = text("effort"),
             name = text("name"),
+            request = text("request"),
             goal = text("goal"),
             // Step id → done_at of a check, a list of ids of a bulk run.
             steps = body.optJSONObject("steps")?.keys()?.asSequence()?.toList()
@@ -252,7 +257,9 @@ class Outbox(private val own: File) {
                     // A refusal stays until Anis has seen it.
                     // A message stays until its chat shows it, see the chat screen.
                     val shown = if (tap.isMessage) LOST else SHOWN
-                    if (tap.result == "done" && Duration.between(tap.resolvedAt, now) >= shown) drop(tap.id)
+                    // A refused answer to a question has no OK button: its card is gone with the page.
+                    val over = tap.result == "done" || tap.action == "permission"
+                    if (over && Duration.between(tap.resolvedAt, now) >= shown) drop(tap.id)
                 }
                 ack == null -> if (Duration.between(tap.madeAt, now) >= LOST) {
                     resolve(tap.id, Ack("refused", "It never arrived at the laptop."), now)

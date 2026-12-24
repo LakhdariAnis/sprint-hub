@@ -97,9 +97,17 @@ fun ChatPage(vault: File, key: String, step: Step?, state: State?, now: OffsetDa
             chatNote(step, it.first, file?.isFile == true, lines.isEmpty(), needs, now, ZoneId.systemDefault())
         }
         val project = state?.projects?.find { it.id == step?.project }
-        val asks = if (project != null && step != null) chatAsks(project, step.step, phone.taps, phone.link) else emptyList()
-        Messages(vault, lines, note, chat?.cut == true, asks.map { it.key }, Modifier.weight(1f)) { key ->
+        val permits = rememberAsks(file, chat?.asks)
+        val asks = if (project != null && step != null) {
+            // With the question itself under it, the line that only says so has nothing left to say.
+            chatAsks(project, step.step, phone.taps, phone.link).filter { permits.isEmpty() || it !is Strip.Command }
+        } else {
+            emptyList()
+        }
+        val keys = asks.map { it.key } + permits.map { PERMIT + it.request }
+        Messages(vault, lines, note, chat?.cut == true, keys, Modifier.weight(1f)) { key ->
             asks.find { it.key == key }?.let { StripPanel(it, project!!, {}, here = step!!.step) }
+            permits.find { PERMIT + it.request == key }?.let { PermitCard(it, chat?.asks?.contains(it) != true) }
         }
         val group = project?.groups?.find { it.sprint == step?.sprint }
         // The bar is there also with nothing to say: the list ends above the buttons of the phone. With the keyboard
@@ -199,7 +207,7 @@ fun chatNote(
     }
     val started = step.startedAt?.let { " at ${atText(it, now, zone)}" }.orEmpty()
     return when {
-        needs.any { it.kind == "permission" } -> "No chat yet. Claude waits for a command to be answered at the laptop."
+        needs.any { it.kind == "permission" } -> "No chat yet. Claude waits for a permission. Answer it on the laptop."
         step.run == "gone" -> "No chat. Claude was stopped before it wrote anything down."
         step.run != null -> "No chat yet. Claude started$started and has written nothing down so far."
         step.state == "todo" -> "No chat yet. Claude did not start this step."
@@ -282,6 +290,9 @@ fun Messages(
         Snapshot.withoutReadObservation { list.atBottom() } || (newest?.tap != null && newest.tap.result == null)
     }
     LaunchedEffect(newest?.key, asks) { if (follow) list.scrollToItem(0) }
+    // A new question of Claude is what he came for, also when he read further up the last time.
+    val permits = asks.filter { it.startsWith(PERMIT) }
+    LaunchedEffect(permits) { if (permits.isNotEmpty()) list.scrollToItem(0) }
     val scope = rememberCoroutineScope()
     Box(modifier.fillMaxWidth()) {
         LazyColumn(

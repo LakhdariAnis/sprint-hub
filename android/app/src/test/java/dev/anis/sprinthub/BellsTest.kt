@@ -16,7 +16,7 @@ private fun list(json: JSONObject, name: String) = json.getJSONArray(name).let {
 
 /** The example without anything that waits; [change] adds what the test is about. */
 private fun state(change: JSONObject.() -> Unit = {}): State {
-    val json = JSONObject(example).put("needs", JSONArray()).put("bulk", JSONArray())
+    val json = JSONObject(example).put("needs", JSONArray()).put("bulk", JSONArray()).put("chats", JSONArray())
     list(json, "steps").filter { it.get("state") == "done" }.forEach { it.put("checked", true) }
     return parseState(json.apply(change).toString())
 }
@@ -67,7 +67,7 @@ class BellsTest {
             listOf(
                 "demo 103: Done, to read > report:demo/103",
                 "notes 302: Claude asks you > chat:notes/302",
-                "notes 301: Claude wants to run a command > chat:notes/301",
+                "notes 301: Claude waits for a permission > chat:notes/301",
                 "notes 303: Cannot start: the Claude account waits for you > chat:notes/303",
                 "notes 401: The run stopped > chat:notes/401",
             ),
@@ -226,6 +226,27 @@ class BellsTest {
         shade.look(state { need("question", "302", "SECRET"); need("account", "301", "SECRET"); need("stopped", "401", "SECRET") })
         assertEquals(3, shade.shown.size)
         assertFalse(shade.shown.values.any { "SECRET" in it.title + it.text })
+    }
+
+    @Test
+    fun `a chat without a step rings when it waits, without its title`() {
+        val asked = state {
+            val all = JSONObject(example).getJSONArray("chats")
+            val talk = (0 until all.length()).map(all::getJSONObject).single { it.get("run") == "asks" }
+            getJSONArray("chats").put(talk.put("title", "SECRET"))
+        }
+        val talk = asked.chats.single { it.run == "asks" }
+        val shade = Shade()
+        val rang = shade.look(asked).single()
+        assertTrue(rang, rang.endsWith(" chat: Claude waits for a permission > talk:${talk.chat}"))
+        assertFalse("SECRET" in rang)
+        assertEquals(0, shade.look(asked).size)
+        assertTrue(canOpen("talk:${talk.chat}", asked.projects, asked.chats))
+        assertFalse(canOpen("talk:other", asked.projects, asked.chats))
+        assertEquals(
+            listOf("project:demo", LIST, "talk:x"),
+            listOf("project:demo").goFromBell("talk:x"),
+        )
     }
 
     @Test

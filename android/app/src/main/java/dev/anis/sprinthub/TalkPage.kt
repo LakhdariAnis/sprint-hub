@@ -54,11 +54,12 @@ fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, modif
         phone.taps.filter { it.isMessage && it.result == "done" && it.id in shown }.forEach { phone.dismiss(it.id) }
     }
     val opening = own.find { it.opensChat }
+    val permits = rememberAsks(file, read?.asks)
     val note = when {
         talk == null && opening == null -> "This chat is not on this phone any more. It is on the laptop."
         talk == null -> null
         talk.error != null -> talk.error
-        talk.run == "asks" -> talkState(talk)
+        talk.run == "asks" && permits.isEmpty() -> "Claude waits for a permission. Answer it on the laptop."
         read?.readable == false -> read?.why ?: "The laptop could not read this chat."
         lines.isEmpty() -> "This chat is not on this phone yet."
         else -> null
@@ -66,7 +67,10 @@ fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, modif
     Column(modifier.fillMaxSize()) {
         // Over the messages: the list is upside down, its "note" is above the oldest one.
         note?.takeIf { lines.isNotEmpty() }?.let { Words(it, Modifier.padding(14.dp, 8.dp), Ink.yellow, 14.sp) }
-        Messages(vault, lines, note.takeIf { lines.isEmpty() }, read?.cut == true, emptyList(), Modifier.weight(1f)) {}
+        val keys = permits.map { PERMIT + it.request }
+        Messages(vault, lines, note.takeIf { lines.isEmpty() }, read?.cut == true, keys, Modifier.weight(1f)) { key ->
+            permits.find { PERMIT + it.request == key }?.let { PermitCard(it, read?.asks?.contains(it) != true) }
+        }
         FieldBar {
             if (talk == null) {
                 if (opening?.waiting == true) {
@@ -75,7 +79,7 @@ fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, modif
                 return@FieldBar
             }
             val stop = phone.taps.lastOrNull { it.action == "stop_chat" && it.chat == talk.chat }
-            val refused = phone.taps.filter { it.chat == talk.chat && !it.isMessage && it.result == "refused" }
+            val refused = phone.taps.filter { it.chat == talk.chat && !it.isMessage && it.action != "permission" && it.result == "refused" }
             for (tap in refused) Words("Refused: ${tap.reason}", color = Ink.orange, size = 14.sp)
             if (refused.isNotEmpty()) Button("OK") { refused.forEach { phone.dismiss(it.id) } }
             if (stop?.waiting == true) Words("It stops when the laptop has your tap.", color = Ink.yellow, size = 14.sp)

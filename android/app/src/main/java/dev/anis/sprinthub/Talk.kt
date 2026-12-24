@@ -59,7 +59,7 @@ fun talkRows(
 
 fun talkState(talk: Talk): String? = when (talk.run) {
     "running" -> "Claude works"
-    "asks" -> "Claude waits for a command to be answered at the laptop"
+    "asks" -> "Claude waits for a permission"
     else -> talk.error
 }
 

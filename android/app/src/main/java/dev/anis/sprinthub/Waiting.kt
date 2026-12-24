@@ -65,7 +65,7 @@ fun waiting(project: Project, taps: List<Tap>, link: Link): List<Waiting> {
         val step = need.step?.let { "$it " }.orEmpty()
         val (text, place) = when (need.kind) {
             "question" -> "${step}asks you" to chat(need.step)
-            "permission" -> "${step}wants to run a command" to chat(need.step)
+            "permission" -> "${step}waits for a permission" to chat(need.step)
             "account" -> "${step}cannot start: ${plain(need.text)}" to chat(need.step)
             "stopped" -> "${step}stopped: ${plain(need.text)}" to chat(need.step)
             "mail" -> leftText(project) to home
