@@ -395,5 +395,5 @@ the phone shows "done".
 7. **Spec location for new projects**: keep specs in the repo (hybrid, as decided), or allow vault-only specs for small projects?
 8. **Internship project (v2)**: link it to `internship/tracker.csv`, or replace the CSV with vault steps?
 9. **IDC rework scope**: which IDC screens stay (remote mouse, keyboard, sensors, easter eggs) and which are cut to keep the app focused.
-10. **Plan limits**: can the Usage view show how much of the Pro/Max limit is left? Only if Claude Code exposes it in a file or command. Otherwise show tokens only.
+10. **Plan limits**: can the Usage view show how much of the Pro/Max limit is left? Only if Claude Code exposes it in a file or command. Otherwise show tokens only. → Yes (1601): `claude -p /usage` gives it in percent, `src/hubd/usage.py`.
 11. **Claude log format**: `~/.claude/projects/*.jsonl` (`ai-title`, `cost-state`, `continued-in`) is internal and undocumented, so it can change with any Claude Code update. The parser must skip unknown lines and never crash.

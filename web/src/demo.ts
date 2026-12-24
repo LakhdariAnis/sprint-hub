@@ -10,7 +10,7 @@ export type Msg =
 
 export const demo = {
   usage: {
-    fiveHour: 62, resets: '15:40', week: 38, today: '3h12',
+    today: '3h12',
     agents: { cpu: 34, ram: '1.2 GB' },
     system: { cpu: 51, ram: '9.3/16 GB', temp: '62°C' },
   },

@@ -85,6 +85,7 @@ def state(hub: Hub) -> dict:
         "key_check": None,
         "theme": None,
         "profile": {k: v for k, v in hub.profile_view().items() if k in ("choice", "now")},
+        "usage": hub.usage_view(),
         "projects": _projects(hub, now, sorted(shown), tables),
         "sprints": [s for s in sprints if (s["project"], s["sprint"]) in left],
         "steps": [_step(hub, e) for e in open_],
