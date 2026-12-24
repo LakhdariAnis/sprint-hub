@@ -238,7 +238,8 @@ class Chats:
             account,
         )
 
-    async def send(self, chat_id: str, text: str) -> None:
+    async def send(self, chat_id: str, text: str, shown: bool = True) -> None:
+        """`shown` False: no page wrote it (1507), so an open page of the chat is told of it."""
         chat = await self.load(chat_id)
         chat.used = time.monotonic()
         if not self.live(chat_id):
@@ -248,6 +249,8 @@ class Chats:
         chat.open, chat.stamp = True, datetime.now()
         self._save(chat)
         chat.turns.append({"text": text, "events": [], "done": False})
+        if not shown:  # before Claude's first word on it
+            self.emit({"type": "chat", "id": chat_id, "kind": "sent", "text": text})
         await self.runner.send(chat_id, text)
 
     def _save(self, chat: Chat) -> None:

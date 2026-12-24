@@ -519,7 +519,7 @@ class Inbox:
 
     async def _say(self, chat: Chat, text: str) -> None:
         await self.chats.make_room(chat.id)
-        await self.chats.send(chat.id, text)
+        await self.chats.send(chat.id, text, shown=False)
         if not self.chats.live(chat.id):
             raise Refused("Claude did not start: the chat on the laptop says why")
 

@@ -21,7 +21,7 @@ FOLDER = Path("phone") / "free-chats"
 
 
 def files(app: App) -> list[str]:
-    return sorted(p.stem for p in (app.vault / FOLDER).iterdir())
+    return sorted(p.stem for p in (app.vault / FOLDER).glob("*.json"))
 
 
 def file(app: App, chat: str) -> dict:
@@ -154,7 +154,7 @@ def test_30_chats_stay_under_the_limits(app: App) -> None:
     chats = written(app.hub)["chats"]
     assert [int(c["chat"][:8], 16) for c in chats] == list(range(20))  # the last used ones
     assert all(len(c["title"]) <= 80 for c in chats)
-    sizes = [p.stat().st_size for p in (app.vault / FOLDER).iterdir()]
+    sizes = [p.stat().st_size for p in (app.vault / FOLDER).glob("*.json")]
     assert 80_000 < min(sizes) and max(sizes) <= phone_chats.MAX_BYTES
     assert (app.vault / "phone" / "state.json").stat().st_size < phone.LIMIT
     share = len(json.dumps(chats, ensure_ascii=False).encode())

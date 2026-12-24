@@ -130,6 +130,23 @@ def test_open_answer_stop_close_and_open_again(app: App) -> None:
     assert (listed["id"], listed["title"], listed["open"]) == (chat.id, "What is left?", True)
 
 
+def test_a_page_that_shows_the_chat_is_told_of_the_message(app: App) -> None:
+    chat = app.new("Hi", place="personal")
+    until(lambda: not chat.busy)
+    events: list[dict] = []
+    emit = app.chats.emit
+    app.chats.emit = lambda e: (events.append(e), emit(e))
+    app.client.post(f"/chats/{chat.id}/message", json={"text": "From the page"})
+    until(lambda: not chat.busy)
+    assert "sent" not in [e.get("kind") for e in events]  # that page has it already
+    events.clear()
+    assert app.say(chat, "From the phone") == DONE
+    until(lambda: not chat.busy)
+    of_chat = [e for e in events if e["type"] == "chat"]
+    assert of_chat[0] == {"type": "chat", "id": chat.id, "kind": "sent", "text": "From the phone"}
+    assert of_chat[1]["kind"] == "text"
+
+
 def test_a_chat_in_a_general_folder(app: App) -> None:
     chat = app.new("run ls", place="personal", model="opus", effort="high")
     assert (chat.project, chat.cwd) == (None, app.vault / "general")

@@ -54,6 +54,8 @@ export async function answer(id: string, request: string, choice: 'allow' | 'den
 }
 
 export function onChat(e: Ev & { id: string }) {
+  // A message from the phone (1507): the page did not write it, so it adds the turn now.
+  if (e.kind === 'sent') return void chats[e.id]?.turns.push({ me: e.text ?? '', blocks: [], done: false })
   const turns = chats[e.id]?.turns.filter((t) => !t.done) ?? []
   // A stop ends every turn waiting, as in hubd; any other event belongs to the oldest.
   for (const turn of e.kind === 'stopped' ? turns : turns.slice(0, 1)) take(turn, e)
