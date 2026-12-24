@@ -25,6 +25,10 @@ class State(
     val theme: String?,
     /** Null: the laptop does not say. */
     val profile: Profile? = null,
+    /** The general folders where a chat without a project can start. Empty before 0.10.0. */
+    val places: List<String> = emptyList(),
+    /** The chats without a step, the last used first. */
+    val chats: List<Talk> = emptyList(),
 )
 
 /** [options] are the answers the question names itself, [recommended] is one of them or null. */
@@ -154,6 +158,8 @@ class Project(
     val bulk: List<Bulk> = emptyList(),
     /** The rows of its sprint table. Empty: it has none, or the laptop does not say (before 0.10.0). */
     val rows: List<SprintRow> = emptyList(),
+    /** A chat can start in it. */
+    val newChat: Boolean = false,
 )
 
 class SprintRow(val sprint: Int, val goal: String?, val closed: Boolean)
@@ -216,6 +222,8 @@ fun parseState(text: String): State = try {
     State(
         writtenAt = OffsetDateTime.parse(root.getString("written_at")),
         needs = needs,
+        places = if (root.has("places")) root.strings("places") else emptyList(),
+        chats = (if (root.has("chats")) root.objects("chats") else emptyList()).map(::talk).distinctBy { it.chat },
         keyCheck = root.orNull("key_check") { key -> getString(key) },
         profile = root.optJSONObject("profile")?.let { Profile(it.getString("choice"), it.getString("now")) },
         acks = root.getJSONObject("acks").let { all ->
@@ -280,6 +288,7 @@ fun parseState(text: String): State = try {
                 needs = own,
                 groups = groups(id, steps.filter { step -> step.project == id }, sprint, sprints),
                 bulk = bulk[id].orEmpty(),
+                newChat = it.optBoolean("new_chat"),
                 rows = (if (it.has("all_sprints")) it.objects("all_sprints") else emptyList()).map { row ->
                     SprintRow(row.getInt("sprint"), row.orNull("goal") { key -> getString(key) }, row.getBoolean("closed"))
                 },
@@ -291,6 +300,20 @@ fun parseState(text: String): State = try {
 } catch (e: java.time.format.DateTimeParseException) {
     throw TroubleException(Trouble.BROKEN)
 }
+
+private fun talk(it: JSONObject) = Talk(
+    chat = it.getString("chat"),
+    project = it.orNull("project") { key -> getString(key) },
+    place = it.orNull("place") { key -> getString(key) },
+    title = it.getString("title"),
+    model = it.getString("model"),
+    effort = it.getString("effort"),
+    usedAt = it.orNull("used_at") { key -> OffsetDateTime.parse(getString(key)) },
+    run = it.orNull("run") { key -> getString(key) },
+    error = it.orNull("error") { key -> getString(key) },
+    file = it.orNull("file") { key -> getString(key) },
+    action = it.orNull("action") { key -> getString(key) },
+)
 
 private fun step(it: JSONObject): Step {
     val tasks = it.objects("tasks")

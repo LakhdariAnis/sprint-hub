@@ -263,7 +263,7 @@ fun checklistLine(step: Step): String {
 private fun LazyListState.atBottom() = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset < 40
 
 @Composable
-private fun Messages(
+fun Messages(
     vault: File,
     lines: List<Line>,
     note: String?,

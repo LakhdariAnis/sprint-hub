@@ -163,6 +163,7 @@ class MainActivity : ComponentActivity() {
                     undo = held::undo,
                     takeOut = ::takeOut,
                     check = ::check,
+                    post = ::send,
                 ),
                 tabs = tabs,
                 onTabs = ::keep,
@@ -401,18 +402,19 @@ class MainActivity : ComponentActivity() {
     private fun say(project: String, step: String, text: String, sent: (Boolean) -> Unit) =
         send("message", linkedMapOf("project" to project, "step" to step, "text" to text.trim())) { written ->
             val draft = "draft:msg:$project/$step"
-            if (written && prefs.getString(draft, null) == text) prefs.edit { remove(draft) }
-            sent(written)
+            if (written != null && prefs.getString(draft, null) == text) prefs.edit { remove(draft) }
+            sent(written != null)
         }
 
-    private fun send(action: String, fields: Map<String, Any?>, after: (written: Boolean) -> Unit = {}) {
+    private fun send(action: String, fields: Map<String, Any?>, after: (Tap?) -> Unit = {}) {
         val code = lock.key ?: return
         val to = vault.folder
         sendProblem = null
         // On the disk thread one after the other: the second of two quick taps finds the first one waiting.
         disk.execute {
+            var tap: Tap? = null
             val problem = try {
-                outbox.send(to, code, action, fields, OffsetDateTime.now())
+                tap = outbox.send(to, code, action, fields, OffsetDateTime.now())
                 null
             } catch (_: IOException) {
                 "Not sent: the app cannot write in $to."
@@ -422,7 +424,7 @@ class MainActivity : ComponentActivity() {
                 taps = sent
                 sendProblem = problem
                 if (bells.on) BellService.look(this)
-                after(problem == null)
+                after(tap)
             }
         }
     }

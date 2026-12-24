@@ -242,6 +242,7 @@ enum class Sign(path: String) {
     BELL("M6 17h12M8 17v-7a4 4 0 0 1 8 0v7M12 4v2M11 20h2"),
     BELL_OFF("M6 17h12M8 17v-7a4 4 0 0 1 8 0v7M12 4v2M11 20h2M4 4l16 16"),
     SETTINGS("M4 7h9M17 7h3M4 17h3M11 17h9M13 4v6M7 14v6"),
+    MORE("M4 12h2M11 12h2M18 12h2"),
     ;
 
     val path: Path by lazy { PathParser().parsePathString(path).toPath() }
@@ -261,39 +262,6 @@ fun SignButton(sign: Sign, words: String, modifier: Modifier = Modifier, color: 
             }
         },
 )
-
-/** The field of a chat: `> message` and a sign to send it. */
-@Composable
-fun MessageField(
-    text: String,
-    label: String,
-    onChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    /** With one, the sign that stops Claude stands before *Send*. */
-    onStop: (() -> Unit)? = null,
-    onSend: () -> Unit,
-) = Row(modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-    val tint = LocalTint.current.takeOrElse { Ink.accent }
-    Words(">", Modifier.padding(end = 9.dp).clearAndSetSemantics {}, tint, 14.sp, bold = true, mono = true)
-    BasicTextField(
-        text,
-        onChange,
-        Modifier.weight(1f).semantics { contentDescription = label },
-        textStyle = TextStyle(color = Ink.text, fontSize = 16.sp),
-        cursorBrush = SolidColor(tint),
-        maxLines = 6,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        decorationBox = { field ->
-            Box(Modifier.heightIn(min = 56.dp).padding(vertical = 8.dp), Alignment.CenterStart) {
-                if (text.isEmpty()) Words(label, Modifier.clearAndSetSemantics {}, Ink.soft)
-                field()
-            }
-        },
-    )
-    if (onStop != null) SignButton(Sign.STOP, "Stop Claude", color = Ink.red, onClick = onStop)
-    // Nothing to send yet: it is grey.
-    SignButton(Sign.SEND, "Send", color = if (text.isBlank()) Ink.soft else tint, onClick = onSend)
-}
 
 /** A small question from below. Back, the sign and a tap beside it close it. */
 @Composable

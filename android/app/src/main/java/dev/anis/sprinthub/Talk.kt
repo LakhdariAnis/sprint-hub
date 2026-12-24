@@ -1,0 +1,107 @@
+package dev.anis.sprinthub
+
+import java.io.File
+import java.time.OffsetDateTime
+import java.time.ZoneId
+
+/** A chat without a step, from `chats` in `state.json` (docs/phone-format.md). New in 0.10.0. */
+class Talk(
+    val chat: String,
+    val project: String?,
+    /** The general folder it runs in. With [project] null too it is a chat of the PC with no folder. */
+    val place: String?,
+    val title: String,
+    val model: String,
+    val effort: String,
+    val usedAt: OffsetDateTime?,
+    /** `running`, `asks` or null: Claude waits for him. */
+    val run: String?,
+    val error: String?,
+    /** Its chat file from the vault's root, null: not there yet. */
+    val file: String?,
+    /** The `new_chat` tap that opened it. */
+    val action: String?,
+)
+
+/** A chat is named by its id, or by the tap that opened it: that one is known before the laptop has the chat. */
+fun talkOf(talks: List<Talk>, key: String): Talk? = talks.find { it.chat == key || it.action == key }
+
+/** The new chats of this phone that the laptop's list does not have (yet, or ever: refused). Newest first. */
+fun newChats(talks: List<Talk>, taps: List<Tap>): List<Tap> {
+    val there = talks.mapNotNull { it.action }.toSet()
+    return taps.filter { it.action == "new_chat" && it.id !in there }.sortedByDescending { it.id }
+}
+
+/** The messages of this phone in this chat that its file does not show yet, in the order they were written. */
+fun talkMessages(talk: Talk?, key: String, chat: Chat?, taps: List<Tap>): List<Tap> {
+    val shown = chat?.messages?.mapNotNull { it.action }?.toSet().orEmpty()
+    val opened = talk?.action ?: key
+    return taps.filter { it.isMessage && (it.id == opened || (talk != null && it.chat == talk.chat)) && it.id !in shown }
+        .sortedBy { it.id }
+}
+
+/** One row of a list of chats. */
+class TalkRow(val key: String, val title: String, val end: String, val under: String?, val waits: Boolean)
+
+/** The new ones of this phone first, then the laptop's in its order. [of]: which ones, by project and place. */
+fun talkRows(
+    talks: List<Talk>,
+    taps: List<Tap>,
+    now: OffsetDateTime,
+    zone: ZoneId,
+    of: (project: String?, place: String?) -> Boolean,
+): List<TalkRow> = newChats(talks, taps).filter { of(it.project.ifEmpty { null }, it.place) }.map {
+    TalkRow(it.id, chatTitle(it.text.orEmpty()), atText(it.madeAt, now, zone), messageState(it, now, zone), it.waiting)
+} + talks.filter { of(it.project, it.place) }.map {
+    val end = it.usedAt?.let { at -> atText(at, now, zone) }.orEmpty()
+    TalkRow(it.chat, it.title, end, talkState(it), it.run == "asks")
+}
+
+fun talkState(talk: Talk): String? = when (talk.run) {
+    "running" -> "Claude works"
+    "asks" -> "Claude waits for a command to be answered at the laptop"
+    else -> talk.error
+}
+
+fun chatTitle(text: String): String = text.trim().lineSequence().first().take(80)
+
+/** The word on the phone for an effort: `medium` is the normal one. */
+fun effortWord(effort: String) = if (effort == "medium") "normal" else effort
+
+val MODELS = listOf("sonnet", "opus")
+val EFFORTS = listOf("low", "medium", "high")
+const val MODEL = "sonnet"
+const val EFFORT = "medium"
+
+/** [model] and [effort] go only when Anis changed them. */
+fun newChatFields(project: String?, place: String?, model: String, effort: String, text: String) = linkedMapOf(
+    "project" to project,
+    "place" to place,
+    "model" to model.takeIf { it != MODEL },
+    "effort" to effort.takeIf { it != EFFORT },
+    "text" to text.trim(),
+    "pictures" to emptyList<String>(),
+)
+
+fun chatMessageFields(chat: String, text: String) =
+    linkedMapOf("chat" to chat, "text" to text.trim(), "pictures" to emptyList<String>())
+
+/** Model and effort as the chat will have them: a change that is on its way counts. */
+fun talkModel(talk: Talk, taps: List<Tap>): Pair<String, String> {
+    val change = taps.lastOrNull { it.action == "chat_model" && it.chat == talk.chat && it.waiting }
+    return (change?.model ?: talk.model) to (change?.effort ?: talk.effort)
+}
+
+fun talkFile(vault: File, chat: String): File? =
+    if (chat in setOf("", ".", "..") || '/' in chat) null else File(vault, "phone/free-chats/$chat.json")
+
+/** Where a chat can start: a general folder, or a project. */
+class Where(val project: String?, val place: String?, val name: String) {
+    val key = if (project != null) "project:$project" else "place:$place"
+}
+
+fun wheres(state: State): List<Where> = state.places.map { Where(null, it, it) } +
+    state.projects.filter { it.newChat }.map { Where(it.id, null, it.name) }
+
+/** The place of last time, else the first. */
+fun whereOf(all: List<Where>, last: String): Where? = all.find { it.key == last } ?: all.firstOrNull()

@@ -193,6 +193,15 @@ class StopChat(Tap):
     chat: str
 
 
+class ChatModel(Tap):
+    """The model of a chat without a step, from its next message on."""
+
+    action: Literal["chat_model"]
+    chat: str
+    model: Literal["opus", "sonnet", "haiku"]
+    effort: Literal["low", "medium", "high", "xhigh", "max"]
+
+
 class Written(Tap):
     """What Anis wrote in a message field, with its pictures."""
 
@@ -265,6 +274,7 @@ ACTIONS: dict[str, type[Tap]] = {
     "stop_chat": StopChat,
     "chat_message": ChatMessage,
     "new_chat": NewChat,
+    "chat_model": ChatModel,
     "new_project": NewProject,
     "permission": Permission,
 }
@@ -501,6 +511,8 @@ class Inbox:
                 await self._new_chat(tap)
             case ChatMessage():
                 await self._say(self._chat(tap.chat), tap.text)
+            case ChatModel():  # refused while Claude answers: a restart would cut it
+                await self.chats.update(self._chat(tap.chat).id, tap.model, tap.effort)
             case StopChat():
                 chat = self._chat(tap.chat)
                 if not self.chats.live(chat.id):
