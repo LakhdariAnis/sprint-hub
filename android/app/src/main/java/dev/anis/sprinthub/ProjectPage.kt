@@ -1,5 +1,6 @@
 package dev.anis.sprinthub
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
@@ -124,7 +125,8 @@ private fun SprintPanel(
     go: (String) -> Unit,
     onChanges: (String) -> Unit,
     onFlip: () -> Unit,
-) = Column(Modifier.fillMaxWidth().panel().padding(horizontal = 14.dp)) {
+    // It unfolds: the panel before the size, so its edge grows with it.
+) = Column(Modifier.fillMaxWidth().panel().animateContentSize(Motion.move(Motion.PAGE)).padding(horizontal = 14.dp)) {
     val phone = LocalPhone.current
     val group = panel.group
     val title = group?.let(::groupTitle) ?: panel.sprint?.let { "Sprint $it" } ?: "No sprint"

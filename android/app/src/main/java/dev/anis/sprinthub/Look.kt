@@ -270,8 +270,10 @@ fun SignButton(sign: Sign, words: String, modifier: Modifier = Modifier, color: 
 @Composable
 fun Sheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
     Over(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
-        (LocalView.current.parent as DialogWindowProvider).window.setGravity(Gravity.BOTTOM)
-        Card(Modifier.padding(10.dp).verticalScroll(rememberScrollState())) {
+        val window = (LocalView.current.parent as DialogWindowProvider).window
+        window.setGravity(Gravity.BOTTOM)
+        window.setWindowAnimations(0) // Android's own would run on top of ours
+        Card(Modifier.padding(10.dp).comesIn(Unit, y = 48.dp).verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Words(title, Modifier.weight(1f).semantics { heading() }, size = 19.sp, bold = true)
                 SignButton(Sign.CLOSE, "Close", onClick = onClose)
