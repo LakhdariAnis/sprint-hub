@@ -33,6 +33,7 @@ function data(r: Route): Promise<unknown> {
   if (r.name === 'projects' || r.name === 'archived' || r.name === 'graph') return projects()
   if (r.name === 'tomorrow') return loadDay(r.date)
   if (r.name === 'now') return loadNow()
+  if (r.name === 'usage') return Promise.all([loadNow().catch(() => {}), projectRow()]) // the runs' room is Now's
   // The workspace chip of a project and of its steps comes from the project rows.
   if (r.name === 'project' || r.name === 'sprintreview') return Promise.all([cached(lists.steps[r.project], () => loadProject(r.project)), projectRow()])
   if (r.name === 'step') {

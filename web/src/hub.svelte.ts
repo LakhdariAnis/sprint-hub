@@ -11,6 +11,7 @@ import { loadStep, loadSteps, type OpenQuestion, type Step } from './steps'
 import { bulks, etas, explainingOf, internship, keepOnly, key, lists, mark, pushes, put, setExplaining, steps } from './store.svelte'
 import { applyTheme, loadTheme } from './theme'
 import type { Account } from './usage'
+import type { Resources } from './takes'
 import { loadEta } from './sprints'
 
 // Live numbers for the frame: hubd health, the fake demo data (`--demo` only), the counts shown in the bar and the tabs, and broken vault files.
@@ -26,6 +27,8 @@ export const hub = $state({ live: null as boolean | null, ready: false, vault: '
   questions: [] as OpenQuestion[],
   // How much of each Claude account is used (GET /usage, 1601).
   usage: [] as Account[],
+  // What runs and chats take of the PC (1602): `resources` events, and the Usage screen's own GET.
+  resources: null as Resources | null,
   // Every project's name by id (GET /projects): what project.ts gives colours and short names from.
   names: {} as Record<string, string>,
   looks: {} as Record<string, Look>,
@@ -227,6 +230,7 @@ function connect() {
   events.addEventListener('sprint', () => (sprintSeen.n++, loadPush()))
   events.addEventListener('push', loadPush)
   events.addEventListener('usage', (e) => (hub.usage = JSON.parse(e.data).accounts))
+  events.addEventListener('resources', (e) => (hub.resources = JSON.parse(e.data)))
   events.addEventListener('step_report', () => reportsSeen.n++)
   for (const type of ['report_started', 'report_done', 'report_failed'])
     events.addEventListener(type, (e) => {

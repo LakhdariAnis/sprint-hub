@@ -75,6 +75,9 @@ async function post(project: string, id: string, move: string, body?: object): P
   return reply
 }
 
+// Ends the step's Claude (1504): the step stays `doing`, and a bulk run it is in stops with it.
+export const stopStep = (project: string, id: string) => post(project, id, 'stop')
+
 // `fresh`: from `changes`, a new chat with the comment in its prompt instead of resuming the last one.
 export const startStep = (project: string, id: string, fresh = false) => post(project, id, fresh ? 'start?fresh=true' : 'start')
 export const finishStep = (project: string, id: string) => post(project, id, 'finish')
