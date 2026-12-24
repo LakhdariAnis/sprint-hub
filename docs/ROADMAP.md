@@ -1,6 +1,6 @@
 # sprint-hub v2 — Roadmap
 
-Status: 2026-12-22. This file sets the **scope and order** of v2. It overrides the `MVP` / `v2` / `later` tags in
+Status: 2026-12-24. This file sets the **scope and order** of v2. It overrides the `MVP` / `v2` / `later` tags in
 `docs/HUB-DESIGN.md`. HUB-DESIGN stays the long-term picture. This file says what gets built, and when.
 
 A version takes one or more sprints. Sprint sizes follow the `new-sprint` skill (≤ 15 h planned of an 18 h budget). Sprints have an order, not a calendar week (Anis, 2026-12-22); the sprint table is in `sprint/README.md`. Each version ends with something that runs, tests that pass in CI and a short demo.
@@ -255,8 +255,25 @@ A RAM limit per run, a queue that waits until there is room, and two profiles: A
   emulator, a program that goes wild is stopped alone, and a restart of hubd in the middle loses nothing. Not a real night yet.
 - No new tool: systemd already runs hubd.
 
-### 1.0.0 — Insight (Sprints 15–16)
-Tokens per step, chat history (Sprint 15); the Chats and Planning chat screens from the mockups (Sprint 16).
+### 0.10.0 — The phone steers (Sprint 15, steps 1501–1515)
+Added 2026-12-23 (Anis), ahead of 1.0.0. He decided in the terminal that the phone may do more, and that the app then opens only
+with a fingerprint.
+- **Safe first** (1502, 1503): only signed taps change something, so a `verdict:` in a step file does nothing any more; a tap
+  that starts or stops something counts for 30 minutes; a permission answer holds the hash of what he saw. Why this is safe:
+  `docs/HUB-DESIGN.md`, section 8.
+- **Start and stop** a step or a bulk run (1504, 1505), a full `+` page with every project and all its sprints (1506).
+- **Chats** without a step, a new chat in any project or a general folder, a new project (1507–1509).
+- **Permission questions** answered on the phone (1510, 1511).
+- **A microphone** in every message field, and pictures from the phone to Claude (1512–1514).
+- Not in it: internship mails and applications on the phone.
+
+### 0.11.0 — Usage and resources (Sprint 16, steps 1601–1612)
+Added 2026-12-23 (Anis). The real usage of the Claude accounts and what each project, run and chat takes of the PC, on the
+laptop and the phone; Esc Esc stops Claude; animations; files Claude made to share from the phone; a screen share, only for a
+test (1609 to 1611 wait for a try with Anis).
+
+### 1.0.0 — Insight (Sprints 17–18)
+Tokens per step, chat history (Sprint 17); the Chats and Planning chat screens from the mockups (Sprint 18).
 Tokens and chats read the undocumented Claude logs through `UsageSource` (rule 4).
 
 ### Parked (not planned)

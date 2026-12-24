@@ -106,7 +106,7 @@ minutes: [docs/phone.md](docs/phone.md); `uv run hubd doctor` checks it. The fil
   that is opened again for it, so a message can make a finished step run again.
 - **Notifications**, off until you turn them on: Claude asks, a run ended or stopped. A tap opens that chat or report. The app makes them
   itself from the synced files; it has no internet permission.
-- **Limits**: a tap arrives with the next sync, and the laptop must be awake. Permission prompts, starting a step and starting the day
+- **Limits**: a tap arrives with the next sync, and the laptop must be awake. Until 0.10.0 is ready, permission prompts, starting a step and starting the day
   stay on the laptop. The app says "waiting for the laptop" until hubd answered, and refuses to act on a result you have not seen.
 - **Off by default**: `phone = true` in `~/Hub/hub.toml` turns it on, `uv run hubd phone pair` shows the code to type in the app.
 

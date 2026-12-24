@@ -96,10 +96,10 @@ Out of scope: habits, streaks, generic personal todos, time blocking, calendar s
 - **Skill health** `later`: skills never used in 30 days, skills whose description never triggers, and a "turn this into a skill" hint when the same request repeats across sessions.
 
 ### Phone
-- **Approve from Obsidian** `MVP`: I edit one field in the step's review file on the phone. Syncthing syncs it and the daemon acts.
-- **Approve permission prompts** `MVP`: through Claude Code Remote Control in the Claude mobile app (see Core loop). Nothing to build, and it does not go through the Hub.
+- **Approve from Obsidian** `MVP`, off since 0.10.0: a `verdict:` in a step file does nothing (section 8). Approve in the phone app.
+- **Approve permission prompts** `MVP`: through Claude Code Remote Control in the Claude mobile app (see Core loop). From 0.10.0 also in the phone app, with a signed answer (section 8).
 - **Push notifications** `MVP`: ntfy for "done", "question", "merge conflict" and deadline reminders.
-- **Phone app** `v2`: a native Android app built from my IDC app (`~/Projects/IDC`). Today, review queue (report, diffstat, checklist), approve, request changes, answer questions, add and tick deadlines, live checklist of running steps. Native notifications over its own connection replace ntfy. It never starts runs (laptop only).
+- **Phone app** `v2`: a native Android app built from my IDC app (`~/Projects/IDC`). Today, review queue (report, diffstat, checklist), approve, request changes, answer questions, add and tick deadlines, live checklist of running steps. Native notifications over its own connection replace ntfy. Built in Kotlin in 0.8.0; from 0.10.0 it also starts and stops runs (section 8).
 - **Clipboard sync** `v2`: kept from IDC as a bonus (phone to laptop clipboard).
 - **Pairing** `v2`: QR code shown on the laptop gives the phone a secret token. No automatic pairing.
 
@@ -176,7 +176,7 @@ due: 2026-10-24
 - 2026-10-15 21:40 · sonnet · session 3f2a…c91 · 42 min · 1.2M tokens · task all
 
 ## Review
-verdict:               # I write: approve | changes
+verdict:               # hubd writes it; written by hand it does nothing
 comment:
 
 ## Questions
@@ -263,7 +263,7 @@ to use when: section 5, under "waits until there is room".
   - A user-level hook (`~/.claude/settings.json`, so client repos stay clean) fires when the session ends and tells hubd on localhost. The hook only acts when the env variable from hubd is set.
   - Writes the live checklist and its questions as it does today.
 - **Phone**:
-  - MVP: Obsidian + Syncthing to edit the vault (approve, deadlines), ntfy for pushes, and the Claude mobile app for Remote Control of running sessions.
+  - MVP: Obsidian + Syncthing to edit the vault (approve until 0.10.0, deadlines), ntfy for pushes, and the Claude mobile app for Remote Control of running sessions.
   - v2: the phone app, reworked from IDC. Its Flutter client (foreground service, persistent WebSocket, pairing, inbox, design) is reused. The IDC Python daemon is not run: its typed `{type, payload}` message router moves into hubd as a WebSocket endpoint, so there is one daemon with one set of allowed commands. The app connects over Tailscale (LAN discovery only as a fallback at home). ntfy is then dropped.
 
 Token rules:
@@ -271,9 +271,9 @@ Token rules:
 - Prefer one session per step. Starting single tasks makes each new session read the spec and files again.
 - Request changes resumes the same chat only while it is small. A long chat (e.g. over ~150k tokens of context) gets a fresh session with a short summary of the review comment and the diff instead.
 
-Flow example (approve from phone): I set `verdict: approve` in Obsidian on the phone → Syncthing syncs →
-hubd sees the change and validates it → merges the branch locally → sets `state: approved` → logs it → pushes
-"05a merged" to the phone.
+Flow example (approve from phone): I tap *Approve* in the phone app → it writes a signed file in `phone/inbox/` → Syncthing
+syncs → hubd checks the signature and what I was looking at → merges the branch locally → sets `state: approved` → logs it →
+the phone shows "done".
 
 ---
 
@@ -346,13 +346,19 @@ hubd sees the change and validates it → merges the branch locally → sets `st
 ## 8. Security and privacy rules
 
 - **Sync only between my own devices.** Syncthing with known device ids only. No cloud sync and no shared folders.
-- **The daemon accepts only known commands.** A vault edit can only trigger a fixed set of transitions: approve, request changes, answer a question, tick a manual task, add a deadline. It never runs a command or a prompt written in a file.
+- **The daemon accepts only known commands**, from the PC app or from a signed tap of the phone. A `verdict:` written in a step file does nothing (0.10.0): on Android every app with file access can write there. hubd never runs a command written in a vault file. A tap's text goes to Claude as my words, never to a shell.
 - **No automatic pairing.** IDC today accepts any new device. The Hub version pairs only through a QR code shown on the laptop, and a paired device can be revoked from the laptop.
-- **The phone app accepts only the fixed message types**: approve, request changes, answer, tick, add deadline, clipboard. Anything else is dropped and logged.
-- **The phone cannot start Claude runs** (MVP and v2). Start is laptop-only. A comment from request changes is passed to Claude as text in a resumed chat, and only for a step that is already in review.
+- **The phone may do a fixed list of things** (`docs/phone-format.md`): check, ask changes, approve, answer, tick, plan, write to a chat, and from 0.10.0 start and stop a step or a bulk run, open a chat, make a project, answer a permission question. Anything else is refused and logged.
+- **Why the phone may start runs and allow tool calls** (Anis, 2026-12-23; before, both were for the laptop only):
+  - *Signature*: each tap is signed with the key that `hubd phone pair` made. Another app on the phone can write a file, but not sign one, and a file without a good signature is thrown away.
+  - *Fingerprint*: the app opens, and its key can be used, only with my fingerprint (step 1503). My unlocked phone in another hand cannot do anything.
+  - *Short life*: a start, a stop, a new chat or a new project older than 30 minutes is refused, so nothing starts hours later when the laptop wakes. A permission answer counts only while that same question waits. Each tap is done once.
+  - *Hash*: what the phone shows is not signed. So the answer to a permission question carries the SHA-256 of the exact tool, input and folder I saw, and hubd refuses it when Claude asks for something else.
+  - *No wider than the laptop*: the same methods and refusals as in the PC app. A start names no model and no effort: the step file decides. A chat's place is a name that hubd knows, never a path.
+- **What this does not cover**: the vault's other files (a step's `state:`, `## Questions`, `days/`, `project.md`) are synced and not signed, and hubd reads them as they are. An app with file access on the phone could still change those.
 - **Network**: hubd listens on `127.0.0.1` only. In v2 it also listens on the Tailscale interface, for the phone app only, with TLS (`wss://`) or Tailscale's encryption, and a per-device token checked on every connection. Never on `0.0.0.0`. ntfy is reachable only over Tailscale. Notification text is short (project, step id, title) and contains no code or client data.
-- **Remote Control is the only way the phone approves tool calls.** It goes through my logged-in Claude account, not through vault files, so file edits still never trigger the agent. Anyone with my unlocked phone could approve commands on the laptop, so the phone stays locked. Remote Control can be turned off per project.
-- **Claude permissions are never loosened.** hubd never passes `--dangerously-skip-permissions`. Runs use my normal Claude Code permission settings.
+- **Remote Control** is the other way to approve tool calls from the phone, off unless a project turns it on. It goes through my logged-in Claude account, not through hubd, and does not ask for the app's fingerprint.
+- **Claude permissions are never loosened.** hubd never passes `--dangerously-skip-permissions` or another flag that turns permissions off, also not for a run that the phone starts. Runs use my normal Claude Code permission settings; a bulk run, where nobody can answer, has Claude Code's own `auto` mode, as when it is started on the laptop.
 - **Git safety**: merge only into main, only on approve, never force, never delete branches. Approve never pushes: hubd pushes only when Anis asks (night push, `POST /push` or `POST /projects/<p>/push`), only the base branch to its upstream, fast-forward only, never a `sprint/` or `step/` branch, never a project with `push: false`. Stop on conflict and notify. A per-project `merge: manual` turns the merge off.
 - **Client repos stay clean.** No hub files in client repos except the sprint files that already exist. The hook is user-level, not per repo.
 - **`~/.claude` is read-only to hubd**, except for installing its own hook. Skills and settings are edited only by me, in my editor.
