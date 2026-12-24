@@ -72,7 +72,7 @@ fun ChatButton(step: String, modifier: Modifier = Modifier, main: Boolean = fals
 
 /** The chat of one step: the checklist, the messages with the newest at the bottom, and the field. */
 @Composable
-fun ChatPage(vault: File, key: String, step: Step?, state: State?, now: OffsetDateTime, modifier: Modifier = Modifier) {
+fun ChatPage(vault: File, key: String, step: Step?, state: State?, now: OffsetDateTime, files: List<Made>, modifier: Modifier = Modifier) {
     val phone = LocalPhone.current
     val file = remember(vault, key) { chatFile(vault, key.substringBefore('/'), key.substringAfter('/')) }
     var change by remember { mutableIntStateOf(0) }
@@ -85,7 +85,7 @@ fun ChatPage(vault: File, key: String, step: Step?, state: State?, now: OffsetDa
         read = withContext(Dispatchers.IO) { (file?.let(::loadChat) ?: read?.first?.takeIf { file?.isFile == true }) to change }
     }
     val chat = read?.first
-    val lines = chatLines(chat, ownMessages(chat, phone.taps, key), now, ZoneId.systemDefault())
+    val lines = withFiles(chatLines(chat, ownMessages(chat, phone.taps, key), now, ZoneId.systemDefault()), files)
     // What the chat file shows needs no copy in the outbox any more.
     val shown = chat?.messages?.mapNotNull { it.action }.orEmpty()
     LaunchedEffect(shown, phone.taps) {
@@ -143,7 +143,7 @@ fun saysAgain(step: Step): String? =
     if (step.state == "done" && step.run == null) "This step is finished. A message starts Claude again." else null
 
 /** One message as the screen shows it; [state] is the line under one of Anis. */
-class Line(val key: String, val said: Said, val state: String?, val tap: Tap? = null)
+class Line(val key: String, val said: Said, val state: String?, val tap: Tap? = null, /** Its name is `file`. */ val made: Made? = null)
 
 /** What the chat file has, then what this phone sent and the file does not show yet. Oldest first. */
 fun chatLines(chat: Chat?, own: List<Tap>, now: OffsetDateTime, zone: ZoneId): List<Line> {
@@ -159,6 +159,16 @@ fun chatLines(chat: Chat?, own: List<Tap>, now: OffsetDateTime, zone: ZoneId): L
         Line("$name #$times", said, state)
     }
     return there + own.map { Line(it.id, Said("me", it.madeAt, it.text.orEmpty(), it.id, it.pictures), messageState(it, now, zone), it) }
+}
+
+/** Each file under the last message before it; one from before the messages that are here comes first. */
+fun withFiles(lines: List<Line>, files: List<Made>): List<Line> {
+    val out = lines.toMutableList()
+    for (made in files.sortedBy { it.at.toInstant() }) {
+        val after = out.indexOfLast { it.said.at?.isAfter(made.at) == false }
+        out.add(after + 1, Line("file ${made.name}", Said("file", made.at, "", null), null, made = made))
+    }
+    return out
 }
 
 /**
@@ -351,6 +361,7 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
             }
         }
     }
+    "file" -> MadeRows(vault, listOf(line.made!!), Modifier.fillMaxWidth(0.92f))
     else -> Words("── ${line.said.text} ──", color = Ink.soft, size = 13.sp, mono = true)
 }
 

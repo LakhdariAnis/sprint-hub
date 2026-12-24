@@ -57,7 +57,7 @@ private const val MOST = 100_000
 /** The report of one step, from the vault. It follows the files as Syncthing brings them. */
 @Composable
 /** [step]: the one whose options can be picked, null: none can, as in an old report. */
-fun ReportPage(folder: File?, none: Boolean = false, step: Step? = null, above: @Composable () -> Unit = {}) {
+fun ReportPage(folder: File?, none: Boolean = false, step: Step? = null, below: @Composable () -> Unit = {}, above: @Composable () -> Unit = {}) {
     var change by remember { mutableIntStateOf(0) }
     var read by remember(folder) { mutableStateOf<Read?>(null) }
     // Events are lost while the app is away.
@@ -89,6 +89,7 @@ fun ReportPage(folder: File?, none: Boolean = false, step: Step? = null, above: 
                 }
             }
         }
+        below()
     }
 }
 

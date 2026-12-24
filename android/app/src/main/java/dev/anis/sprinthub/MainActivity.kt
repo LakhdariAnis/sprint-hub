@@ -370,7 +370,7 @@ class MainActivity : ComponentActivity() {
         observer?.stopWatching()
         observer = null
         if (!started || !mayRead()) return@execute
-        observer = watchPhone(vault.phone, setOf("state.json", "resources.json")) {
+        observer = watchPhone(vault.phone, setOf("state.json", "resources.json", "files.json")) {
             // The event comes about 2 ms before the renamed file can be read: at once would give the old one.
             main.removeCallbacks(again)
             main.postDelayed(again, 200)
