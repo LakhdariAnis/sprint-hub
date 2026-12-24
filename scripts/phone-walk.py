@@ -443,7 +443,6 @@ def walk(laptop: Laptop, phone: Phone, sync: Sync) -> None:
 
     (laptop.work / "slow").touch()
     laptop.post("/steps/walk/101/start")
-    (laptop.work / "slow").unlink()
     questions = laptop.vault / "walk-repo" / "sprint" / "questions"
     questions.mkdir()
     (questions / "101.md").write_text(f"# Step 101\n- [ ] {ASKS} (recommended: yes)\n")
@@ -452,6 +451,7 @@ def walk(laptop: Laptop, phone: Phone, sync: Sync) -> None:
     phone.shot("0-question")
     phone.tap("Yes")
     until("the answer is in the file", lambda: "→ Yes" in (questions / "101.md").read_text())
+    (laptop.work / "slow").unlink()  # the run has read it by now; the next ones are quick
     phone.scroll_to(TITLES["101"])
     phone.shot("1-project")
     phone.tap(TITLES["101"])  # it runs: its chat opens
@@ -515,7 +515,7 @@ def walk(laptop: Laptop, phone: Phone, sync: Sync) -> None:
 
     project(phone)
     phone.tap("All projects")
-    phone.tap("Tomorrow")  # the row of the list
+    phone.tap("Plan")  # the button under the list
     phone.tap("Tomorrow")  # the day of the plan
     had = lane()
     phone.scroll_to("Take notes out" if had else "Add notes")
@@ -699,7 +699,7 @@ def bad(laptop: Laptop, phone: Phone, sync: Sync) -> None:
 
     print("-- files in the wrong order")
     phone.tap("All projects")
-    phone.tap("Tomorrow")  # the row of the list
+    phone.tap("Plan")  # the button under the list
     phone.tap("Tomorrow")  # the day of the plan
     phone.scroll_to("Take demo out")
     before = lane()
