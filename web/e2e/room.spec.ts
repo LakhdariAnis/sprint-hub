@@ -8,7 +8,7 @@ let project: Awaited<ReturnType<typeof sprintProject>>
 
 test.beforeAll(async ({ request }) => {
   project = await sprintProject(request, 'roomy', [{ id: '9801', tasks: 4 }, { id: '9802', spec: 'Size: big\n\n' }])
-  await request.put('/settings', { data: { runs_ram_gb: 1000 } }) // other specs' runs count too
+  await request.put('/settings', { data: { runs_ram_gb: 999 } }) // other specs' runs count too; 1000 is no limit
   await request.put('/profile', { data: { choice: 'away' } })
   await request.post('/demo/room', { data: { free: 0.5 } })
 })
@@ -28,7 +28,7 @@ test('a step waits, room comes free, it runs, and the line is gone without a rel
 
   await page.keyboard.press('2') // the Now tab
   const pc = page.getByRole('region', { name: 'This PC' })
-  await expect(pc).toContainText(/Away · runs [\d.]+ of 1000 GB · 0\.5 GB free/)
+  await expect(pc).toContainText(/Away · runs [\d.]+ of 999 GB · 0\.5 GB free/)
   const waits = pc.getByRole('listitem').filter({ hasText: 'roomy 9801' })
   await expect(waits).toContainText('waiting for RAM: needs 3 GB')
 
