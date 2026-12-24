@@ -112,7 +112,7 @@ fun PairPage(pair: (String) -> String?) {
         problem = pair(typed)
     }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(LocalBars.current).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         Arrangement.spacedBy(14.dp),
     ) {
         Words("On the laptop, run hubd phone pair. Type the code it shows. You do this once.")

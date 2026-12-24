@@ -7,16 +7,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +26,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -41,10 +37,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun TabBar(projects: List<Project>, tabs: Tabs, phone: Phone, go: (String) -> Unit) = Row(
     Modifier
-        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
-        .padding(horizontal = 10.dp)
         .fillMaxWidth()
-        .glass()
+        .padding(horizontal = 4.dp)
         .heightIn(min = 54.dp)
         .padding(horizontal = 3.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -54,7 +48,7 @@ fun TabBar(projects: List<Project>, tabs: Tabs, phone: Phone, go: (String) -> Un
         Words("Sprint Hub", Modifier.weight(1f).padding(start = 13.dp), bold = true)
     } else {
         val scroll = rememberScrollState()
-        Row(Modifier.weight(1f).fading(scroll).horizontalScroll(scroll)) {
+        Row(Modifier.weight(1f).fading(scroll, topColor()).horizontalScroll(scroll)) {
             for (project in open) {
                 val on = project.id == tabs.current
                 ProjectTab(project, on, !on && needsHim(project, phone.taps, phone.link)) { go("$PROJECT:${project.id}") }
@@ -69,14 +63,14 @@ fun TabBar(projects: List<Project>, tabs: Tabs, phone: Phone, go: (String) -> Un
 }
 
 /** Where tabs go on beyond the edge they fade out. */
-private fun Modifier.fading(scroll: ScrollState) = drawWithContent {
+private fun Modifier.fading(scroll: ScrollState, back: Color) = drawWithContent {
     drawContent()
     val wide = Size(28.dp.toPx(), size.height)
-    val clear = Ink.dark.copy(alpha = 0f)
-    if (scroll.canScrollBackward) drawRect(Brush.horizontalGradient(listOf(Ink.dark, clear), 0f, wide.width), size = wide)
+    val clear = back.copy(alpha = 0f)
+    if (scroll.canScrollBackward) drawRect(Brush.horizontalGradient(listOf(back, clear), 0f, wide.width), size = wide)
     if (scroll.canScrollForward) {
         val from = size.width - wide.width
-        drawRect(Brush.horizontalGradient(listOf(clear, Ink.dark), from, size.width), Offset(from, 0f), wide)
+        drawRect(Brush.horizontalGradient(listOf(clear, back), from, size.width), Offset(from, 0f), wide)
     }
 }
 
@@ -112,7 +106,7 @@ private fun ProjectTab(project: Project, on: Boolean, dot: Boolean, onClick: () 
 }
 
 @Composable
-private fun Dot(modifier: Modifier) {
+fun Dot(modifier: Modifier) {
     val shape = RoundedCornerShape(3.dp)
     Box(modifier.size(11.dp).background(Ink.yellow, shape).border(2.dp, Ink.dark, shape))
 }

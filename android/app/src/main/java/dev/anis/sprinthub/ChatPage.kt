@@ -11,6 +11,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -97,7 +102,11 @@ fun ChatPage(vault: File, key: String, step: Step?, state: State?, now: OffsetDa
             asks.find { it.key == key }?.let { StripPanel(it, project!!, {}, here = step!!.step) }
         }
         val group = project?.groups?.find { it.sprint == step?.sprint }
-        step?.let { SayBar(it, project, group, now) }
+        // The bar is there also with nothing to say: the list ends above the buttons of the phone. With the keyboard
+        // open its room is the keyboard's: the field stays above it.
+        Column(Modifier.fillMaxWidth().bar().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
+            step?.let { SayBar(it, project, group, now) }
+        }
     }
 }
 

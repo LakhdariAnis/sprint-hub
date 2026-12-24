@@ -31,6 +31,7 @@ REFRESH = 300.0  # with no change `written_at` is written again: "laptop seen"
 TICK = 1.0
 LIMIT = 100 * 1024  # bytes of the file; over it, `about` is left out where it matters least
 ABOUT, GOAL, LINE = 600, 240, 120  # characters of an `about`, its goal, one of its tasks
+ROW = 80  # characters of the goal of a row of `all_sprints`
 
 _RECOMMENDED = re.compile(r"\(?\brecommended:\s*(?P<answer>[^)]+)\)?", re.I)
 # "`a`, `b` or `c`?": the answers a question names itself
@@ -178,9 +179,19 @@ def _projects(hub: Hub, now: dict, shown: list[str], tables: dict[str, list[Spri
                 "mails": {k: mail.get(k, 0) for k in ("check", "send", "reply")}
                 if internship
                 else None,
+                # goals can name companies
+                "all_sprints": [] if internship else _rows(tables.get(p, [])),
             }
         )
     return out
+
+
+def _rows(table: list[Sprint]) -> list[dict]:
+    """The project's sprint table: also sprints with no open step, and with no step file yet."""
+    return [
+        {"sprint": s.number, "goal": _short(s.goal, ROW) or None, "closed": s.status == "closed"}
+        for s in table
+    ]
 
 
 def _sprints(hub: Hub, entries: list[StepEntry], tables: dict[str, list[Sprint]]) -> list[dict]:

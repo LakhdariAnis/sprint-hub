@@ -50,7 +50,7 @@ fun LockPage(why: Locked, onAsk: () -> Unit, onSettings: () -> Unit, onPair: (St
         Frame({ Top("Pair this phone", "The old key is gone", onBack = { pairing = false }) }, {}) { PairPage(onPair) }
         return
     }
-    Frame({}, {}) {
+    Frame({}, {}, topBar = false) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 30.dp)
                 .padding(top = 150.dp, bottom = 40.dp),

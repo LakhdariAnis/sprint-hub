@@ -1,22 +1,32 @@
 package dev.anis.sprinthub
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Duration
@@ -31,91 +41,96 @@ fun planText(state: State, day: LocalDate, today: LocalDate): String {
     return planned + if (late == 0) "" else ", ${count(late, "deadline")} late"
 }
 
-/** The run of [project] that waits for room. */
-fun listWait(project: Project): Wait? = project.bulk.firstNotNullOfOrNull { it.wait }
+/** In the order of the page. [RESTS]: nothing of it is open. */
+enum class Busy { NEEDS, RUNS, QUIET, RESTS }
 
-/** The line under a project in the list: what waits for room, else what waits for him (also above, in *Needs you*), else
- * what runs, else what is left. */
-fun listLine(project: Project, lines: List<Waiting>): String =
-    listWait(project)?.let(::waitLine)
-        ?: lines.firstOrNull { it.project == project.id }?.text
-        ?: project.groups.flatMap { it.steps }.find { it.run != null }?.let { "${it.step} running" }
-        ?: leftText(project)
+/** A project on the + page: its one [line], and since when the first thing waits. */
+class Tile(val project: Project, val busy: Busy, val line: String, val since: OffsetDateTime? = null)
 
-/** Everything of all projects. [open] are the ids of the tabs, in their order. */
+/** Those that need Anis first, the one Claude waits for longest on top, then those that run, then the others, as the laptop
+ * has them. The line is what waits, else what runs, else what is left. */
+fun tiles(projects: List<Project>, taps: List<Tap>, link: Link): List<Tile> {
+    val lines = waiting(projects, taps, link)
+    val tiles = projects.map { project ->
+        val own = lines.filter { it.project == project.id }
+        val wait = project.bulk.firstNotNullOfOrNull { it.wait }
+        val runs = project.groups.flatMap { it.steps }.find { it.run != null && it.run != "gone" }
+        val running = project.bulk.any { it.state == "running" }
+        when {
+            own.isNotEmpty() -> {
+                val more = if (own.size > 1) ", ${own.size - 1} more" else ""
+                Tile(project, Busy.NEEDS, own.first().text + more, own.first().since)
+            }
+            wait != null -> Tile(project, Busy.RUNS, waitLine(wait))
+            runs != null -> Tile(project, Busy.RUNS, "${runs.step} running")
+            running -> Tile(project, Busy.RUNS, "bulk run goes on")
+            project.groups.isEmpty() && project.mails == null -> Tile(project, Busy.RESTS, leftText(project))
+            else -> Tile(project, Busy.QUIET, leftText(project))
+        }
+    }
+    val first = lines.map { it.project }.distinct()
+    return tiles.sortedWith(compareBy<Tile> { it.busy }.thenBy { first.indexOf(it.project.id) })
+}
+
+/** On top of the page. */
+fun needText(count: Int): String = when (count) {
+    0 -> "nothing needs you"
+    1 -> "1 project needs you"
+    else -> "$count projects need you"
+}
+
+/** A tile for each project, two in a row. A tap opens it. */
 @Composable
-fun ListPage(
-    seen: Seen,
-    open: List<String>,
-    now: OffsetDateTime,
-    folder: String,
-    onClose: (Project) -> Unit,
-    go: (String) -> Unit,
-) {
+fun ListPage(seen: Seen, now: OffsetDateTime, folder: String, go: (String) -> Unit) {
     val phone = LocalPhone.current
+    var resting by rememberSaveable { mutableStateOf(false) }
     Screen(seen, folder) {
         val state = seen.state ?: return@Screen
-        val projects = state.projects.associateBy { it.id }
-        val lines = waiting(state.projects, phone.taps, phone.link)
-        if (isOld(state.writtenAt, now)) item(key = "old") { Warn(seenText(state.writtenAt, now)) }
-        heading(if (lines.isEmpty()) "Needs you" else "Needs you ${lines.size}")
-        item(key = "needs") {
-            if (lines.isEmpty()) {
-                Words("Nothing waits for you.", color = Ink.soft)
-            } else {
-                Rows {
-                    for (line in lines) {
-                        val project = projects.getValue(line.project)
-                        ListRow(
-                            project,
-                            line.text,
-                            Ink.yellow,
-                                mark = if (line.text.endsWith("asks you")) "?" else "!",
-                            end = line.since?.let { span(Duration.between(it, now).coerceAtLeast(Duration.ZERO)) },
-                            last = line === lines.last(),
-                        ) { go(line.place) }
-                    }
-                }
-            }
-        }
-        heading("Plan")
-        item(key = "plan") {
-            val today = now.toLocalDate()
-            val offset = opensOn(now)
-            Rows {
-                ItemRow(
-                    if (offset == 0) "Today" else "Tomorrow",
-                    number = ">>",
-                    under = planText(state, today.plusDays(offset.toLong()), today),
-                    last = true,
-                ) { go(DAY) }
-            }
-        }
         if (state.projects.isEmpty()) {
-            heading("Projects")
-            item(key = "none") { Words("The laptop has no projects yet.", color = Ink.soft) }
+            item(key = "none") { Nothing("No project yet", "A project you make on the laptop shows up here.") }
             return@Screen
         }
-        val parts = listOf(
-            "Open" to open.mapNotNull(projects::get),
-            "Closed" to state.projects.filter { it.id !in open },
-        )
-        for ((name, of) in parts) {
-            heading(name)
-            item(key = name) {
-                if (of.isEmpty()) {
-                    Words(if (name == "Open") "No tab is open." else "None.", color = Ink.soft)
-                } else {
-                    Rows {
-                        for (project in of) {
-                            val asks = lines.any { it.project == project.id } && listWait(project) == null
-                            ListRow(
-                                project,
-                                listLine(project, lines),
-                                if (asks) Ink.yellow else stateColor(project.state),
-                                last = project === of.last(),
-                                onClose = if (name == "Open") ({ onClose(project) }) else null,
-                            ) { go("$PROJECT:${project.id}") }
+        val (rest, awake) = tiles(state.projects, phone.taps, phone.link).partition { it.busy == Busy.RESTS }
+        items(awake.chunked(2), key = { it.first().project.id }) { pair ->
+            Row(Modifier.height(IntrinsicSize.Max), Arrangement.spacedBy(10.dp)) {
+                for (tile in pair) {
+                    ProjectTile(tile, now, Modifier.weight(1f).fillMaxHeight()) { go("$PROJECT:${tile.project.id}") }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        if (rest.isEmpty()) return@Screen
+        item(key = "resting") {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) { resting = !resting }
+                    .semantics(mergeDescendants = true) { stateDescription = if (resting) "open" else "closed" }
+                    .heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Words("${rest.size} resting", Modifier.weight(1f), Ink.soft)
+                Words(if (resting) "[-]" else "[+]", Modifier.clearAndSetSemantics {}, Ink.soft, mono = true)
+            }
+        }
+        if (!resting) return@Screen
+        item(key = "rest") {
+            Rows {
+                for (tile in rest) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(role = Role.Button) { go("$PROJECT:${tile.project.id}") }
+                            .semantics(mergeDescendants = true) {}
+                            .heightIn(min = 56.dp)
+                            .padding(vertical = 8.dp),
+                        Arrangement.spacedBy(11.dp),
+                        Alignment.CenterVertically,
+                    ) {
+                        Tag(tile.project)
+                        Column(Modifier.weight(1f)) {
+                            Words(tile.project.name, lines = 2)
+                            Words(tile.line, color = Ink.soft, size = 13.sp, mono = true)
                         }
                     }
                 }
@@ -124,48 +139,33 @@ fun ListPage(
     }
 }
 
-/** Icon, name and one line. With [onClose] the x beside it. */
 @Composable
-private fun ListRow(
-    project: Project,
-    line: String,
-    color: Color,
-    end: String? = null,
-    /** Drawn before the line; a screen reader skips it. */
-    mark: String? = null,
-    last: Boolean = false,
-    onClose: (() -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    val rule = Ink.line
-    Row(
-        Modifier.fillMaxWidth().drawBehind { if (!last) drawRect(rule, Offset(0f, size.height - 1.dp.toPx())) },
-        verticalAlignment = Alignment.CenterVertically,
+private fun ProjectTile(tile: Tile, now: OffsetDateTime, modifier: Modifier, onClick: () -> Unit) {
+    val color = when (tile.busy) {
+        Busy.NEEDS -> Ink.yellow
+        Busy.RUNS -> Ink.blue
+        else -> Ink.soft
+    }
+    Column(
+        modifier
+            .clip(Corner)
+            .background(Ink.text.copy(alpha = 0.06f))
+            .border(1.dp, color.copy(alpha = 0.45f), Corner)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {}
+            .heightIn(min = 128.dp)
+            .padding(12.dp),
     ) {
-        Row(
-            Modifier
-                .weight(1f)
-                .clickable(role = Role.Button, onClick = onClick)
-                .semantics(mergeDescendants = true) {}
-                .heightIn(min = 56.dp)
-                .padding(vertical = 8.dp),
-            Arrangement.spacedBy(11.dp),
-            Alignment.CenterVertically,
-        ) {
-            Tag(project)
-            Column(Modifier.weight(1f)) {
-                Words(project.name, lines = 1)
-                Words(
-                    if (mark == null) line else "$mark $line",
-                    Modifier.clearAndSetSemantics { contentDescription = line },
-                    color,
-                    13.sp,
-                    lines = 2,
-                    mono = true,
-                )
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            Box {
+                Tag(tile.project)
+                if (tile.busy == Busy.NEEDS) Dot(Modifier.align(Alignment.TopEnd))
             }
-            if (end != null) Words(end, color = Ink.soft, size = 13.sp, mono = true)
+            tile.since?.let {
+                Words(span(Duration.between(it, now).coerceAtLeast(Duration.ZERO)), color = Ink.soft, size = 13.sp, mono = true)
+            }
         }
-        if (onClose != null) SignButton(Sign.CLOSE, "Close the tab of ${project.name}", onClick = onClose)
+        Words(tile.project.name, Modifier.padding(top = 12.dp), bold = true, lines = 2)
+        Words(tile.line, color = color, size = 13.sp, mono = true, lines = 4)
     }
 }

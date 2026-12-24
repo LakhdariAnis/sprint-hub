@@ -25,9 +25,7 @@ fun Screen(seen: Seen, folder: String, content: LazyListScope.() -> Unit) {
     val problem = LocalPhone.current.problem
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = LocalBars.current.let {
-            PaddingValues(14.dp, it.calculateTopPadding() + 14.dp, 14.dp, it.calculateBottomPadding() + 14.dp)
-        },
+        contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         seen.trouble?.let {
