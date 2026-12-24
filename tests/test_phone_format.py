@@ -72,6 +72,7 @@ RESOURCES = {
     "other": "ram cpu",
 }
 PICTURE = "name size sha256"
+FILE = "project step chat name size at path why"
 ASK = "chat request call hash wide why laptop"
 COLORS = "bg dk dkr lt sel mu fg fg2 fg3 ac r y o g c b m"
 ICON = re.compile(r"[1.]{9}(\|[1.]{9}){8}")
@@ -122,7 +123,7 @@ def test_every_example_file_is_known() -> None:
         "ask-long.json",
         *CHATS,
         FREE,
-    } | taps | {"resources.json"}
+    } | taps | {"resources.json", "files.json", "files/1f0c5a7e9b2d4c68", "files/8e41b7d2c09a35f6"}
     assert len(BAD) == 1
 
 
@@ -502,3 +503,23 @@ def test_the_document_names_every_field_and_action() -> None:
         + [PICTURE, ASK, *RESOURCES.values()]
     ).split()
     assert not {n for n in named if n not in words}
+
+
+def is_files(data: dict) -> None:
+    assert set(data) == {"version", "files"} and data["version"] == 1
+    for f in data["files"]:
+        assert set(f) == set(FILE.split())
+        assert (f["step"] is None) != (f["chat"] is None) and (f["project"] or f["chat"])
+        assert (f["path"] is None) != (f["why"] is None)
+        assert f["path"] is None or re.fullmatch(r"phone/files/[0-9a-f]{16}", f["path"])
+        assert f["size"] > 0 and is_moment(f["at"])
+
+
+def test_files() -> None:
+    data = load("files.json")
+    is_files(data)
+    ats = [datetime.fromisoformat(f["at"]) for f in data["files"]]
+    assert ats == sorted(ats, reverse=True)
+    for f in data["files"]:
+        copy = PHONE.parent / (f["path"] or "none")
+        assert not copy.is_file() or copy.stat().st_size == f["size"]

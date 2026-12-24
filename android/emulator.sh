@@ -64,6 +64,8 @@ files)
   adb shell mkdir -p /sdcard/Hub/projects
   adb push $FIXTURES/reports/demo/103/. /sdcard/Hub/projects/demo/reports/103 >/dev/null
   adb push $FIXTURES/chats/. /sdcard/Hub/phone/chats >/dev/null
+  adb push $FIXTURES/files/. /sdcard/Hub/phone/files >/dev/null
+  adb push $FIXTURES/files.json /sdcard/Hub/phone/files.json >/dev/null
   ;;
 app)
   adb install -r app/build/outputs/apk/release/app-release.apk

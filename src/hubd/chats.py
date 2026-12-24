@@ -99,6 +99,7 @@ class Chats:
         workspace: Callable[[str], int | None] = lambda _: None,
         account: Callable[[str], str] = lambda _: "claude",
         graph: Callable[[str], Path | None] = lambda _: None,
+        rules: Callable[[Chat], str] = lambda _: "",
     ):
         self.runner = runner(self.on_event)
         self.runner.ask = self.ask
@@ -113,6 +114,7 @@ class Chats:
         self.workspace = workspace  # a project's Hyprland workspace, read at each open
         self.account = account  # and its Claude login
         self.graph = graph  # its graph.json when `graph: on`: graphify reads of it need no card
+        self.rules = rules  # told after the context: where files for Anis go (1608)
         self.clock = time.monotonic  # tests move it
         # Each page window's last report: window id -> (focused, chat it shows, when).
         self.windows: dict[str, tuple[bool, str | None, float]] = {}
@@ -228,13 +230,14 @@ class Chats:
     async def _start(self, chat: Chat) -> None:
         workspace = self.workspace(chat.project) if chat.project else None
         account = self.account(chat.project) if chat.project else "claude"
+        system = "\n".join(filter(None, [chat.system, self.rules(chat)])) or None
         async with self.starting:  # two messages at once: the second finds the first one's process
             await self.runner.open(
                 chat.id,
                 chat.cwd,
                 chat.model,
                 chat.effort,
-                chat.system,
+                system,
                 chat.scratch,
                 workspace,
                 account,

@@ -11,7 +11,7 @@ import httpx2
 from fastapi.testclient import TestClient
 from test_sse import serve
 
-from hubd import chatlog
+from hubd import chatlog, files
 from hubd.api import create_app
 from hubd.chats import IDLE
 from hubd.daemon import Hub
@@ -241,7 +241,7 @@ def test_context_preview_and_plain_chats(hub: Hub) -> None:
         assert c.get("/projects/nope/context").status_code == 404
         assert c.get("/projects/demo/context", params={"step": "999"}).status_code == 404
         chat_id = c.post("/chats", json=NEW).json()["id"]
-        assert c.app.state.chats.runner.systems == [None]
+        assert c.app.state.chats.runner.systems == [files.rules(files.of_chat(hub.vault, chat_id))]
         assert c.get(f"/chats/{chat_id}").json()["context"] is None
 
 

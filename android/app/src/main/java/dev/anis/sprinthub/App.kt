@@ -295,8 +295,9 @@ fun App(
                     step,
                     state,
                     now,
+                    seen.files.filter { it.of == key },
                 )
-                TALK -> TalkPage(File(folder), talkKey.orEmpty(), state, now)
+                TALK -> TalkPage(File(folder), talkKey.orEmpty(), state, now, seen.files)
                 // The new chat takes the place of this page: back goes to where he came from.
                 NEW_CHAT -> NewChatPage(state, now, go = ::go, onSent = { show(places.dropLast(1).goTo("$TALK:${it.id}")) })
                 // Back goes to the page of the new project, once the laptop has made it.
@@ -307,6 +308,13 @@ fun App(
                     reportFolder(File(folder), of.orEmpty(), key.orEmpty().substringAfter('/')),
                     none = step != null && step.report == null,
                     step = step,
+                    below = {
+                        val files = seen.files.filter { it.of == key }
+                        if (files.isNotEmpty()) {
+                            Headline("Files to send")
+                            MadeRows(File(folder), files)
+                        }
+                    },
                 ) {
                     bulk?.let { BulkPart(it, ::go) }
                     if (step?.chat != null) ChatButton(step.key)

@@ -1,5 +1,6 @@
 <script lang="ts">
   // One step's report: its markdown with its pictures and videos (1106; the Review page, 1107, uses it too).
+  import Files from './Files.svelte'
   import Markdown from './Markdown.svelte'
   import { splitNeeds } from './review'
   import { reportOf, reportsSeen, type StepReport } from './report.svelte'
@@ -61,6 +62,7 @@
     <Markdown text={part.after} {media} />
   {/if}
 {/if}
+<Files base="/steps/{encodeURIComponent(project)}/{encodeURIComponent(id)}" n={reportsSeen.n} />
 
 {#if large}
   <!-- Modal: Esc closes it by itself, and no key reaches the page behind. -->

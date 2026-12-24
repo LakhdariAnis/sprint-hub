@@ -20,6 +20,7 @@ from hubd import (
     bulk,
     close,
     days,
+    files,
     focus,
     importer,
     init,
@@ -225,6 +226,7 @@ class Hub:
         self.queues: set[asyncio.Queue[dict]] = set()
         self.runner = runner(self.run_ended)
         self.notifier = notifier
+        self.left_out: dict[Path, str] = {}  # files too big for the phone, and why (`phone_files`)
         self.limits = Settings()  # hub.toml: how much RAM the runs may take (`create_app` sets it)
         self.ram = ram
         self.ram_error = False  # logged once
@@ -568,7 +570,8 @@ class Hub:
             return ".sync-conflict-" in path  # never loaded, but Today counts them
         if Path(path).is_dir():  # a new project or steps folder: reload reads the vault again
             return Path(path).is_relative_to(self.vault / "projects")
-        if Path(path).suffix.lower() in step_report.MEDIA and self._reported(Path(path)):
+        shown = Path(path).suffix.lower() in step_report.MEDIA
+        if (shown or Path(path).parent.name == files.FOLDER) and self._reported(Path(path)):
             return True
         return path.endswith(".md") or Path(path) == self.projects_file  # `.md` skips `.tmp` too
 
@@ -3011,9 +3014,15 @@ class Hub:
             return new
 
     def _rules(self, entry: StepEntry) -> str:
-        """What every run is told: its report, and what a message is."""
-        report = step_report.rules(self._report_dir(entry), entry.step.step)
-        return f"{report}\n{messages.RULES}"
+        """What every run is told: its report, the files for Anis, and what a message is."""
+        rules = [step_report.rules(self._report_dir(entry), entry.step.step)]
+        if self.index.projects[entry.project].type != "internship":  # its files stay here
+            rules.append(files.rules(files.of_step(self.vault, entry.project, entry.step.step)))
+        return "\n".join([*rules, messages.RULES])
+
+    def step_files(self, project: str, step_id: str) -> Path:
+        self.entry(project, step_id)
+        return files.of_step(self.vault, project, step_id)
 
     def _again(self, entry: StepEntry, message: bool) -> Step:
         """The step `doing` again in its last chat. A message (1214) opens one in `changes` too."""

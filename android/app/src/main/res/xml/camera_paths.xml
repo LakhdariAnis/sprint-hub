@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The camera app writes its photo here, and nowhere else of this app. -->
+<!-- What another app can be given, one file at a time, and nothing else of this app. -->
 <paths>
+    <!-- The camera app writes its photo here. -->
     <cache-path
         name="camera"
         path="camera/" />
+    <!-- Copies of the files Anis opens or shares. -->
+    <cache-path
+        name="out"
+        path="out/" />
 </paths>

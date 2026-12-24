@@ -22,13 +22,17 @@ STIGNORE = """\
 /phone/**.tmp
 // Holds a command that hubd runs: it never comes from another device.
 /hub.toml
+// What Claude made for Anis: hubd copies what may go to /phone/files.
+/projects/*/reports/*/files
+/chats/scratch/files
 // Chat logs can be big or private. Remove the // to keep them off the phone.
 // /chats/
 """
 
 
 # What must be there: an app on the phone could write a `hub.toml` with its own `terminal`.
-NEEDED = ("/phone/**.tmp", "/hub.toml")
+# The files Claude made: without their lines the big ones and the internship's would go too.
+NEEDED = ("/phone/**.tmp", "/hub.toml", "/projects/*/reports/*/files", "/chats/scratch/files")
 LATE = 60  # seconds Syncthing gets to notice a change; its watcher waits 10
 
 

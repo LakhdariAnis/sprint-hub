@@ -18,6 +18,7 @@ from hubd import (
     close,
     days,
     phone_chats,
+    phone_files,
     phone_inbox,
     resources,
     review,
@@ -584,6 +585,7 @@ class Writer:
         looks = {"looks": lambda: monitor.look(resources.PHONE)} if monitor else {}
         self.inbox = phone_inbox.Inbox(hub, done, lambda entry: done_at(hub, entry), chats, **looks)
         self.chats = phone_chats.ChatFiles(hub, sessions, chats, self.inbox.said)
+        self.files = phone_files.PhoneFiles(hub, chats)
         self.path = hub.vault / FOLDER / "state.json"
         self.last: dict | None = None  # what the file says; None: not written since the start
         self.reports: dict[str, list[dict]] | None = None  # what `phone/reports/` says
@@ -603,6 +605,7 @@ class Writer:
             return
         if await self.chats.tick():
             self.seen = None  # a step's `chat` changed
+        await self.files.tick()
         key = phone_inbox.load_key(self.key)
         if self.inbox.waiting() and self.hub.clock() - self.looked >= LOOK:
             self.hub.tapped = True  # their 30 minutes can be over, and the watcher can miss one

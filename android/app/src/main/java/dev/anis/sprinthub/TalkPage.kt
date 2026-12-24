@@ -34,7 +34,7 @@ import kotlinx.coroutines.withContext
 
 /** A chat without a step: the messages and the field. [key]: the chat, or the tap that started it. */
 @Composable
-fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, modifier: Modifier = Modifier) {
+fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, files: List<Made>, modifier: Modifier = Modifier) {
     val phone = LocalPhone.current
     val talk = state?.let { talkOf(it.chats, key) }
     val file = remember(vault, talk?.chat) { talk?.let { talkFile(vault, it.chat) } }
@@ -50,7 +50,7 @@ fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, modif
     }
     val zone = ZoneId.systemDefault()
     val own = talkMessages(talk, key, read, phone.taps)
-    val lines = chatLines(read, own, now, zone)
+    val lines = withFiles(chatLines(read, own, now, zone), files.filter { it.of == talk?.chat })
     val shown = read?.messages?.mapNotNull { it.action }.orEmpty()
     LaunchedEffect(shown, phone.taps) {
         phone.taps.filter { it.isMessage && it.result == "done" && it.id in shown }.forEach { phone.dismiss(it.id) }

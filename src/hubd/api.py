@@ -29,7 +29,9 @@ from hubd import (
     client_report,
     doctor,
     fence,
+    files,
     phone,
+    phone_files,
     phone_inbox,
     pictures,
     reminders,
@@ -41,7 +43,7 @@ from hubd import (
     windows,
     worktree,
 )
-from hubd.chats import Chats, Full
+from hubd.chats import Chat, Chats, Full
 from hubd.daemon import Hub, MergeConflict, NotFound, spec_text
 from hubd.explainer import FILE as EXPLAINER_FILE
 from hubd.explainer import Explainers
@@ -257,8 +259,22 @@ def create_app(
         p = hub.index.projects.get(project)
         return hub.graph.where(project) if p and p.graph else None
 
+    def told(chat: Chat) -> str:
+        return phone_files.chat_rules(hub, chat)
+
     chats = (
-        Chats(chat, hub.emit, hub.vault, hub.context, transcript, popup, workspace, account, graph)
+        Chats(
+            chat,
+            hub.emit,
+            hub.vault,
+            hub.context,
+            transcript,
+            popup,
+            workspace,
+            account,
+            graph,
+            told,
+        )  # fmt: skip
         if hub
         else None
     )
@@ -610,6 +626,37 @@ def create_app(
         # A rerun writes the same names again: the browser asks each time.
         headers = {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
         return FileResponse(path, media_type=MEDIA[Path(name).suffix.lower()], headers=headers)
+
+    def file_of(where: Path, name: str) -> FileResponse:
+        """A file Claude made. Only a picture, a video and a PDF open in the page's own address:
+        any other, such as a web page, could act as sprint-hub there, so it is a download."""
+        if (path := files.find(hub.vault, where, name)) is None:
+            raise NotFound(f"no file {name}")
+        kind = {**MEDIA, ".pdf": "application/pdf"}.get(path.suffix.lower())
+        return FileResponse(
+            path,
+            media_type=kind or "application/octet-stream",
+            filename=name,
+            content_disposition_type="inline" if kind else "attachment",
+            headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"},
+        )
+
+    @app.get("/steps/{project}/{step_id}/files")
+    def step_files(project: str, step_id: str) -> list[dict]:
+        """The files Claude made for Anis (1608); `why`: this one is only on the laptop."""
+        return files.view(hub.vault, hub.step_files(project, step_id), hub.left_out)
+
+    @app.get("/steps/{project}/{step_id}/files/{name}")
+    def step_file(project: str, step_id: str, name: str) -> FileResponse:
+        return file_of(hub.step_files(project, step_id), name)
+
+    @app.get("/chats/{chat_id}/files")
+    def chat_files(chat_id: str) -> list[dict]:
+        return files.view(hub.vault, files.of_chat(hub.vault, chats.get(chat_id).id), hub.left_out)
+
+    @app.get("/chats/{chat_id}/files/{name}")
+    def chat_file(chat_id: str, name: str) -> FileResponse:
+        return file_of(files.of_chat(hub.vault, chats.get(chat_id).id), name)
 
     @app.get("/pictures/{folder}/{name}")
     def picture(folder: str, name: str) -> FileResponse:

@@ -6,7 +6,7 @@ import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** What the screens draw: the last good state, and what is wrong now, if anything. */
-class Seen(val state: State?, val trouble: Trouble?, /** `resources.json`, when it can be read. */ val live: Resources? = null)
+class Seen(val state: State?, val trouble: Trouble?, /** `resources.json`, when it can be read. */ val live: Resources? = null, /** `files.json`. */ val files: List<Made> = emptyList())
 
 /**
  * Reads the vault that Syncthing writes. [copy] is the app's own copy of the last good state file, so the app has
@@ -33,7 +33,7 @@ class Vault(val folder: File, private val copy: File) {
         val text = file.readText()
         val state = parseState(text)
         keep(text)
-        Seen(state, null, live())
+        Seen(state, null, live(), files())
     } catch (e: TroubleException) {
         Seen(last().state, e.trouble)
     } catch (_: IOException) {
@@ -44,6 +44,12 @@ class Vault(val folder: File, private val copy: File) {
         parseResources(File(phone, "resources.json").readText())
     } catch (_: IOException) {
         null
+    }
+
+    private fun files(): List<Made> = try {
+        parseFiles(File(phone, "files.json").readText())
+    } catch (_: IOException) {
+        emptyList() // an older laptop has none
     }
 
     /** Another folder is another vault: its projects are not the ones of the copy. */
