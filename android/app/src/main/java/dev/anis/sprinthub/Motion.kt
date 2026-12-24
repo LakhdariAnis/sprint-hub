@@ -6,13 +6,20 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 /**
@@ -28,6 +35,40 @@ object Motion {
     val curve = CubicBezierEasing(0.2f, 0.7f, 0.2f, 1f)
 
     fun <T> move(time: Int, delay: Int = 0) = tween<T>(time, delay, curve)
+}
+
+/**
+ * From which side the page that opens comes: 1 from the right, -1 from the left, 0 it stands there. [open] are the
+ * tabs: a project beside comes from the side of its tab.
+ */
+fun pageWay(was: List<String>, now: List<String>, open: List<String>): Int {
+    val from = was.lastOrNull() ?: return 0
+    val to = now.last()
+    // "project:" is the page before the first project is there.
+    val none = "$PROJECT:"
+    if (from == to || from == none || to == none) return 0
+    if (from.startsWith(none) && to.startsWith(none)) {
+        return if (open.indexOf(to.removePrefix(none)) < open.indexOf(from.removePrefix(none))) -1 else 1
+    }
+    // Back: nothing is new, only what was on top is gone.
+    return if (now == was.take(now.size)) -1 else 1
+}
+
+/**
+ * Comes in from [x] and [y] away, fading in. [run] false, asked once per [key]: it stands there. Only the layer
+ * changes: nothing is laid out or composed again while it moves.
+ */
+@Composable
+fun Modifier.comesIn(key: Any?, x: Dp = 0.dp, y: Dp = 0.dp, time: Int = Motion.PAGE, run: Boolean = true): Modifier {
+    val at = remember(key) { Animatable(if (run) 0f else 1f) }
+    LaunchedEffect(at) { at.animateTo(1f, Motion.move(time)) }
+    return graphicsLayer {
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+        val left = 1 - at.value
+        translationX = left * x.toPx()
+        translationY = left * y.toPx()
+        alpha = at.value
+    }
 }
 
 /** A button under the finger gets a little smaller and paler. */
