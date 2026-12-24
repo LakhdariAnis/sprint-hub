@@ -3,7 +3,7 @@ says that it cannot do them yet."""
 
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 import test_phone_inbox
@@ -39,7 +39,8 @@ def parse(action: str, **change: object) -> phone_inbox.Tap:
 @each
 def test_valid_but_not_yet(app: Phone, action: str) -> None:
     before = {p: p.read_bytes() for p in app.hub.vault.rglob("*.md")}
-    assert send(app, action, **NEW[action]) == ("refused", NOT_YET)
+    now = app.hub.now().astimezone().isoformat()
+    assert send(app, action, **NEW[action], made_at=now) == ("refused", NOT_YET)
     assert app.hub.messages == {} and app.hub.runner.started == []
     assert {p: p.read_bytes() for p in app.hub.vault.rglob("*.md")} == before
 
@@ -144,3 +145,21 @@ def test_a_message_of_0_9_0_has_no_pictures(app: Phone) -> None:
     fields = {k: v for k, v in NEW["message"].items() if k != "pictures"}
     made = {"version": 1, "id": ID, "made_at": "2026-12-22T14:32:05+01:00", "action": "message"}
     assert phone_inbox.parse(ID, json.dumps(made | fields)).pictures == []
+
+
+@each
+def test_a_start_a_stop_and_something_new_count_for_30_minutes(action: str) -> None:
+    tap = parse(action)
+    phone_inbox.in_time(tap, tap.made_at + timedelta(minutes=30))
+    late = tap.made_at + timedelta(minutes=30, seconds=1)
+    if action in ("message", "chat_message"):  # arrives, however late
+        phone_inbox.in_time(tap, late)
+    else:
+        with pytest.raises(Refused, match="older than 30 minutes"):
+            phone_inbox.in_time(tap, late)
+
+
+def test_the_laptop_slept(app: Phone) -> None:
+    made = (app.hub.now().astimezone() - timedelta(hours=3)).isoformat()
+    result, why = send(app, "start_step", **NEW["start_step"], made_at=made)
+    assert result == "refused" and "older than 30 minutes" in why

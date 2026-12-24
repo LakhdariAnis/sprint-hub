@@ -289,6 +289,8 @@ The phone can show a state that is hours old. So a tap says what Anis was lookin
 - `done_at` is not the same as now: the step ran again and he has not seen that result. In `checked_steps` one such step
   is enough: nothing is checked, and `reason` names it.
 - `question`, or `date` with `text`, is not there any more exactly as sent: someone changed or answered it.
+- a start, a stop, `new_chat` or `new_project` is older than 30 minutes when hubd reads it: the laptop slept, and it is not
+  done hours later. A message still arrives, however late.
 - a `profile` made before the last choice, on the laptop or in a later tap: that one stands, and `reason` says it.
 
 ### Key
@@ -325,7 +327,8 @@ In this order. "Dropped" is: logged, removed, no ack, because hubd cannot know t
 3. The `id` was done before: removed, the ack stays as it is. hubd remembers ids for 30 days, because Syncthing
    can bring a file back.
 4. Refused with a reason: a newer `version`, a name that is not its `id`, an unknown `action`, a field missing, unknown or
-   of the wrong type, `made_at` older than 7 days or more than 1 hour ahead.
+   of the wrong type, `made_at` older than 7 days (30 minutes for some, → Taps on
+   something old) or more than 1 hour ahead.
 5. The same method as in the web app, with the same rules. What that refuses is refused here, with its reason.
 6. The ack is written first, then the file is removed.
 
@@ -339,7 +342,8 @@ order they were written.
 ### What the app does
 
 - It keeps a copy of each tap until the ack says `done` or `refused`, and shows "waiting for the laptop" until then.
-- After 7 days with no ack it says that the tap never arrived, and drops it.
+- After 7 days with no ack it says that the tap never arrived, and drops it. A tap that counts for 30 minutes only can
+  still arrive after that, and then its ack is `refused`.
 
 ## Where the values on the screens come from
 

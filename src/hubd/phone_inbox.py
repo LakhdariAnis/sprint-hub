@@ -38,6 +38,7 @@ VERSION = 1
 ID = r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}"
 MAX_BYTES = 32 * 1024
 MAX_AGE = timedelta(days=7)
+FRESH = timedelta(minutes=30)  # a start, a stop, something new: never done hours later
 KEEP = timedelta(days=30)  # ids: longer than `MAX_AGE`, Syncthing can bring a file back
 AHEAD = timedelta(hours=1)  # the phone's clock can be a bit off
 MAX_PICTURE = 3 * 1024 * 1024
@@ -226,8 +227,10 @@ class NewProject(Written):
     kind: Literal["personal", "work"]
 
 
+# Done soon or not at all: the laptop may have slept since.
+SOON = StartStep | StartBulk | StopStep | StopBulk | StopChat | NewChat | NewProject
 # Their format is checked, and then they are refused: NOT_YET.
-LATER = StartStep | StartBulk | StopStep | StopBulk | StopChat | ChatMessage | NewChat | NewProject
+LATER = SOON | ChatMessage
 
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
@@ -330,6 +333,8 @@ def parse(name: str, payload: str) -> Tap:
 def in_time(tap: Tap, now: datetime) -> None:
     if now - tap.made_at > MAX_AGE:
         raise Refused("older than 7 days")
+    if isinstance(tap, SOON) and now - tap.made_at > FRESH:
+        raise Refused("older than 30 minutes, the laptop saw it too late: tap again")
     if tap.made_at - now > AHEAD:
         raise Refused("made in the future: look at the clock of the phone")
 
