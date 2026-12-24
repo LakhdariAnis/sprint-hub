@@ -113,6 +113,7 @@ fun NewProjectPage(state: State?, now: OffsetDateTime, modifier: Modifier = Modi
         }
         FieldBar {
             SendField("newproject", "what should it be?", onSent = {
+                name = "" // the page keeps it too, and the next project would start with it
                 phone.saveDraft(NAME, "")
                 onSent(it)
             }) { text, sent ->
