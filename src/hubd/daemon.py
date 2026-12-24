@@ -2469,28 +2469,30 @@ class Hub:
             self._bulk_changed(key)
         return self.bulk_status(project)
 
+    def bulk_going(self, project: str, sprint: int, step_too: bool = True) -> str | None:
+        """The key of the sprint's queue that has something left to do. Not `step_too`: the step
+        that runs now does not count."""
+        for key in self._queues(project):
+            q = self.bulks[key]
+            going = q.get("queue") or q.get("retry_at") or (step_too and q.get("running"))
+            if q.get("sprint") == sprint and going:
+                return key
+        return None
+
     async def bulk_stop(self, project: str, sprint: int, now: bool = False) -> dict:
         """Anis stops the bulk run of `sprint`. The step that runs finishes; `now`: it stops too.
         The steps that did not start are kept (`left`), `bulk` can start them again."""
         async with self.lock:
-            q = next(
-                (
-                    q
-                    for q in (self.bulks[k] for k in self._queues(project))
-                    if q.get("sprint") == sprint
-                    and (q.get("running") or q.get("queue") or q.get("retry_at"))
-                ),
-                None,
-            )
-            if q is None:
+            if (key := self.bulk_going(project, sprint)) is None:
                 raise InvalidTransition(f"{project}: sprint {sprint} has no bulk run going")
+            q = self.bulks[key]
             step_id, left = q.get("running"), q["queue"]
             if step_id and not left and not now:
                 raise InvalidTransition(f"step {step_id} is the last one of the run, it finishes")
             q.pop("retry_at", None)
             if left:
                 q.update(queue=[], left=left, stopped={"step": left[0], "reason": BY_YOU})
-            self._bulk_changed(next(k for k, x in self.bulks.items() if x is q))
+            self._bulk_changed(key)
         if now and step_id:
             try:
                 await self.stop(project, step_id)

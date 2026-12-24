@@ -1,5 +1,5 @@
-"""The taps of 0.10.0 (1502): start, stop, chats, a project, pictures. hubd checks their format and
-says that it cannot do them yet."""
+"""The taps of 0.10.0 (1502): start, stop, chats, a project, pictures. hubd checks their format, and
+says of some that it cannot do them yet."""
 
 import asyncio
 import json
@@ -34,6 +34,8 @@ NEW = {
 }
 OVER = "this question does not wait any more"
 each = pytest.mark.parametrize("action", NEW)
+WORKS = ("start_step", "start_bulk", "stop_step", "stop_bulk")  # since 1504: test_phone_starts.py
+later = pytest.mark.parametrize("action", [a for a in NEW if a not in WORKS])
 
 
 def says(action: str) -> str:
@@ -45,7 +47,7 @@ def parse(action: str, **change: object) -> phone_inbox.Tap:
     return phone_inbox.parse(ID, json.dumps(made | NEW[action] | change))
 
 
-@each
+@later
 def test_valid_but_not_yet(app: Phone, action: str) -> None:
     before = {p: p.read_bytes() for p in app.hub.vault.rglob("*.md")}
     now = app.hub.now().astimezone().isoformat()
@@ -75,7 +77,7 @@ def test_wrong_signature_is_dropped(app: Phone, action: str) -> None:
     assert app.waiting() == [] and test_phone_inbox.written(app.hub)["acks"] == {}
 
 
-@each
+@later
 def test_the_same_tap_twice_is_looked_at_once(app: Phone, action: str, monkeypatch) -> None:
     calls, in_time = [], phone_inbox.in_time
 
