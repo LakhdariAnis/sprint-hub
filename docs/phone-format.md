@@ -309,7 +309,9 @@ is open, and only then: the app says so with a `usage_open` tap when the page op
 2 minutes without one end it. The file stays, with its old numbers.
 
 - The app shows the newer of the two by `at`, here or in `state.json`, and always how old it is.
-- How old the numbers are when they reach the phone depends on Syncthing. Not measured yet.
+- Measured with two Syncthings on one PC, with the vault's settings (24 Dec 2026): `resources.json` takes 7 seconds, a tap 8
+  to 16. So the first live numbers come up to about 25 seconds after the page opened, and what the page shows is 12 seconds
+  old on average, 17 at most. A real phone on mobile data can be slower.
 
 ## `inbox/<id>.json`: one tap
 
