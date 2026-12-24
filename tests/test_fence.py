@@ -38,6 +38,33 @@ def test_unit_name_holds_only_what_systemd_allows() -> None:
     assert len(fence.unit("p" * 300, "1" * 300, SESSION)) < 256
 
 
+def test_the_session_of_a_scope() -> None:
+    assert fence.session_of(fence.unit("my café/hub", "01a", SESSION)) == "550e8400"
+    odd = "a1b2…c3d"  # the short form of the demo's old runs
+    assert fence.session_of(fence.unit("p", "1", odd)) == fence.short(odd) == "a1b2_c3d"
+    assert fence.session_of("hubchat-550e8400-0123abcd.scope") == "550e8400"
+    assert fence.session_of("app-Hyprland-foot-550e8400-0123abcd.scope") is None
+    assert fence.session_of("hubprobe-0123abcd.scope") is None
+
+
+def test_a_chat_has_a_scope_and_no_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fence, "CHATS", "app.slice")  # nothing runs: `run` is faked
+    calls = answers(monkeypatch, said(out="6442450944\n"))
+    argv = fence.chat_prefix(SESSION)
+    assert argv[:5] == ["systemd-run", "--user", "--scope", "--quiet", "--collect"]
+    assert argv[5] == "--slice=app.slice"
+    assert fence.session_of(argv[6].removeprefix("--unit=")) == "550e8400"
+    assert argv[7:] == ["--expand-environment=no", "--property=OOMPolicy=continue"]
+    assert not any("set-property" in call for call in calls)  # the runs' slice stays as it is
+
+
+def test_a_chat_starts_without_a_scope_where_there_is_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answers(monkeypatch, said(code=1, err="Failed to connect to bus\n"))
+    assert fence.chat_prefix(SESSION) == []
+
+
 def test_slice_name_has_no_dash() -> None:
     assert "-" not in fence.SLICE
 

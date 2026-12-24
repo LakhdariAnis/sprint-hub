@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from hubd import fence
 from hubd.runners import permit
 from hubd.runners.chat import ClaudeChat, Parser, tool_line
 
@@ -316,6 +317,21 @@ def test_chat_streams_the_answer_and_stops_quietly(stub: Path) -> None:
         "--session-id",
         ID,
     ]
+
+
+def test_claude_starts_in_the_scope_of_the_chat(stub: Path, monkeypatch) -> None:
+    monkeypatch.setattr(fence, "chat_prefix", lambda chat_id: ["env", f"SCOPE={chat_id}"])
+
+    async def main() -> None:
+        chat, events = runner(stub)
+        await chat.open(ID, stub.parent, "haiku", None)
+        await chat.send(ID, "hi")
+        await until(events, "turn_end")
+        pid = chat.chats[ID].process.pid
+        assert f"SCOPE={ID}".encode() in Path(f"/proc/{pid}/environ").read_bytes()
+        await chat.stop(ID)
+
+    asyncio.run(main())
 
 
 def test_known_chat_is_resumed(stub: Path) -> None:

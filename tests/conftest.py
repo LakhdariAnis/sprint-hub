@@ -33,6 +33,7 @@ def needs(vault: Path, step_id: str, ids: str, project: str = "demo") -> None:
 def no_fence(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tests start no systemd scope, and never one next to Anis's real runs."""
     monkeypatch.setattr(fence, "SLICE", "hubtest.slice")
+    monkeypatch.setattr(fence, "CHATS", "hubtest.slice")
     monkeypatch.setattr(fence, "problem", lambda: "off in tests")
 
 

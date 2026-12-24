@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from hubd import permits, pictures, session
+from hubd import fence, permits, pictures, session
 from hubd.runners import permit
 from hubd.runners.claude import MODEL, RESUME, SESSION_ID
 
@@ -378,8 +378,12 @@ class ClaudeChat:
         env |= session.account_env(account)
         if workspace is not None:  # the windows it opens go there (`hubd.windows`)
             env["HUB_WORKSPACE"] = str(workspace)
+        # Without `claude` no scope: systemd-run would start, and the error below never come.
+        there = shutil.which(self.claude)
+        scope = await asyncio.to_thread(fence.chat_prefix, chat_id) if there else []
         try:
             process = await asyncio.create_subprocess_exec(
+                *scope,  # it becomes `claude`: same pid, folder and environment
                 self.claude,
                 *self.args(chat_id, model, effort, system, socket, scratch),
                 cwd=cwd,
