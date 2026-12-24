@@ -87,7 +87,7 @@ fun ListPage(seen: Seen, now: OffsetDateTime, folder: String, go: (String) -> Un
     Screen(seen, folder) {
         val state = seen.state ?: return@Screen
         if (state.projects.isEmpty()) {
-            item(key = "none") { Nothing("No project yet", "A project you make on the laptop shows up here.") }
+            item(key = "none") { Nothing("No project yet", "Make one here or on the laptop.") }
             return@Screen
         }
         val (rest, awake) = tiles(state.projects, phone.taps, phone.link).partition { it.busy == Busy.RESTS }

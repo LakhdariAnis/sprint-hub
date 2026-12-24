@@ -53,7 +53,7 @@ fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, modif
     LaunchedEffect(shown, phone.taps) {
         phone.taps.filter { it.isMessage && it.result == "done" && it.id in shown }.forEach { phone.dismiss(it.id) }
     }
-    val opening = own.find { it.action == "new_chat" }
+    val opening = own.find { it.opensChat }
     val note = when {
         talk == null && opening == null -> "This chat is not on this phone any more. It is on the laptop."
         talk == null -> null

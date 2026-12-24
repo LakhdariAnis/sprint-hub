@@ -1093,6 +1093,7 @@ def serve_app() -> FastAPI:
         disk=room.disk,
         idle=HyprlandIdle(),
         weigh=fence.weigh,
+        home=Path.home(),
     )
     return create_app(
         hub,

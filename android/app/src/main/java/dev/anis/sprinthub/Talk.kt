@@ -19,7 +19,7 @@ class Talk(
     val error: String?,
     /** Its chat file from the vault's root, null: not there yet. */
     val file: String?,
-    /** The `new_chat` tap that opened it. */
+    /** The `new_chat` or `new_project` tap that opened it. */
     val action: String?,
 )
 

@@ -26,6 +26,7 @@ from pydantic import (
 
 from hubd import bulk, permits
 from hubd.chats import Chat, Chats, Full
+from hubd.context import Context
 from hubd.daemon import Hub, NotFound, gone
 from hubd.messages import LONGEST
 from hubd.model import DayProject, State, one_line
@@ -48,6 +49,13 @@ NOT_YET = "hubd cannot do this yet"  # the format is there, the step that does i
 
 # What a new chat gets when Anis did not choose: the same as on the PC's New chat page.
 MODEL, EFFORT = "sonnet", "medium"
+
+# Added to what the first chat of a new project is told: the rest says that its files are missing.
+NEW_HERE = (
+    "Anis made this project just now, on his phone. The folder is empty: a git repo with no commit "
+    "yet and no remote. His first message says what it should be. Ask him what you need to know "
+    "before you write the first files. Do not make a GitHub repository and do not push."
+)
 
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
@@ -254,7 +262,7 @@ class Permission(Tap):
 # Done soon or not at all: the laptop may have slept since.
 SOON = StartStep | StartBulk | StopStep | StopBulk | StopChat | NewChat | NewProject
 # Their format is checked, and then they are refused: NOT_YET.
-LATER = NewProject | Permission
+LATER = Permission
 
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
@@ -444,6 +452,8 @@ class Inbox:
         try:
             tap = parse(name, payload)
             if not (begun and self._happened(tap)):
+                if begun and (repo := begun.get("repo")):
+                    raise Refused(self._halfway(tap, Path(repo), "hubd stopped in the middle"))
                 in_time(tap, self._now())
                 self._as_shown(tap)
                 self._keep(tap_id, None)
@@ -461,7 +471,7 @@ class Inbox:
         more = {}
         if result == "done" and isinstance(tap, PlanLane):
             more = {"lane": _lane(tap)}
-        elif result == "done" and isinstance(tap, NewChat | ChatMessage):
+        elif result == "done" and isinstance(tap, Written):
             at = self.done[tap_id]["at"]  # before it was sent: Claude's own file has it later
             more = {"said": {"chat": _chat_of(tap), "at": at, "text": tap.text.strip()}}
         self._keep(tap_id, result, why, **more)
@@ -508,7 +518,13 @@ class Inbox:
             case StopBulk():
                 await self.hub.bulk_stop(tap.project, tap.sprint, now=tap.running == "stop")
             case NewChat():
-                await self._new_chat(tap)
+                folder = self.hub.new_chat_dir(tap.project, tap.place)
+                context = await self.hub.context(tap.project, None, None) if tap.project else None
+                await self._open(
+                    tap, folder, context, tap.project, tap.place, tap.model, tap.effort
+                )
+            case NewProject():
+                await self._new_project(tap)
             case ChatMessage():
                 await self._say(self._chat(tap.chat), tap.text)
             case ChatModel():  # refused while Claude answers: a restart would cut it
@@ -519,15 +535,52 @@ class Inbox:
                     raise Refused("Claude does not run in this chat")
                 await self.chats.stop(chat.id)
 
-    async def _new_chat(self, tap: NewChat) -> None:
-        folder = self.hub.new_chat_dir(tap.project, tap.place)
-        context = await self.hub.context(tap.project, None, None) if tap.project else None
+    async def _open(
+        self,
+        tap: NewChat | NewProject,
+        folder: Path,
+        context: Context | None,
+        project: str | None,
+        place: str | None = None,
+        model: str | None = None,
+        effort: str | None = None,
+    ) -> None:
+        """A new chat with the text of the tap as its first message."""
         await self.chats.make_room()
-        model, effort = tap.model or MODEL, tap.effort or EFFORT
+        model, effort, new = model or MODEL, effort or EFFORT, chat_id(tap.id)
         chat = await self.chats.open(
-            tap.project, folder, model, effort, context, place=tap.place, chat_id=chat_id(tap.id)
+            project, folder, model, effort, context, place=place, chat_id=new
         )
         await self._say(chat, tap.text)
+
+    async def _new_project(self, tap: NewProject) -> None:
+        name = one_line(tap.name)
+        repo = self.hub.new_project_dir(name, tap.kind)
+        self._keep(tap.id, None, repo=str(repo))  # from here on the folder is of this tap
+        try:
+            await self.hub.new_project(name, repo)
+            context = await self.hub.context(repo.name, None, None)
+            context.text += f"\n{NEW_HERE}\n"
+            await self._open(tap, repo, context, repo.name)
+        except Exception as exc:
+            log.exception("phone: %s: the project was not finished", tap.id)
+            raise Refused(self._halfway(tap, repo, str(exc) or repr(exc))) from exc
+
+    def _halfway(self, tap: NewProject, repo: Path, why: str) -> str:
+        """What is there of a project that was not finished. hubd never removes any of it."""
+        chat = self.chats.chats.get(chat_id(tap.id))
+        project = repo.name in self.hub.index.projects
+        parts = {
+            f"the folder {self.hub.tilde(repo)}": repo.is_dir(),
+            "its git": (repo / ".git").exists(),
+            "the project in Sprint Hub": project,
+            "the chat": bool(chat and chat.saved),
+        }
+        there = ", ".join(p for p, made in parts.items() if made) or "nothing"
+        missing = ", ".join(p for p, made in parts.items() if not made)
+        more = f" Not made: {missing}." if missing else ""
+        go_on = " Write to Claude on the project's page." if project else ""
+        return f"{why.rstrip('.')}. Made: {there}.{more}{go_on}"
 
     async def _say(self, chat: Chat, text: str) -> None:
         await self.chats.make_room(chat.id)
@@ -606,7 +659,7 @@ class Inbox:
             return False
         if isinstance(tap, StopChat):
             return bool(self.chats) and not self.chats.live(tap.chat)
-        if isinstance(tap, NewChat | ChatMessage):
+        if isinstance(tap, Written):  # a `Message` is not one
             # hubd saves the chat with this moment, and sends the message right after it.
             chat = self.chats.chats.get(_chat_of(tap)) if self.chats else None
             begun = _at(self.done[tap.id])
@@ -680,7 +733,7 @@ def _lane(tap: PlanLane) -> str:
     return f"{tap.date}/{tap.project}"
 
 
-def _chat_of(tap: NewChat | ChatMessage) -> str:
+def _chat_of(tap: Written) -> str:
     return tap.chat if isinstance(tap, ChatMessage) else chat_id(tap.id)
 
 

@@ -198,6 +198,7 @@ class Hub:
         disk: Callable[[Path], tuple[int, float] | None] | None = None,
         idle: Idle | None = None,
         weigh: Callable[[str], bool] | None = None,
+        home: Path | None = None,
     ):
         """`state`: the file the bulk queues are kept in (None: memory only).
 
@@ -208,9 +209,11 @@ class Hub:
         the CPU share of a profile (`fence.weigh`).
 
         `folders`: where parallel sprints get their folder (None, demo and tests: in the vault).
+        `home`: new projects go in its `Projects` and `Work` (the same).
         """
         self.vault = vault = vault.resolve()  # watchfiles reports absolute paths
         self.folders = folders or vault / "worktrees"
+        self.home = home or vault / "home"
         self.projects_file = projects.resolve() if projects else None  # `projects.toml`
         self.index = load_vault(vault)
         self.queues: set[asyncio.Queue[dict]] = set()
@@ -494,6 +497,38 @@ class Hub:
         if (repo := self.repo(project)) is None or not repo.is_dir():
             raise NotFound(f"project {settings.name} has no repo on the laptop")
         return repo
+
+    def new_project_dir(self, name: str, kind: str) -> Path:
+        """Make the empty folder of a new project; its name is the project's id too.
+        InvalidTransition: why it cannot be, and nothing was made."""
+        folder = init.safe_folder(name)
+        if not folder:
+            raise InvalidTransition(
+                f"{name} gives no folder name: use at least one letter from a to z, or a digit"
+            )
+        for project, settings in self.index.projects.items():
+            if folder in (init.safe_folder(project), init.safe_folder(settings.name)):
+                raise InvalidTransition(f"there is already a project {settings.name}")
+        if (self.vault / "projects" / folder).exists():  # one hubd cannot read
+            raise InvalidTransition(f"the vault already has a folder projects/{folder}")
+        parent = self.home / init.KINDS[kind]
+        parent.mkdir(parents=True, exist_ok=True)
+        for there in parent.iterdir():  # `FreeRtos` too, next to it `freertos` is a trap
+            if init.safe_folder(there.name) == folder:
+                raise InvalidTransition(f"there is already a folder {self.tilde(there)}")
+        (parent / folder).mkdir()
+        return parent / folder
+
+    async def new_project(self, name: str, repo: Path) -> None:
+        """Make the empty folder `repo` a git repo and a project of the vault."""
+        await asyncio.to_thread(_git, repo, "init", "-q", "-b", "main")
+        async with self.lock:
+            folder = self.vault / "projects" / repo.name
+            await asyncio.to_thread(init.create, folder, name, repo)
+            self._reload_all()
+
+    def tilde(self, path: Path) -> str:
+        return f"~/{path.relative_to(self.home)}"
 
     def repo_missing(self, project: str) -> bool:
         repo = self.repo(project)

@@ -39,9 +39,10 @@ const val REPORT = "report"
 const val LIST = "list"
 const val DAY = "day"
 const val PAIR = "pair"
-/** A chat without a step, `talk:<chat or new_chat tap>`, and the page that starts one. */
+/** A chat without a step, `talk:<chat, or the tap that opened it>`, and the pages that start one. */
 const val TALK = "talk"
 const val NEW_CHAT = "newchat"
+const val NEW_PROJECT = "newproject"
 const val SETTINGS = "settings"
 
 /** Where Anis has been and still can be: the place he is on last, a project always first. [tabs] are the shown ones. */
