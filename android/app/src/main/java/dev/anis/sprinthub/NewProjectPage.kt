@@ -116,9 +116,9 @@ fun NewProjectPage(state: State?, now: OffsetDateTime, modifier: Modifier = Modi
                 name = "" // the page keeps it too, and the next project would start with it
                 phone.saveDraft(NAME, "")
                 onSent(it)
-            }) { text, sent ->
+            }) { text, pictures, sent ->
                 problem = nameProblem(name, state?.projects.orEmpty(), phone.taps)
-                if (problem == null) phone.post("new_project", newProjectFields(name, kind, text), sent) else sent(null)
+                if (problem == null) phone.post("new_project", newProjectFields(name, kind, text), pictures, sent) else sent(null)
             }
         }
     }

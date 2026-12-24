@@ -27,6 +27,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -35,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import androidx.core.graphics.drawable.toDrawable
 import java.io.File
@@ -92,6 +94,23 @@ class MainActivity : ComponentActivity() {
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) picked(uri)
     }
+    private val attached by lazy { attached(filesDir) }
+
+    private val gallery = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PICTURES)) {
+        val field = prefs.getString(TAKING, null)
+        if (field != null && it.isNotEmpty()) attached.take(field, it, applicationContext.contentResolver)
+    }
+    private val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val field = prefs.getString(TAKING, null)
+        val photo = photo()
+        if (field != null && taken) {
+            // The camera's own file says where it was taken: gone as soon as the small one is there.
+            attached.take(field, listOf(Uri.fromFile(photo)), applicationContext.contentResolver) { photo.delete() }
+        } else {
+            photo.delete()
+        }
+    }
+
     private val oldPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         // Refused for good: Android does not ask again, only its settings can change it.
         if (!ok && !shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
@@ -138,7 +157,16 @@ class MainActivity : ComponentActivity() {
             }
             // On, but Android was told no since: it shows as off.
             val shown = BellSwitch(bells.copy(on = bells.on && mayRing), refused && !mayRing, ::ring)
-            kept.SaveableStateProvider("app") { CompositionLocalProvider(LocalBells provides shown) { App(
+            val pics = Pics(
+                of = { attached.drafts[it].orEmpty() },
+                busy = { (attached.busy[it] ?: 0) > 0 },
+                problem = { attached.problems[it] },
+                gallery = ::fromGallery,
+                camera = ::fromCamera,
+                drop = attached::drop,
+                sent = { attached.sent[it].orEmpty() },
+            )
+            kept.SaveableStateProvider("app") { CompositionLocalProvider(LocalBells provides shown, LocalPics provides pics) { App(
                 open = toOpen,
                 onOpened = { toOpen = null },
                 allowed = allowed,
@@ -398,15 +426,39 @@ class MainActivity : ComponentActivity() {
         watch()
     }
 
+    private fun fromGallery(field: String) {
+        // Kept: Android can end the app while the other one is in front.
+        prefs.edit { putString(TAKING, field) }
+        gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
+    /** Android's camera app takes it, into a file of this app: no camera permission. */
+    private fun fromCamera(field: String) {
+        prefs.edit { putString(TAKING, field) }
+        val photo = photo().apply { parentFile?.mkdirs() }
+        try {
+            camera.launch(FileProvider.getUriForFile(this, "$packageName.camera", photo))
+        } catch (_: ActivityNotFoundException) {
+            attached.say(field, "This phone has no camera app.")
+        }
+    }
+
+    private fun photo() = File(cacheDir, "camera/photo.jpg")
+
     /** The text of a message is kept until it is in the vault. */
     private fun say(project: String, step: String, text: String, sent: (Boolean) -> Unit) =
-        send("message", linkedMapOf("project" to project, "step" to step, "text" to text.trim())) { written ->
+        send("message", messageFields(project, step, text)) { written ->
             val draft = "draft:msg:$project/$step"
             if (written != null && prefs.getString(draft, null) == text) prefs.edit { remove(draft) }
             sent(written != null)
         }
 
-    private fun send(action: String, fields: Map<String, Any?>, after: (Tap?) -> Unit = {}) {
+    private fun send(
+        action: String,
+        fields: Map<String, Any?>,
+        pictures: List<File> = emptyList(),
+        after: (Tap?) -> Unit = {},
+    ) {
         val code = lock.key ?: return
         val to = vault.folder
         sendProblem = null
@@ -414,7 +466,8 @@ class MainActivity : ComponentActivity() {
         disk.execute {
             var tap: Tap? = null
             val problem = try {
-                tap = outbox.send(to, code, action, fields, OffsetDateTime.now())
+                tap = outbox.send(to, code, action, fields, OffsetDateTime.now(), pictures)
+                tap?.let { attached.wasSent(pictures, it.id) }
                 null
             } catch (_: IOException) {
                 "Not sent: the app cannot write in $to."
@@ -497,7 +550,16 @@ private val lock = Handler(Looper.getMainLooper()).let { main ->
     Lock(SystemClock::elapsedRealtime, { run, millis -> main.postDelayed(run, millis) }, main::removeCallbacks)
 }
 
+private var tray: Attached? = null
+
+/** One for the whole app: a picture in the making finds its field. Only the main thread asks. */
+private fun attached(files: File) = tray ?: Tray(File(files, "pics")).let { store ->
+    disk.execute { store.prune(System.currentTimeMillis()) }
+    Attached(store, disk::execute, Handler(Looper.getMainLooper())).also { tray = it }
+}
+
 /** One thread for the whole app, so reads never overtake each other. */
 val disk: ExecutorService = Executors.newSingleThreadExecutor()
 private const val UNDO_MILLIS = 5_000
+private const val TAKING = "taking"
 private const val PHONE_STORAGE = "com.android.externalstorage.documents"

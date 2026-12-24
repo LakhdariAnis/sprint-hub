@@ -205,7 +205,9 @@ fun App(
                         "new:${project.id}",
                         "new chat in ${project.name}",
                         onSent = { go("$TALK:${it.id}") },
-                    ) { text, sent -> phone.post("new_chat", newChatFields(project.id, null, MODEL, EFFORT, text), sent) }
+                    ) { text, pictures, sent ->
+                        phone.post("new_chat", newChatFields(project.id, null, MODEL, EFFORT, text), pictures, sent)
+                    }
                 }
                 if (page == LIST && state != null) {
                     val offset = opensOn(now)

@@ -7,7 +7,9 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -23,6 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +48,7 @@ import kotlinx.coroutines.delay
 /**
  * The message field of every page: `> message`, 5 lines and then it scrolls, the microphone and *Send*. Spoken words
  * go in at the cursor and are never sent by themselves. With [onStop] (Claude works) and nothing written, *Send* is a
- * red stop; the caller asks once.
+ * red stop; the caller asks once. With [pictures] (the field's name) the button on the left adds some.
  */
 @Composable
 fun MessageField(
@@ -54,8 +57,14 @@ fun MessageField(
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     onStop: (() -> Unit)? = null,
+    pictures: String? = null,
     onSend: () -> Unit,
 ) = Column(modifier.fillMaxWidth()) {
+    val pics = LocalPics.current
+    val added = pictures?.let(pics.of).orEmpty()
+    val busy = pictures != null && pics.busy(pictures)
+    val empty = text.isBlank() && added.isEmpty()
+    var adding by rememberSaveable { mutableStateOf(false) }
     val tint = LocalTint.current.takeOrElse { Ink.accent }
     val mic = rememberMic()
     // The cursor is the field's own, the text is the caller's: a text from outside puts the cursor at its end.
@@ -88,9 +97,51 @@ fun MessageField(
             Alignment.CenterStart,
         ) { Words(problem, color = Ink.orange, size = 14.sp) }
     }
-    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.Bottom) {
-        Box(Modifier.heightIn(min = 56.dp), Alignment.Center) {
-            Words(">", Modifier.padding(end = 9.dp).clearAndSetSemantics {}, tint, 14.sp, bold = true, mono = true)
+    if (pictures != null) {
+        pics.problem(pictures)?.let {
+            Words(it, Modifier.padding(14.dp, 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, Ink.orange, 14.sp)
+        }
+        if (added.isNotEmpty() || busy) {
+            Row(Modifier.padding(start = 14.dp, top = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                added.forEachIndexed { n, file ->
+                    Box {
+                        Thumb(file, "Take picture ${n + 1} out") { pics.drop(file) }
+                        Words(
+                            "x",
+                            Modifier.align(Alignment.TopEnd).background(Ink.darker).padding(horizontal = 6.dp)
+                                .clearAndSetSemantics {},
+                            size = 14.sp, bold = true, mono = true,
+                        )
+                    }
+                }
+                if (busy) Words("...", Modifier.semantics { contentDescription = "Making the picture small" }, Ink.soft)
+            }
+        }
+        if (adding) {
+            Sheet("Add a picture", { adding = false }) {
+                Button("gallery") {
+                    adding = false
+                    pics.gallery(pictures)
+                }
+                Button("camera") {
+                    adding = false
+                    pics.camera(pictures)
+                }
+                Words("Up to $MOST_PICTURES. Where a photo was taken is removed.", color = Ink.soft, size = 14.sp)
+            }
+        }
+    }
+    val start = if (pictures == null) 14.dp else 4.dp
+    Row(Modifier.fillMaxWidth().padding(start = start, end = 4.dp), verticalAlignment = Alignment.Bottom) {
+        if (pictures == null) {
+            Box(Modifier.heightIn(min = 56.dp), Alignment.Center) {
+                Words(">", Modifier.padding(end = 9.dp).clearAndSetSemantics {}, tint, 14.sp, bold = true, mono = true)
+            }
+        } else {
+            SignButton(Sign.PICTURE, "Add a picture", Modifier.padding(bottom = 4.dp), Ink.soft) {
+                mic.cancel()
+                if (added.size < MOST_PICTURES) adding = true
+            }
         }
         BasicTextField(
             value,
@@ -131,7 +182,6 @@ fun MessageField(
                 )
             }
         }
-        // 1514 puts the picture button here.
         Row(Modifier.padding(bottom = 4.dp)) {
             SignButton(
                 Sign.MIC,
@@ -144,13 +194,14 @@ fun MessageField(
                     else -> ask.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }
-            if (onStop != null && text.isBlank() && !mic.listening) {
+            if (onStop != null && empty && !busy && !mic.listening) {
                 SignButton(Sign.STOP, "Stop Claude", color = Ink.red, onClick = onStop)
             } else {
                 // Nothing to send yet: it is grey.
-                SignButton(Sign.SEND, "Send", color = if (text.isBlank()) Ink.soft else tint) {
+                SignButton(Sign.SEND, "Send", color = if (empty || busy) Ink.soft else tint) {
                     mic.cancel()
-                    onSend()
+                    // Not before the pictures are all there.
+                    if (!busy) onSend()
                 }
             }
         }

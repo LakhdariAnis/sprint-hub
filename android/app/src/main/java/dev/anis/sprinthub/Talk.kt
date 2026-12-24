@@ -63,7 +63,7 @@ fun talkState(talk: Talk): String? = when (talk.run) {
     else -> talk.error
 }
 
-fun chatTitle(text: String): String = text.trim().lineSequence().first().take(80)
+fun chatTitle(text: String): String = text.trim().lineSequence().first().take(80).ifEmpty { "Pictures" }
 
 /** The word on the phone for an effort: `medium` is the normal one. */
 fun effortWord(effort: String) = if (effort == "medium") "normal" else effort
@@ -82,6 +82,10 @@ fun newChatFields(project: String?, place: String?, model: String, effort: Strin
     "text" to text.trim(),
     "pictures" to emptyList<String>(),
 )
+
+/** To the chat of a step. `pictures` is added by the outbox: an older laptop does not know the field. */
+fun messageFields(project: String, step: String, text: String) =
+    linkedMapOf<String, Any?>("project" to project, "step" to step, "text" to text.trim())
 
 fun chatMessageFields(chat: String, text: String) =
     linkedMapOf("chat" to chat, "text" to text.trim(), "pictures" to emptyList<String>())
