@@ -44,6 +44,7 @@ def test_two_projects_a_chat_and_the_rest(hub: Hub, clock: Clock) -> None:
 
     async def go() -> dict:
         await hub.start("demo", "104")
+        await asyncio.gather(*hub.runner.tasks.values())  # its events would be counted below
         run = fence.short(hub.entry("demo", "104").step.runs[-1].session)
         app = create_app(hub, pc=lambda: samples.pop(0))
         chat = await app.state.chats.open("notes", hub.vault, "haiku", "low", None)
