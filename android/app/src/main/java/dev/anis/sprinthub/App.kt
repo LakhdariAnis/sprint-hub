@@ -133,6 +133,7 @@ fun App(
                     page == DAY -> if (dayOffset == 0) "Today" else "Tomorrow"
                     page == LIST -> "Projects"
                     page == SETTINGS -> "Settings"
+                    page == NEW_CHAT -> "New chat"
                     page == TALK -> talk?.title ?: opening?.text?.let(::chatTitle) ?: "Chat"
                     page == CHAT -> step?.title ?: "${project?.name ?: of} ${key?.substringAfter('/')}"
                     page == PLAN_OF_STEP -> step?.title ?: "${project?.name ?: of} ${key?.substringAfter('/')}"
@@ -184,7 +185,7 @@ fun App(
     val screen = remember(phone, places) { phone.with { go(PAIR) } }
     val bottom = @Composable {
         // Those pages have their own bar, with a field.
-        if (page != CHAT && page != TALK) {
+        if (page != CHAT && page != TALK && page != NEW_CHAT) {
             // Two columns: the bar is there, over the buttons of the phone, also with nothing to put in it.
             Column(Modifier.fillMaxWidth().bar().bottomEdge()) { Column(Modifier.roomIfAny(10.dp, 8.dp).fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 state?.deadlines?.lastOrNull { deadlineKey(it) in phone.held }?.let {
@@ -210,7 +211,12 @@ fun App(
                     val offset = opensOn(now)
                     val today = now.toLocalDate()
                     Words(planText(state, today.plusDays(offset.toLong()), today), color = Ink.soft, size = 13.sp, mono = true)
-                    Button(if (offset == 0) "today" else "tomorrow", mark = ">>", say = "Plan") { go(DAY) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(if (offset == 0) "today" else "tomorrow", Modifier.weight(1f), mark = ">>", say = "Plan") {
+                            go(DAY)
+                        }
+                        Button("+ chat", Modifier.weight(1f), say = "New chat") { go(NEW_CHAT) }
+                    }
                 }
                 if (page == PLAN_OF_STEP && step != null && project != null) {
                     project.groups.find { it.sprint == step.sprint }?.let { StartBar(project, it, step, now, told = true) }
@@ -248,6 +254,8 @@ fun App(
                     now,
                 )
                 TALK -> TalkPage(File(folder), talkKey.orEmpty(), state, now)
+                // The new chat takes the place of this page: back goes to where he came from.
+                NEW_CHAT -> NewChatPage(state, now, go = ::go, onSent = { show(places.dropLast(1).goTo("$TALK:${it.id}")) })
                 REPORT -> ReportPage(
                     reportFolder(File(folder), of.orEmpty(), key.orEmpty().substringAfter('/')),
                     none = step != null && step.report == null,
