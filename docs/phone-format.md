@@ -177,7 +177,8 @@ a step's `due:` and goes when the step is approved, it cannot be ticked.
 - The app finds a day by its `date`, never by its place: after midnight a laptop that sleeps still says yesterday.
 
 **`chats[]`**: the chats without a step, those of the PC app too, the last used first: every open one and every one of the
-last 7 days, 20 at most. Never one of the internship project.
+last 7 days, 20 at most. Never one of the internship project. When `state.json` would pass 100 KB, also without any `about`,
+the last ones of this list are left out.
 
 | Field | What |
 |---|---|

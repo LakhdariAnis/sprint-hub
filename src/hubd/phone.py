@@ -30,7 +30,9 @@ DEADLINE_DAYS = 30
 EVERY = 5.0  # seconds between two writes, at least
 REFRESH = 300.0  # with no change `written_at` is written again: "laptop seen"
 TICK = 1.0
-LIMIT = 100 * 1024  # bytes of the file; over it, `about` is left out where it matters least
+LIMIT = (
+    100 * 1024
+)  # bytes of the file; over it, `about` goes where it matters least, then old chats
 ABOUT, GOAL, LINE = 600, 240, 120  # characters of an `about`, its goal, one of its tasks
 ROW = 80  # characters of the goal of a row of `all_sprints`
 
@@ -621,7 +623,11 @@ class Writer:
         self.path.parent.mkdir(exist_ok=True)
         text = _dump(data)
         if len(text) >= LIMIT:
-            text = _dump(data | {"steps": _fit(data["steps"], len(text) - LIMIT + 1)})
+            data["steps"] = _fit(data["steps"], len(text) - LIMIT + 1)
+            text = _dump(data)
+        while len(text) >= LIMIT and data["chats"]:  # then the chats used longest ago
+            data["chats"] = data["chats"][:-1]
+            text = _dump(data)
         _write_atomic(self.path, text)
 
     def _write_reports(self) -> None:
