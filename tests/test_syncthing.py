@@ -112,7 +112,7 @@ def test_stignore_written_once(tmp_path: Path) -> None:
     assert ".obsidian/workspace*" in (tmp_path / ".stignore").read_text()
     (tmp_path / ".stignore").write_text("mine\n")
     assert syncthing.ensure_stignore(tmp_path)  # the needed lines are added, mine stays
-    assert (tmp_path / ".stignore").read_text() == "mine\n\n/phone/**.tmp\n/hub.toml\n"
+    assert (tmp_path / ".stignore").read_text() == "mine\n\n" + "\n".join(syncthing.NEEDED) + "\n"
     assert not syncthing.ensure_stignore(tmp_path)
 
 

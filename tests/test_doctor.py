@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from hubd import doctor, fence, install
+from hubd import doctor, fence, install, syncthing
 from hubd.api import create_app
 
 THEME = Path(__file__).parent / "fixtures" / "theme" / "colors.toml"
@@ -277,7 +277,7 @@ def sync(
 
 
 def test_syncthing_all_good(vault: Path) -> None:
-    (vault / ".stignore").write_text("x\n/phone/**.tmp\n/hub.toml\n")
+    (vault / ".stignore").write_text("x\n" + "\n".join(syncthing.NEEDED))
     rows = sync(vault, {str(vault): ["ME", "PHONE123456"]}, {"PHONE123456": "pixel"})
     assert rows == [
         (True, "syncthing at /usr/bin/syncthing, running"),
@@ -326,7 +326,7 @@ def test_doctor_fix_writes_stignore_once(
     assert "wrote" in capsys.readouterr().out  # the needed lines, added under mine
     doctor.main(path, THEME, fix=True)
     assert "wrote" not in capsys.readouterr().out
-    assert (vault / ".stignore").read_text() == "mine\n\n/phone/**.tmp\n/hub.toml\n"
+    assert (vault / ".stignore").read_text() == "mine\n\n" + "\n".join(syncthing.NEEDED) + "\n"
 
 
 def test_stignore_without_the_apps_line(vault: Path) -> None:

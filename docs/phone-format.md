@@ -12,6 +12,8 @@ tests of hubd and of the app read the same ones.
 | `phone/chats/<project>/<step>.json` | hubd | hubd, when the step is approved | the last messages of a step chat |
 | `phone/free-chats/<chat>.json` | hubd | hubd, when it is not in `chats` any more | the last messages of a chat without a step. New in 0.10.0 |
 | `phone/resources.json` | hubd | nobody | what takes the PC, live while the app's usage page is open. New in 0.11.0 |
+| `phone/files.json` | hubd | nobody | the files Claude made for Anis, and which are here. New in 0.11.0 |
+| `phone/files/<id>` | hubd | hubd, when the file is gone or has no room any more | a copy of one of them. New in 0.11.0 |
 | `phone/reports/<project>.json` | hubd | hubd, when the project has none any more | the reports of its approved steps |
 | `phone/inbox/<id>.json` | the app | hubd, after its ack is in `state.json` | one tap |
 | `phone/pictures/<name>` | the app | hubd | a picture that a tap names (→ Pictures). New in 0.10.0 |
@@ -302,6 +304,30 @@ the phone.
 - No file: the project has no old report. The internship project and an archived one never have a file.
 - hubd writes a file only when it changed, so it has no `written_at`. The app reads it only on a project page, where each report stands in its sprint.
 - The videos of a closed sprint move to the laptop, so `videos` can be 0 where the report names one.
+
+## `files.json`: files to send on
+
+Claude puts what Anis asked for or will send on in one folder per step, `projects/<project>/reports/<step>/files/`, or per
+chat, `chats/scratch/files/<chat>/`. `.stignore` keeps these folders on the laptop: hubd copies what may go to `phone/files/`.
+
+| Field | What |
+|---|---|
+| `version` | `1` |
+| `files` | the 300 newest at most, newest first |
+
+**`files[]`**: `project`, `step`, `chat`, `name`, `size`, `at`, `path`, `why`.
+- `step` with its `project`, or `chat` with the `project` it is about, if any; the other one is `null`.
+- `name` is the real name, for the screen and for the app that gets the file. `size` is in bytes, `at` is when it was changed.
+- `path`: the copy, from the vault's root. Its name is an id: two files can have the same name, and Android's storage does
+  not take every name. A copy that is not there or has another size is still on its way.
+- `why`: why it is only on the laptop, as a text to show; `path` is `null` then. One of the two is always `null`.
+
+**What goes**: files up to 20 MB, and 200 MB of them together, the newest first. Never a link, a folder, a hidden file, a `.tmp`
+or an empty file. Which steps and chats: those of the projects the phone sees, also approved steps; so nothing of the
+internship project or of an archived one, and only the chats in `chats`.
+
+hubd looks every 5 seconds, writes the copies before the list, and removes a copy after the list does not name it any more.
+The folder `phone/files/` is made once and stays, for Syncthing.
 
 ## `resources.json`: live numbers
 
