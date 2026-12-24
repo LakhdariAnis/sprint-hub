@@ -22,3 +22,19 @@ export function pageIn(from: Route | null, to: Route) {
   const d = (DEEP[to.name] ?? 0) - (DEEP[from.name] ?? 0) || TABS.indexOf(to.name) - TABS.indexOf(from.name)
   document.querySelector('main')?.animate([{ opacity: 0, transform: `translateX(${d < 0 ? -32 : 32}px)` }, { opacity: 1, transform: 'none' }], { duration: ms(), easing: ease() })
 }
+
+// A row that unfolds comes down (y < 0), a new message slides up (y > 0). y = 0: it was there already.
+export function appear(el: Element, y: number) {
+  if (y) el.animate([{ opacity: 0, transform: `translateY(${y}px)` }, { opacity: 1, transform: 'none' }], { duration: ms(), easing: ease() })
+}
+
+// A step that changes flashes once in its colour (--x). `who` keeps a row that now shows another step quiet.
+export function flash(el: Element, [who, state]: [string, unknown]) {
+  return {
+    update([w, s]: [string, unknown]) {
+      if (w === who && state !== undefined && s !== state) el.animate([{ opacity: 0.4 }, { opacity: 0 }], { duration: ms('--t-slow'), easing: ease(), pseudoElement: '::after' })
+      who = w
+      state = s
+    },
+  }
+}

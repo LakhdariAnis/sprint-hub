@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appear } from '../motion'
   import { untrack } from 'svelte'
   import { stop as stopChat } from '../chat.svelte'
   import Header from '../Header.svelte'
@@ -194,7 +195,7 @@
         <div class="scroll tree" role="tree" aria-label="Who takes it">
           {#each rows as r, i (r.key)}
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
-            <div class="lr ur l{r.level}" class:f={i === at} role="treeitem" aria-level={r.level + 1} aria-selected={i === at} aria-expanded={r.open ?? undefined} onclick={() => select(i)} ondblclick={() => go(r)}>
+            <div class="lr ur l{r.level}" use:appear={r.level ? -6 : 0} class:f={i === at} role="treeitem" aria-level={r.level + 1} aria-selected={i === at} aria-expanded={r.open ?? undefined} onclick={() => select(i)} ondblclick={() => go(r)}>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
               <span class="mk" onclick={() => fold(r)}>{r.open === null ? '' : r.open ? '▾' : '▸'}</span>
               <span class="nm">

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { flash } from '../motion'
   import { inView } from '../scroll'
   import Approve from '../Approve.svelte'
   import Copy from '../Copy.svelte'
@@ -260,7 +261,7 @@
 <div class="page">
 <div class="hd">
   <div class="crumb"><a href="#/projects/{encodeURIComponent(project)}">{project}</a> › <span class="cur">{id}</span></div>
-  {#if s}<Workspace n={workspaceOf(project)} /><span class="chip s-{s.state}">● {label}</span>{#if manual}<span class="chip">manual</span>{/if}{/if}
+  {#if s}<Workspace n={workspaceOf(project)} /><span class="chip flash s-{s.state}" use:flash={[`${project}/${id}`, s.state]}><span class:breathe={s.state === 'doing'}>●</span> {label}</span>{#if manual}<span class="chip">manual</span>{/if}{/if}
   <span class="acts">
     {#if canStart}
       <button class="btn pri" type="button" disabled={busy || !!blocked} title={blocked} onclick={() => start()}>{s?.state === 'changes' ? 'Continue chat' : 'Start'} <span class="kb">s</span></button>

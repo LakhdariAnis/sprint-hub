@@ -32,6 +32,11 @@
   --t-slow: 250ms;
   --ease: cubic-bezier(0.33, 1, 0.68, 1); /* easeOutCubic: the same curve as svelte's cubicOut */
 }
+/* A step that changed (motion.ts `flash`): its colour over it, once. A running step breathes. */
+.flash { position: relative; }
+.flash::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--flash, var(--x, var(--ac))); opacity: 0; pointer-events: none; }
+.dot.s-doing, .pulse.live, .breathe { animation: breathe 2.4s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: 0.45; } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes unfold { from { opacity: 0; transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) {

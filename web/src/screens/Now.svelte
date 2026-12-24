@@ -5,7 +5,7 @@
   import { cubicOut } from 'svelte/easing'
   import { flip } from 'svelte/animate'
   import { fly } from 'svelte/transition'
-  import { ms } from '../motion'
+  import { appear, flash, ms } from '../motion'
   import { stopSprint } from '../BulkLine.svelte'
   import Header from '../Header.svelte'
   import NoProjects from '../NoProjects.svelte'
@@ -228,7 +228,7 @@
       <div class="sc">
         <button type="button" class="scb" title={hub.conflicts.join('\n')} onclick={() => (showConflicts = !showConflicts)}>⚠ {hub.conflicts.length} sync {hub.conflicts.length === 1 ? 'conflict' : 'conflicts'} in the vault</button>
         {#if showConflicts}
-          {#each hub.conflicts as c}<div class="scf">{c}</div>{/each}
+          {#each hub.conflicts as c}<div class="scf" use:appear={-6}>{c}</div>{/each}
           <div class="scf">Syncthing kept both versions. Compare them in Obsidian, then delete the copy by hand.</div>
         {/if}
       </div>
@@ -286,7 +286,7 @@
           {@const x = tintOf(l.project)}
           {@const done = mine(l.lane).filter(isDone).length}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-          <article class="lane" class:me={l.mode === 'with-me'} class:par={!!l.sprint} class:focus={cur === l} style="--x: {x}; --s: {st.color}" aria-label="Lane {l.lane}{l.sprint ? `, sprint ${l.sprint}` : ''}: {l.name}" onclick={() => pick(i)}>
+          <article class="lane flash" use:flash={[cardKey(l), `${l.current?.step} ${l.state}`]} class:me={l.mode === 'with-me'} class:par={!!l.sprint} class:focus={cur === l} style="--x: {x}; --s: {st.color}; --flash: {st.color}" aria-label="Lane {l.lane}{l.sprint ? `, sprint ${l.sprint}` : ''}: {l.name}" onclick={() => pick(i)}>
             <div class="lt">
               <span class="tag">{l.lane}</span>
               <div class="who">{#if l.sprint}<div class="nm row" title="{l.name} · sprint {l.sprint}"><span>{l.name}</span><b>· sprint {l.sprint}</b></div>{:else}<div class="nm" title={l.name}>{l.name}</div>{/if}<div class="sub">{l.sprint ? 'parallel · not in the day plan' : l.mode === 'alone' ? 'alone · runs to its goal' : 'with me · you check each step'}</div></div>
@@ -481,7 +481,6 @@
   .done { margin-left: auto; font-size: 13px; color: var(--fg2); white-space: nowrap; }
   .state { display: inline-flex; align-items: center; gap: 8px; font: 600 13px var(--sans); color: var(--s); min-width: 0; }
   .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--s); box-shadow: 0 0 0 4px color-mix(in srgb, var(--s) 25%, transparent); flex: none; }
-  .pulse.live { animation: breathe 2.4s ease-in-out infinite; }
   .body { display: flex; align-items: center; gap: 16px; }
   .ring { position: relative; width: 92px; height: 92px; flex: none; }
   .arc { stroke: var(--s); }
@@ -531,5 +530,4 @@
     .tab { position: absolute; top: 0; right: 0; bottom: 0; z-index: 2; }
     .wrap.shut .main { padding-right: 56px; }
   }
-  @keyframes breathe { 50% { opacity: 0.45; } }
 </style>
