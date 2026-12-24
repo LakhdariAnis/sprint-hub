@@ -1,4 +1,4 @@
-"""`hubd install-hook` / `uninstall-hook`: the hubd hook in Claude's settings, on five events."""
+"""`hubd install-hook` / `uninstall-hook`: the hubd hook in Claude's settings, on six events."""
 
 import difflib
 import json
@@ -25,14 +25,18 @@ _LISTEN = {
 }
 # After every round of tools of every session: 2 ms when it is not a hub run, 65 ms when it is.
 _BATCH = {"type": "command", "command": f'[ -z "$HUB_RUN" ] || {COMMAND}'}
+# Stays beside a permission prompt until it is answered, here or on the phone (1510).
+_PERMIT = {"type": "command", "command": COMMAND, "timeout": 7 * 24 * 3600}
 HANDLERS = {
     EVENT: [_RUN],
     "Stop": [_RUN, _LISTEN],
     "Notification": [_RUN],
     "SessionStart": [_LISTEN],
     "PostToolBatch": [_BATCH],
+    "PermissionRequest": [_PERMIT],
 }
 EVENTS = tuple(HANDLERS)
+OPTIONAL = ("PermissionRequest",)  # a run lacks nothing without it: only its questions stay here
 
 
 def is_ours(handler: dict) -> bool:

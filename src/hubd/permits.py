@@ -195,10 +195,12 @@ class RunPermits:
         asked = self.asked[request] = Asked(session, agent, tool_input, text, now)
         return asked, True
 
-    def over(self, session: str, agent: str | None) -> None:
-        """This Claude goes on or stopped: what it asked was answered in the terminal."""
-        for a in self.asked.values():
-            if (a.session, a.agent) == (session, agent) and not a.ended.is_set():
+    def over(self, session: str, agent: str | None, request: str | None = None) -> None:
+        """This Claude goes on or stopped: what it asked, or only `request`, was answered in the
+        terminal."""
+        for r, a in self.asked.items():
+            mine = (a.session, a.agent) == (session, agent) and request in (None, r)
+            if mine and not a.ended.is_set():
                 a.over = True
                 a.ended.set()
 

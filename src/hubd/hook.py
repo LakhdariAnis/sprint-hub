@@ -6,7 +6,10 @@ so it must be fast, import little, do nothing outside hub runs, and never fail.
 
 `python -m hubd.hook listen` is the second one on `Stop` and `SessionStart`: it stays while the chat
 is open and wakes Claude up for a message (`asyncRewake`: exit code 2, the text on stderr).
-Docs: https://code.claude.com/docs/en/hooks (checked 2026-12-22)
+
+`PermissionRequest` stays beside a permission prompt until Anis answers it on the phone
+(docs/permission-hook.md). The prompt in the terminal works all the time: the first answer wins.
+Docs: https://code.claude.com/docs/en/hooks (checked 2026-12-24)
 """
 
 import json
@@ -15,7 +18,9 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 from collections.abc import Mapping
+from pathlib import Path
 from typing import TextIO
 
 # SessionEnd hooks get 1.5 s in total by default; Stop holds Claude while it runs.
@@ -23,6 +28,8 @@ TIMEOUT = 1.0
 TOOK_TIMEOUT = 5.0  # hubd counts the message as given: do not lose its answer
 RESTART = 20.0  # seconds the end of a turn waits for a hubd that is down: a bulk queue hangs on it
 EVERY = 2.0  # seconds between two looks of `listen`
+PERMIT_EVERY = 1.0  # and of `permission`
+TERMINAL = ("AskUserQuestion", "ExitPlanMode")  # an "allow" needs more than a yes: not on the phone
 WAKE = 2  # the exit code that wakes Claude up
 # `notification_type` -> kind; other types (auth, elicitation, ...) send nothing.
 NOTIFICATIONS = {"permission_prompt": "permission", "idle_prompt": "idle"}
@@ -44,6 +51,8 @@ def request(event: dict, step: str) -> tuple[str, dict] | None:
         return "/runs/waiting", {**body, "kind": kind}
     if name == "PostToolBatch" and not event.get("agent_id"):  # a subagent is not the chat
         return "/runs/messages", {**body, "working": True}
+    if name == "PostToolBatch":  # what the subagent asked is answered
+        return "/runs/permission", {**body, "agent": event["agent_id"], "over": True}
     return None
 
 
@@ -107,6 +116,55 @@ def listen(event: dict, step: str, env: Mapping[str, str]) -> int:
     return 0
 
 
+def prompt_open(env: Mapping[str, str], claude: int) -> bool | None:
+    """Does Claude's own file say that a permission prompt is open? None: it does not say.
+
+    Nothing else tells this hook that the terminal said yes. The file is not documented: without it
+    the question stays on the phone until the command has ended."""
+    config = Path(env.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    try:
+        status = json.loads((config / "sessions" / f"{claude}.json").read_text())["status"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return status == "waiting"
+
+
+def permission(event: dict, step: str, env: Mapping[str, str]) -> dict | None:
+    """Ask hubd for Anis's answer until there is one: the documented JSON for Claude.
+
+    None: only the terminal can answer, as without this hook. Nothing here allows by itself: not
+    after a time, and not when hubd is down or older."""
+    if event["tool_name"] in TERMINAL:
+        return None
+    who = {"session_id": event["session_id"], "step": step, "agent": event.get("agent_id")}
+    who["request"] = uuid.uuid4().hex[:12]
+    given = {"tool": event["tool_name"], "input": event["tool_input"], "folder": event["cwd"]}
+    claude, seen = os.getppid(), False
+    while os.getppid() == claude:
+        shown = prompt_open(env, claude)
+        over = seen and shown is False
+        seen = seen or bool(shown)
+        try:
+            answer = post(env, "/runs/permission", who | ({"over": True} if over else given))
+            if answer.get("answer") in ("allow", "deny"):
+                decision = {"behavior": answer["answer"]}
+                if answer["answer"] == "deny":
+                    decision["message"] = answer["message"]
+                name = event["hook_event_name"]
+                return {"hookSpecificOutput": {"hookEventName": name, "decision": decision}}
+            if not answer.get("wait"):
+                return None
+        except urllib.error.HTTPError as exc:
+            if exc.code < 500:  # not a run of this hubd, or an older hubd
+                return None
+        except (OSError, ValueError):
+            pass  # hubd is down: it may come back
+        if over:
+            return None
+        time.sleep(PERMIT_EVERY)
+    return None
+
+
 def main(
     stdin: TextIO = sys.stdin, env: Mapping[str, str] = os.environ, args: tuple[str, ...] = ()
 ) -> int:
@@ -117,6 +175,10 @@ def main(
         event = json.load(stdin)
         if "listen" in args:
             return listen(event, step, env)
+        if event.get("hook_event_name") == "PermissionRequest":
+            if decision := permission(event, step, env):
+                print(json.dumps(decision))
+            return 0
         sent = request(event, step)
         if sent is None:
             return 0

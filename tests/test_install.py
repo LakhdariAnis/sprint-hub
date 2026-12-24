@@ -18,6 +18,7 @@ def test_install_twice_gives_one_entry() -> None:
         "Notification",
         "SessionStart",
         "PostToolBatch",
+        "PermissionRequest",
     ]
 
 

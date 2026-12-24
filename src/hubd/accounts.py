@@ -38,7 +38,7 @@ def missing(account: str, folder: Path, home: Path | None = None) -> dict[str, s
             "On the laptop answer Claude's question in the window of this step, "
             f"or run {claude} in that folder"
         )
-    for event in install.EVENTS:
+    for event in (e for e in install.EVENTS if e not in install.OPTIONAL):
         if why := install.hook_problem(config / "settings.json", event):
             out["hooks"] = f"{account} account: {why}"
             break

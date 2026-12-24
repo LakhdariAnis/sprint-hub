@@ -3366,11 +3366,11 @@ class Hub:
         """The hook that stands beside a permission prompt asks for Anis's answer from the phone.
 
         `answer`: `allow`, or `deny` with a `message` for Claude. `wait`: none yet, ask again.
-        `over`: the terminal was first."""
+        `over`: the terminal was first, for `request` or for all that this Claude asked."""
         entry = self._run_entry(session_id, step_id)
         out = {"wait": False, "answer": None, "message": None}
         if over:
-            self.permits.over(session_id, agent)
+            self.permits.over(session_id, agent, request or None)
             if entry.step.state == State.doing:
                 self._asks_changed(entry, session_id, False)
             return out

@@ -81,7 +81,7 @@ def test_all_good(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> No
     assert f"✔ graphify 0.9.120 at {graphify}" in out
     assert f"✔ ffmpeg at {ffmpeg}" in out
     assert "✔ runs have a RAM limit: 2.25, 4.5 or 9 GB by the step's size, 9 GB together" in out
-    assert len(out) == 16  # path, version, 4 flags, 5 hooks, theme, graphify, ffmpeg, terminal, RAM
+    assert len(out) == 17  # path, version, 4 flags, 6 hooks, theme, graphify, ffmpeg, terminal, RAM
 
 
 def test_no_fence_is_a_warning_with_the_reason(
@@ -112,6 +112,7 @@ def test_no_claude_and_no_hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
         "✘ Notification hook missing: run hubd install-hook",
         "✘ SessionStart hook missing: run hubd install-hook",
         "✘ PostToolBatch hook missing: run hubd install-hook",
+        "✘ PermissionRequest hook missing: run hubd install-hook",
         f"✘ theme {tmp_path / 'colors.toml'} not found: the app uses its default colours",
         "⚠ warning: graphify not on PATH: project graphs cannot be built",
         "⚠ warning: ffmpeg not on PATH: videos in step reports are not made smaller",
@@ -145,6 +146,7 @@ def test_hook_from_other_venv_and_broken_settings(tmp_path: Path) -> None:
         (False, "Notification hook missing: run hubd install-hook"),
         (False, "SessionStart hook missing: run hubd install-hook"),
         (False, "PostToolBatch hook missing: run hubd install-hook"),
+        (False, "PermissionRequest hook missing: run hubd install-hook"),
     ]
     path.write_text("{")
     [(ok, text)] = doctor._hook(path)
@@ -160,6 +162,7 @@ def test_each_of_the_hooks(tmp_path: Path) -> None:
         (True, "Notification hook installed"),
         (True, "SessionStart hook installed"),
         (True, "PostToolBatch hook installed"),
+        (True, "PermissionRequest hook installed"),
     ]
 
 
