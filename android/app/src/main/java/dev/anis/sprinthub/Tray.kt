@@ -17,6 +17,8 @@ import java.time.Duration
 /** How many pictures one message can have. */
 const val MOST_PICTURES = 4
 
+const val FULL = "$MOST_PICTURES pictures is the most."
+
 /** As long as the laptop keeps its own copies. */
 private val KEPT = Duration.ofDays(30)
 
@@ -113,16 +115,19 @@ class Attached(private val tray: Tray, private val disk: (Runnable) -> Unit, pri
             }
             done()
             listOfNotNull(
-                "$MOST_PICTURES pictures is the most.".takeIf { full },
+                FULL.takeIf { full },
                 "A picture could not be read.".takeIf { bad },
             ).joinToString(" ")
         }
 
-    fun drop(picture: File) = change { tray.drop(picture) }
+    fun drop(picture: File) {
+        problems = emptyMap() // there is room again
+        change { tray.drop(picture) }
+    }
 
     fun move(from: String, to: String) {
         val count = drafts[from].orEmpty().size
-        if ((drafts[to].orEmpty().size) + count > MOST_PICTURES) say(to, "$MOST_PICTURES pictures is the most.")
+        if ((drafts[to].orEmpty().size) + count > MOST_PICTURES) say(to, FULL)
         problems = problems - from
         change { tray.move(from, to) }
     }
@@ -182,6 +187,8 @@ class Pics(
     val gallery: (field: String) -> Unit = {},
     val camera: (field: String) -> Unit = {},
     val drop: (File) -> Unit = {},
+    /** One more than [field] takes was asked for. */
+    val full: (field: String) -> Unit = {},
     /** All of [from] into the field [to]. */
     val move: (from: String, to: String) -> Unit = { _, _ -> },
     val clear: (field: String) -> Unit = {},

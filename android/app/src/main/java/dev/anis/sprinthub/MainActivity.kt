@@ -166,6 +166,7 @@ class MainActivity : ComponentActivity() {
                 gallery = ::fromGallery,
                 camera = ::fromCamera,
                 drop = attached::drop,
+                full = { attached.say(it, FULL) },
                 move = attached::move,
                 clear = attached::clear,
                 sent = { attached.sent[it].orEmpty() },

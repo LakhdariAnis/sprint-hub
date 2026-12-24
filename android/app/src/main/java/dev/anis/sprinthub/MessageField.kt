@@ -140,7 +140,7 @@ fun MessageField(
         } else {
             SignButton(Sign.PICTURE, "Add a picture", Modifier.padding(bottom = 4.dp), Ink.soft) {
                 mic.cancel()
-                if (added.size < MOST_PICTURES) adding = true
+                if (added.size < MOST_PICTURES) adding = true else pics.full(pictures)
             }
         }
         BasicTextField(
