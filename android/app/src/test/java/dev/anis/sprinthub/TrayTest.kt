@@ -30,7 +30,7 @@ class TrayTest {
         for (n in 1..3) put(field, "$n")
         put("share", "a")
         put("share", "b")
-        tray.move("share", field)
+        assertFalse(tray.move("share", field))
         assertEquals(listOf("1", "2", "3", "a"), there(field))
         assertEquals(emptyList<String>(), there("share"))
     }

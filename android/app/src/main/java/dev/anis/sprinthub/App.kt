@@ -244,7 +244,9 @@ fun App(
         LocalPhone provides screen,
         LocalOpenChat provides { go("$CHAT:$it") },
         LocalTint provides color,
-    ) { Frame(top, bottom) {
+    ) {
+        ShareSheet(state, now, ::go)
+        Frame(top, bottom) {
         val swipes = if (page != PROJECT) Modifier else Modifier.swipe { way -> beside(shown, way)?.let { go("$PROJECT:$it") } }
         Box(Modifier.windowInsetsPadding(sides).then(swipes)) { saved.SaveableStateProvider(place) {
             when (page) {

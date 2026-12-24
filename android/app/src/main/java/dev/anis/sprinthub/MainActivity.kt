@@ -37,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
 import androidx.core.content.edit
 import androidx.core.graphics.drawable.toDrawable
 import java.io.File
@@ -128,6 +129,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Opened anew, not turned: the process can still be the one of before.
         if (savedInstanceState == null) lock.close(Locked.ASK)
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) takeShared(intent)
         // Android keeps a picture of each app for its list of last apps, taken while this one is still open.
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         open(vaultFolder(this))
@@ -164,6 +166,8 @@ class MainActivity : ComponentActivity() {
                 gallery = ::fromGallery,
                 camera = ::fromCamera,
                 drop = attached::drop,
+                move = attached::move,
+                clear = attached::clear,
                 sent = { attached.sent[it].orEmpty() },
             )
             kept.SaveableStateProvider("app") { CompositionLocalProvider(LocalBells provides shown, LocalPics provides pics) { App(
@@ -216,6 +220,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(BellService.PLACE)?.let { toOpen = it }
+        takeShared(intent)
         // In front already, with the sheet cancelled: Android does not resume it anew.
         if (started && lock.why != null) ask()
     }
@@ -424,6 +429,21 @@ class MainActivity : ComponentActivity() {
         }
         if (bells.on) BellService.look(this)
         watch()
+    }
+
+    /** Pictures from *Share* in another app. The finger comes first, then the question which chat. */
+    private fun takeShared(intent: Intent) {
+        val uris = when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE ->
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> return
+        }.filter { fromOutside(it.scheme, it.authority, "$packageName.camera") }
+        if (uris.isEmpty()) return
+        lock.close(Locked.ASK)
+        // Now, while the other app's yes holds: before the finger they are only copied, nothing is shown.
+        attached.clear(SHARED)
+        attached.take(SHARED, uris, applicationContext.contentResolver)
     }
 
     private fun fromGallery(field: String) {

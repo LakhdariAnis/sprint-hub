@@ -49,12 +49,14 @@ class Tray(private val root: File) {
         return true
     }
 
-    /** As many as there is room for move to [to]; the rest go. */
-    fun move(from: String, to: String) {
+    /** As many as there is room for move to [to]; the rest go, and then it is false. */
+    fun move(from: String, to: String): Boolean {
+        var all = true
         for (picture in of(from)) {
-            add(to, picture.readBytes(), picture.extension)
+            all = add(to, picture.readBytes(), picture.extension) && all
             picture.delete()
         }
+        return all
     }
 
     fun drop(picture: File) {
@@ -118,9 +120,17 @@ class Attached(private val tray: Tray, private val disk: (Runnable) -> Unit, pri
 
     fun drop(picture: File) = change { tray.drop(picture) }
 
-    fun move(from: String, to: String) = change { tray.move(from, to) }
+    fun move(from: String, to: String) {
+        val count = drafts[from].orEmpty().size
+        if ((drafts[to].orEmpty().size) + count > MOST_PICTURES) say(to, "$MOST_PICTURES pictures is the most.")
+        problems = problems - from
+        change { tray.move(from, to) }
+    }
 
-    fun clear(field: String) = change { tray.clear(field) }
+    fun clear(field: String) {
+        problems = problems - field
+        change { tray.clear(field) }
+    }
 
     /** On the disk thread, after a message was written. */
     fun wasSent(pictures: List<File>, tap: String) {
@@ -172,6 +182,9 @@ class Pics(
     val gallery: (field: String) -> Unit = {},
     val camera: (field: String) -> Unit = {},
     val drop: (File) -> Unit = {},
+    /** All of [from] into the field [to]. */
+    val move: (from: String, to: String) -> Unit = { _, _ -> },
+    val clear: (field: String) -> Unit = {},
     /** What the message of this tap had. */
     val sent: (tap: String) -> List<File> = { emptyList() },
 )
