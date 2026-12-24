@@ -15,13 +15,14 @@ from test_phone import written
 from test_phone_format import KEY
 from test_phone_inbox import Killed, write
 
-from hubd import chatlog, phone, phone_chats
+from hubd import chatlog, daemon, phone, phone_chats
 from hubd.api import create_app
 from hubd.chats import Chat, Chats
 from hubd.daemon import Hub
 from hubd.phone_inbox import NOT_YET, Inbox, chat_id
 from hubd.runners.fake import FakeChat, FakeRunner
 from hubd.settings import Current, Settings
+from hubd.states import InvalidTransition
 
 DONE = ("done", None)
 NEW = {"project": None, "place": None, "model": None, "effort": None, "pictures": []}
@@ -318,3 +319,95 @@ def test_hubd_is_killed_in_the_middle(
         assert got == [f"Say {n}"]
         file.unlink()
         time.sleep(1.1)  # hubd looks at the second a chat was last written to
+
+
+PROJECT = {"kind": "personal", "pictures": []}
+
+
+def test_a_new_project(app: App) -> None:
+    (app.vault / "home" / "Projects" / "old").mkdir(parents=True)
+    tap = {**PROJECT, "name": "Été 2027 ", "text": "It plans a trip."}
+    tap_id = app.put("new_project", **tap)
+    assert app.ack(tap_id) == DONE
+    chat, repo = app.chats.get(chat_id(tap_id)), app.vault / "home" / "Projects" / "ete-2027"
+    assert (chat.project, chat.cwd, chat.model, chat.effort) == (
+        "ete-2027", repo, "sonnet", "medium",
+    )  # fmt: skip
+    assert "made this project just now" in chat.system
+    until(lambda: not chat.busy)
+    assert said(chat) == ["It plans a trip."] and chat.turns[0]["events"]
+    until(lambda: written(app.hub)["chats"] and written(app.hub)["chats"][0]["file"])
+    state = written(app.hub)
+    [project] = [p for p in state["projects"] if p["id"] == "ete-2027"]
+    assert (project["name"], project["new_chat"]) == ("Été 2027", True)
+    [listed] = state["chats"]
+    assert (listed["project"], listed["action"]) == ("ete-2027", tap_id)
+    assert app.say(chat, "Start with the map.") == DONE
+    before = sorted(repo.parent.rglob("*"))
+    for name in ("ete 2027", "Old", "Demo"):
+        result, why = app.tap("new_project", **PROJECT, name=name, text="Again")
+        assert result == "refused" and why.startswith("there is already a ")
+    result, why = app.tap("new_project", **PROJECT, name="../x", text="Out")
+    assert (result, why) == ("refused", "`name` has a wrong value")
+    assert sorted(repo.parent.rglob("*")) == before
+
+
+@pytest.mark.parametrize(
+    ("breaks", "why"),
+    [
+        (
+            "git",
+            "git init: no space. Made: the folder ~/Work/trip."
+            " Not made: its git, the project in Sprint Hub, the chat.",
+        ),
+        (
+            "claude",
+            "Claude did not start: the chat on the laptop says why."
+            " Made: the folder ~/Work/trip, its git, the project in Sprint Hub, the chat."
+            " Write to Claude on the project's page.",
+        ),
+    ],
+)
+def test_a_new_project_that_fails_after_its_folder(
+    app: App, monkeypatch: pytest.MonkeyPatch, breaks: str, why: str
+) -> None:
+    def no_git(*_: object) -> str:
+        raise InvalidTransition("git init: no space")
+
+    async def no_claude(chat_id: str, *_: object) -> None:
+        await app.chats.on_event(chat_id, {"type": "error", "message": "claude did not start"})
+
+    if breaks == "git":
+        monkeypatch.setattr(daemon, "_git", no_git)
+    else:
+        monkeypatch.setattr(app.chats.runner, "open", no_claude)
+    tap = {"name": "Trip", "kind": "work", "text": "It plans.", "pictures": []}
+    assert app.tap("new_project", **tap) == ("refused", why)
+    assert (app.vault / "home" / "Work" / "trip").is_dir()
+    assert app.tap("new_project", **tap)[1].startswith("there is already a ")
+
+
+def test_hubd_is_killed_while_it_makes_a_project(
+    vault: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tap_id = "20261224T100000Z-00000001"
+    now = datetime.now().astimezone().isoformat()
+    tap = {"version": 1, "id": tap_id, "made_at": now, "action": "new_project", "name": "Trip"}
+    write(vault / "phone" / "inbox", tap | PROJECT | {"text": "It plans."}, tap_id)
+
+    def hubd() -> Inbox:
+        hub = Hub(vault, lambda ended: FakeRunner(ended), Recorder())
+        chats = Chats(FakeChat, hub.emit, vault, hub.context)
+        chats.restore({p: hub.repo(p) for p in hub.index.projects}, {})
+        return Inbox(hub, tmp_path / "phone.json", lambda _: None, chats)
+
+    with monkeypatch.context() as m:
+        m.setattr(Chats, "open", lambda *_, **__: (_ for _ in ()).throw(Killed))
+        with pytest.raises(Killed):
+            asyncio.run(hubd().read(KEY["key"]))
+    inbox = hubd()
+    asyncio.run(inbox.read(KEY["key"]))
+    assert inbox.acks()[tap_id]["reason"] == (
+        "hubd stopped in the middle. Made: the folder ~/Projects/trip, its git, the project in"
+        " Sprint Hub. Not made: the chat. Write to Claude on the project's page."
+    )
