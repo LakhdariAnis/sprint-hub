@@ -43,6 +43,7 @@ class Chat:
     context: Context | None = None
     sprint: int | None = None  # with a project: what `context` was built from
     step: str | None = None
+    place: str | None = None  # with no project: a general folder, by its name in hub.toml
     title: str = ""  # empty until the first send names it
     created: datetime = field(default_factory=datetime.now)
     stamp: datetime = field(default_factory=datetime.now)  # last message sent, as the vault has it
@@ -78,7 +79,8 @@ class Chat:
 
     @property
     def scratch(self) -> bool:
-        return self.project is None
+        """The one kind that runs no commands. In a general folder they ask, as in a project."""
+        return self.project is None and self.place is None
 
     @property
     def busy(self) -> bool:
@@ -153,16 +155,22 @@ class Chats:
             raise NotFound(f"no chat {chat_id}")
         return self.chats[chat_id]
 
-    def restore(self, repos: Mapping[str, Path | None]) -> None:
-        """Read the saved chats of the vault: `repos` is each project's repo. No process starts."""
+    def restore(self, repos: Mapping[str, Path | None], places: Mapping[str, str]) -> None:
+        """Read the saved chats of the vault: `repos` is each project's repo, `places` the general
+        folders. No process starts."""
         scratch = self.vault / "chats" / "scratch"
         for project, cwd in [(None, scratch), *repos.items()]:
             if cwd is None:  # without its repo a project chat cannot resume
                 continue
             for e in chatlog.load(chatlog.path_of(self.vault, project)):
+                folder = cwd
+                if e.place:
+                    if e.place not in places:  # never as a scratch chat instead
+                        continue
+                    folder = Path(places[e.place]).expanduser()
                 self.chats[e.id] = Chat(
-                    e.id, project, e.model, e.effort, cwd, None, e.sprint, e.step, e.title,
-                    e.created, e.used, True, e.open, True,
+                    e.id, project, e.model, e.effort, folder, None, e.sprint, e.step, e.place,
+                    e.title, e.created, e.used, True, e.open, True,
                 )  # fmt: skip
 
     async def load(self, chat_id: str) -> Chat:
@@ -196,9 +204,12 @@ class Chats:
         context: Context | None,
         sprint: int | None = None,
         step: str | None = None,
+        place: str | None = None,
+        chat_id: str | None = None,
     ) -> Chat:
         self._room()
-        chat = Chat(str(uuid.uuid4()), project, model, effort, cwd, context, sprint, step)
+        chat_id = chat_id or str(uuid.uuid4())
+        chat = Chat(chat_id, project, model, effort, cwd, context, sprint, step, place)
         self.chats[chat.id] = chat
         await self._start(chat)
         return chat
@@ -233,7 +244,7 @@ class Chats:
         """The chat's line in the vault (written on the first send, then kept up to date)."""
         entry = chatlog.ChatEntry(
             chat.id, chat.title, chat.model, chat.effort, chat.kind, chat.created, chat.stamp,
-            chat.sprint, chat.step, chat.open,
+            chat.sprint, chat.step, chat.place, chat.open,
         )  # fmt: skip
         chatlog.save(chatlog.path_of(self.vault, chat.project), entry)
         chat.saved = True
@@ -246,6 +257,7 @@ class Chats:
             {
                 "id": c.id,
                 "project": c.project,
+                "place": c.place,
                 "title": c.title,
                 "model": c.model,
                 "effort": c.effort,
@@ -405,6 +417,7 @@ class Chats:
         return {
             "id": chat.id,
             "project": chat.project,
+            "place": chat.place,
             "model": chat.model,
             "effort": chat.effort,
             "cwd": str(chat.cwd),

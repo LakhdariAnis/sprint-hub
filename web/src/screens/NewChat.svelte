@@ -153,7 +153,7 @@
   }
 
   // What the chat on show runs with: its own once it has started, else the pills.
-  const view = $derived((cid && chats[cid]?.model ? chats[cid] : pills) as { model: string; effort: string; project: string | null })
+  const view = $derived((cid && chats[cid]?.model ? chats[cid] : pills) as { model: string; effort: string; project: string | null; place?: string | null })
   // The chip above the box: what hubd will tell Claude (the pills, before the first send), or what it told this chat.
   let preview = $state<Context | string | null>(null)
   $effect(() => {
@@ -230,6 +230,7 @@
     e.preventDefault()
     left = clamp(left + (e.key === 'ArrowLeft' ? -3 : 3))
   }
+  // A chat opened from the phone in a general folder has a place, not a project (1507).
   const projectName = (id: string | null) => (id ? (lists.projects?.find((p) => p.id === id)?.name ?? id) : 'none')
 
   // The / menu: `at` = command row, `opt` = option row, `col` = the column that has the keys. Esc sets `shut` until the next key typed.
@@ -456,7 +457,7 @@
           <div class="in">
           <label class="sr" for="msg">Message</label>
           <textarea id="msg" rows="1" placeholder={typing ? 'Message Claude…' : 'i to type'} onfocus={() => (typing = true)} onblur={() => (typing = false)} bind:this={box} bind:value={text} {onkeydown} oninput={typed}></textarea>
-          {#if cid}<span class="meta" title="This chat's model and project">{view.model} · {projectName(view.project)}</span>{/if}
+          {#if cid}<span class="meta" title="This chat's model and where it runs">{view.model} · {view.place ?? projectName(view.project)}</span>{/if}
           {#if busy}
             <button type="button" class="go" aria-label="Stop (Esc Esc)" title="Stop (Esc Esc)" onmousedown={stay} onclick={halt}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
           {:else}
@@ -466,7 +467,7 @@
         </div>
         <div class="pills">
           <div class="pg">
-            <button type="button" class="pill" disabled={!!cid} onclick={() => ask('project')}><span class="dim">project</span> {projectName(view.project)}</button>
+            <button type="button" class="pill" disabled={!!cid} onclick={() => ask('project')}><span class="dim">{view.place ? 'place' : 'project'}</span> {view.place ?? projectName(view.project)}</button>
             {#if pills.sprint}<button type="button" class="pill" disabled={!!cid} onclick={() => ask('sprint')}><span class="dim">sprint</span> {pills.sprint}</button>{/if}
             {#if pills.step}<button type="button" class="pill" disabled={!!cid} onclick={() => ask('step')}><span class="dim">step</span> {pills.step}</button>{/if}
           </div>

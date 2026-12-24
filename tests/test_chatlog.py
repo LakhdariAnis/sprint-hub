@@ -23,7 +23,9 @@ def test_path_of(tmp_path: Path) -> None:
 
 def test_write_then_read(tmp_path: Path) -> None:
     path = tmp_path / "projects/p/chats.md"  # the folder is made
-    full = entry(B, kind="step", sprint=6, step="609", open=False, title="Why · the | SSE drops?")
+    full = entry(
+        B, kind="step", sprint=6, step="609", place="x", open=False, title="Why · the | SSE drops?"
+    )
     chatlog.save(path, entry())
     chatlog.save(path, full)
     assert chatlog.load(path) == [entry(), full]

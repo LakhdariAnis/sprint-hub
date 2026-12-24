@@ -152,7 +152,6 @@ def test_the_places_stay_with_a_save(hub: Hub) -> None:
     assert load_settings(toml(hub)).places == {}
 
 
-
 def test_the_room_for_runs_saves_as_the_page_sends_it(hub: Hub) -> None:
     client = TestClient(create_app(hub))
     answer = client.put("/settings", json={"runs_ram_gb": "4.5", "free_ram_gb": "0"}).json()

@@ -253,7 +253,7 @@ def create_app(
         if hub is None:
             yield
             return
-        chats.restore({p: hub.repo(p) for p in hub.index.projects})
+        chats.restore({p: hub.repo(p) for p in hub.index.projects}, hub.limits.places)
         stop = asyncio.Event()
         tasks = [asyncio.create_task(hub.watch(stop)), asyncio.create_task(chats.loop(stop))]
         tasks.append(asyncio.create_task(hub.bulk_loop(stop)))
