@@ -269,7 +269,7 @@ private fun Modifier.bottomEdge() =
     windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
 
 @Composable
-private fun Top(
+fun Top(
     title: String,
     line: String,
     warn: Boolean = false,
