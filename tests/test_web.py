@@ -42,5 +42,5 @@ def test_only_a_page_of_this_pc_may_ask(headers: dict[str, str], status: int) ->
 def test_a_foreign_page_starts_nothing(hub: Hub) -> None:
     client, path = TestClient(api.create_app(hub)), "/steps/demo/104/start"
     assert client.post(path, headers={"Origin": "https://evil.example"}).status_code == 403
-    assert hub.entry("demo", "104").step.runs == []
+    assert hub.entry("demo", "104").step.state == "changes"
     assert client.post(path, headers={"Origin": "http://127.0.0.1:8765"}).status_code == 200

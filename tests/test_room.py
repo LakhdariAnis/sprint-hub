@@ -110,6 +110,11 @@ def test_no_number_for_free_ram_checks_nothing() -> None:
     assert room.wait_for(BIG, [(BIG, None)] * 3, None, BUDGET, KEEP) is None
 
 
+def test_the_highest_budget_checks_nothing() -> None:
+    assert room.wait_for(BIG, [(BIG, 6)] * 3, 0, room.NO_LIMIT, KEEP) is None
+    assert room.wait_for(BIG, [], 0, room.NO_LIMIT - 1, KEEP)
+
+
 @pytest.fixture
 def kernel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The kernel's files, with 5 GB available and an empty slice."""
