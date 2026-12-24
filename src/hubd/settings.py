@@ -1,6 +1,7 @@
 """`~/Hub/hub.toml`: hubd settings. A missing file means all defaults."""
 
 import json
+import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +30,12 @@ class Settings(BaseModel):
     free_ram_gb: float = 2
     # Under this many GB free on the disk of a project's repo, none of its steps starts by itself.
     free_disk_gb: float = 10
+    # The general folders where the phone can open a chat without a project: name -> folder. The
+    # phone only sends the name.
+    places: dict[str, str] = {
+        "personal": "~/Projects/personal",
+        "benwhispers": "~/Work/benwhispers",
+    }
 
     @field_validator("terminal")
     @classmethod
@@ -57,6 +64,16 @@ class Settings(BaseModel):
         if not 0 <= gb <= 1000:
             raise ValueError("must be 0–1000 GB")
         return gb
+
+    @field_validator("places")
+    @classmethod
+    def _places(cls, places: dict[str, str]) -> dict[str, str]:
+        for name, folder in places.items():
+            if not re.fullmatch(r"\w[\w -]{0,29}", name):
+                raise ValueError("a name is 1–30 letters, digits, spaces, - or _")
+            if not folder.startswith(("/", "~/")):
+                raise ValueError(f"the folder of {name} must start with / or ~/")
+        return places
 
 
 @dataclass
@@ -100,7 +117,8 @@ def has_comments(path: Path) -> bool:
 
 
 def save_settings(path: Path, settings: Settings) -> None:
-    # JSON strings are TOML strings for what a terminal argv holds.
+    # JSON strings are TOML strings for what a terminal argv or a folder holds.
+    places = ", ".join(f"{json.dumps(k)} = {json.dumps(v)}" for k, v in settings.places.items())
     text = (
         f"terminal = {json.dumps(settings.terminal)}\n"
         f"reminder_hour = {settings.reminder_hour}\n"
@@ -110,6 +128,7 @@ def save_settings(path: Path, settings: Settings) -> None:
         f"laptop_ram_gb = {settings.laptop_ram_gb}\n"
         f"free_ram_gb = {settings.free_ram_gb}\n"
         f"free_disk_gb = {settings.free_disk_gb}\n"
+        f"places = {{ {places} }}\n"
     )
     if path.exists():
         _write_atomic(path, text.encode())
