@@ -24,7 +24,8 @@ STATES = ["state.json", "state-empty.json"]
 
 FIELDS = {
     "usage": "account five_hour week at why",
-    "projects": "id name short color icon lane sprint hours_left state mails new_chat all_sprints",
+    "projects": "id name short color icon lane sprint account hours_left state mails new_chat "
+    "all_sprints",
     "sprints": "project sprint parallel review total done checked branch base why_not busy bulk_no "
     "needs with_me models",
     "steps": "project step title sprint state by run started_at done_at minutes checked tasks "
