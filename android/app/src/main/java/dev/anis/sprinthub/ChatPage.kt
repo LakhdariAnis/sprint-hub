@@ -157,7 +157,7 @@ fun chatLines(chat: Chat?, own: List<Tap>, now: OffsetDateTime, zone: ZoneId): L
         val state = if (said.from == "me") gotText(said.at, now, zone) else said.at?.let { atText(it, now, zone) }
         Line("$name #$times", said, state)
     }
-    return there + own.map { Line(it.id, Said("me", it.madeAt, it.text.orEmpty(), it.id), messageState(it, now, zone), it) }
+    return there + own.map { Line(it.id, Said("me", it.madeAt, it.text.orEmpty(), it.id, it.pictures), messageState(it, now, zone), it) }
 }
 
 /**
@@ -324,7 +324,8 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
         Column(
             Modifier.background(lerp(Ink.bg, tint, 0.24f), Corner).border(1.dp, lerp(Ink.bg, tint, 0.45f), Corner).padding(12.dp),
         ) {
-            SelectionContainer { Words(line.said.text) }
+            if (line.said.pictures > 0) Had(line.said)
+            if (line.said.text.isNotEmpty()) SelectionContainer { Words(line.said.text) }
             val refused = line.tap?.result == "refused"
             line.state?.let {
                 val color = when {
@@ -341,6 +342,24 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
         }
     }
     else -> Words("── ${line.said.text} ──", color = Ink.soft, size = 13.sp, mono = true)
+}
+
+/** The pictures of a message, while this phone has them; else how many. A tap shows one large. */
+@Composable
+private fun Had(said: Said) {
+    val files = said.action?.let(LocalPics.current.sent).orEmpty()
+    var large by remember { mutableStateOf<File?>(null) }
+    if (files.isEmpty()) {
+        val count = if (said.pictures == 1) "1 picture" else "${said.pictures} pictures"
+        Words(count, color = Ink.soft, size = 13.sp, mono = true)
+    } else {
+        Row(Modifier.padding(bottom = 6.dp), Arrangement.spacedBy(6.dp)) {
+            files.forEachIndexed { n, file ->
+                Thumb(file, "Picture ${n + 1}, open full screen", Modifier.weight(1f, fill = false)) { large = file }
+            }
+        }
+    }
+    large?.let { file -> FullScreen(file.parentFile!!, file.name, 0) { large = null } }
 }
 
 /** As a report, but a picture named in a message is only its words: the chat has no files. */

@@ -86,6 +86,25 @@ class MessageTest {
     }
 
     @Test
+    fun `a message with pictures says so until the laptop has it`() {
+        val now = OffsetDateTime.parse("2026-12-24T10:00:00Z")
+        val tap = Tap("20261224T100000Z-0000000a", "message", "demo", "103", null, now, pictures = 2)
+        assertEquals("The pictures go to the laptop", messageState(tap, now, ZoneOffset.UTC))
+        val waits = tap.copy(result = "waiting", reason = "its pictures are not on the laptop yet")
+        assertEquals("The laptop has it. Its pictures are not on the laptop yet", messageState(waits, now, ZoneOffset.UTC))
+        assertEquals(2, chatLines(null, listOf(tap), now, ZoneOffset.UTC).single().said.pictures)
+    }
+
+    @Test
+    fun `the chat file says how many pictures came with a message`() {
+        fun said(more: String) = parseChat(
+            """{"version":1,"readable":true,"cut":false,"why":null,"messages":[{"from":"me","at":null,"text":"","action":null$more}]}""",
+        )!!.messages.single().pictures
+        assertEquals(3, said(""","pictures":3"""))
+        assertEquals(0, said(""))
+    }
+
+    @Test
     fun `a refused one says why`() {
         val tap = say("one")
         outbox.update(vault, mapOf(tap.id to Ack("refused", "step 301 is approved", now)), now)
