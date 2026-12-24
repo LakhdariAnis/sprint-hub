@@ -347,7 +347,7 @@ class Chats:
         if answer == "chat":
             chat.allowed.add(tool)
         message = {
-            "deny": "Anis denied this call. Do not retry it; ask him or go on without it.",
+            "deny": permits.DENIED,
             "timeout": f"No answer from Anis in {minutes} min, so it was denied. Do not retry it.",
             "stopped": "Anis stopped the chat.",
         }.get(answer)

@@ -25,6 +25,7 @@ from hubd import (
     init,
     messages,
     night,
+    permits,
     review,
     room,
     session,
@@ -229,6 +230,7 @@ class Hub:
         self.clock = time.monotonic  # tests move it
         self.waited: dict[tuple[str, str], float] = {}  # (session, kind) -> last popup
         self.asking: set[str] = set()  # sessions whose permission prompt is open (903)
+        self.permits = permits.RunPermits(lambda: self.clock())  # what they ask, for the phone
         # What each step's Claude account lacks (1305): of the running ones and the next to start.
         self.lacks: dict[tuple[str, str], dict[str, str]] = {}
         self.asked: set[tuple[str, str]] = set()  # to start, also when that was refused
@@ -3097,6 +3099,7 @@ class Hub:
         """
         entry = self._run_entry(session_id, step_id)
         if working:
+            self.permits.over(session_id, None)
             self.working.add(session_id)
             if entry.step.state == State.doing:
                 self._asks_changed(entry, session_id, False)
@@ -3202,6 +3205,7 @@ class Hub:
         # others up to 10 minutes. A task per step if that hurts.
         while not stop.is_set():
             await self.deliver()
+            self._permits_gone()
             with suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), MESSAGE_EVERY)
 
@@ -3314,6 +3318,8 @@ class Hub:
         At most one per session and kind every `WAIT_GAP` s. True = a popup was sent.
         """
         entry = self._run_entry(session_id, step_id)
+        if kind != "permission":
+            self.permits.over(session_id, None)
         if kind == "idle":  # a turn cut off has no turn end
             self.working.discard(session_id)
         if entry.step.state == State.doing:
@@ -3337,6 +3343,7 @@ class Hub:
 
     def _asks_changed(self, entry: StepEntry, session_id: str, on: bool) -> None:
         """A permission prompt opened (on) or Claude went on (any other hook)."""
+        on = on or bool(self.permits.waiting(session_id))  # a subagent's
         if (session_id in self.asking) == on:
             return
         (self.asking.add if on else self.asking.discard)(session_id)
@@ -3344,6 +3351,66 @@ class Hub:
             self.emit({"type": "day", "date": self.day_run["date"]})
         else:
             self._now_changed()  # a step run by hand: its prompt is in Now's needs
+
+    def hook_permission(
+        self,
+        session_id: str,
+        step_id: str,
+        request: str,
+        agent: str | None,
+        tool: str,
+        tool_input: dict,
+        folder: str,
+        over: bool = False,
+    ) -> dict:
+        """The hook that stands beside a permission prompt asks for Anis's answer from the phone.
+
+        `answer`: `allow`, or `deny` with a `message` for Claude. `wait`: none yet, ask again.
+        `over`: the terminal was first."""
+        entry = self._run_entry(session_id, step_id)
+        out = {"wait": False, "answer": None, "message": None}
+        if over:
+            self.permits.over(session_id, agent)
+            if entry.step.state == State.doing:
+                self._asks_changed(entry, session_id, False)
+            return out
+        if entry.step.runs[-1].session != session_id or entry.step.state == State.approved:
+            return out
+        asked, new = self.permits.ask(session_id, request, agent, tool, tool_input, Path(folder))
+        if new and entry.step.state == State.doing:
+            self._asks_changed(entry, session_id, True)
+        if asked.over:
+            return out
+        if asked.answer:  # again when the hook did not hear it
+            asked.ended.set()
+            message = permits.DENIED if asked.answer == "deny" else None
+            return out | {"answer": asked.answer, "message": message}
+        return out | {"wait": True}
+
+    async def answer_permission(self, session_id: str, request: str, answer: str) -> None:
+        """Anis's answer from the phone, once the hook has it for Claude: the terminal can still be
+        first. Only `allow` once and `deny`: the terminal has its own "always"."""
+        asked = self.permits.waiting(session_id).get(request)
+        if asked is None:
+            raise NotFound(permits.OVER)
+        asked.answer = "deny" if answer == "deny" else "allow"
+        with suppress(TimeoutError):
+            await asyncio.wait_for(asked.ended.wait(), permits.GONE)
+        if asked.over or not asked.ended.is_set():
+            asked.over = True  # a hook that comes back does not give it any more
+            raise NotFound(permits.OVER)
+        entry = next(
+            e for e in self.index.steps if any(r.session == session_id for r in e.step.runs)
+        )
+        if entry.step.state == State.doing:
+            self._asks_changed(entry, session_id, False)
+
+    def _permits_gone(self) -> None:
+        for session_id in self.permits.gone():
+            for entry in self.index.steps:
+                runs = entry.step.runs
+                if runs and runs[-1].session == session_id and entry.step.state == State.doing:
+                    self._asks_changed(entry, session_id, False)
 
     def popup(self, key: tuple[str, str], title: str, body: str, on_click: Click) -> bool:
         """A "waits for you" popup, at most one per `key` (session or chat, kind) per `WAIT_GAP`."""
@@ -3395,6 +3462,7 @@ class Hub:
             key = self._queue_of(entry)
             if last != session_id or entry.step.state != State.doing or last in self.halted:
                 return False
+            self.permits.over(session_id, None)
             self._asks_changed(entry, session_id, False)  # a turn end: no prompt is open
             first = bool(self._to_give(entry))  # a message
             if not first:
@@ -3523,6 +3591,7 @@ class Hub:
             save_step(entry.path, new)
             entry.step, entry.run_gone = new, True
             self.asking.discard(run.session)
+            self.permits.end(run.session)
             self.working.discard(run.session)
             if key := self._queue_of(entry):
                 q = self.bulks[key]
@@ -3601,6 +3670,7 @@ class Hub:
         new = transition(entry.step, Event.run_ended, Actor.daemon)
         if entry.step.runs:
             self.asking.discard(entry.step.runs[-1].session)
+            self.permits.end(entry.step.runs[-1].session)
         if ended_now:
             new.runs = _ended(new.runs)
         new = self._measured(entry, new)  # its scope is still there while Claude is

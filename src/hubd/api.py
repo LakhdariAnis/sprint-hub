@@ -121,6 +121,15 @@ class HookTook(RunEnded):
     ids: list[str]
 
 
+class HookPermission(RunEnded):
+    agent: str | None = None  # a subagent asks
+    over: bool = False  # no question: what this Claude asked was answered in the terminal
+    request: str = ""
+    tool: str = ""
+    input: dict = {}
+    folder: str = ""
+
+
 class DemoRoom(BaseModel):
     free: float | None = None  # None: no step waits for room
 
@@ -1053,6 +1062,12 @@ def create_app(
     @app.post("/runs/messages/took")
     async def hook_took(body: HookTook) -> dict:
         return {"took": hub.hook_took(body.session_id, body.step, body.ids)}
+
+    @app.post("/runs/permission")
+    async def hook_permission(b: HookPermission) -> dict:
+        return hub.hook_permission(
+            b.session_id, b.step, b.request, b.agent, b.tool, b.input, b.folder, b.over
+        )
 
     return _with_web(app)
 

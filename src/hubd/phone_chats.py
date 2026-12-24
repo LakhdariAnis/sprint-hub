@@ -49,6 +49,7 @@ class Source:
     sent: list[dict]
     own: bool = True
     asks: list[dict] = field(default_factory=list)  # Claude's permission questions that wait
+    calls: dict[str, dict] = field(default_factory=dict)  # request -> the input Claude itself gave
 
 
 def visible(hub: Hub) -> set[str]:
@@ -93,7 +94,7 @@ def _why(chat: Chat) -> str | None:
     turn = next((t for t in chat.turns if not t["done"]), None)
     for event in reversed(turn["events"] if turn else []):
         if event["kind"] == "text":
-            return event["text"].strip() or None
+            return event["text"]
         if event["kind"] == "tool_result":  # what is before it was about another tool
             return None
     return None
@@ -148,12 +149,18 @@ class ChatFiles:
             if Path(step.step).name != step.step:  # it becomes a file name
                 continue
             run = step.runs[-1]
+            waiting = self.hub.permits.waiting(run.session)
             out[Path("chats", e.project, f"{step.step}.json")] = Source(
                 {"project": e.project, "step": step.step},
                 run.session,
                 self.hub.now() - run.started < STARTING,
                 self._waits(e),
                 self.sent.get(run.session, []),
+                asks=[
+                    permits.question(run.session, r, a.call, None, False)
+                    for r, a in waiting.items()
+                ],
+                calls={r: a.tool_input for r, a in waiting.items() if not a.agent},
             )
         return out
 
@@ -264,16 +271,22 @@ class ChatFiles:
             messages = _merged(messages, mine, cut)
             cut |= len(messages) > KEEP
             messages = messages[-KEEP:]
+        asks = [
+            a | {"why": permits.cut_why(said.why(source.calls[a["request"]]))}
+            if said and a["request"] in source.calls
+            else a
+            for a in source.asks[: permits.PHONE_ASKS]
+        ]
         chat = {
             "version": VERSION,
             **source.head,
             "readable": readable,
             "why": None if readable else source.waits or why,
             "cut": cut,
-            "asks": source.asks[: permits.PHONE_ASKS],
+            "asks": asks,
             "messages": messages,
         }
-        room = MAX_BYTES - 1000 - len(_bytes(chat["asks"]))  # 1000: the other fields
+        room = MAX_BYTES - 1000 - len(_bytes(asks))  # 1000: the other fields
         for n, message in enumerate(reversed(messages)):
             room -= len(_bytes(message)) + 1
             if room < 0:
