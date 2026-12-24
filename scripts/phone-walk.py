@@ -80,10 +80,10 @@ def serve(vault: Path, work: Path) -> None:
 
     from hubd.api import create_app
     from hubd.daemon import Hub
-    from hubd.demo import RecordingNotifier
+    from hubd.demo import RecordingNotifier, demo_settings
     from hubd.internship import FakeInternship
-    from hubd.runners.fake import FakeRunner
-    from hubd.settings import Current, Settings
+    from hubd.runners.fake import FakeChat, FakeRunner
+    from hubd.settings import Current
 
     def say(session: str, text: str) -> None:
         at = datetime.now().astimezone().isoformat()
@@ -144,7 +144,8 @@ def serve(vault: Path, work: Path) -> None:
     app = create_app(
         hub,
         demo=True,
-        current=Current(Settings(phone=True)),
+        current=Current(demo_settings(vault)),
+        chat=lambda on: FakeChat(on, delay=0.5, sessions=work / "claude"),
         phone_key=work / "phone.key",
         sessions=work / "claude",
     )

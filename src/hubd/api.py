@@ -253,7 +253,7 @@ def create_app(
         if hub is None:
             yield
             return
-        chats.restore({p: hub.repo(p) for p in hub.index.projects})
+        chats.restore({p: hub.repo(p) for p in hub.index.projects}, hub.limits.places)
         stop = asyncio.Event()
         tasks = [asyncio.create_task(hub.watch(stop)), asyncio.create_task(chats.loop(stop))]
         tasks.append(asyncio.create_task(hub.bulk_loop(stop)))
@@ -262,7 +262,7 @@ def create_app(
         tasks.append(asyncio.create_task(hub.account_loop(stop)))
         done = hub.bulk_path.with_name("phone.json") if hub.bulk_path else None
         writer = phone.Writer(
-            hub, lambda: current.settings.phone, phone_key, done, sessions, theme, chats.asked
+            hub, lambda: current.settings.phone, phone_key, done, sessions, theme, chats
         )
         tasks.append(asyncio.create_task(writer.loop(stop)))
         if isinstance(theme, OmarchyTheme):  # FakeTheme (demo, tests) never changes

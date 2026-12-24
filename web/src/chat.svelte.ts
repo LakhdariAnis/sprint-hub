@@ -14,7 +14,7 @@ export type Ask = { request?: string; tool: string; target: string; diff: string
 
 // What hubd told Claude about the project, sprint or step (606): the chip above the box.
 export type Context = { label: string; size: number; notes: string[] }
-export type Meta = { model: string; effort: string; project: string | null; context: Context | null; earlier_hidden?: boolean }
+export type Meta = { model: string; effort: string; project: string | null; place?: string | null; context: Context | null; earlier_hidden?: boolean }
 export const chats = $state<Record<string, { turns: Turn[] } & Partial<Meta>>>({})
 
 // What the next new chat opens with (the pills). Kept when the page starts another chat (/clear, n). With a project, `sprint` and `step` add their context.
@@ -54,6 +54,8 @@ export async function answer(id: string, request: string, choice: 'allow' | 'den
 }
 
 export function onChat(e: Ev & { id: string }) {
+  // A message from the phone (1507): the page did not write it, so it adds the turn now.
+  if (e.kind === 'sent') return void chats[e.id]?.turns.push({ me: e.text ?? '', blocks: [], done: false })
   const turns = chats[e.id]?.turns.filter((t) => !t.done) ?? []
   // A stop ends every turn waiting, as in hubd; any other event belongs to the oldest.
   for (const turn of e.kind === 'stopped' ? turns : turns.slice(0, 1)) take(turn, e)
@@ -68,11 +70,12 @@ const reason = async (r: Response) => {
 export async function loadChat(id: string) {
   const r = await fetch(`/chats/${id}`)
   if (!r.ok) throw r.status === 404 ? new Error('This chat is gone: hubd was restarted.') : await reason(r)
-  const { turns, model, effort, project, context, earlier_hidden } = (await r.json()) as Meta & { turns: { text: string; events: Ev[]; done: boolean }[] }
+  const { turns, model, effort, project, place, context, earlier_hidden } = (await r.json()) as Meta & { turns: { text: string; events: Ev[]; done: boolean }[] }
   chats[id] = {
     model,
     effort,
     project,
+    place,
     context,
     earlier_hidden,
     turns: turns.map((t) => {

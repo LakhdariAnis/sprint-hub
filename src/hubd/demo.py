@@ -330,6 +330,14 @@ def demo_waiting(hub: Hub) -> None:
     hub.bulks["site"] = queue
 
 
+def demo_settings(vault: Path) -> Settings:
+    """The general folders are the demo's own: its fake Claude writes files where a chat runs."""
+    places = {name: vault / "places" / name for name in Settings().places}
+    for folder in places.values():
+        folder.mkdir(parents=True, exist_ok=True)
+    return Settings(phone=True, places={name: str(folder) for name, folder in places.items()})
+
+
 def demo_app() -> FastAPI:
     vault = demo_vault()
     internship = FakeInternship(vault / "internship")
@@ -342,7 +350,7 @@ def demo_app() -> FastAPI:
     )
     if with_waiting():
         demo_waiting(hub)
-    app = create_app(hub, demo=True, current=Current(Settings(phone=True)))
+    app = create_app(hub, demo=True, current=Current(demo_settings(vault)))
     serve = app.router.lifespan_context
 
     @asynccontextmanager

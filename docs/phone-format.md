@@ -10,6 +10,7 @@ tests of hubd and of the app read the same ones.
 |---|---|---|---|
 | `phone/state.json` | hubd | nobody | everything the app's lists show |
 | `phone/chats/<project>/<step>.json` | hubd | hubd, when the step is approved | the last messages of a step chat |
+| `phone/free-chats/<chat>.json` | hubd | hubd, when it is not in `chats` any more | the last messages of a chat without a step. New in 0.10.0 |
 | `phone/reports/<project>.json` | hubd | hubd, when the project has none any more | the reports of its approved steps |
 | `phone/inbox/<id>.json` | the app | hubd, after its ack is in `state.json` | one tap |
 | `phone/pictures/<name>` | the app | hubd | a picture that a tap names (→ Pictures). New in 0.10.0 |
@@ -50,6 +51,8 @@ tests of hubd and of the app read the same ones.
 | `questions` | every open question |
 | `deadlines` | every open deadline: all late ones, and up to 30 days ahead; by day |
 | `plan` | two days, today and tomorrow as the laptop saw them |
+| `places` | the names of the general folders where a chat without a project can start (`places` in `hub.toml`), those that are there now. New in 0.10.0: a file of an older hubd has none |
+| `chats` | the chats without a step (→ `chats`). New in 0.10.0: a file of an older hubd has none |
 | `acks` | what happened to each tap |
 
 The lists of the app are filters on `steps`. Running: `run` is not `null`. To review: `state` is `done`.
@@ -84,6 +87,7 @@ changes on the PC, hubd writes the file again.
 | `hours_left` | hours still to do, the same number as on the Project screen, or `null` when the project has no sprint table |
 | `state` | `needs you`, `running` or `quiet` |
 | `mails` | only the internship project: `{"check": 3, "send": 2, "reply": 2}`, else `null` |
+| `new_chat` | `true`: a new chat can start in it. `false`: it has no repo on the laptop, or it is the internship project. New in 0.10.0 |
 | `all_sprints` | every row of the project's sprint table: `{"sprint", "goal", "closed"}`, `goal` at most 80 characters or `null`. The only place a sprint without an open step is named. `[]`: no table, or the internship project. New in 0.10.0 |
 
 **`sprints[]`**
@@ -172,6 +176,23 @@ a step's `due:` and goes when the step is approved, it cannot be ticked.
   not in the plan of the day too.
 - The app finds a day by its `date`, never by its place: after midnight a laptop that sleeps still says yesterday.
 
+**`chats[]`**: the chats without a step, those of the PC app too, the last used first: every open one and every one of the
+last 7 days, 20 at most. Never one of the internship project. When `state.json` would pass 100 KB, also without any `about`,
+the last ones of this list are left out.
+
+| Field | What |
+|---|---|
+| `chat` | its id, for `chat_message` and `stop_chat` |
+| `project`, `place` | where it runs: a project, or the name of a general folder. Both `null`: a chat of the PC with no project, which never runs commands |
+| `title` | the start of its first message, or the name Anis gave it on the PC; at most 80 characters |
+| `model`, `effort` | as in `new_chat`, never `null` |
+| `used_at` | when Anis last wrote in it |
+| `open` | `false`: closed on the PC. A message opens it again |
+| `run` | `running`: Claude works. `asks`: a permission question is open. `null`: Claude waits for him |
+| `error` | why his last message got no whole answer, such as a Claude that did not start; else `null` |
+| `file` | the path of its chat file, or `null`: not there yet |
+| `action` | the id of the `new_chat` tap that opened it, else `null`. The app then drops its own waiting copy |
+
 **`acks`**: an object, action id → `{"result", "reason", "at"}`, kept 7 days.
 
 | `result` | Means |
@@ -214,6 +235,18 @@ folder that was removed and made again, so a chat in it would come with its full
 the chats that Syncthing has an old copy of.
 
 The file is at most 100 KB. The title, the state and the checklist of the step are in `state.json`.
+
+## `free-chats/<chat>.json`: a chat without a step
+
+`version`, `chat` (its id), `written_at`, `readable`, `why`, `cut` and `messages`, as in the file of a step chat, and with the
+same limits: the last 50 messages, 100 KB. Its place, title and state are in `state.json`: `chats`, and it is there as long as
+the chat is in that list, so there are 20 at most. What a chat says can go in: only the internship project's chats stay off
+the phone.
+
+- `action` of a message is the `new_chat` or `chat_message` tap it came with.
+- A new chat gets its file with its first message, within some 10 seconds, or after 2 minutes with a `why`; at once when Claude
+  did not start.
+- The folder is there before the first chat, for Syncthing, as the folder of a project.
 
 ## `reports/<project>.json`: old reports
 
@@ -262,9 +295,9 @@ The file has two fields and no others:
 | `message` | `project`, `step`, `text`, `pictures` | writes to the step's chat; `text` as below. `pictures` (→ Pictures) is new in 0.10.0 and can be missing: no pictures |
 | `profile` | `choice` | sets `profile`: `auto`, `away` or `laptop`. Only later starts depend on it: a step that runs goes on. New in 0.9.1: an older hubd refuses it |
 
-New in 0.10.0. An older hubd refuses them: "hubd does not know the action …". The starts and stops of steps and bulk runs
-work (1504). This hubd checks each of the others and refuses it with "hubd cannot do this yet", until the step that makes it
-work is in (1507 to 1513).
+New in 0.10.0. An older hubd refuses them: "hubd does not know the action …". `permission` and
+`new_project`, and every tap with a picture, are checked and then refused with "hubd cannot do this yet", until the step that
+makes them work is in (1509 to 1513).
 
 | `action` | Its fields | What it does |
 |---|---|---|
@@ -280,6 +313,16 @@ work is in (1507 to 1513).
 
 - `chat` is the id of a chat without a step. A step's chat is named by `project` and `step`, but in `permission`, where
   `chat` is Claude's own id of any chat, copied from the question.
+- `new_chat` runs in the repo of the project, or in the folder that `places` in the laptop's `hub.toml` gives the name. In
+  both, Claude asks before every command and every change of a file. `model` `null` is `sonnet`, `effort` `null` is `medium`.
+  Refused: a project with no repo on the laptop, an archived one, the internship project, a name that is not in `places`, a
+  folder that is gone.
+- `chat_message` also goes to a chat that Claude left or that was closed on the laptop: it is opened again. While Claude
+  works, the message waits in Claude for its turn. `done`: Claude has it.
+- `stop_chat` ends Claude in the middle of what it does. What it wrote stays, and the next message goes on in the same chat.
+  Refused when Claude does not run in it.
+- Claude runs in three chats at most. For a fourth one the chat that did nothing for the longest time gives its place up, its
+  next message opens it again. When Claude works in all three, the tap is refused.
 - `start_bulk` starts all of its steps or none. A step in `changes`, or one that stopped, goes on in its chat. The first
   one waits for room (→ `bulk`, `waiting`); a step of `start_step` does not wait.
 - After `stop_bulk` the steps that did not start stay in the run's `steps`, and `start_bulk` can start them again, also

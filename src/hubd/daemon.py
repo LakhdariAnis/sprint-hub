@@ -476,6 +476,25 @@ class Hub:
             return self.vault / settings.path.expanduser()
         return self.repo(project)
 
+    def new_chat_dir(self, project: str | None, place: str | None) -> Path:
+        """Where a new chat from the phone runs. NotFound: why it cannot."""
+        if place is not None:
+            if (folder := self.limits.places.get(place)) is None:
+                raise NotFound(f"no place {place}: the places are in hub.toml on the laptop")
+            if not (path := Path(folder).expanduser()).is_dir():
+                raise NotFound(f"the folder of {place} is not on the laptop any more")
+            return path
+        settings = self.index.projects.get(project)
+        if settings is None:
+            raise NotFound(f"no project {project}")
+        if settings.type == "internship":  # its chats can name companies and hold mails
+            raise NotFound(f"the chats of {settings.name} stay on the laptop")
+        if settings.archived:
+            raise NotFound(f"project {settings.name} is archived")
+        if (repo := self.repo(project)) is None or not repo.is_dir():
+            raise NotFound(f"project {settings.name} has no repo on the laptop")
+        return repo
+
     def repo_missing(self, project: str) -> bool:
         repo = self.repo(project)
         return repo is not None and not repo.is_dir()

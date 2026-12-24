@@ -1,6 +1,7 @@
 """The chat routes with FakeChat: open, messages, stop, `chat` events, bad bodies."""
 
 import asyncio
+import functools
 import json
 import time
 from collections.abc import Callable
@@ -16,6 +17,7 @@ from hubd.chats import IDLE
 from hubd.daemon import Hub
 from hubd.runners.chat import ChatEvent
 from hubd.runners.fake import MARKDOWN, REPLY, FakeChat
+from hubd.settings import Current, Settings
 
 NEW = {"model": "haiku", "effort": "low"}
 
@@ -492,3 +494,28 @@ def test_project_chat_opens_with_its_workspace(hub: Hub) -> None:
         c.post("/chats", json=NEW | {"project": "demo"})
         c.post("/chats", json=NEW)  # a scratch chat has no project, so no workspace
         assert runner.workspaces == [4, None]
+
+
+def test_a_chat_in_a_general_folder_asks_and_survives_a_restart(vault: Path, hub: Hub) -> None:
+    folder = vault / "general"
+    folder.mkdir()
+    places = Current(Settings(places={"personal": str(folder)}))
+    c = TestClient(create_app(hub, current=places, chat=lambda on: FakeChat(on, delay=0)))
+    with c:
+        chats = c.app.state.chats  # type: ignore[attr-defined]
+        opened = functools.partial(chats.open, None, folder, "haiku", "low", None, place="personal")
+        chat = c.portal.call(opened)
+        c.post(f"/chats/{chat.id}/message", json={"text": "run ls"})
+        until(lambda: chat.asking)  # a card, where a scratch chat gets a no
+        c.post(f"/chats/{chat.id}/permission/{next(iter(chat.asking))}", json={"answer": "deny"})
+        until(lambda: not chat.busy)
+        [listed] = c.get("/chats").json()
+        assert (listed["project"], listed["place"]) == (None, "personal")
+    for current, there in ((places, True), (Current(Settings(places={})), False)):
+        c = TestClient(create_app(hub, current=current))
+        with c:  # with no such place any more it is not a scratch chat instead: it is not there
+            assert [x["id"] for x in c.get("/chats").json()] == [chat.id] * there
+            if there:
+                got = c.get(f"/chats/{chat.id}").json()
+                assert (got["cwd"], got["place"]) == (str(folder), "personal")
+                assert not c.app.state.chats.get(chat.id).scratch  # type: ignore[attr-defined]

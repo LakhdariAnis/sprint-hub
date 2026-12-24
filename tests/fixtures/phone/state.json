@@ -40,6 +40,7 @@
       "hours_left": 3,
       "state": "needs you",
       "mails": null,
+      "new_chat": true,
       "all_sprints": [
         {"sprint": 1, "goal": "A game to play", "closed": false},
         {"sprint": 2, "goal": "Play with two", "closed": false}
@@ -60,6 +61,7 @@
         "send": 2,
         "reply": 2
       },
+      "new_chat": false,
       "all_sprints": []
     },
     {
@@ -73,6 +75,7 @@
       "hours_left": 5,
       "state": "running",
       "mails": null,
+      "new_chat": true,
       "all_sprints": [
         {"sprint": 1, "goal": "First version", "closed": true},
         {"sprint": 2, "goal": "Better pages", "closed": true},
@@ -92,6 +95,7 @@
       "hours_left": 8.5,
       "state": "quiet",
       "mails": null,
+      "new_chat": true,
       "all_sprints": [
         {"sprint": 0, "goal": "Order the parts", "closed": true},
         {"sprint": 1, "goal": "The arm moves", "closed": false},
@@ -742,7 +746,57 @@
       }
     }
   ],
+  "places": ["personal", "work"],
+  "chats": [
+    {
+      "chat": "7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10",
+      "project": "notes",
+      "place": null,
+      "title": "What is in the export file?",
+      "model": "sonnet",
+      "effort": "medium",
+      "used_at": "2026-12-22T14:33:40+01:00",
+      "open": true,
+      "run": "running",
+      "error": null,
+      "file": "phone/free-chats/7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10.json",
+      "action": "20261222T133300Z-e1f2a3b4"
+    },
+    {
+      "chat": "c0a8f3de-5b7a-4c0e-8f51-3d2b1a09e876",
+      "project": "demo",
+      "place": null,
+      "title": "Clean the build folder",
+      "model": "opus",
+      "effort": "high",
+      "used_at": "2026-12-22T14:20:00+01:00",
+      "open": true,
+      "run": "asks",
+      "error": null,
+      "file": "phone/free-chats/c0a8f3de-5b7a-4c0e-8f51-3d2b1a09e876.json",
+      "action": null
+    },
+    {
+      "chat": "1be0c5a4-9d1f-4c7e-8a33-0c9f5d2e7b61",
+      "project": null,
+      "place": "personal",
+      "title": "Compare the two CV versions…",
+      "model": "sonnet",
+      "effort": "medium",
+      "used_at": "2026-12-19T09:12:30+01:00",
+      "open": false,
+      "run": null,
+      "error": "claude did not start: not logged in",
+      "file": null,
+      "action": null
+    }
+  ],
   "acks": {
+    "20261222T133300Z-e1f2a3b4": {
+      "result": "done",
+      "reason": null,
+      "at": "2026-12-22T14:33:02+01:00"
+    },
     "20261221T201500Z-7e6f5a4b": {
       "result": "refused",
       "reason": "step 401 ran again since: read the new report first",

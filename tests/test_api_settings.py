@@ -26,6 +26,7 @@ def test_get_defaults(hub: Hub) -> None:
         "laptop_ram_gb": 4.5,
         "free_ram_gb": 2,
         "free_disk_gb": 10,
+        "places": {"personal": "~/Projects/personal", "benwhispers": "~/Work/benwhispers"},
         "error": None,
         "comments": False,
         "restart": [],
@@ -57,6 +58,8 @@ def test_bad_values_are_refused_and_the_file_stays(hub: Hub) -> None:
         ({**GOOD, "free_ram_gb": -1}, "free_ram_gb: must be 0–1000 GB"),
         ({**GOOD, "free_ram_gb": ""}, "free_ram_gb: "),
         ({**GOOD, "free_disk_gb": -1}, "free_disk_gb: must be 0–1000 GB"),
+        ({**GOOD, "places": {"../x": "~/x"}}, "places: a name is 1–30 letters"),
+        ({**GOOD, "places": {"x": "x"}}, "places: the folder of x must start with / or ~/"),
     ):
         response = client.put("/settings", json=bad)
         assert response.status_code == 422
@@ -134,6 +137,19 @@ def test_a_save_keeps_what_the_page_does_not_send(hub: Hub) -> None:
     saved = load_settings(toml(hub))
     assert (saved.phone, saved.runs_ram_gb, saved.free_ram_gb) == (True, 12, 2)
     assert saved.free_disk_gb == 20
+
+
+def test_the_places_stay_with_a_save(hub: Hub) -> None:
+    toml(hub).write_text('[places]\n"my \\"notes\\"" = "~/n"\n')
+    client = TestClient(create_app(hub))
+    assert "places: a name" in client.get("/settings").json()["error"]
+    places = {"notes": '/a "b"/ü', "Été 2": "~/e"}
+    toml(hub).write_text("[places]\nnotes = '/a \"b\"/ü'\n\"Été 2\" = '~/e'\n")
+    client = TestClient(create_app(hub))
+    assert client.put("/settings", json=GOOD).json()["places"] == places
+    assert load_settings(toml(hub)).places == places
+    client.put("/settings", json={"places": {}})
+    assert load_settings(toml(hub)).places == {}
 
 
 def test_the_room_for_runs_saves_as_the_page_sends_it(hub: Hub) -> None:

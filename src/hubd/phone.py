@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from hubd import bulk, close, days, phone_chats, phone_inbox, review, sprint_table, step_report
+from hubd.chats import Chats
 from hubd.daemon import Hub, gone
 from hubd.model import Run, State, TaskState, looks, pixels
 from hubd.sprint_table import Sprint
@@ -29,7 +30,9 @@ DEADLINE_DAYS = 30
 EVERY = 5.0  # seconds between two writes, at least
 REFRESH = 300.0  # with no change `written_at` is written again: "laptop seen"
 TICK = 1.0
-LIMIT = 100 * 1024  # bytes of the file; over it, `about` is left out where it matters least
+LIMIT = (
+    100 * 1024
+)  # bytes of the file; over it, `about` goes where it matters least, then old chats
 ABOUT, GOAL, LINE = 600, 240, 120  # characters of an `about`, its goal, one of its tasks
 ROW = 80  # characters of the goal of a row of `all_sprints`
 
@@ -43,7 +46,7 @@ _YES_NO = re.compile(
 
 def state(hub: Hub) -> dict:
     """The whole file but `written_at`; `Writer` fills in the parts that are `None` or
-    empty here: `key_check`, `theme` and `acks`."""
+    empty here: `key_check`, `theme`, `chats` and `acks`."""
     now = hub.now_view()
     index = hub.index
     # The internship project shows counts only: its steps and questions can name companies.
@@ -94,6 +97,8 @@ def state(hub: Hub) -> dict:
         ],
         "deadlines": _deadlines(hub, counts),
         "plan": plan,
+        "places": [n for n, p in hub.limits.places.items() if Path(p).expanduser().is_dir()],
+        "chats": [],
         "acks": {},
     }
 
@@ -179,11 +184,34 @@ def _projects(hub: Hub, now: dict, shown: list[str], tables: dict[str, list[Spri
                 "mails": {k: mail.get(k, 0) for k in ("check", "send", "reply")}
                 if internship
                 else None,
+                "new_chat": not internship and (r := hub.repo(p)) is not None and r.is_dir(),
                 # goals can name companies
                 "all_sprints": [] if internship else _rows(tables.get(p, [])),
             }
         )
     return out
+
+
+def free_chats(hub: Hub, chats: Chats, opened: dict[str, str]) -> list[dict]:
+    """The chats without a step. `opened`: chat -> the tap that opened it."""
+    return [
+        {
+            "chat": c.id,
+            "project": c.project,
+            "place": c.place,
+            "title": _short(c.title, ROW),
+            "model": c.model,
+            "effort": c.effort,
+            "used_at": _moment(c.stamp),
+            "open": c.open,
+            "run": "asks" if c.asking else "running" if c.busy else None,
+            "error": phone_chats.failed(c),
+            "file": path if (hub.vault / path).is_file() else None,
+            "action": opened.get(c.id),
+        }
+        for c in phone_chats.recent(hub, chats)
+        for path in [f"{FOLDER}/{phone_chats.FREE}/{c.id}.json"]
+    ]
 
 
 def _rows(table: list[Sprint]) -> list[dict]:
@@ -511,16 +539,16 @@ class Writer:
         done: Path | None = None,
         sessions: Path | None = None,
         theme: ThemeSource | None = None,
-        asked: phone_inbox.Asked = lambda *_: None,
+        chats: Chats | None = None,
     ):
         """`key`: the file `hubd phone pair` writes (None, demo and tests: never paired).
         `done`: where the ids of the taps are kept (None: memory only).
         `sessions`: where Claude keeps its session files (None, demo and tests: no chats).
         `theme`: the PC's colours (None: the file has none).
-        `asked`: what a permission card that waits asks for (`Chats.asked`)."""
-        self.hub, self.on, self.key, self.theme = hub, on, key, theme
-        self.inbox = phone_inbox.Inbox(hub, done, lambda entry: done_at(hub, entry), asked)
-        self.chats = phone_chats.ChatFiles(hub, sessions)
+        `chats`: the chats without a step (None: the phone sees and opens none)."""
+        self.hub, self.on, self.key, self.theme, self.free = hub, on, key, theme, chats
+        self.inbox = phone_inbox.Inbox(hub, done, lambda entry: done_at(hub, entry), chats)
+        self.chats = phone_chats.ChatFiles(hub, sessions, chats, self.inbox.said)
         self.path = hub.vault / FOLDER / "state.json"
         self.last: dict | None = None  # what the file says; None: not written since the start
         self.reports: dict[str, list[dict]] | None = None  # what `phone/reports/` says
@@ -556,6 +584,8 @@ class Writer:
             # reads files: hubd goes on meanwhile
             new = await asyncio.to_thread(state, self.hub)
             new |= {"key_check": check, "acks": self.inbox.acks()}
+            if self.free:
+                new["chats"] = free_chats(self.hub, self.free, self.inbox.opened())
             if self.theme:
                 new["theme"] = await asyncio.to_thread(for_phone, self.theme)
             if refresh or acked or new != self.last:
@@ -593,7 +623,11 @@ class Writer:
         self.path.parent.mkdir(exist_ok=True)
         text = _dump(data)
         if len(text) >= LIMIT:
-            text = _dump(data | {"steps": _fit(data["steps"], len(text) - LIMIT + 1)})
+            data["steps"] = _fit(data["steps"], len(text) - LIMIT + 1)
+            text = _dump(data)
+        while len(text) >= LIMIT and data["chats"]:  # then the chats used longest ago
+            data["chats"] = data["chats"][:-1]
+            text = _dump(data)
         _write_atomic(self.path, text)
 
     def _write_reports(self) -> None:

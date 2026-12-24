@@ -34,7 +34,8 @@ NEW = {
 }
 OVER = "this question does not wait any more"
 each = pytest.mark.parametrize("action", NEW)
-WORKS = ("start_step", "start_bulk", "stop_step", "stop_bulk")  # since 1504: test_phone_starts.py
+# Since 1504 and 1507: test_phone_starts.py, test_phone_chat_taps.py
+WORKS = ("start_step", "start_bulk", "stop_step", "stop_bulk", "stop_chat")
 later = pytest.mark.parametrize("action", [a for a in NEW if a not in WORKS])
 
 
@@ -187,7 +188,7 @@ REQUEST = {"command": "rm -r build && echo \u202e\u00e9"}
 def answer_with(app: Phone, more: dict, answered: bool = False) -> tuple:
     """Claude asks for `REQUEST` in one of two chats, and the phone answers with `more`."""
     chats = create_app(app.hub).state.chats
-    app.writer.inbox.asked = chats.asked
+    app.writer.inbox.chats = chats
     folder = app.hub.vault
     for name in (CHAT, "other"):
         chats.chats[name] = Chat(name, "demo", "opus", "high", folder)
