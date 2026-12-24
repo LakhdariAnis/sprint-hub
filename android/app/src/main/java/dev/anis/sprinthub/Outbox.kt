@@ -63,6 +63,7 @@ private fun quoted(text: String, slash: Boolean): String = buildString {
 private fun json(value: Any?): String = when (value) {
     null -> "null"
     is String -> quoted(value, slash = true)
+    is List<*> -> value.joinToString(",", "[", "]") { json(it) }
     is Map<*, *> -> value.entries.joinToString(",", "{", "}") { "${json(it.key)}:${json(it.value)}" }
     else -> value.toString()
 }

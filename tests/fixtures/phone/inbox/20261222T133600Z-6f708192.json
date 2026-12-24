@@ -1,0 +1,4 @@
+{
+  "payload": "{\"version\":1,\"id\":\"20261222T133600Z-6f708192\",\"made_at\":\"2026-12-22T14:36:00+01:00\",\"action\":\"new_chat\",\"project\":null,\"place\":\"personal\",\"model\":\"opus\",\"effort\":\"high\",\"text\":\"\",\"pictures\":[{\"name\":\"0cc175b9c0f1b6a831c399e269772661.jpg\",\"size\":412345,\"sha256\":\"ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb\"}]}",
+  "sig": "8493302a0efaeaf74cf66bb799b26c7cdd4e110b0b0186ba5aaaa3aa30b8facc"
+}

@@ -1,0 +1,4 @@
+{
+  "payload": "{\"version\":1,\"id\":\"20261222T133550Z-5e6f7081\",\"made_at\":\"2026-12-22T14:35:50+01:00\",\"action\":\"new_chat\",\"project\":\"notes\",\"place\":null,\"model\":null,\"effort\":null,\"text\":\"What is left in this sprint?\",\"pictures\":[]}",
+  "sig": "2795d961067ad98b3fb0cec58add01825d77ad3b9baa78f665c8a22e732b93ed"
+}
