@@ -134,14 +134,6 @@ def test_single_approve_refused(vault: Path, repo: Path, sprint_hub: Hub) -> Non
     response = TestClient(create_app(sprint_hub)).post("/steps/demo/201/approve")
     assert response.status_code == 409
     assert response.json() == {"detail": "step 201: part of sprint/2, approve the sprint"}
-    # The same verdict written in the file: ignored with the reason, cleared.
-    path = (vault / STEPS / "201.md").resolve()
-    path.write_text(path.read_text().replace("verdict:\n", "verdict: approve\n"))
-    asyncio.run(sprint_hub.reload(path))
-    sent = ("Verdict ignored", "demo 201: step 201: part of sprint/2, approve the sprint")
-    assert sent in sprint_hub.notifier.sent
-    step = saved(vault, "201")
-    assert step.state == State.done and step.review and step.review.verdict is None
     assert sha(repo, "main") == before
 
 

@@ -142,6 +142,7 @@ What was already synced is still on the lost phone.
 
 ## Obsidian (optional)
 
-To read the vault's markdown on the phone, install Obsidian and open the `Hub` folder as a vault. Approving also works
-there: in a step file under `## Review`, write `hours:` (optional), then `verdict: approve` last. Decision records:
+To read the vault's markdown on the phone, install Obsidian and open the `Hub` folder as a vault. Reading only: since
+0.10.0 a `verdict:` written in a step file does nothing, because every app with file access can write there. Approve and
+ask changes in Sprint Hub, on the phone or the PC. Decision records:
 `docs/decisions/0002-vault-sync.md`, `docs/decisions/0005-phone-app.md`.
