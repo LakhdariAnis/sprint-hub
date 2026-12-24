@@ -72,3 +72,45 @@ class PermitTest {
         assertEquals(emptyList<Ask>(), asks(JSONObject()))
     }
 }
+
+class PermitTapTest {
+    @get:org.junit.Rule val temp = org.junit.rules.TemporaryFolder()
+
+    private val vault by lazy { temp.newFolder("Hub") }
+    private val outbox by lazy { Outbox(temp.newFolder("outbox")) }
+    private val key = JSONObject(File(fixtures, "key.json").readText()).getString("key")
+    private val now = java.time.OffsetDateTime.parse("2026-12-22T14:36:40+01:00")
+    private val ask = example("ask.json")
+
+    private fun answer(answer: String, ask: Ask = this.ask) =
+        outbox.send(vault, key, "permission", permissionFields(ask, ask.call!!, answer), now)
+
+    @Test
+    fun `the answer is the example tap of the format`() {
+        val tap = answer("allow")!!
+        val example = JSONObject(File(fixtures, "inbox/20261222T133640Z-a3b4c5d6.json").readText())
+        val sent = JSONObject(JSONObject(File(vault, "phone/inbox/${tap.id}.json").readText()).getString("payload"))
+        val expected = JSONObject(example.getString("payload"))
+        for (name in listOf("action", "chat", "request", "hash", "answer")) {
+            assertEquals(expected.getString(name), sent.getString(name))
+        }
+    }
+
+    @Test
+    fun `one question is answered once, the next one is another`() {
+        answer("allow")!!
+        assertNull(answer("deny"))
+        assertEquals("allow", outbox.all().answerTo(ask)!!.text)
+        answer("deny", ask.copy(request = "other"))!!
+    }
+
+    @Test
+    fun `what became of an answer stands over the question that is gone`() {
+        val tap = answer("deny")!!
+        assertEquals("you said no", goneText(outbox.all().answerTo(ask)))
+        outbox.update(vault, mapOf(tap.id to Ack("refused", "this question does not wait any more", now)), now)
+        assertEquals("not taken: this question does not wait any more", goneText(outbox.all().answerTo(ask)))
+        assertEquals("answered on the laptop, or over", goneText(null))
+        assertEquals(emptyList<Tap>(), outbox.update(vault, emptyMap(), now.plusMinutes(10)))
+    }
+}

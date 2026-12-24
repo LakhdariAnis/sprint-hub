@@ -110,3 +110,16 @@ fun permitTitle(tool: String) = "wants to " + when (tool) {
     "Write" -> "write a file"
     else -> "use a tool"
 } + " ($tool)"
+
+/** The last answer this phone sent to the question. */
+fun List<Tap>.answerTo(ask: Ask): Tap? =
+    lastOrNull { it.action == "permission" && it.chat == ask.chat && it.request == ask.request }
+
+/** The line over a question that does not wait any more. */
+fun goneText(tap: Tap?): String = when {
+    tap == null -> "answered on the laptop, or over"
+    tap.result == "refused" -> "not taken: ${tap.reason}"
+    tap.text == "deny" -> "you said no"
+    tap.text == "chat" -> "you allowed it for this chat"
+    else -> "you allowed it once"
+}
