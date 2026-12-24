@@ -78,7 +78,16 @@ fun App(
     val page = place.substringBefore(':')
     // "<project>/<step>" of a chat, a report or a plan.
     val key = place.substringAfter(':', "").takeIf { '/' in it }
-    val of = if (':' in place) place.substringAfter(':').substringBefore('/') else null
+    // The chat without a step on screen, and the tap that started it while the laptop does not list it.
+    val talkKey = place.substringAfter(':').takeIf { page == TALK }
+    val talk = talkKey?.let { talkOf(state?.chats.orEmpty(), it) }
+    val opening = phone.taps.find { it.id == talkKey && it.action == "new_chat" }
+    var talkMore by rememberSaveable(talkKey) { mutableStateOf(false) }
+    val of = when {
+        page == TALK -> talk?.project ?: opening?.project?.ifEmpty { null }
+        ':' in place -> place.substringAfter(':').substringBefore('/')
+        else -> null
+    }
     val project = remember(state, of) { projects.find { it.id == of } }
     // Null: the place is not about a step, or its step is approved.
     val step = remember(state, key) { project?.groups?.flatMap { it.steps }?.find { it.key == key } }
@@ -113,7 +122,7 @@ fun App(
     val tint = if (page == LIST) projects.find { it.id == tabs.current } else project
     val color = tint?.let { projectColor(it.color) } ?: Color.Unspecified
     val needing = if (page == LIST) projects.count { needsHim(it, phone.taps, phone.link) } else 0
-    val trouble = troubleLine(seen.trouble).takeIf { page == CHAT || page == REPORT }
+    val trouble = troubleLine(seen.trouble).takeIf { page == CHAT || page == TALK || page == REPORT }
     val top = @Composable {
         if (page == PROJECT) {
             TabBar(projects, shown, phone) { go(it) }
@@ -124,6 +133,7 @@ fun App(
                     page == DAY -> if (dayOffset == 0) "Today" else "Tomorrow"
                     page == LIST -> "Projects"
                     page == SETTINGS -> "Settings"
+                    page == TALK -> talk?.title ?: opening?.text?.let(::chatTitle) ?: "Chat"
                     page == CHAT -> step?.title ?: "${project?.name ?: of} ${key?.substringAfter('/')}"
                     page == PLAN_OF_STEP -> step?.title ?: "${project?.name ?: of} ${key?.substringAfter('/')}"
                     step != null -> "${step.step} ${step.title}"
@@ -135,6 +145,10 @@ fun App(
                     // An old state is said before what is in it.
                     isOld(state.writtenAt, now) -> seenText(state.writtenAt, now)
                     page == CHAT && step != null -> "${step.step}, ${stepText(step)}"
+                    page == TALK -> listOfNotNull(
+                        project?.name ?: talk?.place ?: opening?.place,
+                        if (talk == null) "waits for the laptop".takeIf { opening?.waiting == true } else talkState(talk),
+                    ).joinToString(", ")
                     page == PLAN_OF_STEP -> step?.let(::planLine).orEmpty()
                     step != null -> reportLine(step, project?.name)
                     unsent -> "Saved here, waiting for the laptop"
@@ -159,13 +173,18 @@ fun App(
                         color = if (muted) Ink.soft else Ink.text,
                     ) { ring.change(ring.bells.turned(step.key)) }
                 }
+                if (page == TALK && talk != null) SignButton(Sign.MORE, "More") { talkMore = true }
                 if (page == LIST) SignButton(Sign.SETTINGS, "Settings") { go(SETTINGS) }
             }
         }
     }
+    if (talkMore && talk != null) {
+        CompositionLocalProvider(LocalPhone provides phone, LocalTint provides color) { TalkSheet(talk) { talkMore = false } }
+    }
     val screen = remember(phone, places) { phone.with { go(PAIR) } }
     val bottom = @Composable {
-        if (page != CHAT) {
+        // Those pages have their own bar, with a field.
+        if (page != CHAT && page != TALK) {
             // Two columns: the bar is there, over the buttons of the phone, also with nothing to put in it.
             Column(Modifier.fillMaxWidth().bar().bottomEdge()) { Column(Modifier.roomIfAny(10.dp, 8.dp).fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 state?.deadlines?.lastOrNull { deadlineKey(it) in phone.held }?.let {
@@ -179,7 +198,7 @@ fun App(
                     val what = if (it.step != null) it.step else "${it.steps.size} steps"
                     Toast("Checked $what") { phone.undo(it.id) }
                 }
-                // 1508 and 1509 put *+ chat* and *+ project* beside it.
+                // 1509 puts *+ project* beside *+ chat*.
                 if (page == LIST && state != null) {
                     val offset = opensOn(now)
                     val today = now.toLocalDate()
@@ -221,6 +240,7 @@ fun App(
                     state,
                     now,
                 )
+                TALK -> TalkPage(File(folder), talkKey.orEmpty(), state, now)
                 REPORT -> ReportPage(
                     reportFolder(File(folder), of.orEmpty(), key.orEmpty().substringAfter('/')),
                     none = step != null && step.report == null,

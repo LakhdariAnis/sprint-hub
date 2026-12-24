@@ -242,6 +242,7 @@ enum class Sign(path: String) {
     BELL("M6 17h12M8 17v-7a4 4 0 0 1 8 0v7M12 4v2M11 20h2"),
     BELL_OFF("M6 17h12M8 17v-7a4 4 0 0 1 8 0v7M12 4v2M11 20h2M4 4l16 16"),
     SETTINGS("M4 7h9M17 7h3M4 17h3M11 17h9M13 4v6M7 14v6"),
+    MORE("M4 12h2M11 12h2M18 12h2"),
     ;
 
     val path: Path by lazy { PathParser().parsePathString(path).toPath() }
