@@ -24,4 +24,7 @@ After a "yes" in the terminal nothing tells the hook until the command has ended
 not documented, so the hook reads it only to give up earlier: without the file the question stays on the phone until the
 command has ended.
 
-Claude writes its message, with the reason it gives, to the session file about a second after the question.
+Claude writes the message that asks to its session file only after the answer (docs: the file "may lag"), so its reason would
+not be on the phone. With any hook on `PreToolUse` it writes it before, within 0.2 seconds; a hook with `async` that does
+nothing is enough and holds nothing up. That is what `install-hook` adds there. It is not documented either: when it stops
+working, `why` is `null` and the rest goes on.
