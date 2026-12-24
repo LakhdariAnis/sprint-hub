@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.PathParser
@@ -172,6 +173,8 @@ fun ItemRow(
     on: Boolean? = null,
     /** What a screen reader calls a row with [on]. */
     role: Role = Role.Switch,
+    /** How large the mark is drawn, for its small jump. */
+    markScale: () -> Float = { 1f },
     onClick: (() -> Unit)? = null,
 ) {
     val line = Ink.line
@@ -192,7 +195,15 @@ fun ItemRow(
         Arrangement.spacedBy(9.dp),
         Alignment.CenterVertically,
     ) {
-        if (mark != null) MarkText(mark)
+        if (mark != null) {
+            MarkText(
+                mark,
+                Modifier.graphicsLayer {
+                    scaleX = markScale()
+                    scaleY = scaleX
+                },
+            )
+        }
         if (number != null) Words(number, color = Ink.soft, size = 13.sp, mono = true)
         Column(Modifier.weight(1f)) {
             Words(title)

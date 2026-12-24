@@ -1,6 +1,7 @@
 package dev.anis.sprinthub
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,5 +38,21 @@ class MotionTest {
         assertEquals(0, way(emptyList(), listOf("project:demo")))
         assertEquals(0, way(listOf("project:"), listOf("project:demo")))
         assertEquals(0, way(listOf("project:demo"), listOf("project:demo")))
+    }
+
+    @Test
+    fun `what was seen before is kept`() {
+        val seen = LastSeen()
+        assertNull(seen.swap("row:notes/301", Mark.RUNS))
+        assertEquals(Mark.RUNS, seen.swap("row:notes/301", Mark.READ))
+    }
+
+    @Test
+    fun `only the pieces that changed fill anew`() {
+        val running = Piece(Mark.RUNS, 4, 10)
+        val waits = Piece(Mark.WAITS, 0, 10)
+        assertEquals(setOf(0), filling(listOf(running, waits), listOf(Piece(Mark.READ, 10, 10), waits)))
+        assertEquals(emptySet<Int>(), filling(null, listOf(running)))
+        assertEquals(emptySet<Int>(), filling(listOf(running), listOf(running, waits)))
     }
 }

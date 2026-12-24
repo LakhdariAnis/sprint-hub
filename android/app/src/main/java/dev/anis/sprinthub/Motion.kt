@@ -31,11 +31,31 @@ object Motion {
     const val MESSAGE = 180
     const val PAGE = 200
     const val CHANGE = 250
+    /** A change waits for its page. */
+    const val AFTER = 90
+    /** One way of a running step's breath: a loop, not a move. */
+    const val BREATH = 900
 
     val curve = CubicBezierEasing(0.2f, 0.7f, 0.2f, 1f)
 
     fun <T> move(time: Int, delay: Int = 0) = tween<T>(time, delay, curve)
 }
+
+/** What each thing looked like when it was last on screen. */
+class LastSeen {
+    private val seen = HashMap<String, Any>()
+
+    /** Keeps [now] and gives what was there before. Null: it was never on screen. */
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> swap(key: String, now: T): T? = seen.put(key, now) as T?
+}
+
+/** One for the whole app: what changed while it was locked still shows. */
+val lastSeen = LastSeen()
+
+/** The pieces of a sprint's bar that fill anew. None when the bar is new or has other steps now. */
+fun filling(was: List<Piece>?, now: List<Piece>): Set<Int> =
+    if (was == null || was.size != now.size) emptySet() else now.indices.filter { was[it] != now[it] }.toSet()
 
 /**
  * From which side the page that opens comes: 1 from the right, -1 from the left, 0 it stands there. [open] are the

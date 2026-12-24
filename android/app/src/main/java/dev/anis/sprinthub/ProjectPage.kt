@@ -1,6 +1,7 @@
 package dev.anis.sprinthub
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
@@ -22,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -159,7 +161,7 @@ private fun SprintPanel(
     Column(Modifier.padding(bottom = 10.dp), Arrangement.spacedBy(8.dp)) {
         if (group?.total != null) {
             Words(groupText(group).orEmpty(), Modifier.clearAndSetSemantics {}, Ink.soft, 13.sp, mono = true)
-            SprintBar(group)
+            SprintBar(group, "${project.id}/${group.sprint}")
         }
         Column {
             for (report in panel.old) {
@@ -201,7 +203,12 @@ private fun StepRows(
                 }.graphicsLayer { translationX = moved }
             }
             val row = rowNow(project, group, step, phone.taps, now)
-            Box(swipes) {
+            // Another mark than the last time: the row flashes in its colour and the mark gives a small jump.
+            val changed = remember(row.mark) { lastSeen.swap("row:${step.key}", row.mark).let { it != null && it != row.mark } }
+            val hit = remember(row.mark) { Animatable(if (changed) 1f else 0f) }
+            LaunchedEffect(hit) { hit.animateTo(0f, Motion.move(Motion.CHANGE, Motion.AFTER)) }
+            val color = row.mark.color
+            Box(swipes.drawBehind { if (hit.value > 0f) drawRect(color.copy(alpha = 0.42f * hit.value)) }) {
                 ItemRow(
                     step.title,
                     row.mark,
@@ -209,7 +216,9 @@ private fun StepRows(
                     end = rowEnd(step, phone.taps).takeIf { row.mark == markOf(step) },
                     under = row.under,
                     last = step === group.steps.last(),
-                ) { go(placeOf(step)) }
+                    onClick = { go(placeOf(step)) },
+                    markScale = { 1 + 0.3f * hit.value },
+                )
             }
         }
     }
