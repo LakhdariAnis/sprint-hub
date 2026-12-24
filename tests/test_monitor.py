@@ -189,7 +189,7 @@ def test_the_lines_have_a_point_a_minute_for_half_an_hour(hub: Hub, clock: Clock
         for _ in range(5):  # somebody looks: more numbers, no more points
             await m.measure()
             clock.passed += LAPTOP
-        assert m.view["line"] == {"cpu": [45], "ram": [8.2], "heat": [64], "fan": [3800]}
+        assert m.view["line"] == {"cpu": [19], "ram": [5.4], "heat": [64], "fan": [3800]}
         for _ in range(40):
             clock.passed += MINUTE
             await m.measure()

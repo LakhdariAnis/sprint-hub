@@ -44,6 +44,7 @@ MAX_BYTES = 32 * 1024
 MAX_AGE = timedelta(days=7)
 FRESH = timedelta(minutes=30)  # a start, a stop, something new: never done hours later
 KEEP = timedelta(days=30)  # ids: longer than `MAX_AGE`, Syncthing can bring a file back
+LOOKS = timedelta(minutes=2)  # a page that said it is open longer ago may be closed
 AHEAD = timedelta(hours=1)  # the phone's clock can be a bit off
 MAX_PICTURE = 3 * 1024 * 1024
 COMING = "its pictures are not on the laptop yet"
@@ -261,6 +262,12 @@ class Permission(Tap):
     answer: Literal["allow", "chat", "deny"]  # chat: allow for this chat
 
 
+class UsageOpen(Tap):
+    """The usage page is open: it gets new numbers for `LOOKS` more. Changes nothing, so no ack."""
+
+    action: Literal["usage_open"]
+
+
 # Done soon or not at all: the laptop may have slept since.
 SOON = StartStep | StartBulk | StopStep | StopBulk | StopChat | NewChat | NewProject
 ACTIONS: dict[str, type[Tap]] = {
@@ -284,6 +291,7 @@ ACTIONS: dict[str, type[Tap]] = {
     "chat_model": ChatModel,
     "new_project": NewProject,
     "permission": Permission,
+    "usage_open": UsageOpen,
 }
 
 
@@ -386,9 +394,12 @@ class Inbox:
         path: Path | None,
         shown: Callable[[StepEntry], str | None],
         chats: Chats | None = None,
+        looks: Callable[[], None] = lambda: None,
     ):
-        """`shown`: a step's `done_at` as `state.json` has it. `chats`: those without a step."""
+        """`shown`: a step's `done_at` as `state.json` has it. `chats`: those without a step.
+        `looks`: called when the phone says that its usage page is open."""
         self.hub, self.path, self.shown, self.chats = hub, path, shown, chats
+        self.looks = looks
         self.folder = hub.vault / "phone" / "inbox"
         self.pictures = hub.vault / "phone" / "pictures"
         # id -> its ack; `result` None: begun, and hubd stopped before it knew how it ended. A plan
@@ -450,9 +461,23 @@ class Inbox:
             except OSError as exc:  # gone again, or not readable: the others go on
                 log.warning("phone: %r not read: %s", path.name, exc)
                 continue
+            if self._page_open(path.stem, payload):
+                remove(path)
+                continue
             await self._once(tap_id, path.stem, payload)
             acked.append(path)
         return acked
+
+    def _page_open(self, name: str, payload: str) -> bool:
+        """Is it a `usage_open`? One comes every minute: an ack for each would write `state.json`
+        again, and doing one twice does nothing."""
+        try:
+            tap = parse(name, payload)
+        except Refused:  # `_once` says so
+            return False
+        if isinstance(tap, UsageOpen) and -AHEAD <= self._now() - tap.made_at < LOOKS:
+            self.looks()
+        return isinstance(tap, UsageOpen)
 
     async def _once(self, tap_id: str, name: str, payload: str) -> None:
         known = self.done.get(tap_id)

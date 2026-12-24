@@ -13,7 +13,17 @@ from contextlib import suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from hubd import bulk, close, days, phone_chats, phone_inbox, review, sprint_table, step_report
+from hubd import (
+    bulk,
+    close,
+    days,
+    phone_chats,
+    phone_inbox,
+    resources,
+    review,
+    sprint_table,
+    step_report,
+)
 from hubd.chats import Chats
 from hubd.daemon import Hub, gone
 from hubd.model import Run, State, TaskState, looks, pixels
@@ -47,7 +57,7 @@ _YES_NO = re.compile(
 
 def state(hub: Hub) -> dict:
     """The whole file but `written_at`; `Writer` fills in the parts that are `None` or
-    empty here: `key_check`, `theme`, `chats` and `acks`."""
+    empty here: `key_check`, `theme`, `resources`, `chats` and `acks`."""
     now = hub.now_view()
     index = hub.index
     # The internship project shows counts only: its steps and questions can name companies.
@@ -86,6 +96,7 @@ def state(hub: Hub) -> dict:
         "theme": None,
         "profile": {k: v for k, v in hub.profile_view().items() if k in ("choice", "now")},
         "usage": hub.usage_view(),
+        "resources": None,
         "projects": _projects(hub, now, sorted(shown), tables),
         "sprints": [s for s in sprints if (s["project"], s["sprint"]) in left],
         "steps": [_step(hub, e) for e in open_],
@@ -214,6 +225,23 @@ def free_chats(hub: Hub, chats: Chats, opened: dict[str, str]) -> list[dict]:
         for c in phone_chats.recent(hub, chats)
         for path in [f"{FOLDER}/{phone_chats.FREE}/{c.id}.json"]
     ]
+
+
+def _resources(hub: Hub, view: dict | None) -> dict | None:
+    """The numbers of `Monitor`, less the names of what runs in the internship project."""
+    if view is None:
+        return None
+    shown = {None, *phone_chats.visible(hub)}
+    projects = [
+        p
+        | {
+            "items": [i | {"title": _short(i["title"], ROW)} for i in p["items"]]
+            if p["project"] in shown
+            else []
+        }
+        for p in view["projects"]
+    ]
+    return view | {"projects": projects}
 
 
 def _rows(table: list[Sprint]) -> list[dict]:
@@ -542,20 +570,25 @@ class Writer:
         sessions: Path | None = None,
         theme: ThemeSource | None = None,
         chats: Chats | None = None,
+        monitor: resources.Monitor | None = None,
     ):
         """`key`: the file `hubd phone pair` writes (None, demo and tests: never paired).
         `done`: where the ids of the taps are kept (None: memory only).
         `sessions`: where Claude keeps its session files (None, demo and tests: no chats).
         `theme`: the PC's colours (None: the file has none).
-        `chats`: the chats without a step (None: the phone sees and opens none)."""
+        `chats`: the chats without a step (None: the phone sees and opens none).
+        `monitor`: what takes the PC (None: not known)."""
         self.hub, self.on, self.key, self.theme, self.free = hub, on, key, theme, chats
-        self.inbox = phone_inbox.Inbox(hub, done, lambda entry: done_at(hub, entry), chats)
+        self.monitor = monitor
+        looks = {"looks": lambda: monitor.look(resources.PHONE)} if monitor else {}
+        self.inbox = phone_inbox.Inbox(hub, done, lambda entry: done_at(hub, entry), chats, **looks)
         self.chats = phone_chats.ChatFiles(hub, sessions, chats, self.inbox.said)
         self.path = hub.vault / FOLDER / "state.json"
         self.last: dict | None = None  # what the file says; None: not written since the start
         self.reports: dict[str, list[dict]] | None = None  # what `phone/reports/` says
         self.at = -REFRESH  # `hub.clock` of the last build, and of the last write
         self.wrote = -REFRESH
+        self.live = -REFRESH  # `hub.clock` when `resources.json` was written last
         self.seen: int | None = None  # `hub.changes` of the last build
         self.pending = False
         self.error = ""
@@ -573,6 +606,7 @@ class Writer:
         if self.inbox.waiting() and self.hub.clock() - self.looked >= LOOK:
             self.hub.tapped = True  # their 30 minutes can be over, and the watcher can miss one
         acked = await self._taps(key)
+        await self._live()
         now, check = self.hub.clock(), phone_inbox.key_check(key)
         refresh = self.last is None or now - self.wrote >= REFRESH
         if refresh:
@@ -598,7 +632,11 @@ class Writer:
                 new["chats"] = free_chats(self.hub, self.free, self.inbox.opened())
             if self.theme:
                 new["theme"] = await asyncio.to_thread(for_phone, self.theme)
-            if refresh or acked or new != self.last:
+            if self.monitor:
+                new["resources"] = _resources(self.hub, self.monitor.view)
+            # New numbers alone are no reason: they are never the same.
+            same = self.last and new == self.last | {"resources": new["resources"]}
+            if refresh or acked or not same:
                 await asyncio.to_thread(self._write, new)
                 self.last, self.wrote = new, now
             await asyncio.to_thread(self._write_reports)
@@ -608,6 +646,25 @@ class Writer:
         self.seen, self.pending, self.error = seen, False, ""
         for path in acked:  # their acks are in the file now
             phone_inbox.remove(path)
+
+    async def _live(self) -> None:
+        """`phone/resources.json`, about every 10 seconds while the phone's usage page is open."""
+        now, m = self.hub.clock(), self.monitor
+        if (
+            not (m and m.view and m.open(resources.PHONE))
+            or now - self.live < resources.PHONE - TICK
+        ):
+            return
+        if now - m.sample[0] >= resources.PHONE + TICK:  # the last ones are old: new ones come
+            return
+        self.live = now
+        data = {"version": VERSION, "resources": _resources(self.hub, m.view)}
+        try:
+            await asyncio.to_thread(
+                _write_atomic, self.path.with_name("resources.json"), _dump(data)
+            )
+        except OSError as exc:
+            self._failed(exc, "resources.json not written", again=False)
 
     async def _taps(self, key: str | None) -> list[Path]:
         """Act on the inbox if something came; the files to remove after the next write."""

@@ -290,7 +290,7 @@ def create_app(
         tasks.append(asyncio.create_task(monitor.loop(stop)))
         done = hub.bulk_path.with_name("phone.json") if hub.bulk_path else None
         writer = phone.Writer(
-            hub, lambda: current.settings.phone, phone_key, done, sessions, theme, chats
+            hub, lambda: current.settings.phone, phone_key, done, sessions, theme, chats, monitor
         )
         tasks.append(asyncio.create_task(writer.loop(stop)))
         if isinstance(theme, OmarchyTheme):  # FakeTheme (demo, tests) never changes

@@ -205,7 +205,7 @@ def compare(old: Sample, new: Sample, who: dict[str, Who]) -> tuple[float | None
 @dataclass
 class FakePc:
     """A made-up PC for the demo and tests: `sessions` says what runs, each takes the same as at
-    the look before."""
+    the look before. Everything else takes 5.4 GB and 19 %."""
 
     sessions: Callable[[], Collection[str]]
     looks: int = 0
@@ -223,8 +223,10 @@ class FakePc:
             }
             cpu = sum(p.cpu for p in took.values())
             scopes[session] = Taken(fence.short(session), 2.8 / n, cpu, took)
-        pc = {"cores": 8, "ram": 8.2, "ram_total": 15.46, "heat": 64, "fan": 3800, "disk": 19.0}
-        return Sample(0.45 * whole, whole, pc | {"battery": 81, "plugged": True}, scopes)
+        ram = round(5.4 + sum(t.ram for t in scopes.values()), 2)
+        pc = {"cores": 8, "ram": ram, "ram_total": 15.46, "heat": 64, "fan": 3800, "disk": 19.0}
+        busy = 0.19 * whole + sum(t.cpu for t in scopes.values())
+        return Sample(busy, whole, pc | {"battery": 81, "plugged": True}, scopes)
 
 
 @dataclass

@@ -58,6 +58,17 @@ ACTIONS = {
     "chat_model": "chat model effort",
     "new_project": "name kind text pictures",
     "permission": "chat request hash answer",
+    # 0.11.0
+    "usage_open": "",
+}
+RESOURCES = {
+    "": "at pc line projects other",
+    "pc": "cpu cores ram ram_total heat fan disk battery plugged",
+    "line": "cpu ram heat fan",
+    "projects": "project ram cpu items",
+    "items": "kind id title ram cpu programs",
+    "programs": "name ram cpu",
+    "other": "ram cpu",
 }
 PICTURE = "name size sha256"
 ASK = "chat request call hash wide why laptop"
@@ -103,7 +114,14 @@ def test_every_example_file_is_known() -> None:
     taps = {str(p.relative_to(PHONE)) for p in INBOX + BAD}
     old = {n for n in names if n.startswith("reports/") and n.endswith(".json")}
     assert old == {"reports/robot-arm.json"}
-    assert names - old == {*STATES, "key.json", "ask.json", "ask-long.json", *CHATS, FREE} | taps
+    assert names - old == {
+        *STATES,
+        "key.json",
+        "ask.json",
+        "ask-long.json",
+        *CHATS,
+        FREE,
+    } | taps | {"resources.json"}
     assert len(BAD) == 1
 
 
@@ -196,6 +214,7 @@ def has_every_field(state: dict) -> None:
     """Also for the file hubd writes: `test_phone.py`."""
     assert set(state) == {
         *("version", "written_at", "key_check", "theme", "profile", "places", "acks"),
+        "resources",
         *FIELDS,
     }
     assert state["version"] == 1
@@ -221,12 +240,55 @@ def has_every_field(state: dict) -> None:
             assert set(limit) == {"percent", "level", "resets_at"}
             assert limit["level"] in ("ok", "warn", "full")
             assert limit["resets_at"] is None or is_moment(limit["resets_at"])
+    if state["resources"]:
+        are_resources(state["resources"])
     assert len(state["plan"]) == 2
     for ack in state["acks"].values():
         assert set(ack) == {"result", "reason", "at"}
         assert ack["result"] in ("waiting", "done", "refused")
         assert ack["reason"] or ack["result"] != "refused"
         assert is_moment(ack["at"])
+
+
+def are_resources(view: dict) -> None:
+    """Also for the files hubd writes: `test_phone_resources.py`."""
+
+    def has(item: dict, name: str) -> None:
+        assert set(item) == set(RESOURCES[name].split()), name
+
+    has(view, "")
+    assert is_moment(view["at"])
+    for name in ("pc", "line", "other"):
+        has(view[name], name)
+    assert len({len(points) for points in view["line"].values()}) == 1
+    for project in view["projects"]:
+        has(project, "projects")
+        for item in project["items"]:
+            has(item, "items")
+            assert item["kind"] in ("step", "chat", "job") and item["title"]
+            assert len(item["programs"]) <= 5
+            for program in item["programs"]:
+                has(program, "programs")
+    for what in ("ram", "cpu"):  # the sum is the PC
+        mine = sum(p[what] or 0 for p in view["projects"])
+        assert mine + view["other"][what] == pytest.approx(view["pc"][what], abs=0.01)
+        for p in view["projects"]:
+            if p["items"]:
+                assert sum(i[what] or 0 for i in p["items"]) == pytest.approx(p[what] or 0)
+
+
+def test_the_live_numbers_are_newer_than_those_in_the_state() -> None:
+    live, state = load("resources.json"), load("state.json")
+    assert set(live) == {"version", "resources"} and live["version"] == 1
+    are_resources(live["resources"])
+    old, new = (datetime.fromisoformat(x["resources"]["at"]) for x in (state, live))
+    assert old < new
+    runs = {(s["project"], s["step"]) for s in state["steps"] if s["run"]}
+    chats = {c["chat"] for c in state["chats"] if c["run"]}
+    for p in state["resources"]["projects"]:
+        assert (p["project"], bool(p["items"])) != ("internship", True)
+        for i in p["items"]:
+            assert i["id"] in chats or (p["project"], i["id"]) in runs
 
 
 def test_state_fits_together() -> None:
@@ -436,6 +498,6 @@ def test_the_document_names_every_field_and_action() -> None:
     words = set(re.findall(r"[a-z_][a-z_0-9]*", " ".join(re.findall(r"`[^`\n]+`", DOC))))
     named = " ".join(
         [*FIELDS, *FIELDS.values(), *ACTIONS, *ACTIONS.values(), COLORS, "theme profile places"]
-        + [PICTURE, ASK]
+        + [PICTURE, ASK, *RESOURCES.values()]
     ).split()
     assert not {n for n in named if n not in words}
