@@ -142,7 +142,8 @@ def test_internship_chats_stay_off_the_phone(app: App) -> None:
     file(app, chat.id)
     project.write_text(project.read_text().replace("---\n", "---\ntype: internship\n", 1))
     until(lambda: files(app) == [] and listed(app, chat.id) is None)
-    assert not by(written(app.hub)["projects"], id="demo")["new_chat"]
+    # `projects` can be from just before the change: the next write has it.
+    until(lambda: not by(written(app.hub)["projects"], id="demo")["new_chat"])
 
 
 def test_30_chats_stay_under_the_limits(app: App) -> None:
