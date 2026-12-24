@@ -226,7 +226,7 @@ to use when: section 5, under "waits until there is room".
     - Over the limit, the kernel stops the biggest program (a test, the emulator). `claude` normally goes on and sees that its command failed.
     - `CPUWeight` of the slice is 50, on Laptop 20 (Away and Laptop, below); the default is 100: when all cores are busy, the browser goes first.
     - No `systemd-run`, or it refuses: the run starts without a limit, hubd logs why, and `hubd doctor` says it.
-    - Not in the fence: Docker containers a run starts (they belong to the Docker service), chats in the app, and terminals I open myself.
+    - Not in the fence: Docker containers a run starts (they belong to the Docker service), chats in the app (they have a scope, but no limit: below), and terminals I open myself.
   - A step that hubd starts by itself (a bulk queue, a lane of the day) waits until there is room (0.9.1, `src/hubd/room.py`). A step I start myself starts at once, and counts.
     - A step file says `Size: small`, `Size: medium` or `Size: big`: 1.5, 3 or 6 GB. No line, or another word: a guess (below), and big when it uses the emulator. The line stands alone, at the start of a line, under the title:
 
@@ -259,6 +259,13 @@ to use when: section 5, under "waits until there is room".
     - A step without `Size:` gets the smallest size that holds the highest peak of the last 5 measured runs of its project; none yet: medium.
     - When `oom_kill` goes up, hubd tells me once per run, and the Step page says it: "1402 went over 4.5 GB, a program in it was stopped" (or that all runs together took too much). The run goes on.
     - The Step page shows the peaks, and "said big, took 1.2 GB" when the highest is over the `Size:` line or, after the run, under half of it. hubd never edits the step file for it.
+  - What each run and chat takes of the PC (0.11.0, `src/hubd/resources.py`): RAM, CPU and the 5 biggest programs, summed up per project, and the rest of the PC as one number, so the sum is the PC.
+    - A chat of the app starts in a scope of its own too, `hubchat-<session>-<random>.scope` in `app.slice`, only to be counted: no RAM limit and no other CPU share. So what Claude started counts also when it left Claude's process tree. No `systemd-run`: the chat starts all the same, and its numbers are `null`.
+    - RAM is counted as for the room above, without file cache. CPU is percent of all cores, from two samples at least a second apart.
+    - A program is named by its file (`node`), never by its command line or its own title: they can hold a password.
+    - The PC: CPU, RAM, heat of the CPU, fan, free disk, battery. What it does not have is `null`. One point a minute for half an hour, for small lines.
+    - `GET /resources` gives the last numbers and counts as "somebody looks" for 30 seconds: then new ones come every 2 seconds as the event `resources`. An open page asks again before that. Else hubd measures once a minute. A look costs 2 to 4 ms of CPU, an open page 0.24 % of one core.
+    - The phone has the numbers in `state.json`, which is not written more often for them, and every 10 seconds in `phone/resources.json` while its usage page is open (`docs/phone-format.md`).
   - Started with `--remote-control <step-id>` (unless turned off), so the session can be followed and its permission prompts approved from the Claude mobile app. This goes through my Claude account, not through hubd.
   - A user-level hook (`~/.claude/settings.json`, so client repos stay clean) fires when the session ends and tells hubd on localhost. The hook only acts when the env variable from hubd is set.
   - Writes the live checklist and its questions as it does today.
