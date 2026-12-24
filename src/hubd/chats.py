@@ -192,8 +192,18 @@ class Chats:
     def _room(self, chat_id: str | None = None) -> None:
         live = list(self.runner.chats)
         if chat_id not in live and len(live) >= MAX_LIVE:
-            names = ", ".join(live)
+            names = ", ".join(self._label(self.chats[i]) for i in live if i in self.chats)
             raise Full(f"{MAX_LIVE} chats are open already ({names}): stop one first")
+
+    async def make_room(self, chat_id: str | None = None) -> None:
+        """For a message from the phone, where nobody can stop a chat of the PC: the chat that did
+        nothing for the longest time gives its process up. Its next message resumes it."""
+        live = [c for c in self.chats.values() if self.live(c.id)]
+        idle = [c for c in live if not c.busy]
+        if chat_id not in [c.id for c in live] and len(live) >= MAX_LIVE and idle:
+            chat = min(idle, key=lambda c: c.used)
+            await self.runner.stop(chat.id)
+            self.emit({"type": "chat", "id": chat.id, "kind": "closed"})
 
     async def open(
         self,

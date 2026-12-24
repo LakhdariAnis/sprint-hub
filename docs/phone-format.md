@@ -262,9 +262,9 @@ The file has two fields and no others:
 | `message` | `project`, `step`, `text`, `pictures` | writes to the step's chat; `text` as below. `pictures` (→ Pictures) is new in 0.10.0 and can be missing: no pictures |
 | `profile` | `choice` | sets `profile`: `auto`, `away` or `laptop`. Only later starts depend on it: a step that runs goes on. New in 0.9.1: an older hubd refuses it |
 
-New in 0.10.0. An older hubd refuses them: "hubd does not know the action …". The starts and stops of steps and bulk runs
-work (1504). This hubd checks each of the others and refuses it with "hubd cannot do this yet", until the step that makes it
-work is in (1507 to 1513).
+New in 0.10.0. An older hubd refuses them: "hubd does not know the action …". `permission` and
+`new_project`, and every tap with a picture, are checked and then refused with "hubd cannot do this yet", until the step that
+makes them work is in (1509 to 1513).
 
 | `action` | Its fields | What it does |
 |---|---|---|
@@ -280,6 +280,16 @@ work is in (1507 to 1513).
 
 - `chat` is the id of a chat without a step. A step's chat is named by `project` and `step`, but in `permission`, where
   `chat` is Claude's own id of any chat, copied from the question.
+- `new_chat` runs in the repo of the project, or in the folder that `places` in the laptop's `hub.toml` gives the name. In
+  both, Claude asks before every command and every change of a file. `model` `null` is `sonnet`, `effort` `null` is `medium`.
+  Refused: a project with no repo on the laptop, an archived one, the internship project, a name that is not in `places`, a
+  folder that is gone.
+- `chat_message` also goes to a chat that Claude left or that was closed on the laptop: it is opened again. While Claude
+  works, the message waits in Claude for its turn. `done`: Claude has it.
+- `stop_chat` ends Claude in the middle of what it does. What it wrote stays, and the next message goes on in the same chat.
+  Refused when Claude does not run in it.
+- Claude runs in three chats at most. For a fourth one the chat that did nothing for the longest time gives its place up, its
+  next message opens it again. When Claude works in all three, the tap is refused.
 - `start_bulk` starts all of its steps or none. A step in `changes`, or one that stopped, goes on in its chat. The first
   one waits for room (→ `bulk`, `waiting`); a step of `start_step` does not wait.
 - After `stop_bulk` the steps that did not start stay in the run's `steps`, and `start_bulk` can start them again, also

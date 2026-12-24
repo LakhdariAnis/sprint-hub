@@ -8,6 +8,7 @@ import re
 import secrets
 import shutil
 import stat
+import uuid
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -24,6 +25,7 @@ from pydantic import (
 )
 
 from hubd import bulk, permits
+from hubd.chats import Chat, Chats, Full
 from hubd.daemon import Hub, NotFound, gone
 from hubd.messages import LONGEST
 from hubd.model import DayProject, State, one_line
@@ -44,8 +46,8 @@ AHEAD = timedelta(hours=1)  # the phone's clock can be a bit off
 MAX_PICTURE = 3 * 1024 * 1024
 NOT_YET = "hubd cannot do this yet"  # the format is there, the step that does it is not
 
-# (chat, request) -> the exact call this permission card asks for, None: it does not wait.
-Asked = Callable[[str, str], str | None]
+# What a new chat gets when Anis did not choose: the same as on the PC's New chat page.
+MODEL, EFFORT = "sonnet", "medium"
 
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
@@ -213,7 +215,7 @@ class NewChat(Written):
     action: Literal["new_chat"]
     project: str | None
     place: str | None  # a general folder's name, hubd knows its path
-    model: Literal["opus", "sonnet", "haiku"] | None  # None: hubd's default
+    model: Literal["opus", "sonnet", "haiku"] | None  # None: `MODEL`, and `EFFORT`
     effort: Literal["low", "medium", "high", "xhigh", "max"] | None
 
     @model_validator(mode="after")
@@ -243,7 +245,7 @@ class Permission(Tap):
 # Done soon or not at all: the laptop may have slept since.
 SOON = StartStep | StartBulk | StopStep | StopBulk | StopChat | NewChat | NewProject
 # Their format is checked, and then they are refused: NOT_YET.
-LATER = StopChat | NewChat | NewProject | ChatMessage | Permission
+LATER = NewProject | Permission
 
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
@@ -344,6 +346,11 @@ def parse(name: str, payload: str) -> Tap:
         raise Refused(f"`{field}` {what.get(error['type'], 'has a wrong value')}") from None
 
 
+def chat_id(tap_id: str) -> str:
+    """The id of the chat that this `new_chat` tap opens: always the same, so never two chats."""
+    return str(uuid.UUID(bytes=hashlib.sha256(tap_id.encode()).digest()[:16], version=4))
+
+
 def in_time(tap: Tap, now: datetime) -> None:
     if now - tap.made_at > MAX_AGE:
         raise Refused("older than 7 days")
@@ -361,13 +368,13 @@ class Inbox:
         hub: Hub,
         path: Path | None,
         shown: Callable[[StepEntry], str | None],
-        asked: Asked = lambda *_: None,
+        chats: Chats | None = None,
     ):
-        """`shown`: a step's `done_at` as `state.json` has it."""
-        self.hub, self.path, self.shown, self.asked = hub, path, shown, asked
+        """`shown`: a step's `done_at` as `state.json` has it. `chats`: those without a step."""
+        self.hub, self.path, self.shown, self.chats = hub, path, shown, chats
         self.folder = hub.vault / "phone" / "inbox"
         # id -> its ack; `result` None: begun, and hubd stopped before it knew how it ended. A plan
-        # that is done has its `lane` too.
+        # that is done has its `lane` too, and what was written in a chat without a step its `said`.
         self.done: dict[str, dict] | None = None
 
     def acks(self) -> dict[str, dict]:
@@ -378,6 +385,15 @@ class Inbox:
             for k, a in (self.done or {}).items()
             if a["result"] and _at(a) >= since
         }
+
+    def said(self) -> dict[str, list[dict]]:
+        """What Anis wrote from the phone in each chat without a step, as messages of its file."""
+        out: dict[str, list[dict]] = {}
+        for tap_id, ack in sorted((self.done or {}).items()):
+            if said := ack.get("said"):
+                message = {"from": "me", "at": said["at"], "text": said["text"], "action": tap_id}
+                out.setdefault(said["chat"], []).append(message)
+        return out
 
     async def read(self, key: str | None) -> list[Path]:
         """Act on every file, in the order of the taps. Returns those to remove once their ack is
@@ -418,21 +434,28 @@ class Inbox:
                 self._keep(tap_id, None)
                 await self._act(tap)
             result, why = "waiting" if isinstance(tap, Message) else "done", None
-        except (Refused, InvalidTransition, NotFound) as exc:
+        except (Refused, InvalidTransition, NotFound, Full) as exc:
             result, why = "refused", str(exc)
         except Exception as exc:  # one tap never stops the others
             log.exception("phone: %s failed", tap_id)
-            happened = tap is not None and self._happened(tap)
+            # A chat can be saved and its message still not sent: then he writes it again.
+            sure = tap is not None and not isinstance(tap, Written)
+            happened = sure and self._happened(tap)
             there = "waiting" if isinstance(tap, Message) else "done"
             result, why = (there, None) if happened else ("refused", f"hubd failed: {exc!r}")
-        lane = _lane(tap) if isinstance(tap, PlanLane) and result == "done" else None
-        self._keep(tap_id, result, why, lane)
+        more = {}
+        if result == "done" and isinstance(tap, PlanLane):
+            more = {"lane": _lane(tap)}
+        elif result == "done" and isinstance(tap, NewChat | ChatMessage):
+            at = self.done[tap_id]["at"]  # before it was sent: Claude's own file has it later
+            more = {"said": {"chat": _chat_of(tap), "at": at, "text": tap.text.strip()}}
+        self._keep(tap_id, result, why, **more)
         level = logging.WARNING if why else logging.INFO
         log.log(level, "phone: %s %s %s", tap_id, result, why or tap.action)
 
     async def _act(self, tap: Tap) -> None:
         """The hub's own methods, as the web app calls them: same rules, same refusals."""
-        if isinstance(tap, LATER) or (isinstance(tap, Message) and tap.pictures):
+        if isinstance(tap, LATER) or getattr(tap, "pictures", None):
             raise Refused(NOT_YET)
         match tap:
             case Checked():
@@ -469,6 +492,40 @@ class Inbox:
                 await self.hub.stop(tap.project, tap.step)
             case StopBulk():
                 await self.hub.bulk_stop(tap.project, tap.sprint, now=tap.running == "stop")
+            case NewChat():
+                await self._new_chat(tap)
+            case ChatMessage():
+                await self._say(self._chat(tap.chat), tap.text)
+            case StopChat():
+                chat = self._chat(tap.chat)
+                if not self.chats.live(chat.id):
+                    raise Refused("Claude does not run in this chat")
+                await self.chats.stop(chat.id)
+
+    async def _new_chat(self, tap: NewChat) -> None:
+        folder = self.hub.new_chat_dir(tap.project, tap.place)
+        context = await self.hub.context(tap.project, None, None) if tap.project else None
+        await self.chats.make_room()
+        model, effort = tap.model or MODEL, tap.effort or EFFORT
+        chat = await self.chats.open(
+            tap.project, folder, model, effort, context, place=tap.place, chat_id=chat_id(tap.id)
+        )
+        await self._say(chat, tap.text)
+
+    async def _say(self, chat: Chat, text: str) -> None:
+        await self.chats.make_room(chat.id)
+        await self.chats.send(chat.id, text)
+        if not self.chats.live(chat.id):
+            raise Refused("Claude did not start: the chat on the laptop says why")
+
+    def _chat(self, chat: str) -> Chat:
+        """A chat the phone may write to: not one of the internship project."""
+        found = self.chats.get(chat)
+        if found.project:
+            self.hub.new_chat_dir(found.project, None)
+        if not found.cwd.is_dir():
+            raise Refused("the folder of this chat is not on the laptop any more")
+        return found
 
     def _follow(self) -> None:
         """The acks of messages say `waiting` until Claude got them, or cannot any more."""
@@ -487,7 +544,7 @@ class Inbox:
         """Refuse a tap on something Anis has not seen: the step ran again since, or Claude does not
         ask this (any more)."""
         if isinstance(tap, Permission):
-            call = self.asked(tap.chat, tap.request)
+            call = self.chats.asked(tap.chat, tap.request) if self.chats else None
             if call is None:
                 raise Refused("this question does not wait any more")
             if permits.call_hash(call) != tap.hash:  # another app can write what the phone shows
@@ -530,6 +587,13 @@ class Inbox:
             return tap.id in self.hub.messages
         if isinstance(tap, LATER):
             return False
+        if isinstance(tap, StopChat):
+            return bool(self.chats) and not self.chats.live(tap.chat)
+        if isinstance(tap, NewChat | ChatMessage):
+            # hubd saves the chat with this moment, and sends the message right after it.
+            chat = self.chats.chats.get(_chat_of(tap)) if self.chats else None
+            begun = _at(self.done[tap.id])
+            return bool(chat and chat.saved) and chat.stamp.astimezone() >= begun
         if isinstance(tap, SetProfile):
             return False  # doing it again changes nothing, and a later choice stands
         if isinstance(tap, TickDeadline):
@@ -585,13 +649,11 @@ class Inbox:
         return self.hub.now().astimezone()
 
     def _keep(
-        self, tap_id: str, result: str | None, reason: str | None = None, lane: str | None = None
+        self, tap_id: str, result: str | None, reason: str | None = None, **more: object
     ) -> None:
         now = self._now()
         ack = {"result": result, "reason": reason, "at": now.isoformat(timespec="seconds")}
-        if lane:
-            ack["lane"] = lane
-        self.done[tap_id] = ack
+        self.done[tap_id] = ack | more
         for old in [k for k, a in self.done.items() if now - _at(a) > KEEP]:
             del self.done[old]
         bulk.save(self.path, self.done)
@@ -599,6 +661,10 @@ class Inbox:
 
 def _lane(tap: PlanLane) -> str:
     return f"{tap.date}/{tap.project}"
+
+
+def _chat_of(tap: NewChat | ChatMessage) -> str:
+    return tap.chat if isinstance(tap, ChatMessage) else chat_id(tap.id)
 
 
 def _at(ack: dict) -> datetime:

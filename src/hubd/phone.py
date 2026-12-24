@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from hubd import bulk, close, days, phone_chats, phone_inbox, review, sprint_table, step_report
+from hubd.chats import Chats
 from hubd.daemon import Hub, gone
 from hubd.model import Run, State, TaskState, looks, pixels
 from hubd.sprint_table import Sprint
@@ -511,15 +512,15 @@ class Writer:
         done: Path | None = None,
         sessions: Path | None = None,
         theme: ThemeSource | None = None,
-        asked: phone_inbox.Asked = lambda *_: None,
+        chats: Chats | None = None,
     ):
         """`key`: the file `hubd phone pair` writes (None, demo and tests: never paired).
         `done`: where the ids of the taps are kept (None: memory only).
         `sessions`: where Claude keeps its session files (None, demo and tests: no chats).
         `theme`: the PC's colours (None: the file has none).
-        `asked`: what a permission card that waits asks for (`Chats.asked`)."""
+        `chats`: the chats without a step (None: the phone sees and opens none)."""
         self.hub, self.on, self.key, self.theme = hub, on, key, theme
-        self.inbox = phone_inbox.Inbox(hub, done, lambda entry: done_at(hub, entry), asked)
+        self.inbox = phone_inbox.Inbox(hub, done, lambda entry: done_at(hub, entry), chats)
         self.chats = phone_chats.ChatFiles(hub, sessions)
         self.path = hub.vault / FOLDER / "state.json"
         self.last: dict | None = None  # what the file says; None: not written since the start
