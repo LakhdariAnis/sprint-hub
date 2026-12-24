@@ -3014,9 +3014,11 @@ class Hub:
             return new
 
     def _rules(self, entry: StepEntry) -> str:
-        """What every run is told: its report, and what a message is."""
-        report = step_report.rules(self._report_dir(entry), entry.step.step)
-        return f"{report}\n{messages.RULES}"
+        """What every run is told: its report, the files for Anis, and what a message is."""
+        rules = [step_report.rules(self._report_dir(entry), entry.step.step)]
+        if self.index.projects[entry.project].type != "internship":  # its files stay here
+            rules.append(files.rules(files.of_step(self.vault, entry.project, entry.step.step)))
+        return "\n".join([*rules, messages.RULES])
 
     def step_files(self, project: str, step_id: str) -> Path:
         self.entry(project, step_id)

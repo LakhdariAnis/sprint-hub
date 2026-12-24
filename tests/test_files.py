@@ -1,4 +1,4 @@
-"""The files Claude made for Anis (1608): what goes to the phone."""
+"""The files Claude made for Anis (1608): what goes to the phone, and what Claude is told."""
 
 import asyncio
 import json
@@ -7,7 +7,10 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from test_api_chats import until
 from test_phone import hub as hub  # the fixture: `notes`, an archived `old`, the internship `jobs`
+from test_phone_chat_taps import App
+from test_phone_chat_taps import app as app  # the fixture
 from test_phone_format import is_files
 
 from hubd import files, phone_files, syncthing
@@ -121,6 +124,10 @@ def test_nothing_of_the_internship_or_an_archived_project(hub: Hub) -> None:
     for project in ("jobs", "old"):
         put(hub.vault / f"projects/{project}/reports/101/files/letter.pdf")
     assert sync(hub) == []
+    assert files.RULES[:40] not in hub._rules(hub.entry("jobs", "101"))
+    rules = hub._rules(hub.entry("notes", "302"))
+    assert f"{hub.vault}/projects/notes/reports/302/files/" in rules
+    assert rules.index("report for Anis") < rules.index(files.RULES[:40])
 
 
 def test_syncthing_leaves_the_folders_before_the_first_copy(hub: Hub) -> None:
@@ -142,3 +149,29 @@ def test_what_the_pc_opens(hub: Hub) -> None:
         assert client.get("/steps/notes/301/files/none.pdf").status_code == 404
         assert client.get("/steps/notes/999/files").status_code == 404
         assert client.get("/chats/none/files").status_code == 404
+
+
+def test_a_chat_is_told_its_own_folder(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(phone_files, "EVERY", 0.05)
+    told = {}
+    opened = app.chats.runner.open
+
+    async def spy(chat_id: str, *args: object) -> None:
+        told[chat_id] = args[3]
+        await opened(chat_id, *args)
+
+    monkeypatch.setattr(app.chats.runner, "open", spy)
+    chat = app.new("Hi", project="demo")
+    where = files.of_chat(app.vault, chat.id)
+    assert chat.system in told[chat.id] and str(where) in told[chat.id]
+    put(where / "ideas.txt", b"ideas")
+    listing = app.vault / "phone/files.json"
+    until(lambda: json.loads(listing.read_text())["files"])
+    [got] = json.loads(listing.read_text())["files"]
+    assert (got["project"], got["step"], got["chat"]) == ("demo", None, chat.id)
+    assert [f["name"] for f in app.client.get(f"/chats/{chat.id}/files").json()] == ["ideas.txt"]
+    assert app.client.get(f"/chats/{chat.id}/files/ideas.txt").content == b"ideas"
+    project = app.vault / "projects/demo/project.md"
+    project.write_text(project.read_text().replace("---\n", "---\ntype: internship\n", 1))
+    until(lambda: phone_files.chat_rules(app.hub, chat) == "")
+    until(lambda: not json.loads(listing.read_text())["files"])

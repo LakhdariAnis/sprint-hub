@@ -12,7 +12,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from hubd import files, phone_chats, syncthing
-from hubd.chats import Chats
+from hubd.chats import Chat, Chats
 from hubd.daemon import Hub
 from hubd.vault import _write_atomic
 
@@ -23,6 +23,13 @@ ALL = 200_000_000  # bytes of all the copies: the newest files go first
 MOST = 300  # rows of the list, the newest
 EVERY = 5.0  # seconds between two looks
 NO_ROOM = "no room for more: only on the laptop"
+
+
+def chat_rules(hub: Hub, chat: Chat) -> str:
+    """Nothing for a chat whose files never go to the phone."""
+    if chat.project is not None and chat.project not in phone_chats.visible(hub):
+        return ""
+    return files.rules(files.of_chat(hub.vault, chat.id))
 
 
 class PhoneFiles:

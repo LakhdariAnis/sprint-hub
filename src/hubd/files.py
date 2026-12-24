@@ -14,6 +14,15 @@ FOLDER = "files"  # in a report's folder, in `chats/scratch/` and in `phone/`
 EACH = 20_000_000  # bytes of one file on the phone
 TOO_BIG = "too big: only on the laptop"
 
+RULES = """\
+When you make a file that Anis asked for or will send on (a report for a client, a PDF, a \
+picture), put it in {folder}/ (make the folder): he opens it and shares it from his phone. Only \
+finished files that are meant for him or for whom he sends them to: never code, secrets, logs or \
+files you only work with. Straight in that folder, with a name that says what it is; links and \
+folders in it are not taken. A new version keeps its name. A file over 20 MB stays on the laptop: \
+make it smaller when that does no harm.
+"""
+
 
 @dataclass(frozen=True)
 class Made:
@@ -34,6 +43,10 @@ def of_step(vault: Path, project: str, step_id: str) -> Path:
 def of_chat(vault: Path, chat_id: str) -> Path:
     """Inside the folder that a chat with no project may write in (`permits.refuse`)."""
     return vault / "chats" / "scratch" / FOLDER / chat_id
+
+
+def rules(where: Path) -> str:
+    return RULES.format(folder=where)
 
 
 def made(vault: Path, where: Path) -> list[Made]:

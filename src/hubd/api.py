@@ -31,6 +31,7 @@ from hubd import (
     fence,
     files,
     phone,
+    phone_files,
     phone_inbox,
     pictures,
     reminders,
@@ -42,7 +43,7 @@ from hubd import (
     windows,
     worktree,
 )
-from hubd.chats import Chats, Full
+from hubd.chats import Chat, Chats, Full
 from hubd.daemon import Hub, MergeConflict, NotFound, spec_text
 from hubd.explainer import FILE as EXPLAINER_FILE
 from hubd.explainer import Explainers
@@ -258,8 +259,22 @@ def create_app(
         p = hub.index.projects.get(project)
         return hub.graph.where(project) if p and p.graph else None
 
+    def told(chat: Chat) -> str:
+        return phone_files.chat_rules(hub, chat)
+
     chats = (
-        Chats(chat, hub.emit, hub.vault, hub.context, transcript, popup, workspace, account, graph)
+        Chats(
+            chat,
+            hub.emit,
+            hub.vault,
+            hub.context,
+            transcript,
+            popup,
+            workspace,
+            account,
+            graph,
+            told,
+        )  # fmt: skip
         if hub
         else None
     )
