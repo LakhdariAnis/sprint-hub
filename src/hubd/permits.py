@@ -6,6 +6,8 @@ https://code.claude.com/docs/en/cli-reference, https://code.claude.com/docs/en/h
 (checked 2026-11-11).
 """
 
+import hashlib
+import json
 import shlex
 from pathlib import Path
 from typing import Any
@@ -99,6 +101,16 @@ def card(tool: str, tool_input: dict[str, Any]) -> dict[str, str | None]:
     cut = len(lines) - DIFF_LINES
     lines = lines[:DIFF_LINES] + ([f"… {cut} more lines"] if cut > 0 else [])
     return {"target": path, "diff": "\n".join(lines) or None}
+
+
+def call(tool: str, tool_input: dict[str, Any], folder: Path) -> str:
+    """The exact call for the phone (docs/phone-format.md): it shows what is in this text, and its
+    answer has the hash of it. ASCII only, so odd characters stay visible as escapes."""
+    return json.dumps({"tool": tool, "input": tool_input, "folder": str(folder)})
+
+
+def call_hash(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def short(tool: str, tool_input: dict[str, Any]) -> str:

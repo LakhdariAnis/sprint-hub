@@ -1,6 +1,7 @@
 """The taps of 0.10.0 (1502): start, stop, chats, a project, pictures. hubd checks their format and
 says that it cannot do them yet."""
 
+import asyncio
 import json
 import re
 from datetime import datetime, timedelta
@@ -9,7 +10,9 @@ import pytest
 import test_phone_inbox
 from test_phone_inbox import ID, Phone, send, write
 
-from hubd import phone_inbox
+from hubd import permits, phone_inbox
+from hubd.api import create_app
+from hubd.chats import Chat
 from hubd.phone_inbox import NOT_YET, Refused
 
 app = test_phone_inbox.app
@@ -27,8 +30,14 @@ NEW = {
     "new_chat": {"project": "demo", "place": None, "model": None, "effort": None, **SAID},
     "new_project": {"name": "Été 2027", "kind": "personal", **SAID},
     "message": {"project": "demo", "step": "104", **SAID},
+    "permission": {"chat": CHAT, "request": "0" * 12, "hash": "ab" * 32, "answer": "allow"},
 }
+OVER = "this question does not wait any more"
 each = pytest.mark.parametrize("action", NEW)
+
+
+def says(action: str) -> str:
+    return OVER if action == "permission" else NOT_YET  # no question waits
 
 
 def parse(action: str, **change: object) -> phone_inbox.Tap:
@@ -40,7 +49,7 @@ def parse(action: str, **change: object) -> phone_inbox.Tap:
 def test_valid_but_not_yet(app: Phone, action: str) -> None:
     before = {p: p.read_bytes() for p in app.hub.vault.rglob("*.md")}
     now = app.hub.now().astimezone().isoformat()
-    assert send(app, action, **NEW[action], made_at=now) == ("refused", NOT_YET)
+    assert send(app, action, **NEW[action], made_at=now) == ("refused", says(action))
     assert app.hub.messages == {} and app.hub.runner.started == []
     assert {p: p.read_bytes() for p in app.hub.vault.rglob("*.md")} == before
 
@@ -68,20 +77,20 @@ def test_wrong_signature_is_dropped(app: Phone, action: str) -> None:
 
 @each
 def test_the_same_tap_twice_is_looked_at_once(app: Phone, action: str, monkeypatch) -> None:
-    calls, act = [], app.writer.inbox._act
+    calls, in_time = [], phone_inbox.in_time
 
-    async def counted(tap: phone_inbox.Tap) -> None:
+    def counted(tap: phone_inbox.Tap, now: datetime) -> None:
         calls.append(tap.id)
-        await act(tap)
+        in_time(tap, now)
 
-    monkeypatch.setattr(app.writer.inbox, "_act", counted)
+    monkeypatch.setattr(phone_inbox, "in_time", counted)
     made = {"version": 1, "id": ID, "made_at": datetime.now().astimezone().isoformat()}
     write(app.folder, made | {"action": action} | NEW[action])
     app.hub.tapped = True
     text = (app.folder / f"{ID}.json").read_text()
     app.tick()
     ack = app.ack(ID)
-    assert ack == ("refused", NOT_YET)
+    assert ack == ("refused", says(action))
     (app.folder / f"{ID}.json").write_text(text)  # Syncthing brings it back
     app.hub.tapped = True
     app.tick()
@@ -152,14 +161,83 @@ def test_a_start_a_stop_and_something_new_count_for_30_minutes(action: str) -> N
     tap = parse(action)
     phone_inbox.in_time(tap, tap.made_at + timedelta(minutes=30))
     late = tap.made_at + timedelta(minutes=30, seconds=1)
-    if action in ("message", "chat_message"):  # arrives, however late
+    if action in ("message", "chat_message", "permission"):  # arrives, however late
         phone_inbox.in_time(tap, late)
     else:
         with pytest.raises(Refused, match="older than 30 minutes"):
             phone_inbox.in_time(tap, late)
+    with pytest.raises(Refused, match="older than 7 days"):
+        phone_inbox.in_time(tap, tap.made_at + timedelta(days=7, seconds=1))
 
 
 def test_the_laptop_slept(app: Phone) -> None:
     made = (app.hub.now().astimezone() - timedelta(hours=3)).isoformat()
     result, why = send(app, "start_step", **NEW["start_step"], made_at=made)
     assert result == "refused" and "older than 30 minutes" in why
+
+
+# Permission answers
+
+
+REQUEST = {"command": "rm -r build && echo \u202e\u00e9"}
+
+
+def answer_with(app: Phone, more: dict, answered: bool = False) -> tuple:
+    """Claude asks for `REQUEST` in one of two chats, and the phone answers with `more`."""
+    chats = create_app(app.hub).state.chats
+    app.writer.inbox.asked = chats.asked
+    folder = app.hub.vault
+    for name in (CHAT, "other"):
+        chats.chats[name] = Chat(name, "demo", "opus", "high", folder)
+
+    async def run() -> tuple:
+        ask = asyncio.create_task(chats.ask(CHAT, "Bash", REQUEST))
+        await asyncio.sleep(0)
+        [request] = chats.chats[CHAT].asking
+        if answered:
+            chats.answer(CHAT, request, "deny")
+        seen = permits.call_hash(permits.call("Bash", REQUEST, folder))
+        fields = {"chat": CHAT, "request": request, "hash": seen, "answer": "allow"} | more
+        now = datetime.now().astimezone().isoformat()
+        made = {"version": 1, "id": ID, "made_at": now, "action": "permission"}
+        write(app.folder, made | fields)
+        app.hub.tapped = True
+        await app.writer.tick()
+        waits = not ask.done()
+        if waits and not answered:
+            chats.answer(CHAT, request, "deny")
+        await ask
+        return *app.ack(ID), waits
+
+    return asyncio.run(run())
+
+
+def test_a_permission_answer_that_fits_is_not_done_yet(app: Phone) -> None:
+    assert answer_with(app, {}) == ("refused", NOT_YET, True)  # Claude still waits
+
+
+def test_a_permission_answer_for_another_command(app: Phone) -> None:
+    for shown in (
+        permits.call("Bash", {"command": "ls"}, app.hub.vault),
+        permits.call("Bash", REQUEST, app.hub.vault / "build"),  # the same in another folder
+        permits.call("Bash", REQUEST | {"run_in_background": True}, app.hub.vault),
+    ):
+        app.writer.inbox.done = {}  # one id for all
+        result, why, waits = answer_with(app, {"hash": permits.call_hash(shown)})
+        assert (result, waits) == ("refused", True) and "something else" in why
+
+
+@pytest.mark.parametrize("more", [{"chat": "other"}, {"chat": "gone"}, {"request": "0" * 12}])
+def test_a_permission_answer_for_another_chat_or_question(app: Phone, more: dict) -> None:
+    assert answer_with(app, more) == ("refused", OVER, True)
+
+
+def test_a_permission_answer_for_a_question_that_is_over(app: Phone) -> None:
+    result, why, _ = answer_with(app, {}, answered=True)
+    assert (result, why) == ("refused", OVER)
+
+
+def test_a_permission_answer_has_no_other_words() -> None:
+    for change in ({"answer": "always"}, {"hash": "ab"}, {"hash": None}):
+        with pytest.raises(Refused, match="has a wrong value"):
+            parse("permission", **change)

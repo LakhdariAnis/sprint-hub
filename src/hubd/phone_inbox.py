@@ -23,7 +23,7 @@ from pydantic import (
     model_validator,
 )
 
-from hubd import bulk
+from hubd import bulk, permits
 from hubd.daemon import Hub, NotFound
 from hubd.messages import LONGEST
 from hubd.model import DayProject, State, one_line
@@ -43,6 +43,9 @@ KEEP = timedelta(days=30)  # ids: longer than `MAX_AGE`, Syncthing can bring a f
 AHEAD = timedelta(hours=1)  # the phone's clock can be a bit off
 MAX_PICTURE = 3 * 1024 * 1024
 NOT_YET = "hubd cannot do this yet"  # the format is there, the step that does it is not
+
+# (chat, request) -> the exact call this permission card asks for, None: it does not wait.
+Asked = Callable[[str, str], str | None]
 
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
@@ -227,10 +230,20 @@ class NewProject(Written):
     kind: Literal["personal", "work"]
 
 
+class Permission(Tap):
+    """Anis's answer to the permission card `request` of `chat`, which he saw as `hash`."""
+
+    action: Literal["permission"]
+    chat: str
+    request: str
+    hash: Sha256
+    answer: Literal["allow", "chat", "deny"]  # chat: allow for this chat
+
+
 # Done soon or not at all: the laptop may have slept since.
 SOON = StartStep | StartBulk | StopStep | StopBulk | StopChat | NewChat | NewProject
 # Their format is checked, and then they are refused: NOT_YET.
-LATER = SOON | ChatMessage
+LATER = SOON | ChatMessage | Permission
 
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
@@ -251,6 +264,7 @@ ACTIONS: dict[str, type[Tap]] = {
     "chat_message": ChatMessage,
     "new_chat": NewChat,
     "new_project": NewProject,
+    "permission": Permission,
 }
 
 
@@ -342,9 +356,15 @@ def in_time(tap: Tap, now: datetime) -> None:
 class Inbox:
     """Does each tap once. `path`: where the ids done are kept (None, demo and tests: memory)."""
 
-    def __init__(self, hub: Hub, path: Path | None, shown: Callable[[StepEntry], str | None]):
+    def __init__(
+        self,
+        hub: Hub,
+        path: Path | None,
+        shown: Callable[[StepEntry], str | None],
+        asked: Asked = lambda *_: None,
+    ):
         """`shown`: a step's `done_at` as `state.json` has it."""
-        self.hub, self.path, self.shown = hub, path, shown
+        self.hub, self.path, self.shown, self.asked = hub, path, shown, asked
         self.folder = hub.vault / "phone" / "inbox"
         # id -> its ack; `result` None: begun, and hubd stopped before it knew how it ended. A plan
         # that is done has its `lane` too.
@@ -454,7 +474,16 @@ class Inbox:
                 self._keep(tap_id, "waiting", message["reason"])
 
     def _as_shown(self, tap: Tap) -> None:
-        """Refuse a tap on something Anis has not seen: the step ran again since."""
+        """Refuse a tap on something Anis has not seen: the step ran again since, or Claude does not
+        ask this (any more)."""
+        if isinstance(tap, Permission):
+            call = self.asked(tap.chat, tap.request)
+            if call is None:
+                raise Refused("this question does not wait any more")
+            if permits.call_hash(call) != tap.hash:  # another app can write what the phone shows
+                raise Refused(
+                    "Claude asks something else than the phone showed: answer it on the laptop"
+                )
         if isinstance(tap, StepTap):
             entry = self.hub.entry(tap.project, tap.step)
             # Not `done`: the hub refuses it, and says what it is now.

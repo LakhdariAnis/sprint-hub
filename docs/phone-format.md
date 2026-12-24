@@ -258,9 +258,11 @@ New in 0.10.0. An older hubd refuses them: "hubd does not know the action …". 
 | `stop_chat` | `chat` | stops Claude in a chat without a step |
 | `new_chat` | `project`, `place`, `model`, `effort`, `text`, `pictures` | opens a chat with its first message. One of `project` and `place` is `null`: `place` is the name of a general folder (`personal`), never a path. `model` (`opus`, `sonnet`, `haiku`) and `effort` (`low`, `medium`, `high`, `xhigh`, `max`) are `null` unless Anis changed them |
 | `chat_message` | `chat`, `text`, `pictures` | writes to a chat without a step |
+| `permission` | `chat`, `request`, `hash`, `answer` | answers a permission question of Claude (→ Permission questions). `answer`: `allow` once, `chat` (allow for this whole chat) or `deny` |
 | `new_project` | `name`, `kind`, `text`, `pictures` | makes a project and opens a chat in it with its first message. `name`: 1 to 60 characters on one line, no `/` or `\`, no `.` or space at the start. `kind`: `personal` or `work` |
 
-- `chat` is the id of a chat without a step. A step's chat is named by `project` and `step`.
+- `chat` is the id of a chat without a step. A step's chat is named by `project` and `step`, but in `permission`, where
+  `chat` is Claude's own id of any chat, copied from the question.
 - A start has no model and no effort: the step file decides, and a tap that names one is refused.
 - `text` is 8000 characters at most. It can be empty only when there is a picture.
 
@@ -283,6 +285,25 @@ them. `pictures` is a list, `[]` with none, 4 at most:
 
 The picture is not signed, but its hash in the tap is: hubd takes only a file that is exactly that one.
 
+### Permission questions
+
+`state.json` and the chat files are not signed: another app could show Anis `ls` while Claude asks for `rm -r`. So he signs
+what he saw, and hubd compares it with what Claude really asks.
+
+A question that waits comes with these four fields (the example is `ask.json`; where it stands in the chat's file comes with
+step 1510):
+
+| Field | What |
+|---|---|
+| `chat`, `request` | the ids that the tap sends back |
+| `call` | a string that holds JSON: `{"tool", "input", "folder"}`, the exact tool, its whole input and the folder it runs in |
+| `hash` | the SHA-256 of the UTF-8 bytes of `call`, 64 small hex digits. Only to test an app with |
+
+- **The app shows only what it reads out of `call`**, all of it, and makes `hash` in the tap itself from that same string,
+  before it reads the JSON inside. It never copies the `hash` of the file.
+- hubd refuses the answer when that question of that chat does not wait any more (answered, over, the chat is closed), and
+  when the hash is another one.
+
 ### Taps on something old
 
 The phone can show a state that is hours old. So a tap says what Anis was looking at, and hubd refuses it when that is gone:
@@ -291,6 +312,7 @@ The phone can show a state that is hours old. So a tap says what Anis was lookin
 - `question`, or `date` with `text`, is not there any more exactly as sent: someone changed or answered it.
 - a start, a stop, `new_chat` or `new_project` is older than 30 minutes when hubd reads it: the laptop slept, and it is not
   done hours later. A message still arrives, however late.
+- a `permission` answer counts as long as that same question waits, and no longer.
 - a `profile` made before the last choice, on the laptop or in a later tap: that one stands, and `reason` says it.
 
 ### Key
@@ -327,8 +349,8 @@ In this order. "Dropped" is: logged, removed, no ack, because hubd cannot know t
 3. The `id` was done before: removed, the ack stays as it is. hubd remembers ids for 30 days, because Syncthing
    can bring a file back.
 4. Refused with a reason: a newer `version`, a name that is not its `id`, an unknown `action`, a field missing, unknown or
-   of the wrong type, `made_at` older than 7 days (30 minutes for some, → Taps on
-   something old) or more than 1 hour ahead.
+   of the wrong type, `made_at` older than 7 days (30 minutes for some, → Taps on something old) or
+   more than 1 hour ahead.
 5. The same method as in the web app, with the same rules. What that refuses is refused here, with its reason.
 6. The ack is written first, then the file is removed.
 

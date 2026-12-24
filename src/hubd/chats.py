@@ -56,8 +56,9 @@ class Chat:
     # `done`: it ended.
     turns: list[dict[str, Any]] = field(default_factory=list)
     allowed: set[str] = field(default_factory=set)  # tools Anis allowed for this chat
-    # Cards waiting for Anis: request id -> (answer, can "Allow for this chat" cover it).
-    asking: dict[str, tuple[asyncio.Future[str], bool]] = field(default_factory=dict)
+    # Cards waiting for Anis: request id -> (answer, can "Allow for this chat" cover it, the exact
+    # call as the phone gets it).
+    asking: dict[str, tuple[asyncio.Future[str], bool, str]] = field(default_factory=dict)
 
     @property
     def system(self) -> str | None:
@@ -283,7 +284,7 @@ class Chats:
     async def stop(self, chat_id: str) -> None:
         """End the process, mid-turn or not. The next message resumes the chat."""
         chat = self.get(chat_id)
-        for future, _ in chat.asking.values():  # Claude gets a deny before it goes
+        for future, *_ in chat.asking.values():  # Claude gets a deny before it goes
             if not future.done():
                 future.set_result("stopped")
         await self.runner.stop(chat_id, now=True)
@@ -305,7 +306,7 @@ class Chats:
             return ALLOW
         request = uuid.uuid4().hex[:12]
         future = asyncio.get_running_loop().create_future()
-        chat.asking[request] = (future, wide)
+        chat.asking[request] = (future, wide, permits.call(tool, tool_input, chat.cwd))
         await self.on_event(
             chat_id, {"type": "permission", "request": request, **card, "wide": wide}
         )
@@ -332,10 +333,16 @@ class Chats:
 
     def answer(self, chat_id: str, request: str, answer: str) -> None:
         """Anis pressed Allow (`allow`), Deny (`deny`) or Allow for this chat (`chat`)."""
-        future, wide = self.get(chat_id).asking.get(request, (None, False))
+        future, wide, _ = self.get(chat_id).asking.get(request, (None, False, ""))
         if future is None or future.done():
             raise NotFound(f"no permission card {request} waits in chat {chat_id}")
         future.set_result("allow" if answer == "chat" and not wide else answer)
+
+    def asked(self, chat_id: str, request: str) -> str | None:
+        """The exact call that card `request` of this chat asks for; None: it does not wait."""
+        chat = self.chats.get(chat_id)
+        future, _, call = chat.asking.get(request, (None, False, "")) if chat else (None, False, "")
+        return None if future is None or future.done() else call
 
     async def on_event(self, chat_id: str, event: dict[str, Any]) -> None:
         kind, rest = event["type"], {k: v for k, v in event.items() if k != "type"}
