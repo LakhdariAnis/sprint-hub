@@ -227,7 +227,7 @@ The file is at most 100 KB. The title, the state and the checklist of the step a
 - A finished step of a closed sprint that was never approved is here too, because it is not in `steps` (→ Old finished
   steps).
 - No file: the project has no old report. The internship project and an archived one never have a file.
-- hubd writes a file only when it changed, so it has no `written_at`. The app reads it only on the page of old reports.
+- hubd writes a file only when it changed, so it has no `written_at`. The app reads it only on a project page, where each report stands in its sprint.
 - The videos of a closed sprint move to the laptop, so `videos` can be 0 where the report names one.
 
 ## `inbox/<id>.json`: one tap
@@ -418,7 +418,7 @@ The screens of the first draft, and the field behind each value that is not fixe
 | Projects | sprint 1, 3 h left; needs you, running, quiet | `projects`: `sprint`, `hours_left`, `state` |
 | Projects | the bar | `sprints`: `done`, `total` of the current sprint |
 | Projects | 3 mails to check | `projects`: `mails` |
-| Old reports | the list | `reports/<project>.json` |
+| Project | the finished sprints and their reports | `reports/<project>.json` |
 | Project | 5 steps are done; it stopped at 304 and why | `bulk`: `steps`, `state`, `step`, `why` |
 | all | the colours | `theme` |
 | all | the project's icon | `projects`: `icon` |

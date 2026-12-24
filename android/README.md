@@ -9,9 +9,10 @@ Shows `phone/state.json` from the vault that Syncthing copies to the phone (`doc
 - It opens only with a finger (`Lock.kt`, `LockPage.kt`, `Secret.kt`): `adb -s emulator-5580 emu finger touch 1`, then
   `emu finger remove`. `screencap` shows black while Android's sheet is up: `adb emu screenrecord screenshot <folder>` does not.
 - Only Compose and `activity-compose`: the app has to start fast. No internet permission.
-- The app opens on the project used last (`ProjectPage.kt`). Open projects are tabs on top. + (`ListPage.kt`) has what needs him anywhere (`Waiting.kt`, the same list gives the dots), the plan, all projects and the settings.
+- The app opens on the project used last (`ProjectPage.kt`). Open projects are tabs on top. A project shows all its sprints as panels, old reports inside them (`Sprints.kt`).
+  + (`ListPage.kt`) is a tile for each project, those that need him first (`Waiting.kt`, the same list gives the dots), with the plan and the settings.
   `Tabs.kt` knows which project opens, where back goes and who gets a dot; `Strips.kt` what stands above the steps.
 - The look: colours come from `theme` in `state.json` (`Theme.kt`), the parts are in `Look.kt` and `Marks.kt`, the bars in
   `Glass.kt`. Every part on one page: install the debug build and start `PartsActivity` (its manifest says how).
-- A question is answered on the project page. *Tomorrow* (in the + list) sets the goals: one tap on a step. A deadline and a project taken out are sent 5 seconds later, with Undo.
+- A question is answered on the project page. *Tomorrow* (on the + page) sets the goals: one tap on a step. A deadline and a project taken out are sent 5 seconds later, with Undo.
 - A tap on a step opens its plan, its chat or its report, whichever fits. `Markdown.kt` reads only what reports use; other markdown stays text.

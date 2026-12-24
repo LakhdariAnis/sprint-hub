@@ -124,7 +124,6 @@ fun App(
                     page == DAY -> if (dayOffset == 0) "Today" else "Tomorrow"
                     page == LIST -> "Projects"
                     page == SETTINGS -> "Settings"
-                    page == OLD_REPORTS -> "Old reports"
                     page == CHAT -> step?.title ?: "${project?.name ?: of} ${key?.substringAfter('/')}"
                     page == PLAN_OF_STEP -> step?.title ?: "${project?.name ?: of} ${key?.substringAfter('/')}"
                     step != null -> "${step.step} ${step.title}"
@@ -138,7 +137,6 @@ fun App(
                     page == CHAT && step != null -> "${step.step}, ${stepText(step)}"
                     page == PLAN_OF_STEP -> step?.let(::planLine).orEmpty()
                     step != null -> reportLine(step, project?.name)
-                    page == OLD_REPORTS -> project?.name.orEmpty()
                     unsent -> "Saved here, waiting for the laptop"
                     page == DAY -> dateText(now.toLocalDate().plusDays(dayOffset.toLong()))
                     page == LIST -> "${needText(needing)}, ${seenText(state.writtenAt, now)}"
@@ -233,7 +231,6 @@ fun App(
                     if (step?.chat != null) ChatButton(step.key)
                 }
                 PLAN_OF_STEP -> StepPage(seen, step, folder)
-                OLD_REPORTS -> OldReports(seen, project, folder, ::go)
                 DAY -> PlanPage(seen, now, folder, dayOffset) { chosenDay = it }
                 LIST -> ListPage(seen, now, folder, ::go)
                 SETTINGS -> SettingsPage(seen, now, folder, pickProblem, onPick, follow, onFollow)
