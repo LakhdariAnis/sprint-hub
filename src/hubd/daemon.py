@@ -2759,19 +2759,18 @@ class Hub:
 
         A project with no repo has no branches to switch: its steps may run side by side.
         """
+        return next((e.step.step for e in self.doing_in(entry) if e is not entry), None)
+
+    def doing_in(self, entry: StepEntry) -> list[StepEntry]:
+        """The `by: claude` steps that run in this step's folder, or stopped there: they hold it."""
         where = self.run_dir(entry) if self.repo(entry.project) else None
-        return next(
-            (
-                e.step.step
-                for e in self.index.steps
-                if e.step.state == State.doing
-                and e.step.by == "claude"
-                and e is not entry
-                and where is not None
-                and self.run_dir(e) == where
-            ),
-            None,
-        )
+        if where is None:
+            return []
+        return [
+            e
+            for e in self.index.steps
+            if e.step.state == State.doing and e.step.by == "claude" and self.run_dir(e) == where
+        ]
 
     def _beside(self, entry: StepEntry) -> bool:
         """Another sprint of this repo runs in another folder, or its bulk queue goes on."""

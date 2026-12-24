@@ -93,7 +93,11 @@
       "checked": 2,
       "branch": null,
       "base": "main",
-      "why_not": "review: step, approve each step"
+      "why_not": "review: step, approve each step",
+      "busy": "104",
+      "bulk_no": "bulk needs review: sprint",
+      "needs": {},
+      "with_me": {}
     },
     {
       "project": "notes",
@@ -105,7 +109,15 @@
       "checked": 0,
       "branch": "sprint/3",
       "base": "main",
-      "why_not": "step 301 is doing; step 302 is doing; step 303 is todo"
+      "why_not": "step 301 is doing; step 302 is doing; step 303 is todo",
+      "busy": "301",
+      "bulk_no": "notes has a bulk run going; empty its queue first",
+      "needs": {
+        "303": [
+          "302"
+        ]
+      },
+      "with_me": {}
     },
     {
       "project": "notes",
@@ -117,7 +129,15 @@
       "checked": 0,
       "branch": "sprint/4",
       "base": "main",
-      "why_not": "step 401 is changes; step 402 is todo"
+      "why_not": "step 401 is changes; step 402 is todo",
+      "busy": null,
+      "bulk_no": null,
+      "needs": {
+        "402": [
+          "401"
+        ]
+      },
+      "with_me": {}
     },
     {
       "project": "robot-arm",
@@ -129,7 +149,11 @@
       "checked": 2,
       "branch": "sprint/1",
       "base": "develop",
-      "why_not": null
+      "why_not": null,
+      "busy": null,
+      "bulk_no": null,
+      "needs": {},
+      "with_me": {}
     },
     {
       "project": "robot-arm",
@@ -141,7 +165,11 @@
       "checked": 0,
       "branch": "sprint/2",
       "base": "develop",
-      "why_not": "step 22 is todo"
+      "why_not": "step 22 is todo",
+      "busy": null,
+      "bulk_no": null,
+      "needs": {},
+      "with_me": {}
     }
   ],
   "steps": [

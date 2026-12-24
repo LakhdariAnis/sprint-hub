@@ -13,8 +13,8 @@ from contextlib import suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from hubd import close, days, phone_chats, phone_inbox, review, sprint_table, step_report
-from hubd.daemon import Hub
+from hubd import bulk, close, days, phone_chats, phone_inbox, review, sprint_table, step_report
+from hubd.daemon import Hub, gone
 from hubd.model import Run, State, TaskState, looks, pixels
 from hubd.sprint_table import Sprint
 from hubd.states import InvalidTransition
@@ -29,7 +29,7 @@ DEADLINE_DAYS = 30
 EVERY = 5.0  # seconds between two writes, at least
 REFRESH = 300.0  # with no change `written_at` is written again: "laptop seen"
 TICK = 1.0
-LIMIT = 100_000  # bytes of the file; over it, `about` is left out where it matters least
+LIMIT = 100 * 1024  # bytes of the file; over it, `about` is left out where it matters least
 ABOUT, GOAL, LINE = 600, 240, 120  # characters of an `about`, its goal, one of its tasks
 
 _RECOMMENDED = re.compile(r"\(?\brecommended:\s*(?P<answer>[^)]+)\)?", re.I)
@@ -207,9 +207,29 @@ def _sprints(hub: Hub, entries: list[StepEntry], tables: dict[str, list[Sprint]]
                 "branch": hub.sprint_branch(mine[0]),
                 "base": settings.base,
                 "why_not": _why_not(hub, project, number, mine, tables),
+                "busy": next((e.step.step for e in hub.doing_in(mine[0])), None),
+                "bulk_no": hub.bulk_why_not(project, number),
+                "needs": {e.step.step: n for e in mine if (n := hub.blocked_by(e))},
+                "with_me": {e.step.step: why for e in mine if (why := _with_me(e))},
             }
         )
     return out
+
+
+def _with_me(entry: StepEntry) -> str | None:
+    """Why a bulk run cannot take a step that is still to start or to go on; None: it can."""
+    open_ = entry.step.state in (State.todo, State.changes) or gone(entry)
+    if not open_ or entry.step.by == "me" or not entry.spec:
+        return None
+    return bulk.bulk_no(_text(entry.spec))
+
+
+def _text(path: Path) -> str | None:
+    """A file that is gone or not UTF-8 must not stop the whole state."""
+    try:
+        return path.read_text(errors="replace")
+    except OSError:
+        return None
 
 
 def _why_not(
@@ -321,10 +341,9 @@ def _about(entry: StepEntry) -> dict | None:
     if entry.step.state != State.todo:
         return None
     path = entry.spec if entry.spec and entry.spec.is_file() else entry.path
-    try:  # a file that is gone or not UTF-8 must not stop the whole state
-        parts = split_sections(path.read_text(errors="replace"))
-    except OSError:
+    if (text := _text(path)) is None:
         return None
+    parts = split_sections(text)
     goal = _short(" ".join(parts.get("Goal", [])), GOAL)
     lists = (_items(parts.get(name, [])) for name in ("Tasks", "What to do", "Details"))
     tasks, left = [], ABOUT - len(goal) - 1  # 1: the last `…`

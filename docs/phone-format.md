@@ -95,6 +95,10 @@ changes on the PC, hubd writes the file again.
 | `total`, `done`, `checked` | how many steps it has, how many are finished, how many Anis checked. An approved step counts in all three |
 | `branch`, `base` | approve merges `branch` into `base`. `branch` is `null` with `review: step` |
 | `why_not` | why it cannot be approved now; `null`: it can. Always a text with `review: step` |
+| `busy` | the step that has the folder of this sprint now: it runs there, or stopped before it was done. No other step of the sprint can start until it is done. `null`: the folder is free. New in 0.10.0 |
+| `bulk_no` | why no bulk run of it can start now; `null`: it can, if `busy` lets it. New in 0.10.0 |
+| `needs` | step id → the steps its `blocked` is about, only for its steps that have one. In a bulk run a step can wait for one that is ticked before it. New in 0.10.0 |
+| `with_me` | step id → why a bulk run cannot take it: Anis has to be there. Only for such steps that did not start or can go on. New in 0.10.0 |
 
 **`steps[]`**
 
@@ -103,7 +107,7 @@ changes on the PC, hubd writes the file again.
 | `project`, `step`, `title`, `sprint` | `sprint` can be `null` |
 | `state` | `todo`, `doing`, `done` or `changes` |
 | `by` | `claude` or `me` |
-| `run` | `running`, `asks` (a question or a permission is open), `gone` (its terminal was closed), or `null`: no run now |
+| `run` | `running`, `asks` (a question or a permission is open), `gone` (it stopped before it was done and can go on: Anis stopped it, its terminal was closed, or Claude was cut off), or `null`: no run now |
 | `started_at` | when the run that goes on now started, else `null` |
 | `done_at` | when its last run ended, else `null`. The app sends it back with a tap (→ Taps on something old) |
 | `minutes` | all its finished runs together, `null`: not recorded |
@@ -113,6 +117,16 @@ changes on the PC, hubd writes the file again.
 | `blocked` | why it cannot start yet, or `null` |
 | `report` | `{"path", "pictures", "videos"}`: the path from the vault's root and how many of each, or `null`: no report in the vault |
 | `chat` | the path of its chat file, or `null` |
+
+**What can be started and stopped** (0.10.0). hubd checks it again when the tap comes, and more than is in the file: the
+`reason` of a refused tap says it.
+
+| Tap | When | Why not |
+|---|---|---|
+| `start_step` | `by` is `claude`, and `state` is `todo` or `changes`, or `run` is `gone` ("go on") | `blocked`; or the sprint's `busy`, when that is another step |
+| `stop_step` | `run` is `running` or `asks` | |
+| `start_bulk` | each step as in `start_step` | the sprint's `bulk_no`; its `busy`, when that is not the first step of the run; the step is in `with_me`, or has one in `needs` that is not ticked before it |
+| `stop_bulk` | the run in `bulk` is `running` | |
 
 **Old finished steps** are left out, with their questions, so that the lists hold only what Anis can still act on. A `done`
 step is old when
@@ -131,7 +145,7 @@ screens stay as they are. `total`, `done` and `checked` of a sprint count its le
 | `state` | `running` (also between two steps, or while it waits for a shift), `done` or `stopped` |
 | `steps` | the ids of its steps in the order of the run, those that did not start yet, or did not because it stopped, at the end. Each is in `steps`, where its state is |
 | `step` | the one that runs now, or the one it stopped at, else `null` |
-| `why` | why it stopped, else `null` |
+| `why` | why it stopped, else `null`. `stopped by you`: Anis did it, with a tap or on the laptop. Its `step` is then the one he stopped, or the first that did not start: the one before it can still finish |
 | `waiting` | `{"step", "reason", "since"}`: the run is `running`, but its next step waits for room: RAM, disk space, Away, a `Uses:` word or its folder. `reason` is what to show, `since` the moment it began to wait. `null`: it does not wait. Nothing for Anis to do, so it is not in `needs`. New in 0.9.1: a file of an older hubd has no `waiting` |
 
 The report to read after a run is that of the last of its `steps` that is `done`. A step can be missing from a run that was
@@ -246,8 +260,9 @@ The file has two fields and no others:
 | `message` | `project`, `step`, `text`, `pictures` | writes to the step's chat; `text` as below. `pictures` (→ Pictures) is new in 0.10.0 and can be missing: no pictures |
 | `profile` | `choice` | sets `profile`: `auto`, `away` or `laptop`. Only later starts depend on it: a step that runs goes on. New in 0.9.1: an older hubd refuses it |
 
-New in 0.10.0. An older hubd refuses them: "hubd does not know the action …". This hubd checks each one and refuses it with
-"hubd cannot do this yet", until the step that makes it work is in (1504 to 1513).
+New in 0.10.0. An older hubd refuses them: "hubd does not know the action …". The starts and stops of steps and bulk runs
+work (1504). This hubd checks each of the others and refuses it with "hubd cannot do this yet", until the step that makes it
+work is in (1507 to 1513).
 
 | `action` | Its fields | What it does |
 |---|---|---|
@@ -263,6 +278,12 @@ New in 0.10.0. An older hubd refuses them: "hubd does not know the action …". 
 
 - `chat` is the id of a chat without a step. A step's chat is named by `project` and `step`, but in `permission`, where
   `chat` is Claude's own id of any chat, copied from the question.
+- `start_bulk` starts all of its steps or none. A step in `changes`, or one that stopped, goes on in its chat. The first
+  one waits for room (→ `bulk`, `waiting`); a step of `start_step` does not wait.
+- After `stop_bulk` the steps that did not start stay in the run's `steps`, and `start_bulk` can start them again, also
+  while the last one still finishes.
+- `stop_step` ends Claude and every program it started, within 20 seconds. In a bulk run the run stops too. A message that
+  Claude did not get yet is refused; one written after the stop makes the step go on, as for any closed chat.
 - A start has no model and no effort: the step file decides, and a tap that names one is refused.
 - `text` is 8000 characters at most. It can be empty only when there is a picture.
 
@@ -400,6 +421,7 @@ The screens of the first draft, and the field behind each value that is not fixe
 | all | the colours | `theme` |
 | all | the project's icon | `projects`: `icon` |
 | Step before it runs | what it will do | the step's `about` |
+| Project | stop 302, go on 302, run 304 305 | the step's `run`; the sprint's `busy`, `bulk_no`, `needs`, `with_me` |
 
 ## Versions
 

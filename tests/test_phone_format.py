@@ -23,7 +23,8 @@ STATES = ["state.json", "state-empty.json"]
 
 FIELDS = {
     "projects": "id name short color icon lane sprint hours_left state mails",
-    "sprints": "project sprint parallel review total done checked branch base why_not",
+    "sprints": "project sprint parallel review total done checked branch base why_not busy bulk_no "
+    "needs with_me",
     "steps": "project step title sprint state by run started_at done_at minutes checked tasks "
     "about blocked report chat",
     "bulk": "project sprint state steps step why waiting",
@@ -234,6 +235,12 @@ def fits_together(state: dict) -> None:
             assert s["report"]["path"] == f"projects/{s['project']}/reports/{s['step']}/report.md"
         if s["chat"]:
             assert s["chat"] == f"phone/chats/{s['project']}/{s['step']}.json"
+    for s in state["sprints"]:
+        of = (s["project"], s["sprint"])
+        mine = {x["step"]: x for x in state["steps"] if (x["project"], x["sprint"]) == of}
+        assert s["busy"] is None or steps[s["project"], s["busy"]]["run"]
+        assert set(s["needs"]) == {k for k, x in mine.items() if x["blocked"]}
+        assert set(s["with_me"]) <= set(mine)
     for run in state["bulk"]:
         assert (run["project"], run["sprint"]) in sprints
         assert run["steps"] and all((run["project"], s) in steps for s in run["steps"])
@@ -287,6 +294,12 @@ def test_taps_match_the_state() -> None:
             assert step["blocked"] is None
         if tap["action"] in ("start_bulk", "stop_bulk"):
             of = (tap["project"], tap["sprint"])
+            ticked = tap.get("steps", [])
+            [sprint] = [s for s in state["sprints"] if (s["project"], s["sprint"]) == of]
+            for n, s in enumerate(ticked):
+                assert s not in sprint["with_me"]
+                assert set(sprint["needs"].get(s, [])) <= set(ticked[:n])
+            assert (sprint["bulk_no"] is None) == (tap["action"] == "start_bulk")
             assert all(steps[of[0], s]["sprint"] == of[1] for s in tap.get("steps", []))
             [run] = [b for b in state["bulk"] if (b["project"], b["sprint"]) == of]
             assert (run["state"] == "running") == (tap["action"] == "stop_bulk")
