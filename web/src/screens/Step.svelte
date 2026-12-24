@@ -9,11 +9,11 @@
   import Workspace from '../Workspace.svelte'
   import { hub } from '../hub.svelte'
   import { chatAbout } from '../chat.svelte'
-  import { ask, jump, newChat, say, useKeys } from '../keys.svelte'
+  import { ask, escArm, jump, newChat, say, useKeys } from '../keys.svelte'
   import { nav } from '../nav.svelte'
   import { loadNow, now as day } from '../now.svelte'
   import type { NowView } from '../now'
-  import { ago, approveWith, checkStep, finishStep, goal, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, tickTask, whyParts, type Step } from '../steps'
+  import { ago, approveWith, checkStep, finishStep, goal, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, stopStep, tickTask, whyParts, type Step } from '../steps'
   import { closeRow } from '../open.svelte'
   import { key, put, remoteControlOf, steps, workspaceOf } from '../store.svelte'
 
@@ -51,6 +51,14 @@
       .finally(() => ((busy = false), (confirming = false)))
   }
   const finishKey = () => canFinish && !busy && (confirming ? finish() : (confirming = true))
+
+  // 1605: Esc twice or the red button ends the run's Claude (1504). It is more than one turn, so it asks once.
+  const canStop = $derived(s?.state === 'doing' && !manual && !s.run_gone)
+  const stop = (project: string, id: string) => {
+    ask({ title: `Stop step ${id}?`, text: `Claude ends, with all it started. What it wrote stays, and starting the step goes on in the same chat. A bulk run it is in stops too.`, yes: 'Stop', run: () =>
+      void stopStep(project, id).then(() => say(`${id} stopped by you`), (e: Error) => say(e.message, true)),
+    })
+  }
 
   // The terminal was closed: the last run's chat opens again. hubd says why when it cannot (chat still open…).
   const canReopen = $derived(!!s?.runs.length && !manual && (s.state === 'done' || (s.state === 'doing' && !!s.run_gone)))
@@ -193,7 +201,20 @@
   // First paragraph under `## Goal`, else the first paragraph of the spec.
   const lead = $derived((goal(s?.spec) || s?.spec || '').split(/\n\s*\n/)[0].replace(/^#+\s.*\n?/, '').trim())
 
-  useKeys({ close: leave, j: () => scroll(1) || walk(1), k: () => scroll(-1) || walk(-1), r: swap, x: () => manual && s?.tasks.length && tick(sel), p: () => (chosen = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (chosen = 't'), s: () => canStart && !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start()), n: () => (canFresh ? !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start(true)) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: () => (leaving ? (clearTimeout(leaving), (leaving = undefined)) : approving ? (approving = false) : confirming ? (confirming = false) : back()) })
+  const goBack = () => (leaving ? (clearTimeout(leaving), (leaving = undefined)) : approving ? (approving = false) : confirming ? (confirming = false) : back())
+  // The first Esc does what it did (it leaves the page), so the second one is caught wherever it lands.
+  function esc() {
+    const armed = canStop && !leaving && !approving && !confirming
+    const at = [project, id] as const
+    goBack()
+    if (armed) escArm(`Esc again to stop ${at[1]}`, () => {
+      const run = steps[key(...at)]
+      if (run?.state !== 'doing' || run.run_gone) return false
+      stop(...at)
+      return true
+    })
+  }
+  useKeys({ close: leave, j: () => scroll(1) || walk(1), k: () => scroll(-1) || walk(-1), r: swap, x: () => manual && s?.tasks.length && tick(sel), p: () => (chosen = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (chosen = 't'), s: () => canStart && !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start()), n: () => (canFresh ? !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start(true)) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: esc, ArrowLeft: goBack })
 
   // Ticked tasks show the clock time, the current one its minutes so far (re-read every 30 s).
   let now = $state(Date.now())
@@ -246,9 +267,8 @@
       {#if canFresh}
         <button class="btn" type="button" disabled={busy || !!blocked} onclick={() => start(true)} title={blocked || 'Claude cannot resume the old chat: start a new one with your comment'}>New chat <span class="kb">n</span></button>
       {/if}
-    {:else if s?.state === 'doing'}
-      <!-- hubd has no stop API yet -->
-      <button class="btn stop" type="button" disabled title="Stopping a run comes in a later sprint">Stop <span class="kb">s</span></button>
+    {:else if canStop}
+      <button class="btn stop" type="button" title="Stop the run (Esc Esc)" onclick={() => stop(project, id)}>Stop <span class="kb">Esc Esc</span></button>
     {/if}
     {#if canReopen}
       <button class="btn" type="button" disabled={busy} onclick={reopen}><span class="t">Reopen chat</span> <span class="kb">o</span></button>
@@ -458,6 +478,8 @@
   .btn.pri { border-color: var(--ac); background: var(--ac); color: var(--bg); font-weight: 500; }
   .btn.pri .kb { background: var(--bg); color: var(--ac); }
   .btn.dim { color: var(--fg2); }
+  .btn.stop { border-color: var(--r); background: var(--r); color: var(--bg); font-weight: 500; }
+  .btn.stop .kb { background: var(--bg); color: var(--r); }
   .btn:disabled { opacity: 0.5; cursor: default; }
   .body { flex: 1; padding: 16px 20px; display: grid; grid-template-columns: minmax(360px, 5fr) minmax(0, 7fr); grid-template-rows: auto minmax(0, 1fr); gap: 16px; min-height: 0; }
   .head { grid-column: 1; grid-row: 1; padding: 18px 20px; gap: 10px; }
@@ -541,7 +563,7 @@
   @container (max-width: 600px) {
     .btn { white-space: nowrap; padding: 0 8px; gap: 6px; }
     .hd, .acts { gap: 6px; }
-    .btn.stop:disabled { display: none; } /* the dead Stop gives its room to Finish and Close tab */
+    .btn.stop .kb { display: none; }
     .body { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); }
     .head { grid-column: 1 / -1; }
     .right { grid-row: 2; }
