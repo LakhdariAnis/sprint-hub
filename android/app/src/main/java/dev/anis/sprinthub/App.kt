@@ -132,6 +132,7 @@ fun App(
                     page == PAIR -> "Pair this phone"
                     page == DAY -> if (dayOffset == 0) "Today" else "Tomorrow"
                     page == LIST -> "Projects"
+                    page == USAGE -> "Usage"
                     page == SETTINGS -> "Settings"
                     page == NEW_CHAT -> "New chat"
                     page == NEW_PROJECT -> "New project"
@@ -244,6 +245,7 @@ fun App(
         LocalPhone provides screen,
         LocalOpenChat provides { go("$CHAT:$it") },
         LocalTint provides color,
+        LocalUsage provides state?.usage.orEmpty(),
     ) {
         ShareSheet(state, now, ::go)
         Frame(top, bottom) {
@@ -277,6 +279,10 @@ fun App(
                 PLAN_OF_STEP -> StepPage(seen, step, folder)
                 DAY -> PlanPage(seen, now, folder, dayOffset) { chosenDay = it }
                 LIST -> ListPage(seen, now, folder, ::go)
+                USAGE -> UsagePage(seen, now, folder) { place ->
+                    // A step of another project opens its tab too; back comes here.
+                    if (place.startsWith("$TALK:")) go(place) else show(places.goFromBell(place))
+                }
                 SETTINGS -> SettingsPage(seen, now, folder, pickProblem, onPick, follow, onFollow)
                 else -> ProjectPage(seen, project, now, folder, pickProblem, onPick, onClose = {
                     been = emptyList() // else a project from before would come up, not the next tab
