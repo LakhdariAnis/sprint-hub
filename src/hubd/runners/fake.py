@@ -94,10 +94,12 @@ class FakeRunner:
         account: str = "claude",
         remote: str | None = None,
         rules: str | None = None,
+        bulk: bool = False,
         project: str = "",
         ram: tuple[float, float] = fence.RAM,
     ) -> None:
         self.resumed.append((session_id, prompt))
+        (self.bulk.add if bulk else self.bulk.discard)(session_id)
         self.rules[session_id] = rules
         self.ram[session_id] = ram
         self.ended.discard(session_id)

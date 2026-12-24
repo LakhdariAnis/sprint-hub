@@ -54,7 +54,7 @@ from hubd.model import (
     one_line,
 )
 from hubd.notify import Click, Notifier
-from hubd.runners.base import CHANGES, AgentRunner, RunEnded
+from hubd.runners.base import CHANGES, GO_ON, AgentRunner, RunEnded
 from hubd.settings import Settings
 from hubd.sprint_table import Sprint, parse_sprints
 from hubd.states import Actor, Event, InvalidTransition, transition
@@ -162,6 +162,13 @@ def remote_control(project: Project, step: Step) -> str:
 def spec_text(entry: StepEntry) -> str | None:
     """The repo spec of a step; None when it has none, or it was removed from the repo."""
     return entry.spec.read_text() if entry.spec and entry.spec.is_file() else None
+
+
+def gone(entry: StepEntry) -> bool:
+    """Its run stopped before the step was done (Anis, a closed terminal, an API error): it can go
+    on in the same chat."""
+    step = entry.step
+    return step.state == State.doing and step.by == "claude" and entry.run_gone and bool(step.runs)
 
 
 def _uses(entry: StepEntry) -> set[str]:
@@ -1852,7 +1859,8 @@ class Hub:
     async def start(
         self, project: str, step_id: str, fresh: bool = False, in_bulk: bool = False
     ) -> Step:
-        """Start a run. From `changes` it resumes the last chat; `fresh` opens a new one.
+        """Start a run. From `changes` it resumes the last chat; `fresh` opens a new one. A step
+        whose run stopped before it was done (`gone`) goes on in its chat.
 
         `in_bulk`: a bulk run (803), with the bulk rules and no permission prompts.
         """
@@ -1890,15 +1898,23 @@ class Hub:
                 raise InvalidTransition(f"step {step_id}: manual step, tick its tasks")
             settings = self.index.projects[project]
             repo = self._run_repo(project)
-            new = transition(entry.step, Event.start, Actor.daemon)
+            goes_on = gone(entry)
+            if goes_on:
+                new = entry.step.model_copy()
+                if self.runner.running(new.runs[-1].session):  # cut off, its terminal is there
+                    raise InvalidTransition(f"step {step_id}: the chat is still open")
+            else:
+                new = transition(entry.step, Event.start, Actor.daemon)
             # Changes requested: continue the last run's chat, the review comment is the prompt.
             changes = entry.step.state == State.changes
             if fresh and not changes:
                 raise InvalidTransition(f"step {step_id}: a new chat is for a step in changes")
             if why := self.blocked_why(entry):
                 raise InvalidTransition(f"step {step_id}: {why}")
-            last = new.runs[-1] if changes and new.runs else None
+            last = new.runs[-1] if (changes or goes_on) and new.runs else None
             comment = new.review.comment if changes and new.review else ""
+            if goes_on:
+                comment = GO_ON.format(step=step_id)
             resume = last if last and comment and not fresh else None
             if resume:
                 model, session = resume.model, resume.session
@@ -1946,6 +1962,7 @@ class Hub:
             save_step(entry.path, new)
             old, entry.step = entry.step, new
             entry.run_gone = False
+            self.halted.discard(session)
             workspace = self.index.projects[project].workspace
             if workspace is None and in_bulk and (key := self._queue_of(entry)):
                 q = self.bulks[key]
@@ -1969,6 +1986,7 @@ class Hub:
                         account,
                         remote,
                         rules,
+                        in_bulk,
                         project,
                         self._ram(entry),
                     )
@@ -1992,7 +2010,7 @@ class Hub:
                     )
             except BaseException:
                 _write_atomic(entry.path, before)  # no run started: the file says so too
-                entry.step = old
+                entry.step, entry.run_gone = old, goes_on
                 raise
             self.working.add(session)
             self.emit({"type": "step", **self.step_json(entry)})
@@ -2153,7 +2171,7 @@ class Hub:
         """
         step_id = entry.step.step
         waited = holder.get("waiting") or {}
-        if waited and entry.step.state == State.doing:
+        if waited and entry.step.state == State.doing and not gone(entry):
             return "folder", f"{step_id} was started by hand and is not done yet"
         if waited and (busy := self._running_in(entry)):
             return "folder", f"waiting for step {busy}: it runs in the same folder"
@@ -2709,7 +2727,7 @@ class Hub:
             e
             for e in self.index.steps
             if (e.project, e.step.step) in {*due, *self.asked}
-            and e.step.state in (State.todo, State.changes)
+            and (e.step.state in (State.todo, State.changes) or gone(e))
         ]
         return runs + [(e, None) for e in ready]
 
@@ -2755,8 +2773,8 @@ class Hub:
             last = entry.step.runs[-1]
             if self.runner.running(last.session):
                 raise InvalidTransition(f"step {step_id}: the chat is still open")
-            gone = entry.step.state == State.doing and entry.run_gone
-            new = entry.step.model_copy() if gone else self._again(entry, bool(given))
+            goes_on = gone(entry)
+            new = entry.step.model_copy() if goes_on else self._again(entry, bool(given))
             repo = self._run_repo(project)
             running = self._running_in(entry)
             if reason := self.runner.refusal(
@@ -2769,9 +2787,10 @@ class Hub:
             before = entry.path.read_bytes()
             save_step(entry.path, new)
             prompt = self._message_text(entry, given) if given else ""
-            reply = not gone or self._is_reply(entry)  # else an unfinished run goes on
+            reply = not goes_on or self._is_reply(entry)  # else an unfinished run goes on
             old, entry.step = entry.step, new
             entry.run_gone = False
+            self.halted.discard(last.session)
             self._mark(given, "sending", entry, reply)
             try:
                 await self.runner.resume(
@@ -2783,12 +2802,13 @@ class Hub:
                     self.index.projects[project].account,
                     await self._remote(project, new),
                     self._rules(entry),
+                    False,  # Anis is there, or wrote from the phone: not a bulk run
                     project,
                     self._ram(entry),
                 )
             except BaseException:
                 _write_atomic(entry.path, before)  # no terminal: the file says so too
-                entry.step, entry.run_gone = old, gone
+                entry.step, entry.run_gone = old, goes_on
                 self._mark(given, "waiting", entry)
                 raise
             self._mark(given, "got", entry, reply)

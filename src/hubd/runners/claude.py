@@ -41,6 +41,10 @@ def _append(rules: str | None) -> list[str]:
     return [APPEND_SYSTEM_PROMPT, rules] if rules else []
 
 
+def _auto(bulk: bool) -> list[str]:
+    return [PERMISSION_MODE, "auto"] if bulk else []
+
+
 def _linked(cwd: Path) -> list[str]:
     """A parallel sprint's `sprint/` is a link out of its folder: Claude may not write there."""
     link = cwd / "sprint"
@@ -69,8 +73,9 @@ class ClaudeCodeRunner:
         # Two sessions in one work tree would switch branches under each other.
         if running:
             return (
-                f"step {running} is running in this folder: wait for it to end, or mark the sprint "
-                "parallel (`parallel: [<n>]` in project.md) to run it in a folder of its own"
+                f"step {running} is running in this folder, or stopped there and is not done: wait "
+                "for it or let it go on, or mark the sprint parallel (`parallel: [<n>]` in "
+                "project.md) to run it in a folder of its own"
             )
         # A resumed chat gets the review comment as its prompt, not the command.
         command = cwd / ".claude" / "commands" / f"sprint-{step_id}.md"
@@ -175,7 +180,6 @@ class ClaudeCodeRunner:
         ram: tuple[float, float] = fence.RAM,
     ) -> None:
         # `remote`: the name the phone lists; before the prompt, so it is not read as one.
-        auto = [PERMISSION_MODE, "auto"] if bulk else []
         args = [
             *_linked(cwd),
             MODEL,
@@ -183,7 +187,7 @@ class ClaudeCodeRunner:
             SESSION_ID,
             session_id,
             *_remote(remote),
-            *auto,
+            *_auto(bulk),
             *_append(rules),
         ]
         args.append(prompt)
@@ -199,11 +203,12 @@ class ClaudeCodeRunner:
         account: str = "claude",
         remote: str | None = None,
         rules: str | None = None,
+        bulk: bool = False,
         project: str = "",
         ram: tuple[float, float] = fence.RAM,
     ) -> None:
         # No prompt (a reopen): the chat opens as it was left, waiting for Anis.
-        args = [*_linked(cwd), RESUME, session_id, *_remote(remote), *_append(rules)]
+        args = [*_linked(cwd), RESUME, session_id, *_remote(remote), *_auto(bulk), *_append(rules)]
         args += [prompt] if prompt else []
         await self._launch(step, cwd, args, workspace, account, project, session_id, ram)
 

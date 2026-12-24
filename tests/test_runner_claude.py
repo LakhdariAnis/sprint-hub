@@ -155,11 +155,13 @@ def test_the_fence_holds_claude_not_the_terminal(spawned: list[dict], fenced: li
     asyncio.run(runner.start(STEP, SESSION, "opus", cwd, "go", project="demo"))
     asyncio.run(runner.resume(STEP, SESSION, cwd, "fix", project="demo"))
     asyncio.run(runner.resume(STEP, SESSION, cwd, "", project="demo"))
-    start, resume, reopen = (call["argv"] for call in spawned)
+    asyncio.run(runner.resume(STEP, SESSION, cwd, "fix", bulk=True, project="demo"))
+    start, resume, reopen, in_bulk = (call["argv"] for call in spawned)
     head = ["foot", "-D", "/my repo", *fenced, "claude"]
     assert start == [*head, "--model", "opus", "--session-id", SESSION, "go"]
     assert resume == [*head, "--resume", SESSION, "fix"]
     assert reopen == [*head, "--resume", SESSION]
+    assert in_bulk == [*head, "--resume", SESSION, "--permission-mode", "auto", "fix"]
 
 
 def test_the_fence_with_a_workspace(hypr: Hypr, fenced: list[str]) -> None:

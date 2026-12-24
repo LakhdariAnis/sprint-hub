@@ -180,3 +180,72 @@ def test_a_step_stopped_in_a_bulk_run_stops_the_run(hub: Hub, repo: Path) -> Non
         assert len(hub.notifier.sent) == sent  # he knows it
 
     asyncio.run(main())
+
+
+# It goes on
+
+
+def test_a_stopped_step_goes_on_in_the_same_chat(hub: Hub) -> None:
+    async def main() -> None:
+        await hub.start("demo", "201")
+        chat = session(hub, "201")
+        await hub.stop("demo", "201")
+        step = await hub.start("demo", "201")
+        assert [r.session for r in step.runs] == [chat, chat]
+        [(resumed, prompt)] = hub.runner.resumed
+        assert resumed == chat and prompt.startswith("sprint-hub: this run was stopped")
+        assert not hub.entry("demo", "201").run_gone and len(hub.runner.started) == 1
+        await refused(hub.start("demo", "201"), "no 'start' from 'doing'")  # it runs
+        await hub.stop("demo", "201")  # and again
+        await hub.start("demo", "201")
+        await hub.run_ended(chat, "201")  # now its end counts
+        assert hub.entry("demo", "201").step.state == State.done
+
+    asyncio.run(main())
+
+
+def test_go_on_that_fails_leaves_it_stopped(hub: Hub) -> None:
+    async def main() -> None:
+        await hub.start("demo", "201")
+        await hub.stop("demo", "201")
+        before = hub.entry("demo", "201").path.read_bytes()
+
+        async def no_terminal(*_: object) -> None:
+            raise InvalidTransition("terminal did not launch")
+
+        hub.runner.resume = no_terminal
+        await refused(hub.start("demo", "201"), "terminal did not launch")
+        assert is_stopped(hub, "201")
+        assert hub.entry("demo", "201").path.read_bytes() == before
+
+    asyncio.run(main())
+
+
+def test_a_chat_that_is_still_open_is_not_opened_twice(hub: Hub) -> None:
+    """Cut off by an API error: the step is `gone`, its terminal is not."""
+
+    async def main() -> None:
+        await hub.start("demo", "201")
+        hub.entry("demo", "201").run_gone = True
+        await refused(hub.start("demo", "201"), "the chat is still open")
+
+    asyncio.run(main())
+
+
+def test_a_message_after_the_stop_goes_on_too(hub: Hub, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(daemon, "CLOSED", 0.0)
+    hub.entry("demo", "102").step.state = State.todo  # the fixture's own run, in the same folder
+
+    async def main() -> None:
+        await hub.start("demo", "201")
+        await hub.stop("demo", "201")
+        await hub.message("demo", "201", "use the other table")
+        await hub.deliver()  # two looks: the process has to be gone for a moment
+        await hub.deliver()
+        [(chat, prompt)] = hub.runner.resumed
+        assert chat == session(hub, "201") and "use the other table" in prompt
+        assert not hub.entry("demo", "201").run_gone
+        await hub.run_ended(chat, "201")
+        assert hub.entry("demo", "201").step.state == State.done
+
+    asyncio.run(main())
