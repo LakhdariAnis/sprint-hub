@@ -221,3 +221,12 @@ def test_hubd_ends_in_the_middle_of_a_look(hub: Hub) -> None:
     hub.limits_of = hang
     asyncio.run(go())
     assert ended == ["claude"]
+
+
+def test_the_accounts_are_those_of_the_projects(hub: Hub, vault: Path) -> None:
+    assert list(shown(hub)) == ["claude", "personal"]  # not `backup`: no project uses it
+    other = next(p for name, p in hub.index.projects.items() if name != "demo")
+    other.account = "backup"
+    assert list(shown(hub)) == ["claude", "personal", "backup"]
+    other.archived = True
+    assert list(shown(hub)) == ["claude", "personal"]

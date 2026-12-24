@@ -2915,7 +2915,7 @@ class Hub:
     def _accounts(self) -> list[str]:
         """`claude`, which chats without a project use, and those of the projects."""
         used = {s.account for s in self.index.projects.values() if not s.archived}
-        return ["claude", *sorted(used - {"claude"})]
+        return ["claude", *(a for a in session.CONFIG_DIRS if a in used)]
 
     def usage_view(self) -> list[dict]:
         now = self.now().astimezone()
