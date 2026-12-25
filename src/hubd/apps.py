@@ -37,10 +37,8 @@ ALWAYS = {
 
 def installed(env: Mapping[str, str]) -> list[App]:
     """Those with a window of their own, by name. `env`: of the desktop session."""
-    home = env.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
-    folders = [home, *(env.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")]
     found: dict[str, App | None] = {}
-    for folder in (Path(f) / "applications" for f in folders if f):
+    for folder in _folders(env):
         for path in sorted(folder.rglob("*.desktop")):
             app_id = "-".join(path.relative_to(folder).parts)
             if app_id not in found:  # the first folder wins, also when it hides the app
@@ -53,6 +51,18 @@ def installed(env: Mapping[str, str]) -> list[App]:
     if left := apps[MOST:]:
         log.debug("apps: the phone does not get %s", ", ".join(a.id for a in left))
     return sorted(apps[:MOST], key=by_name)
+
+
+def find(app_id: str, env: Mapping[str, str]) -> App | None:
+    """The app of the entry `app_id` (`zen.desktop`), from the folder that wins."""
+    path = next((p for f in _folders(env) if (p := f / app_id).is_file()), None)
+    return _read(path, app_id, env) if path else None
+
+
+def _folders(env: Mapping[str, str]) -> list[Path]:
+    home = env.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
+    folders = [home, *(env.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")]
+    return [Path(f) / "applications" for f in folders if f]
 
 
 def pick(app_id: str, apps: list[App]) -> App:
