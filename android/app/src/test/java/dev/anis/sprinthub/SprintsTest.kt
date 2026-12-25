@@ -79,15 +79,23 @@ class SprintsTest {
     }
 
     @Test
-    fun `a sprint before the current one with open steps stands under it, and a step without a sprint comes`() {
+    fun `an earlier sprint with open steps stands among the earlier ones, and a step without a sprint comes later`() {
         fun group(sprint: Int?) = Group(sprint, false, null, 0, 0, emptyList(), "sprint", "main", null)
         val groups = listOf(group(12), group(13), group(null), group(14))
         val rows = (1..14).map { SprintRow(it, "goal $it", it < 12) }
         val many = Project("x", "x", "x", "m", null, "quiet", 13, null, null, null, emptyList(), groups, rows = rows)
         val got = panels(many, emptyList())
-        assertEquals(listOf(13, 12, 14, null, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1), got.map { it.sprint })
-        assertEquals(When.OPEN, got[1].time)
+        assertEquals(listOf(13, 14, null, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1), got.map { it.sprint })
+        assertEquals(When.OPEN, got[3].time)
         assertEquals(true, opensByItself(got[0], many, emptyList()))
-        assertEquals(false, opensByItself(got[2], many, emptyList()))
+        assertEquals(false, opensByItself(got[1], many, emptyList()))
+    }
+
+    @Test
+    fun `the order he asked for`() {
+        val rows = (7..18).map { SprintRow(it, "goal $it", it < 16) }
+        val open = listOf(11, 15).map { Group(it, false, null, 0, 0, emptyList(), "sprint", "main", null) }
+        val his = Project("x", "x", "x", "m", null, "quiet", 16, null, null, null, emptyList(), open, rows = rows)
+        assertEquals(listOf(16, 17, 18, 15, 14, 13, 12, 11, 10, 9, 8, 7), panels(his, emptyList()).map { it.sprint })
     }
 }
