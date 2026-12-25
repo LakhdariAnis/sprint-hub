@@ -142,7 +142,8 @@ elif [ "$url" ]; then
   # with it Chromium moves itself out of this unit, and nothing would end it.
   [ "$browser" ] || echo "no chromium or chrome to open the address with" >&2
   DBUS_SESSION_BUS_ADDRESS=disabled: $browser --user-data-dir="$PWD/browser" --no-first-run \
-    --ozone-platform=wayland --no-default-browser-check --password-store=basic "$url" >&2 3<&- &
+    --ozone-platform=wayland --no-default-browser-check --password-store=basic "$url" \
+    >/dev/null 2>&1 3<&- &
 else
   xdg-terminal-exec --dir="$FOLDER" >&2 3<&- &
 fi
@@ -361,6 +362,8 @@ class Screen:
         return self.view() and {**self.view(), "secret": self.on.secret}
 
     def _said(self, of: On, viewers: int | None) -> None:
+        if viewers is None and self.lock.locked():
+            return  # `turn_off` ends it now, and says why
         if viewers is None:
             self._off(of, "it ended by itself, or Anis turned it off on the PC")
         else:
