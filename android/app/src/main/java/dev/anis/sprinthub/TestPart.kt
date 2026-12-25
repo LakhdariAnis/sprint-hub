@@ -2,6 +2,7 @@ package dev.anis.sprinthub
 
 import java.net.URLEncoder
 import java.security.GeneralSecurityException
+import java.time.Duration
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 import java.util.Base64
@@ -43,3 +44,87 @@ fun vncLink(key: String, secret: String, now: OffsetDateTime): String? = try {
 } catch (_: DateTimeParseException) {
     null
 }
+
+/** hubd does a `screen_on` only this long after it was made. */
+private val COUNTS: Duration = Duration.ofMinutes(5)
+
+/** How long a refusal stays in the panel. */
+private val REFUSED: Duration = Duration.ofMinutes(10)
+
+fun Tap.screenOnItsWay(now: OffsetDateTime) = action == "screen_on" && waiting && Duration.between(madeAt, now) < COUNTS
+
+/** `apart`: a small desktop that only the phone sees. */
+fun screenOnFields(step: Step) = linkedMapOf<String, Any?>("project" to step.project, "step" to step.step, "show" to "apart")
+
+/** The share as it counts now. Null: off, or its time is over. */
+fun liveScreen(screen: Shared?, now: OffsetDateTime): Shared? = screen?.takeIf { it.until.isAfter(now) }
+
+fun minutesLeft(screen: Shared, now: OffsetDateTime): Long = (Duration.between(now, screen.until).seconds + 59) / 60
+
+private fun List<Tap>.closing() = any { it.action == "screen_off" && it.waiting }
+
+/** What the panel in the report says. */
+sealed interface Trying {
+    data object LaptopOff : Trying
+    data object NoTailscale : Trying
+
+    /** [refused]: why the laptop did not do the last tap. */
+    data class Offer(val refused: String?) : Trying
+    data object Waiting : Trying
+    data class Ready(val link: String) : Trying
+    data object Unreadable : Trying
+    data object Closing : Trying
+
+    /** Shared for another step. */
+    data class Other(val step: String) : Trying
+}
+
+/** Null: no panel. [link]: of [vncLink]; [tailnet]: this phone has a Tailscale address. */
+fun trying(
+    step: Step,
+    screen: Shared?,
+    taps: List<Tap>,
+    phone: Link,
+    link: String?,
+    tailnet: Boolean,
+    laptopSeen: OffsetDateTime,
+    now: OffsetDateTime,
+): Trying? {
+    if (step.state != "done" || step.test == null || phone != Link.READY) return null
+    val on = liveScreen(screen, now)
+    val last = taps.lastOrNull { it.action == "screen_on" && it.project == step.project && it.step == step.step }
+    return when {
+        on != null && taps.closing() -> Trying.Closing
+        on != null && (on.project != step.project || on.step != step.step) -> Trying.Other(on.step)
+        on == null && isOld(laptopSeen, now) -> Trying.LaptopOff
+        !tailnet -> Trying.NoTailscale
+        on != null -> link?.let(Trying::Ready) ?: Trying.Unreadable
+        // A `screen_off` made after it takes it back.
+        last != null && last.screenOnItsWay(now) && taps.none { it.action == "screen_off" && it.id > last.id } -> Trying.Waiting
+        else -> Trying.Offer(
+            last?.takeIf { it.result == "refused" && Duration.between(it.resolvedAt, now) < REFUSED }?.reason,
+        )
+    }
+}
+
+/** The line on every page while the laptop shows its screen; null: it does not. */
+fun screenLine(screen: Shared?, taps: List<Tap>, now: OffsetDateTime): String? {
+    val on = liveScreen(screen, now) ?: return null
+    return if (taps.closing()) {
+        "turning the screen off, waits for the laptop"
+    } else {
+        "the laptop shows its screen, ${minutesLeft(on, now)} min left"
+    }
+}
+
+/** *Checked* or *Ask changes* for the step that is tried ends the test too. */
+fun endsTest(action: String, fields: Map<String, Any?>, screen: Shared?, taps: List<Tap>, now: OffsetDateTime): Boolean {
+    if (action !in ENDS) return false
+    val steps = (fields["steps"] as? Map<*, *>)?.keys ?: setOf(fields["step"])
+    fun of(project: String?, step: String?) = project == fields["project"] && step in steps
+    if (taps.closing()) return false
+    return liveScreen(screen, now)?.let { of(it.project, it.step) } == true ||
+        taps.any { it.screenOnItsWay(now) && of(it.project, it.step) }
+}
+
+private val ENDS = setOf("checked", "checked_steps", "changes", "approve_step")

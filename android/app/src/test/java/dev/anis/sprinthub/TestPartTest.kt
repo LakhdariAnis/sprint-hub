@@ -4,6 +4,8 @@ import java.io.File
 import java.time.OffsetDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import org.junit.Test
 
 private val fixtures = File(System.getProperty("fixtures")!!)
@@ -43,5 +45,86 @@ class TestPartTest {
     @Test
     fun `the time running out gives no link`() {
         assertNull(vncLink(KEY, screen.secret, now.plusHours(1)))
+    }
+
+    @get:Rule val temp = TemporaryFolder()
+
+    private val step = state.projects.flatMap { it.groups }.flatMap { it.steps }.first { it.key == "demo/103" }
+    private val off = now.plusHours(1)
+
+    private fun tap(action: String, id: String = "1", at: OffsetDateTime = now, result: String? = null) =
+        Tap(id, action, "demo", "103", null, at, result, "Tailscale does not run on the laptop".takeIf { result == "refused" }, at.takeIf { result != null })
+
+    private fun of(
+        screen: Shared? = null,
+        taps: List<Tap> = emptyList(),
+        link: String? = "vnc://x",
+        tailnet: Boolean = true,
+        seen: OffsetDateTime = now,
+        at: OffsetDateTime = now,
+        of: Step = step,
+    ) = trying(of, screen, taps, Link.READY, link, tailnet, seen, at)
+
+    @Test
+    fun `each state of the panel`() {
+        assertEquals(Trying.Offer(null), of())
+        assertEquals(Trying.Waiting, of(taps = listOf(tap("screen_on"))))
+        assertEquals(Trying.Ready("vnc://x"), of(screen, listOf(tap("screen_on", result = "done"))))
+        assertEquals(Trying.Unreadable, of(screen, link = null))
+        assertEquals(Trying.Closing, of(screen, listOf(tap("screen_off"))))
+        assertEquals(Trying.Offer(null), of(taps = listOf(tap("screen_on"), tap("screen_off", "2"))))
+        assertEquals(
+            Trying.Offer("Tailscale does not run on the laptop"),
+            of(taps = listOf(tap("screen_on", result = "refused"))),
+        )
+        val other = Shared("demo", "104", screen.until, screen.secret)
+        assertEquals(Trying.Other("104"), of(other))
+    }
+
+    @Test
+    fun `the laptop off and no Tailscale are told apart`() {
+        assertEquals(Trying.LaptopOff, of(seen = now.minusHours(3)))
+        assertEquals(Trying.NoTailscale, of(tailnet = false))
+        assertEquals(Trying.NoTailscale, of(screen, tailnet = false))
+        assertEquals(Trying.LaptopOff, of(seen = now.minusHours(3), tailnet = false))
+    }
+
+    @Test
+    fun `the time running out`() {
+        assertEquals("the laptop shows its screen, 24 min left", screenLine(screen, emptyList(), now))
+        assertEquals("the laptop shows its screen, 1 min left", screenLine(screen, emptyList(), screen.until.minusSeconds(1)))
+        assertNull(screenLine(screen, emptyList(), screen.until))
+        assertEquals(Trying.Offer(null), of(screen, at = off, seen = off))
+        // A tap the laptop never answered does not count after 5 minutes.
+        assertEquals(Trying.Offer(null), of(taps = listOf(tap("screen_on", at = now.minusMinutes(5)))))
+    }
+
+    @Test
+    fun `no panel without something to try`() {
+        assertNull(of(of = state.projects.flatMap { it.groups }.flatMap { it.steps }.first { it.test == null }))
+        assertNull(trying(step, null, emptyList(), Link.UNPAIRED, null, true, now, now))
+    }
+
+    @Test
+    fun `checked and changes end the test of their step only`() {
+        val fields = stepFields(step)
+        assertEquals(true, endsTest("checked", fields, screen, emptyList(), now))
+        assertEquals(true, endsTest("changes", fields, null, listOf(tap("screen_on")), now))
+        assertEquals(true, endsTest("checked_steps", checkedFields("demo", listOf(step)), screen, emptyList(), now))
+        assertEquals(false, endsTest("checked", fields + ("step" to "104"), screen, emptyList(), now))
+        assertEquals(false, endsTest("checked", fields, null, emptyList(), now))
+        assertEquals(false, endsTest("message", fields, screen, emptyList(), now))
+    }
+
+    @Test
+    fun `a second tap on test is not sent, after stop it is`() {
+        val outbox = Outbox(temp.newFolder("own"))
+        val vault = temp.newFolder("Hub")
+        fun send(action: String, fields: Map<String, Any?> = screenOnFields(step)) = outbox.send(vault, KEY, action, fields, now)
+        val first = send("screen_on")!!
+        assertEquals("screen", first.target)
+        assertNull(send("screen_on"))
+        send("screen_off", emptyMap())!!
+        send("screen_on")!!
     }
 }
