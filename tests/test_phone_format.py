@@ -74,7 +74,7 @@ RESOURCES = {
     "programs": "name ram cpu",
     "other": "ram cpu",
 }
-SCREEN = "project step show until secret"
+SCREEN = "project step app show until secret"
 SECRET = "host port user password until"
 PICTURE = "name size sha256"
 FILE = "project step chat name size at path why"

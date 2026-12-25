@@ -114,11 +114,12 @@ once when a limit started again.
 | `programs` | the 5 biggest of it: `name` (the program only, never its command line), `ram`, `cpu`. Their sum can be less than the item's |
 | `other` | `ram` and `cpu` of everything that is not of hubd: the browser, the desktop, terminals. With all of `projects` it is `pc` |
 
-**`screen`**: only while the PC shares its screen for a test (→ The screen of the PC).
+**`screen`**: only while the PC shares its screen (→ The screen of the PC).
 
 | Field | What |
 |---|---|
-| `project`, `step` | the step it is for |
+| `project`, `step` | the step it is for. Both `null`: it is on for no step (new in 1.0.0) |
+| `app` | the id of the app that a tap opened last, `null`: none. New in 1.0.0 |
 | `show` | `apart`: a small desktop that only the phone sees, `whole`: the real screen |
 | `until` | when it goes off at the latest: 30 minutes after it went on |
 | `secret` | where to connect and with which password, encrypted (→ The password of the screen) |

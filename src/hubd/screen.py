@@ -1,8 +1,9 @@
-"""The PC's screen on the phone, for one test (1610). `sprint/notes/screen-share.md` has the tries.
+"""The PC's screen on the phone (1610): to try a step, to use an app of the PC, or all of it (1701).
+`sprint/notes/screen-share.md` has the tries.
 
-Whoever connects has the whole laptop. So it is on for one test only, on the Tailscale address only,
-with a new password each time, and it goes off in more than one way: hubd ends it, and what hubd
-starts ends by itself when hubd is gone.
+Whoever connects has the whole laptop. So it is on for 30 minutes at most, on the Tailscale address
+only, with a new password each time, and it goes off in more than one way: hubd ends it, and what
+hubd starts ends by itself when hubd is gone.
 """
 
 import asyncio
@@ -25,7 +26,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from hubd import session, step_report
+from hubd import apps, session, step_report
+from hubd.apps import App
 from hubd.daemon import Hub
 from hubd.states import InvalidTransition
 
@@ -43,11 +45,11 @@ Show = Literal["apart", "whole"]
 
 @dataclass
 class Look:
-    """What to show, and what to open on it."""
+    """What to show, and what a step opens on it."""
 
     show: Show
     address: str | None  # an address on this PC; the browser opens it
-    folder: Path  # where a terminal opens
+    folder: Path | None  # where a terminal opens; None, and no address: nothing opens
     title: str  # of the popup on the PC
     text: str
 
@@ -60,6 +62,16 @@ class Share(Protocol):
     async def stop(self) -> None:
         """Nothing listens any more when this returns. Does nothing when it is off."""
 
+    def apps(self) -> list[App]:
+        """The apps of this PC that the phone can open."""
+
+    async def check(self, app: App) -> None:
+        """Raises `InvalidTransition` when the app would open on the laptop's own screen."""
+
+    async def open(self, app: App) -> None:
+        """Open an app on the separate screen, which is on. Raises `InvalidTransition` when it
+        shows nothing there."""
+
 
 class FakeShare:
     """Shares nothing, for tests and the demo."""
@@ -69,6 +81,9 @@ class FakeShare:
         self.passwords: list[str] = []
         self.running = False
         self.refuse: str | None = None
+        self.opened: list[str] = []  # the ids, of this share
+        self.busy: set[str] = set()  # the ids that run on the laptop already
+        self.empty: set[str] = set()  # the ids that show no window
         self.said: Callable[[int | None], None] = lambda _: None
 
     async def start(self, look: Look, password: str, said: Callable[[int | None], None]) -> str:
@@ -76,11 +91,32 @@ class FakeShare:
             raise InvalidTransition(self.refuse)
         self.looks.append(look)
         self.passwords.append(password)
-        self.running, self.said = True, said
+        self.running, self.said, self.opened = True, said, []
         return "100.64.0.1:5900"
 
     async def stop(self) -> None:
         self.running = False
+
+    def apps(self) -> list[App]:
+        names = ("Blender", "Calculator", "Document Viewer", "Media Viewer", "Obsidian", "Zed")
+        return [App(f"{n.lower().replace(' ', '-')}.desktop", n, (n,)) for n in names]
+
+    async def check(self, app: App) -> None:
+        if app.id in self.busy:
+            raise InvalidTransition(runs_already(app))
+
+    async def open(self, app: App) -> None:
+        if app.id in self.empty:
+            raise InvalidTransition(no_window(app))
+        self.opened.append(app.id)
+
+
+def runs_already(app: App) -> str:
+    return f"{app.name} is open on the laptop, so it would open there: take the whole screen"
+
+
+def no_window(app: App) -> str:
+    return f"{app.name} opened no window"
 
 
 # Runs as a systemd unit of its own. Its input is a pipe that only hubd holds: first the config of
@@ -295,17 +331,19 @@ async def _run(*argv: str, env: dict[str, str] | None = None) -> bytes:
 
 @dataclass
 class On:
-    project: str
-    step: str
+    project: str | None  # None, and no step: for an app, or for the whole screen as it is
+    step: str | None
     show: Show
     until: datetime
     ends: float  # `hub.clock`
     secret: str
+    app: str | None = None  # the id of the app that was opened last
     left: float | None = None  # `hub.clock` when the viewer left
+    why: str = "it ended by itself, or Anis turned it off on the PC"  # that it went off
 
 
 class Screen:
-    """Turns the share on for a step's test, and always off again."""
+    """Turns the share on for a step's test or an app, and always off again."""
 
     def __init__(self, hub: Hub, share: Share):
         self.hub, self.share = hub, share
@@ -313,67 +351,116 @@ class Screen:
         self.lock = asyncio.Lock()
 
     async def turn_on(self, project: str, step: str, show: Show, key: str) -> None:
-        """`key`: of the phone that asks; only it can read the password."""
+        """To try a step. `key`: of the phone that asks; only it can read the password."""
         async with self.lock:
-            if self.on:
-                if (self.on.project, self.on.step, self.on.show) == (project, step, show):
+            if on := self.on:
+                if (on.project, on.step, on.show) == (project, step, show):
                     return  # tapped twice: he goes on with the one that is on
-                raise InvalidTransition(f"the screen is shared already, for step {self.on.step}")
+                of = f"for step {on.step}" if on.step else "without a step"
+                raise InvalidTransition(f"the screen is shared already, {of}")
             self.hub.entry(project, step)
             where = step_report.folder(self.hub.vault, project, step)
             if (test := step_report.test(where)) is None:
                 raise InvalidTransition(f"the report of step {step} names nothing to test")
-            until = self.hub.now().astimezone() + LONGEST
-            look = Look(
-                show,
-                test["text"] if test["opens"] else None,
-                repo if (repo := self.hub.repo(project)) and repo.is_dir() else Path.home(),
-                "Your phone sees this screen"
-                if show == "whole"
-                else "Your phone uses this PC, on a screen of its own",
-                f"Step {step}, until {until:%H:%M}. Click here to turn it off.",
-            )
-            password = secrets.token_hex(16)
-            ended = On(project, step, show, until, self.hub.clock() + LONGEST.total_seconds(), "")
-            at = await self.share.start(look, password, lambda n: self._said(ended, n))
-            host, _, port = at.rpartition(":")
-            what = {"host": host, "port": int(port), "user": USER, "password": password}
-            ended.secret = seal(key, what | {"until": until.isoformat(timespec="seconds")})
-            self.on = ended
-            log.warning("screen: on for %s %s (%s), until %s", project, step, show, until)
+            address = test["text"] if test["opens"] else None
+            folder = repo if (repo := self.hub.repo(project)) and repo.is_dir() else Path.home()
+            await self._start(show, key, project, step, address, folder)
+
+    async def whole(self, key: str) -> None:
+        """The real screen as it is, for no step."""
+        async with self.lock:
+            if self.on and self.on.show == "whole":
+                return
+            await self._end("the whole screen comes instead")
+            await self._start("whole", key)
+
+    async def open(self, app_id: str, key: str) -> None:
+        """An app of the PC on the separate screen: on the one that is on, or on a new one."""
+        app = apps.pick(app_id, await asyncio.to_thread(self.share.apps))
+        async with self.lock:
+            await self.share.check(app)  # first: a refusal ends nothing
+            if fresh := not (self.on and self.on.show == "apart"):
+                await self._end("an app on the separate screen comes instead")
+                await self._start("apart", key)
+            on = self.on
+        # Without the lock: it can take seconds, and turning it off must not wait for that.
+        try:
+            await self.share.open(app)
+        except InvalidTransition:
+            if fresh and self.on is on and on.app is None:
+                await self.turn_off(f"{app.id} did not open on it")
+            raise
+        if self.on is on:
+            on.app = app.id
             self._changed()
+
+    async def _start(
+        self,
+        show: Show,
+        key: str,
+        project: str | None = None,
+        step: str | None = None,
+        address: str | None = None,
+        folder: Path | None = None,
+    ) -> None:
+        """No step: nothing opens on it by itself."""
+        until = self.hub.now().astimezone() + LONGEST
+        ends = " That closes the apps on it." if show == "apart" else ""
+        look = Look(
+            show,
+            address,
+            folder,
+            "Your phone sees this screen"
+            if show == "whole"
+            else "Your phone uses this PC, on a screen of its own",
+            f"{f'Step {step}, until' if step else 'Until'} {until:%H:%M}. "
+            f"Click here to turn it off.{ends}",
+        )
+        password = secrets.token_hex(16)
+        new = On(project, step, show, until, self.hub.clock() + LONGEST.total_seconds(), "")
+        at = await self.share.start(look, password, lambda n: self._said(new, n))
+        host, _, port = at.rpartition(":")
+        what = {"host": host, "port": int(port), "user": USER, "password": password}
+        new.secret = seal(key, what | {"until": until.isoformat(timespec="seconds")})
+        self.on = new
+        log.warning("screen: on for %s %s (%s), until %s", project, step, show, until)
+        self._changed()
 
     async def turn_off(self, why: str) -> None:
         async with self.lock:
-            if (on := self.on) is None:
-                return
-            on.ends = self.hub.clock()  # when `stop` fails: still on, and tried again each tick
-            await self.share.stop()
-            self._off(on, why)
+            await self._end(why)
+
+    async def _end(self, why: str) -> None:
+        """With the lock."""
+        if (on := self.on) is None:
+            return
+        on.why = why
+        on.ends = self.hub.clock()  # when `stop` fails: still on, and tried again each tick
+        await self.share.stop()
+        self._off(on)
 
     def view(self) -> dict | None:
         """For the PC app. `None`: it is off."""
         if (on := self.on) is None:
             return None
         until = on.until.isoformat(timespec="seconds")
-        return {"project": on.project, "step": on.step, "show": on.show, "until": until}
+        of = {"project": on.project, "step": on.step, "app": on.app, "show": on.show}
+        return of | {"until": until}
 
     def for_phone(self) -> dict | None:
         return self.view() and {**self.view(), "secret": self.on.secret}
 
     def _said(self, of: On, viewers: int | None) -> None:
-        if viewers is None and self.lock.locked():
-            return  # `turn_off` ends it now, and says why
         if viewers is None:
-            self._off(of, "it ended by itself, or Anis turned it off on the PC")
+            self._off(of)
         else:
             of.left = None if viewers else self.hub.clock()
 
-    def _off(self, of: On, why: str) -> None:
+    def _off(self, of: On) -> None:
         if self.on is not of:  # `stop` says it too
             return
         self.on = None
-        log.warning("screen: off, %s", why)
+        log.warning("screen: off, %s", of.why)
         self._changed()
 
     def _changed(self) -> None:

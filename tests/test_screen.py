@@ -1,4 +1,4 @@
-"""The screen share with a fake (1610): how it goes on, and every way it goes off."""
+"""The screen share with a fake (1610, 1701): how it goes on, for what, and how it goes off."""
 
 import asyncio
 
@@ -170,3 +170,111 @@ def test_only_the_paired_phone_reads_the_password() -> None:
     assert unseal("0" * 20, secret) is None
     changed = secret[:20] + ("A" if secret[20] != "A" else "B") + secret[21:]
     assert unseal(KEY, changed) is None and unseal(KEY, "no") is None
+
+
+def open_(screen: Screen, app: str) -> None:
+    asyncio.run(screen.open(app, KEY))
+
+
+@pytest.mark.parametrize("app", ["files", "browser", "terminal", "obsidian.desktop"])
+def test_an_app_without_a_step(screen: Screen, app: str) -> None:
+    open_(screen, app)
+    [look] = screen.share.looks
+    assert (look.show, look.address, look.folder) == ("apart", None, None)
+    assert "That closes the apps on it" in look.text
+    assert screen.share.opened == [app]
+    view = screen.view()
+    assert (view["project"], view["step"], view["app"], view["show"]) == (None, None, app, "apart")
+    assert unseal(KEY, screen.for_phone()["secret"])["password"] == screen.share.passwords[0]
+
+
+@pytest.mark.parametrize("app", ["", "gone.desktop", "Obsidian", "/usr/bin/foot", "files; ls"])
+def test_an_id_that_is_not_on_the_list(screen: Screen, app: str) -> None:
+    with pytest.raises(InvalidTransition, match="does not have this app"):
+        open_(screen, app)
+    assert screen.view() is None and screen.share.looks == []
+
+
+def test_a_second_app_opens_on_the_same_screen(screen: Screen, clock: Clock) -> None:
+    open_(screen, "files")
+    first = screen.for_phone()
+    clock.at += 60
+    open_(screen, "terminal")
+    assert screen.share.opened == ["files", "terminal"] and len(screen.share.looks) == 1
+    assert screen.for_phone() == first | {"app": "terminal"}  # not a minute longer
+
+
+def test_an_app_beside_a_step(screen: Screen) -> None:
+    on(screen)
+    open_(screen, "files")
+    assert len(screen.share.looks) == 1
+    assert (screen.view()["step"], screen.view()["app"]) == ("104", "files")
+
+
+def test_from_apart_to_whole_and_back(screen: Screen) -> None:
+    open_(screen, "files")
+    first = screen.share.said
+    asyncio.run(screen.whole(KEY))
+    asyncio.run(screen.whole(KEY))  # tapped twice
+    assert [x.show for x in screen.share.looks] == ["apart", "whole"]
+    assert (screen.view()["show"], screen.view()["app"]) == ("whole", None)
+    assert "closes the apps" not in screen.share.looks[1].text
+    first(None)  # the end of the first says nothing about the second
+    assert screen.view()
+    open_(screen, "browser")
+    assert [x.show for x in screen.share.looks] == ["apart", "whole", "apart"]
+    assert len(set(screen.share.passwords)) == 3 and screen.share.opened == ["browser"]
+
+
+def test_a_step_does_not_close_the_apps(screen: Screen) -> None:
+    open_(screen, "files")
+    with pytest.raises(InvalidTransition, match="shared already, without a step"):
+        on(screen)
+    assert screen.view()["app"] == "files"
+
+
+def test_an_app_that_runs_on_the_laptop_ends_nothing(screen: Screen) -> None:
+    screen.share.busy = {"zed.desktop"}
+    asyncio.run(screen.whole(KEY))
+    with pytest.raises(InvalidTransition, match="Zed is open on the laptop"):
+        open_(screen, "zed.desktop")
+    assert screen.view()["show"] == "whole"
+
+
+def test_an_app_that_shows_nothing(screen: Screen) -> None:
+    screen.share.empty = {"zed.desktop"}
+    with pytest.raises(InvalidTransition, match="Zed opened no window"):
+        open_(screen, "zed.desktop")
+    assert screen.view() is None and not screen.share.running  # an empty screen is no use
+    open_(screen, "files")
+    with pytest.raises(InvalidTransition):
+        open_(screen, "zed.desktop")
+    assert screen.view()["app"] == "files"
+
+
+def test_turning_it_off_does_not_wait_for_an_app(screen: Screen) -> None:
+    async def go() -> None:
+        opening = asyncio.Event()
+
+        async def slow(app: object) -> None:
+            opening.set()
+            await asyncio.sleep(30)
+
+        screen.share.open = slow
+        task = asyncio.create_task(screen.open("files", KEY))
+        await opening.wait()
+        await asyncio.wait_for(screen.turn_off("Anis is done"), 1)
+        task.cancel()
+
+    asyncio.run(go())
+    assert screen.view() is None and not screen.share.running
+
+
+def test_it_ends_by_itself_while_an_app_is_checked(screen: Screen) -> None:
+    async def ends(app: object) -> None:
+        screen.share.said(None)
+
+    open_(screen, "files")
+    screen.share.check = ends
+    open_(screen, "terminal")  # so on a new one
+    assert len(screen.share.looks) == 2 and screen.view()["app"] == "terminal"
