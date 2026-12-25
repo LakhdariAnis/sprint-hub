@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
@@ -69,6 +71,7 @@ class MainActivity : ComponentActivity() {
     /** The page of an open app stood on the window last. */
     private var opened = false
     private var taps by mutableStateOf(emptyList<Tap>())
+    private var tailnet by mutableStateOf(true)
     private var sendProblem by mutableStateOf<String?>(null)
     private var bells by mutableStateOf(Bells())
     private var mayRing by mutableStateOf(true)
@@ -87,6 +90,7 @@ class MainActivity : ComponentActivity() {
     private val clock = object : Runnable {
         override fun run() {
             now = OffsetDateTime.now()
+            tailnet = onTailnet()
             main.postDelayed(this, 30_000)
         }
     }
@@ -200,6 +204,8 @@ class MainActivity : ComponentActivity() {
                     check = ::check,
                     post = ::send,
                     look = ::sayLooking,
+                    tailnet = tailnet,
+                    vnc = lock.key?.let { key -> seen.state?.screen?.let { vncLink(key, it.secret, now) } },
                 ),
                 tabs = tabs,
                 onTabs = ::keep,
@@ -264,6 +270,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (Build.VERSION.SDK_INT < 33) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        tailnet = onTailnet() // back from the Tailscale app
         if (lock.why != null) ask()
     }
 
@@ -404,6 +411,7 @@ class MainActivity : ComponentActivity() {
             if (bells.on && sent != taps) BellService.look(this)
             taps = sent
             now = OffsetDateTime.now()
+            tailnet = onTailnet()
         }
     }
 
@@ -485,6 +493,7 @@ class MainActivity : ComponentActivity() {
     ) {
         val code = lock.key ?: return
         val to = vault.folder
+        endTest(action, fields)
         sendProblem = null
         // On the disk thread one after the other: the second of two quick taps finds the first one waiting.
         disk.execute {
@@ -523,9 +532,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun check(action: String, fields: Map<String, Any?>) {
+        endTest(action, fields) // at the tap, not after its Undo time
         val tap = heldCheck(action, fields, OffsetDateTime.now())
         checks[tap.id] = tap
         held.hold(tap.id, undoMillis()) { send(action, fields) }
+    }
+
+    private fun endTest(action: String, fields: Map<String, Any?>) {
+        if (endsTest(action, fields, seen.state?.screen, taps, OffsetDateTime.now())) send("screen_off", emptyMap())
+    }
+
+    /** The VPN this app goes through has a Tailscale address. A mobile network can use the same range: only a VPN counts. */
+    private fun onTailnet(): Boolean {
+        val networks = getSystemService(ConnectivityManager::class.java)
+        val active = networks.activeNetwork ?: return false
+        if (networks.getNetworkCapabilities(active)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) return false
+        return networks.getLinkProperties(active)?.linkAddresses.orEmpty().any { isTailscale(it.address.address) }
     }
 
     private fun undoMillis(): Long = getSystemService(AccessibilityManager::class.java)

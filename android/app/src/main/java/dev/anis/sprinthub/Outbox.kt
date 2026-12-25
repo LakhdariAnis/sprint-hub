@@ -137,6 +137,7 @@ data class Tap(
         "profile" -> "profile"
         "start_bulk", "stop_bulk" -> "run/$project/$sprint"
         "stop_chat" -> "stop/$chat"
+        "screen_on", "screen_off" -> "screen"
         "chat_model" -> "model/$chat"
         "permission" -> "permission/$chat/$request"
         else -> "step/$project/$step/$sprint"
@@ -197,6 +198,8 @@ class Outbox(private val own: File) {
         val twice = when {
             tap.decides -> (tap.steps.ifEmpty { listOf(tap.step) }).any { all().waitingFor(tap.project, it, tap.sprint) != null }
             action == "answer" || action == "deadline" || action == "permission" -> all().any { it.waiting && it.target == tap.target }
+            // An impatient second tap; with a `screen_off` between them it is a new test.
+            action == "screen_on" -> all().lastOrNull { it.target == tap.target }?.screenOnItsWay(now) == true
             // Too old, the laptop does not do it any more: a new one can go.
             tap.startsOrStops || action == "stop_chat" -> all().any { it.action == action && it.target == tap.target && it.onItsWay(now) }
             else -> false

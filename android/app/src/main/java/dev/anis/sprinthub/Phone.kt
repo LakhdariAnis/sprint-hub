@@ -91,9 +91,13 @@ class Phone(
         { _, _, _, _ -> },
     /** Tells the laptop that the usage page is open. */
     val look: () -> Unit = {},
+    /** The link for the VNC app while the PC shares its screen, null: there is none that can be read. */
+    val vnc: String? = null,
+    /** This phone has a Tailscale address. */
+    val tailnet: Boolean = true,
 ) {
     fun with(openPairing: () -> Unit) =
-        Phone(link, taps, problem, send, dismiss, openPairing, draft, saveDraft, say, held, tick, undo, takeOut, check, post, look)
+        Phone(link, taps, problem, send, dismiss, openPairing, draft, saveDraft, say, held, tick, undo, takeOut, check, post, look, vnc, tailnet)
 }
 
 val LocalPhone = compositionLocalOf { Phone(Link.NOTHING_TO_ANSWER) }

@@ -151,7 +151,7 @@ fun App(
     val color = tint?.let { projectColor(it.color) } ?: Color.Unspecified
     val needing = if (page == LIST) projects.count { needsHim(it, phone.taps, phone.link) } else 0
     val trouble = troubleLine(seen.trouble).takeIf { page == CHAT || page == TALK || page == REPORT }
-    val top = @Composable {
+    val top = @Composable { Column {
         if (page == PROJECT) {
             TabBar(projects, shown, phone) { go(it) }
         } else {
@@ -208,7 +208,8 @@ fun App(
                 if (page == LIST) SignButton(Sign.SETTINGS, "Settings") { go(SETTINGS) }
             }
         }
-    }
+        ScreenStrip(state?.screen, now)
+    } }
     if (talkMore && talk != null) {
         CompositionLocalProvider(LocalPhone provides phone, LocalTint provides color) { TalkSheet(talk) { talkMore = false } }
     }
@@ -309,6 +310,7 @@ fun App(
                     none = step != null && step.report == null,
                     step = step,
                     below = {
+                        if (step != null && state != null) TestPanel(step, state.screen, state.writtenAt, now)
                         val files = seen.files.filter { it.of == key }
                         if (files.isNotEmpty()) {
                             Headline("Files to send")
