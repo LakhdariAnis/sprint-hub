@@ -13,6 +13,7 @@ import { applyTheme, loadTheme } from './theme'
 import type { Account } from './usage'
 import type { Resources } from './takes'
 import { loadEta } from './sprints'
+import { loadScreen, type Shared } from './screen'
 
 // Live numbers for the frame: hubd health, the fake demo data (`--demo` only), the counts shown in the bar and the tabs, and broken vault files.
 export type Deadline = { date: string; text: string; tags: string[]; link: string | null; overdue: boolean }
@@ -29,6 +30,8 @@ export const hub = $state({ live: null as boolean | null, ready: false, vault: '
   usage: [] as Account[],
   // What runs and chats take of the PC (1602): `resources` events, and the Usage screen's own GET.
   resources: null as Resources | null,
+  // The PC's screen is on the phone (GET /screen, 1610).
+  screen: null as Shared,
   // Every project's name by id (GET /projects): what project.ts gives colours and short names from.
   names: {} as Record<string, string>,
   looks: {} as Record<string, Look>,
@@ -231,6 +234,7 @@ function connect() {
   events.addEventListener('push', loadPush)
   events.addEventListener('usage', (e) => (hub.usage = JSON.parse(e.data).accounts))
   events.addEventListener('resources', (e) => (hub.resources = JSON.parse(e.data)))
+  events.addEventListener('screen', (e) => (hub.screen = JSON.parse(e.data).screen))
   events.addEventListener('step_report', () => reportsSeen.n++)
   for (const type of ['report_started', 'report_done', 'report_failed'])
     events.addEventListener(type, (e) => {
@@ -245,6 +249,7 @@ function connect() {
     loadBulks()
     loadPush()
     loadUsage()
+    loadScreen().then((s) => (hub.screen = s))
     reportsSeen.n++
     if (now.view) loadNow().catch(() => {})
     loadSaved().catch(() => {})

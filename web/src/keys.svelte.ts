@@ -2,6 +2,7 @@ import { onMount } from 'svelte'
 import { hashOf, rows } from './open.svelte'
 import { cycleProfile } from './profile'
 import { parse } from './route.svelte'
+import { screenOff } from './screen'
 import { focusProject } from './steps'
 
 // The one key handler of the app. Screens add their own keys with `useKeys`; `g` + letter and `?` live here; a screen that defines `g` (the chat's split) takes the key instead.
@@ -102,12 +103,13 @@ const go: Handlers = {
   q: () => (location.hash = '#/questions'),
 }
 const review = () => (location.hash = '#/review')
+// `S`: the phone's look at this screen ends (1610).
 // Plain digits, `b` and `e`: 1–6 and 0 tabs, 7–9 the OPEN steps and chats, b the icon rail, e the broken-files list (a screen with its own `e`, the Project page's Explainer tab, takes it). Ctrl+1–6 (app window only, see below) = the tabs too.
 const openRow = (n: number) => {
   const row = rows()[n]
   if (row) location.hash = hashOf(row)
 }
-const plain: Handlers = { '/': openPalette, U: () => (location.hash = '#/usage'), P: openPush, v: () => void cycleProfile(), '1': go.c, '2': go.n, '3': go.m, '4': go.p, '5': go.q, '6': go.s, '0': review, b: () => (current.b ? current.b() : toggleRail()), e: () => (current.e ? current.e() : (keys.errors = true)) }
+const plain: Handlers = { '/': openPalette, U: () => (location.hash = '#/usage'), P: openPush, S: () => void screenOff(), v: () => void cycleProfile(), '1': go.c, '2': go.n, '3': go.m, '4': go.p, '5': go.q, '6': go.s, '0': review, b: () => (current.b ? current.b() : toggleRail()), e: () => (current.e ? current.e() : (keys.errors = true)) }
 for (const n of [7, 8, 9]) plain[n] = () => openRow(n - 7)
 // A normal Chrome tab keeps Ctrl+1…9 for its own tabs; the `--app` window (bin/sprint-hub-app) has none, so the page gets them.
 const ctrl: Handlers = { '1': go.c, '2': go.n, '3': go.m, '4': go.p, '5': go.q, '6': go.s }

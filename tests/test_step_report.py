@@ -170,3 +170,30 @@ def test_a_change_in_a_report_folder_sends_an_event(hub: Hub) -> None:
             await watching(hub, body)
 
     asyncio.run(main())
+
+
+@pytest.mark.parametrize(
+    ("line", "text", "opens"),
+    [
+        ("Test: http://127.0.0.1:5173/a?b=1", "http://127.0.0.1:5173/a?b=1", True),
+        ("Test: `http://localhost:8000`  ", "http://localhost:8000", True),
+        ("Test: http://[::1]:80/", "http://[::1]:80/", True),
+        ("Test: `uv run hubd --demo`", "uv run hubd --demo", False),
+        ("Test: https://example.com/", "https://example.com/", False),
+        ("Test: http://127.0.0.1@example.com/", "http://127.0.0.1@example.com/", False),
+        ("Test: http://example.com\\@localhost/", "http://example.com\\@localhost/", False),
+        ("Test: http://localhost.example.com/", "http://localhost.example.com/", False),
+        ("Test: http://127.0.0.1/ --no-sandbox", "http://127.0.0.1/ --no-sandbox", False),
+        ("Test: file:///etc/passwd", "file:///etc/passwd", False),
+        ("Test: http://[", "http://[", False),
+    ],
+)
+def test_the_test_line(tmp_path: Path, line: str, text: str, opens: bool) -> None:
+    (tmp_path / "report.md").write_text(f"# 1\n\n{line}\nTest: other\n")
+    assert step_report.test(tmp_path) == {"text": text, "opens": opens}
+
+
+def test_no_test_line(tmp_path: Path) -> None:
+    assert step_report.test(tmp_path) is None
+    (tmp_path / "report.md").write_text("# 1\n\nTest:\nA Test: here\nTest: ``\n")
+    assert step_report.test(tmp_path) is None

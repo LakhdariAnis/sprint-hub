@@ -11,7 +11,7 @@ from contextlib import suppress
 from datetime import datetime
 from itertools import count
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from hubd.context import _entries
 from hubd.vault import _write_atomic, live_file
@@ -62,8 +62,13 @@ stay in the project.
 - Only when Anis has to choose between designs, add `## Pick one` after `See it`: 2 to 4 options, \
 each a `### <name>` line, then its picture `![](a.png)`, then one line about it. He picks on the \
 phone and the pick comes as a message: then make it, and take the part out of the report.
+- Only when Anis can try the result on the PC, a line of its own at the end of `What changed`: \
+`Test: ` and the address to open (`http://127.0.0.1:<port>/…`), or the command to type. He can try \
+it from his phone. An address opens by itself, a command never does.
 - No secrets, no real mails or contacts: use demo data in pictures.
 """
+
+_TEST = re.compile(r"^Test:[ \t]+(\S.*?)[ \t]*$", re.M)
 
 
 def folder(vault: Path, project: str, step_id: str) -> Path:
@@ -101,6 +106,29 @@ def read(where: Path, repo: Path | None, step_id: str) -> dict | None:
     else:
         return None
     return {"source": source, "text": text, "at": at, "media": _media(where, repo, step_id)}
+
+
+def test(where: Path) -> dict | None:
+    """What the report's `Test:` line names: `text`, and `opens`: it is an address on this PC.
+
+    Only that opens by itself: the vault is synced, so another app on the phone can write here."""
+    try:
+        found = _TEST.search((where / FILE).read_text(errors="replace"))
+    except OSError:
+        return None
+    if not found or not (text := found[1].strip("`").strip()):
+        return None
+    return {"text": text[:300], "opens": len(text) <= 300 and _here(text)}
+
+
+def _here(text: str) -> bool:
+    if not re.fullmatch(r"https?://[!-~]+", text) or "\\" in text:  # `\\`: browsers read it as `/`
+        return False
+    try:
+        url = urlsplit(text)
+        return url.hostname in ("127.0.0.1", "localhost", "::1") and "@" not in url.netloc
+    except ValueError:
+        return False
 
 
 def _progress(repo: Path, step_id: str) -> list[str]:

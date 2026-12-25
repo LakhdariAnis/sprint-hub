@@ -25,7 +25,7 @@ from pydantic import (
     model_validator,
 )
 
-from hubd import bulk, permits, pictures
+from hubd import bulk, permits, pictures, screen
 from hubd.chats import Chat, Chats, Full
 from hubd.context import Context
 from hubd.daemon import Hub, NotFound, gone
@@ -42,6 +42,7 @@ VERSION = 1
 ID = r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}"
 MAX_BYTES = 32 * 1024
 MAX_AGE = timedelta(days=7)
+SCREEN = timedelta(minutes=5)  # the screen share: the most powerful thing a tap can ask for
 FRESH = timedelta(minutes=30)  # a start, a stop, something new: never done hours later
 KEEP = timedelta(days=30)  # ids: longer than `MAX_AGE`, Syncthing can bring a file back
 LOOKS = timedelta(minutes=2)  # a page that said it is open longer ago may be closed
@@ -262,6 +263,21 @@ class Permission(Tap):
     answer: Literal["allow", "chat", "deny"]  # chat: allow for this chat
 
 
+class ScreenOn(Tap):
+    """Share the PC's screen, to try what the report of the step names."""
+
+    action: Literal["screen_on"]
+    project: str
+    step: str
+    show: screen.Show
+
+
+class ScreenOff(Tap):
+    """Never too old: off is the safe side."""
+
+    action: Literal["screen_off"]
+
+
 class UsageOpen(Tap):
     """The usage page is open: it gets new numbers for `LOOKS` more. Changes nothing, so no ack."""
 
@@ -292,6 +308,8 @@ ACTIONS: dict[str, type[Tap]] = {
     "new_project": NewProject,
     "permission": Permission,
     "usage_open": UsageOpen,
+    "screen_on": ScreenOn,
+    "screen_off": ScreenOff,
 }
 
 
@@ -381,6 +399,8 @@ def in_time(tap: Tap, now: datetime) -> None:
         raise Refused("older than 7 days")
     if isinstance(tap, SOON) and now - tap.made_at > FRESH:
         raise Refused("older than 30 minutes, the laptop saw it too late: tap again")
+    if isinstance(tap, ScreenOn) and abs(now - tap.made_at) > SCREEN:
+        raise Refused("not made in the last 5 minutes, by the clock of the laptop: tap again")
     if tap.made_at - now > AHEAD:
         raise Refused("made in the future: look at the clock of the phone")
 
@@ -395,11 +415,14 @@ class Inbox:
         shown: Callable[[StepEntry], str | None],
         chats: Chats | None = None,
         looks: Callable[[], None] = lambda: None,
+        screen: screen.Screen | None = None,
     ):
         """`shown`: a step's `done_at` as `state.json` has it. `chats`: those without a step.
-        `looks`: called when the phone says that its usage page is open."""
+        `looks`: called when the phone says that its usage page is open.
+        `screen`: the share of the PC's screen; None: it cannot be shared."""
         self.hub, self.path, self.shown, self.chats = hub, path, shown, chats
-        self.looks = looks
+        self.looks, self.screen = looks, screen
+        self.key = ""  # of the phone whose taps are read now
         self.folder = hub.vault / "phone" / "inbox"
         self.pictures = hub.vault / "phone" / "pictures"
         # id -> its ack; `result` None: begun, and hubd stopped before it knew how it ended. A plan
@@ -438,6 +461,7 @@ class Inbox:
     async def read(self, key: str | None) -> list[Path]:
         """Act on every file, in the order of the taps. Returns those to remove once their ack is
         in `state.json`."""
+        self.key = key or ""
         if self.done is None:  # a broken file raises: better no tap than one done twice
             known = self.path is not None and self.path.is_file()
             self.done = json.loads(self.path.read_text()) if known else {}
@@ -631,6 +655,13 @@ class Inbox:
                     raise Refused("Claude does not run in this chat")
                 await self.chats.stop(chat.id)
                 self._stopped(tap)
+            case ScreenOn():
+                if self.screen is None:
+                    raise Refused("this hubd cannot share the screen")
+                await self.screen.turn_on(tap.project, tap.step, tap.show, self.key)
+            case ScreenOff():
+                if self.screen:
+                    await self.screen.turn_off("a tap on the phone")
             case Permission():  # `_as_shown` compared its hash just now
                 if self.chats and tap.chat in self.chats.chats:
                     self.chats.answer(tap.chat, tap.request, tap.answer)
@@ -773,6 +804,8 @@ class Inbox:
             return tap.id in self.hub.messages
         if isinstance(tap, Permission):
             return False  # a question that was answered does not wait any more
+        if isinstance(tap, ScreenOn | ScreenOff):
+            return False  # it went off with hubd; doing it again changes nothing
         if isinstance(tap, StopChat):
             return bool(self.chats) and not self.chats.live(tap.chat)
         if isinstance(tap, Written):  # a `Message` is not one

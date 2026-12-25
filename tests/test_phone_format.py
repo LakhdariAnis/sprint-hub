@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from hubd import permits
+from hubd.screen import unseal
 
 ROOT = Path(__file__).parent
 PHONE = ROOT / "fixtures" / "phone"
@@ -29,7 +30,7 @@ FIELDS = {
     "sprints": "project sprint parallel review total done checked branch base why_not busy bulk_no "
     "needs with_me models",
     "steps": "project step title sprint state by run started_at done_at minutes checked tasks "
-    "about blocked report chat",
+    "about blocked report test chat",
     "bulk": "project sprint state steps step why waiting",
     "needs": "kind project step sprint text since",
     "questions": "project step text options recommended",
@@ -61,6 +62,8 @@ ACTIONS = {
     "permission": "chat request hash answer",
     # 0.11.0
     "usage_open": "",
+    "screen_on": "project step show",
+    "screen_off": "",
 }
 RESOURCES = {
     "": "at pc line projects other",
@@ -71,6 +74,8 @@ RESOURCES = {
     "programs": "name ram cpu",
     "other": "ram cpu",
 }
+SCREEN = "project step show until secret"
+SECRET = "host port user password until"
 PICTURE = "name size sha256"
 FILE = "project step chat name size at path why"
 ASK = "chat request call hash wide why laptop"
@@ -217,6 +222,7 @@ def has_every_field(state: dict) -> None:
     assert set(state) == {
         *("version", "written_at", "key_check", "theme", "profile", "places", "acks"),
         "resources",
+        "screen",
         *FIELDS,
     }
     assert state["version"] == 1
@@ -244,6 +250,9 @@ def has_every_field(state: dict) -> None:
             assert limit["resets_at"] is None or is_moment(limit["resets_at"])
     if state["resources"]:
         are_resources(state["resources"])
+    if screen := state["screen"]:
+        assert set(screen) == set(SCREEN.split())
+        assert screen["show"] in ("apart", "whole") and is_moment(screen["until"])
     assert len(state["plan"]) == 2
     for ack in state["acks"].values():
         assert set(ack) == {"result", "reason", "at"}
@@ -293,6 +302,14 @@ def test_the_live_numbers_are_newer_than_those_in_the_state() -> None:
             assert i["id"] in chats or (p["project"], i["id"]) in runs
 
 
+def test_the_password_of_the_screen() -> None:
+    """The app's tests read the same one."""
+    screen = load("state.json")["screen"]
+    what = unseal(KEY["key"], screen["secret"])
+    assert set(what) == set(SECRET.split()) and what["until"] == screen["until"]
+    assert what["password"] not in (PHONE / "state.json").read_text()
+
+
 def test_state_fits_together() -> None:
     fits_together(load("state.json"))
 
@@ -325,6 +342,8 @@ def fits_together(state: dict) -> None:
         if s["report"]:
             assert set(s["report"]) == {"path", "pictures", "videos"}
             assert s["report"]["path"] == f"projects/{s['project']}/reports/{s['step']}/report.md"
+        if test := s["test"]:
+            assert s["report"] and set(test) == {"text", "opens"} and test["text"]
         if s["chat"]:
             assert s["chat"] == f"phone/chats/{s['project']}/{s['step']}.json"
     for s in state["sprints"]:
@@ -399,6 +418,8 @@ def test_taps_match_the_state() -> None:
             step = steps[tap["project"], tap["step"]]
             assert (step["run"] is None) == (tap["action"] == "start_step")
             assert step["blocked"] is None
+        if tap["action"] == "screen_on":
+            assert steps[tap["project"], tap["step"]]["test"]
         if tap["action"] in ("start_bulk", "stop_bulk"):
             of = (tap["project"], tap["sprint"])
             ticked = tap.get("steps", [])
@@ -500,7 +521,7 @@ def test_the_document_names_every_field_and_action() -> None:
     words = set(re.findall(r"[a-z_][a-z_0-9]*", " ".join(re.findall(r"`[^`\n]+`", DOC))))
     named = " ".join(
         [*FIELDS, *FIELDS.values(), *ACTIONS, *ACTIONS.values(), COLORS, "theme profile places"]
-        + [PICTURE, ASK, *RESOURCES.values()]
+        + [PICTURE, ASK, SCREEN, SECRET, "test opens", *RESOURCES.values()]
     ).split()
     assert not {n for n in named if n not in words}
 

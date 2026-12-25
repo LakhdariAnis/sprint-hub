@@ -15,7 +15,8 @@ const SPRINT_FLOW = /sprint-(branch|review-flow|changes|approve-flow|client-repo
 // two-sprints.spec (1208) adds a project and walks the Review page.
 // pc-usage.spec (1603) adds a project with a long run and a chat.
 // files.spec (1608) adds a project.
-const DAY_PLAN = /(\/now|now-parallel|own-time|step-check|report-flow|motion|internship|\/review|review-act|no-code|needs|new-step|two-sprints|step-messages|room|pc-usage|files)\.spec\.ts$/
+// screen.spec (1610) puts a bar on top of every page.
+const DAY_PLAN = /(\/now|now-parallel|own-time|step-check|report-flow|motion|internship|\/review|review-act|no-code|needs|new-step|two-sprints|step-messages|room|pc-usage|files|screen)\.spec\.ts$/
 // hubd keeps 3 Claude processes at most and refuses the next (chats.py MAX_LIVE): the specs that talk to one go one at a time (1117).
 const CHATS = /\/(chat|chat-keys|chat-links|chat-split|explainer|client-report)\.spec\.ts$/
 

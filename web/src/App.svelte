@@ -23,6 +23,7 @@
   import Help from './Help.svelte'
   import Palette from './Palette.svelte'
   import Push from './Push.svelte'
+  import ScreenBar from './ScreenBar.svelte'
   import Sidebar from './Sidebar.svelte'
   import StatusLine from './StatusLine.svelte'
   import TopBar from './TopBar.svelte'
@@ -39,6 +40,7 @@
   <Sidebar />
   <div class="mn">
     <TopBar />
+    <ScreenBar />
     <!-- The event stream reconnects by itself: the first reply from hubd clears this. -->
     {#if hub.live === false}
       <div class="down" role="alert">hubd is not running, so this screen may be out of date. Start it with <code>uv run hubd</code>; this goes away by itself when it is back.</div>

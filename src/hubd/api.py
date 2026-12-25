@@ -59,6 +59,7 @@ from hubd.runners.chat import PROJECTS as SESSIONS
 from hubd.runners.chat import ChatEvent, ChatRunner, ClaudeChat
 from hubd.runners.claude import ClaudeCodeRunner
 from hubd.runners.fake import FakeChat
+from hubd.screen import FakeShare, Screen, Share, Show, WayvncShare
 from hubd.settings import (
     Current,
     Settings,
@@ -230,6 +231,7 @@ def create_app(
     phone_key: Path | None = None,
     sessions: Path | None = None,
     pc: resources.Read | None = None,
+    share: Share | None = None,
 ) -> FastAPI:
     """`reminder_hour` set: send deadline reminders (only `hubd serve`, never tests or demo).
 
@@ -237,7 +239,8 @@ def create_app(
     reads a restarted chat's turns back: `hubd serve` passes `read_claude`. `phone_key`: the file
     of `hubd phone pair`; None accepts no tap. `sessions`: Claude's session files, for the step
     chats on the phone; None writes none. `pc` reads what the PC and its runs take
-    (`resources.read`); None: not measured.
+    (`resources.read`); None: not measured. `share` shows the PC's screen on the phone; None: a
+    fake that shows nothing.
     """
     theme = theme or FakeTheme()
     # hub.toml as hubd runs with it; `hour` is the live reminder hour, read by the reminder loop.
@@ -289,6 +292,7 @@ def create_app(
         }
 
     monitor = resources.Monitor(hub, chats, pc, jobs) if hub else None
+    screen = Screen(hub, share or FakeShare()) if hub else None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -306,9 +310,18 @@ def create_app(
         tasks.append(asyncio.create_task(monitor.loop(stop)))
         done = hub.bulk_path.with_name("phone.json") if hub.bulk_path else None
         writer = phone.Writer(
-            hub, lambda: current.settings.phone, phone_key, done, sessions, theme, chats, monitor
+            hub,
+            lambda: current.settings.phone,
+            phone_key,
+            done,
+            sessions,
+            theme,
+            chats,
+            monitor,
+            screen,
         )
         tasks.append(asyncio.create_task(writer.loop(stop)))
+        tasks.append(asyncio.create_task(screen.loop(stop)))
         if isinstance(theme, OmarchyTheme):  # FakeTheme (demo, tests) never changes
             tasks.append(asyncio.create_task(watch_theme(theme, hub.emit, stop)))
             tasks.append(asyncio.create_task(windows.loop(stop)))  # the real desktop only
@@ -317,6 +330,7 @@ def create_app(
             tasks.append(asyncio.create_task(reminders.loop(hub, path, lambda: hour[0], stop)))
         yield
         stop.set()
+        await screen.turn_off("hubd stops")
         await asyncio.gather(*tasks)
         await chats.close_all()
         await explainers.close_all()
@@ -329,6 +343,7 @@ def create_app(
     app.state.explainers = explainers
     app.state.reports = reports
     app.state.monitor = monitor
+    app.state.screen = screen
 
     @app.exception_handler(InvalidTransition)
     async def conflict(_: Request, exc: InvalidTransition) -> JSONResponse:
@@ -867,6 +882,16 @@ def create_app(
     async def put_profile(body: ProfileChoice) -> dict:
         return hub.choose(body.choice)
 
+    @app.get("/screen")
+    async def get_screen() -> dict:
+        """The share of this PC's screen with the phone. `on`: None when it is off."""
+        return {"on": screen.view()}
+
+    @app.post("/screen/off")
+    async def screen_off() -> dict:
+        await screen.turn_off("Anis, in the app on the PC")
+        return {"on": screen.view()}
+
     @app.get("/events")
     async def events() -> StreamingResponse:
         async def stream() -> AsyncIterator[str]:
@@ -940,6 +965,12 @@ def create_app(
         @app.get("/demo/notifications")
         def demo_notifications() -> list[dict[str, str]]:
             return hub.notifier.sent  # type: ignore[attr-defined]  # RecordingNotifier
+
+        @app.post("/demo/screen")
+        async def demo_screen(project: str, step: str, show: Show = "apart") -> dict:
+            """Plays the tap on the phone. Nothing is shared: the demo has the fake."""
+            await screen.turn_on(project, step, show, "")
+            return {"on": screen.view()}
 
         @app.post("/demo/room")
         async def demo_room(body: DemoRoom) -> dict:
@@ -1238,4 +1269,5 @@ def serve_app() -> FastAPI:
         phone_key=phone_inbox.KEY,
         sessions=SESSIONS,
         pc=lambda: resources.read(vault),
+        share=WayvncShare(),
     )
