@@ -948,6 +948,11 @@
   ],
   "places": ["personal", "work"],
   "folders": ["~/Work/website", "~/Projects/demo"],
+  "apps": [
+    {"id": "org.gnome.Calculator.desktop", "name": "Calculator"},
+    {"id": "org.gnome.Papers.desktop", "name": "Document Viewer"},
+    {"id": "obsidian.desktop", "name": "Obsidian"}
+  ],
   "chats": [
     {
       "chat": "7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10",

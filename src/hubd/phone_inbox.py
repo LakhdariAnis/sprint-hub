@@ -265,12 +265,25 @@ class Permission(Tap):
 
 
 class ScreenOn(Tap):
-    """Share the PC's screen, to try what the report of the step names."""
+    """Share the PC's screen: to try what the report of a step names, for an app, or all of it."""
 
     action: Literal["screen_on"]
-    project: str
-    step: str
-    show: screen.Show
+    project: str | None = None
+    step: str | None = None
+    show: screen.Show | None = None
+    app: str | None = None  # an id of `apps` in state.json, or of `apps.ALWAYS`
+
+    @model_validator(mode="after")
+    def _one_thing(self) -> "ScreenOn":
+        step = None not in (self.project, self.step, self.show)
+        alone = self.project is None and self.step is None
+        app = alone and self.app is not None and self.show in (None, "apart")
+        whole = alone and self.show == "whole"
+        if not (app if self.app is not None else step or whole):
+            raise ValueError(
+                "`screen_on` names a step, an app or the whole screen, one of the three"
+            )
+        return self
 
 
 class ScreenOff(Tap):
@@ -659,7 +672,12 @@ class Inbox:
             case ScreenOn():
                 if self.screen is None:
                     raise Refused("this hubd cannot share the screen")
-                await self.screen.turn_on(tap.project, tap.step, tap.show, self.key)
+                if tap.app is not None:
+                    await self.screen.open(tap.app, self.key)
+                elif tap.step is not None:
+                    await self.screen.turn_on(tap.project, tap.step, tap.show, self.key)
+                else:
+                    await self.screen.whole(self.key)
             case ScreenOff():
                 if self.screen:
                     await self.screen.turn_off("a tap on the phone")

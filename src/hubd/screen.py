@@ -569,6 +569,10 @@ class Screen:
         }
         return of | {"until": until}
 
+    def apps(self) -> list[dict]:
+        """For the phone: an id for `open`, and a name."""
+        return [{"id": a.id, "name": a.name} for a in self.share.apps()]
+
     def for_phone(self) -> dict | None:
         return self.view() and {**self.view(), "secret": self.on.secret}
 

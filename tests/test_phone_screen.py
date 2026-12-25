@@ -15,6 +15,7 @@ from hubd.phone import Writer
 from hubd.screen import FakeShare, Screen, unseal
 
 app = test_phone_inbox.app
+STEP = {"project": "demo", "step": "104", "show": "apart"}
 OLD = "not made in the last 5 minutes, by the clock of the laptop: tap again"
 
 
@@ -36,7 +37,7 @@ def tap(phone: Phone, action: str, age: float = 0, **fields: object) -> tuple[st
     now = datetime.now().astimezone()
     tap_id = f"{now.astimezone(UTC):%Y%m%dT%H%M%SZ}-{phone.n:08x}"
     made = (now - timedelta(seconds=age)).isoformat()
-    if action == "screen_on":
+    if action == "screen_on" and not {"app", "show"} & {*fields}:
         fields = {"project": "demo", "step": "104", "show": "apart"} | fields
     write(
         phone.folder,
@@ -79,7 +80,7 @@ def test_two_taps(phone: Phone) -> None:
 @pytest.mark.parametrize(
     ("fields", "why"),
     [
-        ({"show": "window"}, "`show` has a wrong value"),
+        (STEP | {"show": "window"}, "`show` has a wrong value"),
         ({"address": "http://127.0.0.1/"}, "`address` is not known"),  # only the report names it
         ({"step": "101"}, "the report of step 101 names nothing to test"),
     ],
@@ -87,6 +88,58 @@ def test_two_taps(phone: Phone) -> None:
 def test_refused(phone: Phone, fields: dict, why: str) -> None:
     assert tap(phone, "screen_on", **fields) == ("refused", why)
     assert phone.screen.view() is None
+
+
+def test_an_app_and_the_whole_screen(phone: Phone) -> None:
+    assert tap(phone, "screen_on", app="files") == ("done", None)
+    assert tap(phone, "screen_on", app="obsidian.desktop") == ("done", None)
+    assert phone.screen.share.opened == ["files", "obsidian.desktop"]
+    state = written(phone.hub)
+    has_every_field(state)
+    screen = state["screen"]
+    assert (screen["step"], screen["app"], screen["show"]) == (None, "obsidian.desktop", "apart")
+    assert {"id": "obsidian.desktop", "name": "Obsidian"} in state["apps"]
+    assert tap(phone, "screen_on", show="whole") == ("done", None)
+    screen = written(phone.hub)["screen"]
+    assert (screen["step"], screen["app"], screen["show"]) == (None, None, "whole")
+    assert tap(phone, "screen_off") == ("done", None)
+    assert not phone.screen.share.running
+
+
+ONE = "`screen_on` names a step, an app or the whole screen, one of the three"
+
+
+@pytest.mark.parametrize(
+    ("fields", "why"),
+    [
+        ({"app": "gone.desktop"}, "the laptop does not have this app"),
+        ({"app": "/usr/bin/foot"}, "the laptop does not have this app"),
+        ({"app": ""}, "the laptop does not have this app"),
+        ({"app": ["files", "-x"]}, "`app` has a wrong value"),
+        ({"app": "files", "args": "-x"}, "`args` is not known"),
+        ({"app": "files", "show": "whole"}, ONE),
+        (STEP | {"app": "files"}, ONE),
+        ({"show": "apart"}, ONE),
+        ({"show": "whole", "step": "104"}, ONE),
+        ({"show": "whole", "project": "demo"}, ONE),
+    ],
+)
+def test_an_app_is_refused(phone: Phone, fields: dict, why: str) -> None:
+    assert tap(phone, "screen_on", **fields) == ("refused", why)
+    assert phone.screen.view() is None and phone.screen.share.looks == []
+
+
+def test_an_app_counts_for_5_minutes_too(phone: Phone) -> None:
+    assert tap(phone, "screen_on", age=310, app="files") == ("refused", OLD)
+
+
+def test_the_list_of_apps_changes_only_with_the_apps(phone: Phone) -> None:
+    first = written_after_a_tick(phone)["apps"]
+    tap(phone, "screen_on", app="files")
+    assert written(phone.hub)["apps"] == first
+    phone.screen.share.apps = lambda: []
+    tap(phone, "screen_off")
+    assert written(phone.hub)["apps"] == []
 
 
 def test_no_tailscale_is_said_on_the_phone(phone: Phone) -> None:

@@ -113,7 +113,7 @@ class OutboxTest {
     @Test
     fun `every example tap is written byte for byte`() {
         val files = File(fixtures, "inbox").listFiles()!!.sorted()
-        assertEquals(26, files.size)
+        assertEquals(28, files.size)
         for (file in files) {
             val text = file.readText()
             val body = JSONObject(JSONObject(text).getString("payload"))
@@ -128,7 +128,8 @@ class OutboxTest {
                 "plan" -> listOf("date", "project", "mode", "goal")
                 "profile" -> listOf("choice")
                 "usage_open", "screen_off" -> emptyList()
-                "screen_on" -> listOf("project", "step", "show")
+                // From 1.0.0 on without a step: with `app`, or with `show` alone.
+                "screen_on" -> listOf("project", "step", "show", "app").filter(body::has)
                 "start_step", "stop_step" -> listOf("project", "step")
                 "start_bulk" -> listOf("project", "sprint", "steps")
                 "stop_bulk" -> listOf("project", "sprint", "running")
