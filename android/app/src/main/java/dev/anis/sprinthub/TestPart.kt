@@ -81,6 +81,9 @@ private val REFUSED: Duration = Duration.ofMinutes(10)
 
 fun Tap.screenOnItsWay(now: OffsetDateTime) = action == "screen_on" && waiting && Duration.between(madeAt, now) < COUNTS
 
+fun Tap.asksSame(other: Tap) =
+    project == other.project && step == other.step && app == other.app && show == other.show
+
 /** `apart`: a small desktop that only the phone sees. */
 fun screenOnFields(step: Step) = linkedMapOf<String, Any?>("project" to step.project, "step" to step.step, "show" to "apart")
 
@@ -103,8 +106,8 @@ sealed interface Trying {
     data object Unreadable : Trying
     data object Closing : Trying
 
-    /** Shared for another step. */
-    data class Other(val step: String) : Trying
+    /** Shared for another step, or (null) for none. */
+    data class Other(val step: String?) : Trying
 }
 
 /** Null: no panel. [link]: of [vncLink]; [tailnet]: this phone has a Tailscale address. */
@@ -232,7 +235,7 @@ fun TestPanel(step: Step, screen: Shared?, laptopSeen: OffsetDateTime, now: Offs
         ) { Button("turn off", onClick = off) }
         Trying.Closing -> TryCard("turning the screen off...", "Waits for the laptop.", Ink.blue)
         is Trying.Other -> TryCard(
-            "the screen is shared for step ${state.step}",
+            state.step?.let { "the screen is shared for step $it" } ?: "the screen is shared already",
             "Turn it off to test this one.",
             Ink.orange,
         ) { Button("turn off", onClick = off) }
