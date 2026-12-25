@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -86,8 +87,12 @@ fun ListPage(seen: Seen, now: OffsetDateTime, folder: String, go: (String) -> Un
     var resting by rememberSaveable { mutableStateOf(false) }
     Screen(seen, folder) {
         val state = seen.state ?: return@Screen
+        val laptop: LazyListScope.() -> Unit = {
+            item(key = "laptop") { LaptopTile(state.screen, now) { go(LAPTOP) } }
+        }
         if (state.projects.isEmpty()) {
             item(key = "none") { Nothing("No project yet", "Make one here or on the laptop.") }
+            laptop()
             return@Screen
         }
         if (state.usage.isNotEmpty() || state.resources != null) {
@@ -102,6 +107,7 @@ fun ListPage(seen: Seen, now: OffsetDateTime, folder: String, go: (String) -> Un
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+        laptop()
         if (rest.isEmpty()) return@Screen
         item(key = "resting") {
             Row(
@@ -139,6 +145,26 @@ fun ListPage(seen: Seen, now: OffsetDateTime, folder: String, go: (String) -> Un
                 }
             }
         }
+    }
+}
+
+/** To the apps of the laptop and its screen. */
+@Composable
+private fun LaptopTile(screen: Shared?, now: OffsetDateTime, onClick: () -> Unit) {
+    val on = liveScreen(screen, now) != null
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .clip(Corner)
+            .background(Ink.text.copy(alpha = 0.06f))
+            .border(1.dp, (if (on) Ink.yellow else Ink.soft).copy(alpha = 0.45f), Corner)
+            .semantics(mergeDescendants = true) {}
+            .heightIn(min = 64.dp)
+            .padding(12.dp),
+    ) {
+        Words("laptop", bold = true)
+        Words(laptopLine(screen, now), color = if (on) Ink.yellow else Ink.soft, size = 13.sp, mono = true)
     }
 }
 

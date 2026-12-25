@@ -1,5 +1,21 @@
 package dev.anis.sprinthub
 
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
 import java.time.Duration
 import java.time.OffsetDateTime
 
@@ -72,4 +88,94 @@ fun opensNow(tap: Tap?, link: String?, now: OffsetDateTime): Boolean? = when {
     tap.waiting -> null
     tap.result != "done" || Duration.between(tap.resolvedAt, now) >= FRESH -> false
     else -> if (link != null) true else null
+}
+
+private const val HELP = "Super is in AVNC's row of extra keys. Hold it to lock it."
+
+/** Opens an app of the laptop or its whole screen with one tap, then AVNC by itself. */
+@Composable
+fun LaptopPage(seen: Seen, now: OffsetDateTime, folder: String) {
+    val phone = LocalPhone.current
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("app", Context.MODE_PRIVATE) }
+    var recent by remember { mutableStateOf(prefs.getString("recentApps", null)?.split('\n').orEmpty()) }
+    var all by rememberSaveable { mutableStateOf(false) }
+    var typed by rememberSaveable { mutableStateOf("") }
+    // The tap whose answer opens AVNC.
+    var wanted by rememberSaveable { mutableStateOf<String?>(null) }
+    var missing by rememberSaveable { mutableStateOf(false) }
+    val tap = phone.taps.find { it.id == wanted }
+    LaunchedEffect(wanted, tap?.result, phone.vnc) {
+        if (wanted == null) return@LaunchedEffect
+        val open = opensNow(tap, phone.vnc, OffsetDateTime.now()) ?: return@LaunchedEffect
+        wanted = null
+        if (open) missing = !context.openAvnc(phone.vnc!!)
+    }
+    fun ask(fields: Map<String, Any?>) {
+        missing = false
+        phone.post("screen_on", fields, emptyList()) { sent -> sent?.let { wanted = it.id } }
+    }
+    fun app(id: String) {
+        recent = used(recent, id)
+        prefs.edit { putString("recentApps", recent.joinToString("\n")) }
+        all = false
+        typed = ""
+        ask(appFields(id))
+    }
+    val off = {
+        wanted = null
+        phone.send("screen_off", emptyMap())
+    }
+    BackHandler(all) { all = false }
+    Screen(seen, folder) {
+        val state = seen.state ?: return@Screen
+        val at = laptopState(state.screen, phone.taps, phone.link, phone.vnc, phone.tailnet, state.writtenAt, now)
+            ?: return@Screen
+        if (state.apps == null) {
+            item(key = "old") { Card { Words("The laptop's sprint-hub is older and opens no app. Update it.", color = Ink.orange) } }
+            return@Screen
+        }
+        if (missing) item(key = "avnc") { Card { NoAvnc() } }
+        item(key = "state") {
+            when (at) {
+                LaptopState.Off -> TryCard("the laptop is off", "Its apps open when it is on again.", Ink.orange)
+                LaptopState.NoTailscale ->
+                    TryCard("no way to the laptop", "Tailscale is off on this phone. Turn it on and come back.", Ink.red)
+                LaptopState.Waiting -> TryCard("the laptop gets ready...", "AVNC opens by itself.", Ink.blue) {
+                    Button("stop", onClick = off)
+                }
+                is LaptopState.On -> TryCard(
+                    "the screen is on, ${at.minutes} min left",
+                    at.refused?.let { "The laptop said no: $it" }
+                        ?: if (at.link == null) "The password cannot be read. Turn it off and try again." else "Only this phone gets in.",
+                    if (at.refused == null && at.link != null) Ink.green else Ink.red,
+                ) {
+                    at.link?.let { link -> Button("open again", main = true) { missing = !context.openAvnc(link) } }
+                    Button("turn off", onClick = off)
+                    if (!at.whole) Words("Turning it off closes the apps there. What is not saved is lost.", color = Ink.soft, size = 13.sp)
+                }
+                LaptopState.Closing -> TryCard("turning the screen off...", "Waits for the laptop.", Ink.blue)
+                is LaptopState.Idle -> at.refused?.let { TryCard("the laptop said no", it, Ink.red) }
+                    ?: Words("An app opens on a screen of its own, the laptop's screen stays as it is.", color = Ink.soft)
+            }
+        }
+        // Nothing to tap while it cannot be reached, or while it is busy with the last tap.
+        if (at !is LaptopState.Idle && at !is LaptopState.On) return@Screen
+        if (all) {
+            item(key = "search") { TextBox(typed, "Search the apps", { typed = it }) }
+            val found = appList(state.apps, recent, typed)
+            if (found.isEmpty()) item(key = "none") { Words("No app has this name.", color = Ink.soft) }
+            items(found, key = { "app:${it.id}" }) { Button(it.name, asIs = true) { app(it.id) } }
+            return@Screen
+        }
+        item(key = "apps") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (id in ALWAYS) Button(id, main = true) { app(id) }
+                Button("all apps") { all = true }
+                Button("whole screen") { ask(wholeFields) }
+                Words("Whole screen: everything on the laptop can be seen and used.", color = Ink.orange, size = 13.sp)
+                Words(HELP, color = Ink.soft, size = 13.sp)
+            }
+        }
+    }
 }

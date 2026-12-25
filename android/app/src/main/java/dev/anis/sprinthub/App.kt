@@ -161,6 +161,7 @@ fun App(
                     page == DAY -> if (dayOffset == 0) "Today" else "Tomorrow"
                     page == LIST -> "Projects"
                     page == USAGE -> "Usage"
+                    page == LAPTOP -> "Laptop"
                     page == SETTINGS -> "Settings"
                     page == NEW_CHAT -> "New chat"
                     page == NEW_PROJECT -> "New project"
@@ -325,6 +326,7 @@ fun App(
                 PLAN_OF_STEP -> StepPage(seen, step, folder)
                 DAY -> PlanPage(seen, now, folder, dayOffset) { chosenDay = it }
                 LIST -> ListPage(seen, now, folder, ::go)
+                LAPTOP -> LaptopPage(seen, now, folder)
                 USAGE -> UsagePage(seen, now, folder) { place ->
                     // A step of another project opens its tab too; back comes here.
                     if (place.startsWith("$TALK:")) go(place) else show(places.goFromBell(place))
