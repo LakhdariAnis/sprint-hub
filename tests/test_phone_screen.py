@@ -5,14 +5,14 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import test_phone_inbox
 from fastapi.testclient import TestClient
-from test_phone_format import KEY
+from test_phone_format import KEY, has_every_field
 from test_phone_inbox import Phone, write, written
 from test_screen import names
 
 from hubd.api import create_app
 from hubd.daemon import Hub
 from hubd.phone import Writer
-from hubd.screen import FakeShare, Screen
+from hubd.screen import FakeShare, Screen, unseal
 
 app = test_phone_inbox.app
 OLD = "not made in the last 5 minutes, by the clock of the laptop: tap again"
@@ -118,6 +118,35 @@ def test_the_same_tap_never_turns_it_on_twice(phone: Phone) -> None:
         assert phone.screen.view() is None and phone.waiting() == []
         phone.restart()
         serve(phone)
+
+
+def test_the_state_says_it_with_the_password_for_this_phone_only(phone: Phone) -> None:
+    assert written_after_a_tick(phone)["screen"] is None
+    tap(phone, "screen_on")
+    state = written(phone.hub)
+    has_every_field(state)
+    [password] = phone.screen.share.passwords
+    screen = unseal(KEY["key"], state["screen"]["secret"])
+    assert (screen["password"], screen["until"]) == (password, state["screen"]["until"])
+    left = datetime.fromisoformat(state["screen"]["until"]) - datetime.now().astimezone()
+    assert timedelta(minutes=29) < left <= timedelta(minutes=30)
+    for path in phone.hub.vault.rglob("*"):  # nowhere in plain text: all of it is synced
+        assert not path.is_file() or password.encode() not in path.read_bytes()
+    tap(phone, "screen_off")
+    assert written(phone.hub)["screen"] is None
+
+
+def test_the_state_names_what_there_is_to_test(phone: Phone) -> None:
+    names(phone.hub, "103", "`make run`")
+    steps = {s["step"]: s["test"] for s in written_after_a_tick(phone)["steps"]}
+    assert steps["104"] == {"text": "http://127.0.0.1:5173/", "opens": True}
+    assert steps["103"] == {"text": "make run", "opens": False}
+    assert steps["101"] is None
+
+
+def written_after_a_tick(phone: Phone) -> dict:
+    phone.tick()
+    return written(phone.hub)
 
 
 def test_off_when_hubd_stops(hub: Hub) -> None:

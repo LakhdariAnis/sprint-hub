@@ -49,6 +49,7 @@ tests of hubd and of the app read the same ones.
 | `profile` | how much of the PC the runs may use (→ `profile`). New in 0.9.1: a file of an older hubd has none |
 | `usage` | how much of each Claude account is used (→ `usage`). New in 0.11.0: a file of an older hubd has none |
 | `resources` | what takes the PC (→ `resources`), `null`: hubd did not measure yet. New in 0.11.0: a file of an older hubd has none |
+| `screen` | the PC shares its screen (→ `screen`), `null`: it does not. New in 0.11.0: a file of an older hubd has none |
 | `projects` | every project that is not archived |
 | `sprints` | every sprint with a step in `steps` |
 | `steps` | every step that is not approved, but the old finished ones (→ Old finished steps) |
@@ -112,6 +113,15 @@ once when a limit started again.
 | `programs` | the 5 biggest of it: `name` (the program only, never its command line), `ram`, `cpu`. Their sum can be less than the item's |
 | `other` | `ram` and `cpu` of everything that is not of hubd: the browser, the desktop, terminals. With all of `projects` it is `pc` |
 
+**`screen`**: only while the PC shares its screen for a test (→ The screen of the PC).
+
+| Field | What |
+|---|---|
+| `project`, `step` | the step it is for |
+| `show` | `apart`: a small desktop that only the phone sees, `whole`: the real screen |
+| `until` | when it goes off at the latest: 30 minutes after it went on |
+| `secret` | where to connect and with which password, encrypted (→ The password of the screen) |
+
 **`projects[]`**
 
 | Field | What |
@@ -161,6 +171,7 @@ once when a limit started again.
 | `about` | what a step that did not start will do: `{"goal", "tasks"}` from its step file. `goal` is a text or `null`, `tasks` a list of texts, together 600 characters at most; a text that was cut ends in `…`, and a last task `…` means there are more. `null`: it started, its file says nothing, or `state.json` would pass 100 KB (a project's last steps lose it first) |
 | `blocked` | why it cannot start yet, or `null` |
 | `report` | `{"path", "pictures", "videos"}`: the path from the vault's root and how many of each, or `null`: no report in the vault |
+| `test` | what the `Test:` line of its report names to try on the PC: `{"text", "opens"}`, or `null`: nothing. `opens`: `true` when `text` is an address on the PC, which opens by itself after `screen_on`. Else it is a text to show, such as a command he types himself. New in 0.11.0: a file of an older hubd has none |
 | `chat` | the path of its chat file, or `null` |
 
 **What can be started and stopped** (0.10.0). hubd checks it again when the tap comes, and more than is in the file: the
@@ -392,6 +403,8 @@ New in 0.11.0:
 | `action` | Its fields | What it does |
 |---|---|---|
 | `usage_open` | none | the usage page is open: `resources.json` gets new numbers for 2 minutes more. **It has no ack**: hubd removes the file at once, and the app keeps no copy and does not show it as waiting. Older than 2 minutes when hubd reads it: it does nothing |
+| `screen_on` | `project`, `step`, `show` | shares the screen of the PC to try the step (→ The screen of the PC). `show`: `apart` or `whole` |
+| `screen_off` | none | ends it. `done` also when it is off already |
 
 - `chat` is the id of a chat without a step. A step's chat is named by `project` and `step`, but in `permission`, where
   `chat` is Claude's own id of any chat, copied from the question.
@@ -490,12 +503,41 @@ A question that waits stands in `asks` of its chat's file, of a step or without 
 - hubd refuses the answer when that question of that chat does not wait any more (answered, over, the chat is closed), and
   when the hash is another one.
 
+### The screen of the PC
+
+Who connects has the whole laptop, so this is the most powerful tap. hubd shares the screen with a VNC server on the
+Tailscale address of the PC and on no other one, with a new password each time.
+
+- `screen_on` counts for **5 minutes**, before or after `made_at` by the clock of the PC.
+- Refused, with the reason: Tailscale does not run or is not connected, the report of the step has no `Test:` line, it is on
+  for something else already. When it is on for that same step and `show`, the ack is `done` and nothing changes.
+- With the ack `done` the screen is ready, and `screen` is in the same `state.json`.
+- An address of the PC that the report names opens by itself. A tap cannot name one. A command never runs by itself: with
+  `apart` a terminal opens in the project's folder.
+- **One viewer**: a new one with the password takes the place of the one before, so a phone that lost its connection gets in
+  again.
+- It goes off after `screen_off`, 2 minutes after the viewer left, 30 minutes after it went on, when the PC goes to sleep, when
+  hubd stops or falls over, and when Anis turns it off on the PC. `screen` is then `null`.
+
+### The password of the screen
+
+`secret` is Base64 (the standard alphabet, with `=`) of 12 bytes of nonce, then what AES-256-GCM gives: the encrypted text with
+its tag of 16 bytes at the end. No additional data.
+
+- The AES key: HKDF-SHA256 (RFC 5869) over the 20 ASCII characters of the pairing key, no salt, info `sprint-hub screen v1`,
+  32 bytes. No salt is 32 zero bytes: `PRK = HMAC-SHA256(zeros, key)`, then the AES key is `HMAC-SHA256(PRK, info + 0x01)`.
+- The text inside is JSON: `host`, `port`, `user`, `password` and `until`.
+- The app connects only to the `host` and `port` in there, and only before the `until` in there: those it can trust, the rest of
+  `state.json` is not signed. It cannot be decrypted: another key, or somebody changed it. Then it connects to nothing.
+- The example's password in `state.json` of the fixtures is `0f1e2d3c4b5a69788796a5b4c3d2e1f0`.
+
 ### Taps on something old
 
 The phone can show a state that is hours old. So a tap says what Anis was looking at, and hubd refuses it when that is gone:
 - `done_at` is not the same as now: the step ran again and he has not seen that result. In `checked_steps` one such step
   is enough: nothing is checked, and `reason` names it.
 - `question`, or `date` with `text`, is not there any more exactly as sent: someone changed or answered it.
+- a `screen_on` was not made in the last 5 minutes. A `screen_off` counts however old it is.
 - a start, a stop, `new_chat` or `new_project` is older than 30 minutes when hubd reads it: the laptop slept, and it is not
   done hours later. A message still arrives, however late.
 - a `permission` answer counts as long as that same question waits, and no longer.
@@ -536,7 +578,7 @@ In this order. "Dropped" is: logged, removed, no ack, because hubd cannot know t
 3. The `id` was done before: removed, the ack stays as it is. hubd remembers ids for 30 days, because Syncthing
    can bring a file back.
 4. Refused with a reason: a newer `version`, a name that is not its `id`, an unknown `action`, a field missing, unknown or
-   of the wrong type, `made_at` older than 7 days (30 minutes for some, → Taps on something old) or
+   of the wrong type, `made_at` older than 7 days (30 or 5 minutes for some, → Taps on something old) or
    more than 1 hour ahead.
 5. The same method as in the web app, with the same rules. What that refuses is refused here, with its reason.
 6. The ack is written first, then the file is removed.
@@ -586,6 +628,8 @@ The screens of the first draft, and the field behind each value that is not fixe
 | all | the colours | `theme` |
 | all | the project's icon | `projects`: `icon` |
 | Step before it runs | what it will do | the step's `about` |
+| Report | try it yourself, and what | the step's `test` |
+| all | the laptop shows its screen, 30 min left | `screen`: `until` |
 | Usage | the PC, who takes it | `resources`, of `resources.json` or `state.json` |
 | Project | stop 302, go on 302, run 304 305 | the step's `run`; the sprint's `busy`, `bulk_no`, `needs`, `with_me` |
 

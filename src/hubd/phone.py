@@ -59,7 +59,7 @@ _YES_NO = re.compile(
 
 def state(hub: Hub) -> dict:
     """The whole file but `written_at`; `Writer` fills in the parts that are `None` or
-    empty here: `key_check`, `theme`, `resources`, `chats` and `acks`."""
+    empty here: `key_check`, `theme`, `resources`, `screen`, `chats` and `acks`."""
     now = hub.now_view()
     index = hub.index
     # The internship project shows counts only: its steps and questions can name companies.
@@ -99,6 +99,7 @@ def state(hub: Hub) -> dict:
         "profile": {k: v for k, v in hub.profile_view().items() if k in ("choice", "now")},
         "usage": hub.usage_view(),
         "resources": None,
+        "screen": None,
         "projects": _projects(hub, now, sorted(shown), tables),
         "sprints": [s for s in sprints if (s["project"], s["sprint"]) in left],
         "steps": [_step(hub, e) for e in open_],
@@ -378,6 +379,7 @@ def _step(hub: Hub, entry: StepEntry) -> dict:
         "about": _about(entry),
         "blocked": hub.blocked_why(entry),
         "report": _report(hub, entry),
+        "test": step_report.test(step_report.folder(hub.vault, entry.project, step.step)),
         "chat": chat if (hub.vault / chat).is_file() else None,
     }
 
@@ -643,6 +645,8 @@ class Writer:
                 new["theme"] = await asyncio.to_thread(for_phone, self.theme)
             if self.monitor:
                 new["resources"] = _resources(self.hub, self.monitor.view)
+            if self.screen:
+                new["screen"] = self.screen.for_phone()
             # New numbers alone are no reason: they are never the same.
             same = self.last and new == self.last | {"resources": new["resources"]}
             if refresh or acked or not same:

@@ -196,6 +196,13 @@
       "cpu": 17.0
     }
   },
+  "screen": {
+    "project": "demo",
+    "step": "103",
+    "show": "apart",
+    "until": "2026-12-22T15:03:50+01:00",
+    "secret": "WctZkAKPq8rSYVcK1EmwFCcZUTL/PWWyPmgLtDDkv23iNyMgmXik+6X5ir0o3V6B0GBOo5mQ8lhjSupld90haA2a3jHD8PbiFZvqvTSx8mfDjC/RVNdmb+lq8Vhuq5bAn6r/LWpk/ZPi+TJI10ixUP78Spq6VhDp61HhDggmUpfeQD6ZwI0JPLcBKIIkPfTdNJBXi7puJQCplEV6VxDtB4u8s2v6cZJSFhCAdg=="
+  },
   "projects": [
     {
       "id": "demo",
@@ -398,6 +405,7 @@
         "pictures": 2,
         "videos": 0
       },
+      "test": null,
       "chat": "phone/chats/demo/101.json"
     },
     {
@@ -420,6 +428,7 @@
         "pictures": 1,
         "videos": 0
       },
+      "test": null,
       "chat": "phone/chats/demo/102.json"
     },
     {
@@ -441,6 +450,10 @@
         "path": "projects/demo/reports/103/report.md",
         "pictures": 2,
         "videos": 1
+      },
+      "test": {
+        "text": "http://127.0.0.1:5173/",
+        "opens": true
       },
       "chat": "phone/chats/demo/103.json"
     },
@@ -469,6 +482,7 @@
       "about": null,
       "blocked": null,
       "report": null,
+      "test": null,
       "chat": "phone/chats/demo/104.json"
     },
     {
@@ -487,6 +501,7 @@
       "about": null,
       "blocked": null,
       "report": null,
+      "test": null,
       "chat": null
     },
     {
@@ -518,6 +533,7 @@
       "about": null,
       "blocked": null,
       "report": null,
+      "test": null,
       "chat": "phone/chats/notes/301.json"
     },
     {
@@ -545,6 +561,7 @@
       "about": null,
       "blocked": null,
       "report": null,
+      "test": null,
       "chat": "phone/chats/notes/302.json"
     },
     {
@@ -570,6 +587,7 @@
       },
       "blocked": "needs 302",
       "report": null,
+      "test": null,
       "chat": null
     },
     {
@@ -601,6 +619,7 @@
         "pictures": 0,
         "videos": 0
       },
+      "test": null,
       "chat": "phone/chats/notes/401.json"
     },
     {
@@ -624,6 +643,7 @@
       },
       "blocked": "needs 401",
       "report": null,
+      "test": null,
       "chat": null
     },
     {
@@ -642,6 +662,7 @@
       "about": null,
       "blocked": null,
       "report": null,
+      "test": null,
       "chat": null
     },
     {
@@ -664,6 +685,7 @@
         "pictures": 1,
         "videos": 1
       },
+      "test": null,
       "chat": "phone/chats/robot-arm/12.json"
     },
     {
@@ -686,6 +708,10 @@
         "pictures": 1,
         "videos": 0
       },
+      "test": {
+        "text": "uv run arm --read",
+        "opens": false
+      },
       "chat": "phone/chats/robot-arm/21.json"
     },
     {
@@ -704,6 +730,7 @@
       "about": null,
       "blocked": null,
       "report": null,
+      "test": null,
       "chat": null
     }
   ],
