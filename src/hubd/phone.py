@@ -57,7 +57,7 @@ _YES_NO = re.compile(
 
 def state(hub: Hub) -> dict:
     """The whole file but `written_at`; `Writer` fills in the parts that are `None` or
-    empty here: `key_check`, `theme`, `resources`, `screen`, `chats` and `acks`."""
+    empty here: `key_check`, `theme`, `resources`, `screen`, `folders`, `chats` and `acks`."""
     now = hub.now_view()
     index = hub.index
     # The internship project shows counts only: its steps and questions can name companies.
@@ -112,6 +112,7 @@ def state(hub: Hub) -> dict:
         "deadlines": _deadlines(hub, counts),
         "plan": plan,
         "places": [n for n, p in hub.limits.places.items() if Path(p).expanduser().is_dir()],
+        "folders": [],
         "chats": [],
         "acks": {},
     }
@@ -214,6 +215,7 @@ def free_chats(hub: Hub, chats: Chats, opened: dict[str, str]) -> list[dict]:
             "chat": c.id,
             "project": c.project,
             "place": c.place,
+            "folder": hub.tilde(c.cwd) if c.folder else None,
             "title": _short(c.title, ROW),
             "model": c.model,
             "effort": c.effort,
@@ -657,6 +659,7 @@ class Writer:
             new |= {"key_check": check, "acks": self.inbox.acks()}
             if self.free:
                 new["chats"] = free_chats(self.hub, self.free, self.inbox.opened())
+                new["folders"] = phone_chats.recent_folders(self.hub, self.free)
             if self.theme:
                 new["theme"] = await asyncio.to_thread(for_phone, self.theme)
             if self.monitor:

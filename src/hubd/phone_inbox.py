@@ -236,13 +236,14 @@ class NewChat(Written):
     action: Literal["new_chat"]
     project: str | None
     place: str | None  # a general folder's name, hubd knows its path
+    folder: str | None = None  # or any folder of the PC, `~/…` (1611c)
     model: Literal["opus", "sonnet", "haiku"] | None  # None: `MODEL`, and `EFFORT`
     effort: Literal["low", "medium", "high", "xhigh", "max"] | None
 
     @model_validator(mode="after")
     def _one_place(self) -> "NewChat":
-        if (self.project is None) == (self.place is None):
-            raise ValueError("a new chat has a project or a place, one of the two")
+        if sum(x is not None for x in (self.project, self.place, self.folder)) != 1:
+            raise ValueError("a new chat has a project, a place or a folder, one of the three")
         return self
 
 
@@ -638,10 +639,10 @@ class Inbox:
                 await self.hub.bulk_stop(tap.project, tap.sprint, now=tap.running == "stop")
                 self._stopped(tap)
             case NewChat():
-                folder = self.hub.new_chat_dir(tap.project, tap.place)
-                context = await self.hub.context(tap.project, None, None) if tap.project else None
+                folder, project, own = self._where(tap)
+                context = await self.hub.context(project, None, None) if project else None
                 await self._open(
-                    tap, found, folder, context, tap.project, tap.place, tap.model, tap.effort
+                    tap, found, folder, context, project, tap.place, tap.model, tap.effort, own
                 )
             case NewProject():
                 await self._new_project(tap, found)
@@ -668,6 +669,17 @@ class Inbox:
                 else:
                     await self.hub.answer_permission(tap.chat, tap.request, tap.answer)
 
+    def _where(self, tap: NewChat) -> tuple[Path, str | None, str | None]:
+        """Where a new chat runs, its project, and the folder it keeps when it has none."""
+        if tap.folder is None:
+            return self.hub.new_chat_dir(tap.project, tap.place), tap.project, None
+        folder, project = self.hub.chat_folder(tap.folder)
+        if project:  # the folder is its repo: the rules of its chats
+            return self.hub.new_chat_dir(project, None), project, None
+        if self.hub.of_internship(folder):
+            raise Refused("the chats of the internship folder stay on the laptop")
+        return folder, None, str(folder)
+
     async def _open(
         self,
         tap: NewChat | NewProject,
@@ -678,11 +690,12 @@ class Inbox:
         place: str | None = None,
         model: str | None = None,
         effort: str | None = None,
+        own: str | None = None,
     ) -> None:
         """A new chat with the text of the tap as its first message."""
         model, effort, new = model or MODEL, effort or EFFORT, chat_id(tap.id)
         chat = await self.chats.open(
-            project, folder, model, effort, context, place=place, chat_id=new
+            project, folder, model, effort, context, place=place, chat_id=new, folder=own
         )
         await self._say(chat, tap, found)
 

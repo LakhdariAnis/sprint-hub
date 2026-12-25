@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from hubd import permits, phone_inbox
+from hubd import folders, permits, phone_inbox
 from hubd.chats import Chat, Chats
 from hubd.daemon import Hub
 from hubd.model import State
@@ -68,11 +68,18 @@ def recent(hub: Hub, chats: Chats) -> list[Chat]:
             for c in chats.chats.values()
             if c.saved
             and (c.project is None or c.project in shown)
+            and not (c.folder and hub.of_internship(c.cwd))
             and (c.open or c.stamp >= since)
         ),
         key=lambda c: c.stamp,
         reverse=True,
     )[:MOST]
+
+
+def recent_folders(hub: Hub, chats: Chats) -> list[str]:
+    """Where the last chats ran, as `~/…`: the phone offers them for a new one (1611c)."""
+    ran = [f for f in chats.folders() if not hub.of_internship(f)]
+    return folders.suggest(ran, hub.home, hub.vault)
 
 
 def failed(chat: Chat) -> str | None:

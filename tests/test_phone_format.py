@@ -36,7 +36,7 @@ FIELDS = {
     "questions": "project step text options recommended",
     "deadlines": "date text tags link tick",
     "plan": "date started lanes goals",
-    "chats": "chat project place title model effort used_at open run error file action",
+    "chats": "chat project place folder title model effort used_at open run error file action",
 }
 ACTIONS = {
     "checked": "project step done_at",
@@ -220,7 +220,7 @@ def test_state_has_every_field(name: str) -> None:
 def has_every_field(state: dict) -> None:
     """Also for the file hubd writes: `test_phone.py`."""
     assert set(state) == {
-        *("version", "written_at", "key_check", "theme", "profile", "places", "acks"),
+        *("version", "written_at", "key_check", "theme", "profile", "places", "folders", "acks"),
         "resources",
         "screen",
         *FIELDS,
@@ -378,9 +378,10 @@ def fits_together(state: dict) -> None:
     assert all(re.fullmatch(r"\w[\w -]{0,29}", name) for name in state["places"])
     for c in state["chats"]:
         assert c["project"] is None or c["project"] in projects
-        assert c["project"] is None or c["place"] is None
+        assert sum(c[k] is not None for k in ("project", "place", "folder")) <= 1
         assert is_moment(c["used_at"]) and c["title"]
         assert c["file"] in (None, f"phone/free-chats/{c['chat']}.json")
+    assert len(state["folders"]) <= 8 and all(f.startswith("~/") for f in state["folders"])
     used = [datetime.fromisoformat(c["used_at"]) for c in state["chats"]]
     assert used == sorted(used, reverse=True) and len(used) <= 20
     for d in state["deadlines"]:
