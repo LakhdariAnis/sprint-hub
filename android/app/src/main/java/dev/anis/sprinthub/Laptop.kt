@@ -135,7 +135,6 @@ fun LaptopPage(seen: Seen, now: OffsetDateTime, folder: String) {
             item(key = "old") { Card { Words("The laptop's sprint-hub is older and opens no app. Update it.", color = Ink.orange) } }
             return@Screen
         }
-        if (missing) item(key = "avnc") { Card { NoAvnc() } }
         item(key = "state") {
             when (at) {
                 LaptopState.Off -> TryCard("the laptop is off", "Its apps open when it is on again.", Ink.orange)
@@ -150,6 +149,7 @@ fun LaptopPage(seen: Seen, now: OffsetDateTime, folder: String) {
                         ?: if (at.link == null) "The password cannot be read. Turn it off and try again." else "Only this phone gets in.",
                     if (at.refused == null && at.link != null) Ink.green else Ink.red,
                 ) {
+                    if (missing) NoAvnc()
                     at.link?.let { link -> Button("open again", main = true) { missing = !context.openAvnc(link) } }
                     Button("turn off", onClick = off)
                     if (!at.whole) Words("Turning it off closes the apps there. What is not saved is lost.", color = Ink.soft, size = 13.sp)
