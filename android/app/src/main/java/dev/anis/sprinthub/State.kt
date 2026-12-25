@@ -27,6 +27,8 @@ class State(
     val profile: Profile? = null,
     /** The general folders where a chat without a project can start. Empty before 0.10.0. */
     val places: List<String> = emptyList(),
+    /** Where the last chats ran, `~/…`. Null: a laptop before 0.11.0, it takes no folder. */
+    val folders: List<String>? = null,
     /** The chats without a step, the last used first. */
     val chats: List<Talk> = emptyList(),
     /** Per Claude account how much is used, `claude` first. Empty before 0.11.0. */
@@ -239,6 +241,7 @@ fun parseState(text: String): State = try {
         writtenAt = OffsetDateTime.parse(root.getString("written_at")),
         needs = needs,
         places = if (root.has("places")) root.strings("places") else emptyList(),
+        folders = if (root.has("folders")) root.strings("folders") else null,
         chats = (if (root.has("chats")) root.objects("chats") else emptyList()).map(::talk).distinctBy { it.chat },
         keyCheck = root.orNull("key_check") { key -> getString(key) },
         // New in 0.11.0, and only numbers: broken ones never hide the rest.
@@ -336,6 +339,8 @@ private fun talk(it: JSONObject) = Talk(
     chat = it.getString("chat"),
     project = it.orNull("project") { key -> getString(key) },
     place = it.orNull("place") { key -> getString(key) },
+    // Not in a file from before 0.11.0.
+    folder = it.opt("folder") as? String,
     title = it.getString("title"),
     model = it.getString("model"),
     effort = it.getString("effort"),

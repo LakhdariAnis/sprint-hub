@@ -116,6 +116,8 @@ data class Tap(
     val chat: String? = null,
     /** Of a `new_chat`: the general folder. Of it and a `chat_model`: what was chosen. */
     val place: String? = null,
+    /** Of a `new_chat`: any other folder. */
+    val folder: String? = null,
     val model: String? = null,
     val effort: String? = null,
     /** Of a `new_project`. */
@@ -268,6 +270,7 @@ class Outbox(private val own: File) {
             mode = text("mode"),
             chat = text("chat"),
             place = text("place"),
+            folder = text("folder"),
             model = text("model"),
             effort = text("effort"),
             name = text("name"),
