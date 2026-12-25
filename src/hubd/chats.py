@@ -52,6 +52,8 @@ class Chat:
     open: bool = True  # in the sidebar
     # Loaded from the vault at hubd start: its turns and context are rebuilt when it is first used.
     restored: bool = False
+    # With no project: any other folder of the PC, its full path (1611c). `cwd` is the same.
+    folder: str | None = None
     hidden: bool = False  # the session file gave no turns: the page says "earlier turns not shown"
     used: float = field(default_factory=time.monotonic)  # last message or event
     # One turn = the message sent and the events it got (as `chat` events, text deltas joined).
@@ -80,8 +82,8 @@ class Chat:
 
     @property
     def scratch(self) -> bool:
-        """The one kind that runs no commands. In a general folder they ask, as in a project."""
-        return self.project is None and self.place is None
+        """The one kind that runs no commands. In a folder of the PC they ask, as in a project."""
+        return self.project is None and self.place is None and self.folder is None
 
     @property
     def busy(self) -> bool:
@@ -101,6 +103,7 @@ class Chats:
         account: Callable[[str], str] = lambda _: "claude",
         graph: Callable[[str], Path | None] = lambda _: None,
         rules: Callable[[Chat], str] = lambda _: "",
+        check: Callable[[Path], None] = lambda _: None,
     ):
         self.runner = runner(self.on_event)
         self.runner.ask = self.ask
@@ -116,6 +119,7 @@ class Chats:
         self.account = account  # and its Claude login
         self.graph = graph  # its graph.json when `graph: on`: graphify reads of it need no card
         self.rules = rules  # told after the context: where files for Anis go (1608)
+        self.check = check  # raises why no chat runs in a `folder` chat's folder now
         self.clock = time.monotonic  # tests move it
         # Each page window's last report: window id -> (focused, chat it shows, when).
         self.windows: dict[str, tuple[bool, str | None, float]] = {}
@@ -172,9 +176,11 @@ class Chats:
                     if e.place not in places:  # never as a scratch chat instead
                         continue
                     folder = Path(places[e.place]).expanduser()
+                if e.folder:  # gone or not: it can be read, and `_check` says why not to write
+                    folder = Path(e.folder)
                 self.chats[e.id] = Chat(
                     e.id, project, e.model, e.effort, folder, None, e.sprint, e.step, e.place,
-                    e.title, e.created, e.used, True, e.open, True,
+                    e.title, e.created, e.used, True, e.open, True, folder=e.folder,
                 )  # fmt: skip
 
     async def load(self, chat_id: str) -> Chat:
@@ -220,15 +226,24 @@ class Chats:
         step: str | None = None,
         place: str | None = None,
         chat_id: str | None = None,
+        folder: str | None = None,
     ) -> Chat:
         await self._room()
         chat_id = chat_id or str(uuid.uuid4())
-        chat = Chat(chat_id, project, model, effort, cwd, context, sprint, step, place)
+        chat = Chat(
+            chat_id, project, model, effort, cwd, context, sprint, step, place, folder=folder
+        )
         self.chats[chat.id] = chat
         await self._start(chat)
         return chat
 
+    def _check(self, chat: Chat) -> None:
+        """A folder can go, or turn into a link to another one, between two messages."""
+        if chat.folder:
+            self.check(chat.cwd)
+
     async def _start(self, chat: Chat) -> None:
+        self._check(chat)
         workspace = self.workspace(chat.project) if chat.project else None
         account = self.account(chat.project) if chat.project else "claude"
         system = "\n".join(filter(None, [chat.system, self.rules(chat)])) or None
@@ -250,6 +265,7 @@ class Chats:
         """`shown` False: no page wrote it (1507), so an open page of the chat is told of it.
         `images`: the paths of its pictures (1513)."""
         chat = await self.load(chat_id)
+        self._check(chat)
         chat.used = time.monotonic()
         if not self.live(chat_id):
             await self._room(chat_id)
@@ -267,11 +283,16 @@ class Chats:
         """The chat's line in the vault (written on the first send, then kept up to date)."""
         entry = chatlog.ChatEntry(
             chat.id, chat.title, chat.model, chat.effort, chat.kind, chat.created, chat.stamp,
-            chat.sprint, chat.step, chat.place, chat.open,
+            chat.sprint, chat.step, chat.place, chat.open, chat.folder,
         )  # fmt: skip
         chatlog.save(chatlog.path_of(self.vault, chat.project), entry)
         chat.saved = True
         self.emit({"type": "chats"})
+
+    def folders(self) -> list[Path]:
+        """Where the saved chats ran, the last used first."""
+        saved = sorted((c for c in self.chats.values() if c.saved), key=lambda c: c.stamp)
+        return list(dict.fromkeys(c.cwd for c in reversed(saved)))
 
     def listing(self) -> list[dict]:
         """The saved chats, last used first: the sidebar's open ones and the Chats screen's."""
@@ -281,6 +302,7 @@ class Chats:
                 "id": c.id,
                 "project": c.project,
                 "place": c.place,
+                "folder": c.folder,
                 "title": c.title,
                 "model": c.model,
                 "effort": c.effort,
@@ -295,6 +317,8 @@ class Chats:
         chat = await self.load(chat_id)
         if chat.busy:  # closing now would cut the answer
             raise Full("Claude is answering: change model or effort when it is done")
+        if self.live(chat_id):
+            self._check(chat)  # before the process goes
         chat.model, chat.effort = model or chat.model, effort or chat.effort
         if chat.saved:
             self._save(chat)
@@ -441,6 +465,7 @@ class Chats:
             "id": chat.id,
             "project": chat.project,
             "place": chat.place,
+            "folder": chat.folder,
             "model": chat.model,
             "effort": chat.effort,
             "cwd": str(chat.cwd),

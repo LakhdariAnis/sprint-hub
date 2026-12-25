@@ -30,6 +30,7 @@ from hubd import (
     doctor,
     fence,
     files,
+    folders,
     phone,
     phone_files,
     phone_inbox,
@@ -157,6 +158,7 @@ class NewChat(BaseModel):
     project: str | None = None  # none: a plain chat in `chats/scratch/` of the vault
     sprint: int | None = None  # with a project: its context is told to Claude (606)
     step: str | None = None
+    folder: str | None = None  # or any folder of the PC, `~/…` or from `/` (1611c)
     model: Literal["opus", "sonnet", "haiku"]
     effort: Literal["low", "medium", "high", "xhigh", "max"]  # `claude --effort`
 
@@ -265,6 +267,12 @@ def create_app(
     def told(chat: Chat) -> str:
         return phone_files.chat_rules(hub, chat)
 
+    def check_folder(folder: Path) -> None:
+        if folders.check(str(folder), hub.home, hub.vault) != folder:
+            raise NotFound(f"{hub.tilde(folder)} is a link to another folder now")
+        if why := folders.untrusted(folder, hub.home):
+            raise NotFound(why)
+
     chats = (
         Chats(
             chat,
@@ -277,6 +285,7 @@ def create_app(
             account,
             graph,
             told,
+            check_folder,
         )  # fmt: skip
         if hub
         else None
@@ -1016,18 +1025,46 @@ def create_app(
 
     @app.post("/chats", response_model=None)
     async def new_chat(body: NewChat) -> JSONResponse | dict:
-        if body.project is None:
+        project, folder = body.project, None
+        sprint, step = body.sprint, body.step
+        if body.folder is not None:
+            if project is not None:
+                detail = "a chat has a project or a folder, one of the two"
+                return JSONResponse({"detail": detail}, status_code=422)
+            cwd, project = hub.chat_folder(body.folder)  # a project's repo is its chat
+            folder, sprint, step = None if project else str(cwd), None, None
+        elif project is None:
             cwd = hub.vault / "chats" / "scratch"
             cwd.mkdir(parents=True, exist_ok=True)
-        elif body.project not in hub.index.projects:
-            return JSONResponse({"detail": f"no project {body.project}"}, status_code=422)
-        elif (cwd := hub.chat_dir(body.project)) is None or not cwd.is_dir():
-            return JSONResponse({"detail": f"project {body.project} has no repo"}, status_code=422)
-        context = await hub.context(body.project, body.sprint, body.step) if body.project else None
+        elif project not in hub.index.projects:
+            return JSONResponse({"detail": f"no project {project}"}, status_code=422)
+        elif (cwd := hub.chat_dir(project)) is None or not cwd.is_dir():
+            return JSONResponse({"detail": f"project {project} has no repo"}, status_code=422)
+        context = await hub.context(project, sprint, step) if project else None
         chat = await chats.open(
-            body.project, cwd, body.model, body.effort, context, body.sprint, body.step
+            project, cwd, body.model, body.effort, context, sprint, step, folder=folder
         )
-        return {"id": chat.id, "context": context.json() if context else None}
+        return {
+            "id": chat.id,
+            "context": context.json() if context else None,
+            "project": project,
+            "folder": folder,
+        }
+
+    @app.get("/folders")
+    def list_folders(path: str = "") -> dict:
+        """The folders that fit what is typed. Nothing typed: where the last chats ran, then
+        the places of `hub.toml`."""
+        if path:
+            return {"folders": folders.listing(path, hub.home, hub.vault)}
+        offered = [*chats.folders(), *(Path(p).expanduser() for p in hub.limits.places.values())]
+        return {"folders": folders.suggest(offered, hub.home, hub.vault)}
+
+    @app.get("/folders/pick")
+    def pick_folder(path: str) -> dict:
+        """The folder Anis chose, before he writes: why not, or whose chat it opens."""
+        real, project = hub.chat_folder(path)
+        return {"folder": str(real), "project": project}
 
     @app.get("/projects/{project}/context")
     async def chat_context(

@@ -4,8 +4,10 @@ import json
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
+from test_api_chats import NEW, client, until
 
-from hubd import accounts, folders, session
+from hubd import accounts, chatlog, folders, session
 from hubd.daemon import Hub, NotFound
 
 
@@ -88,3 +90,60 @@ def test_a_folder_with_its_own_claude_settings_needs_trust(hub: Hub, home: Path)
     (home / ".claude.json").write_text(json.dumps(state))
     assert accounts.trusts(site, home)
     assert hub.chat_folder("~/Work/website") == (site, None)
+
+
+def test_a_chat_in_a_folder_restarts_there_and_says_when_it_is_gone(hub: Hub, home: Path) -> None:
+    site = home / "Work" / "website"
+    c, events = client(hub)
+    with c:
+        got = c.post("/chats", json=NEW | {"folder": "~/Work/website"}).json()
+        assert got["folder"] == str(site) and got["project"] is None
+        chat_id = got["id"]
+        assert c.post(f"/chats/{chat_id}/message", json={"text": "hi"}).status_code == 200
+        until(lambda: [e["kind"] for e in events].count("turn_end") == 1)
+        chat = c.get(f"/chats/{chat_id}").json()
+        assert chat["cwd"] == chat["folder"] == str(site)
+        assert c.get("/folders").json() == {"folders": ["~/Work/website"]}
+    [entry] = chatlog.load(chatlog.path_of(hub.vault, None))
+    assert entry.folder == str(site)
+
+    c, events = client(hub)
+    with c:
+        assert c.get(f"/chats/{chat_id}").json()["cwd"] == str(site)
+        assert c.post(f"/chats/{chat_id}/message", json={"text": "again"}).status_code == 200
+        until(lambda: [e["kind"] for e in events].count("turn_end") == 1)
+
+    site.rmdir()
+    c, _ = client(hub)
+    with c:
+        assert c.get(f"/chats/{chat_id}").status_code == 200  # it can be read
+        r = c.post(f"/chats/{chat_id}/message", json={"text": "hi"})
+        assert r.status_code == 404 and "no folder" in r.json()["detail"]
+        site.symlink_to(home / "Downloads")
+        r = c.post(f"/chats/{chat_id}/message", json={"text": "hi"})
+        assert "a link to another folder" in r.json()["detail"]
+
+
+def test_routes_refuse_with_a_reason(hub: Hub, home: Path) -> None:
+    c = TestClient(client(hub)[0].app)
+    with c:
+        for r in (
+            c.post("/chats", json=NEW | {"folder": "~/.ssh"}),
+            c.get("/folders/pick", params={"path": "~/.ssh"}),
+        ):
+            assert r.status_code == 404 and "keys or settings" in r.json()["detail"]
+        r = c.post("/chats", json=NEW | {"folder": "~/Downloads", "project": "demo"})
+        assert r.status_code == 422
+        assert c.get("/folders", params={"path": "~/Wo"}).json() == {"folders": ["~/Work"]}
+
+
+def test_a_project_repo_opens_as_that_projects_chat(hub: Hub, home: Path) -> None:
+    repo = home / "Work" / "website"
+    project = next(p for p, s in hub.index.projects.items() if s.type != "internship")
+    hub.index.projects[project] = hub.index.projects[project].model_copy(update={"repo": repo})
+    c, _ = client(hub)
+    with c:
+        assert c.get("/folders/pick", params={"path": str(repo)}).json()["project"] == project
+        got = c.post("/chats", json=NEW | {"folder": "~/Work/website"}).json()
+        assert got["project"] == project and got["folder"] is None and got["context"]
+        assert c.get(f"/chats/{got['id']}").json()["cwd"] == str(repo)
