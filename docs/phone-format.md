@@ -168,7 +168,7 @@ once when a limit started again.
 | `minutes` | all its finished runs together, `null`: not recorded |
 | `checked` | `true`: Anis looked at it |
 | `tasks` | the checklist: `{"text", "state"}` with state `todo`, `doing` or `done`. `[]` for a `todo` step, and for a `done` one with every task ticked |
-| `about` | what a step that did not start will do: `{"goal", "tasks"}` from its step file. `goal` is a text or `null`, `tasks` a list of texts, together 600 characters at most; a text that was cut ends in `…`, and a last task `…` means there are more. `null`: it started, its file says nothing, or `state.json` would pass 100 KB (a project's last steps lose it first) |
+| `about` | what a step that did not start will do: `{"goal", "tasks"}` from its step file. `goal` is a text or `null`, `tasks` a list of texts, together 600 characters at most; a text that was cut ends in `…`, and a last task `…` means there are more. `null`: it started, its file says nothing, or `state.json` would pass its limit (→ Size) |
 | `blocked` | why it cannot start yet, or `null` |
 | `report` | `{"path", "pictures", "videos"}`: the path from the vault's root and how many of each, or `null`: no report in the vault |
 | `test` | what the `Test:` line of its report names to try on the PC: `{"text", "opens"}`, or `null`: nothing. `opens`: `true` when `text` is an address on the PC, which opens by itself after `screen_on`. Else it is a text to show, such as a command he types himself. New in 0.11.0: a file of an older hubd has none |
@@ -227,8 +227,7 @@ a step's `due:` and goes when the step is approved, it cannot be ticked.
 - The app finds a day by its `date`, never by its place: after midnight a laptop that sleeps still says yesterday.
 
 **`chats[]`**: the chats without a step, those of the PC app too, the last used first: every open one and every one of the
-last 7 days, 20 at most. Never one of the internship project. When `state.json` would pass 100 KB, also without any `about`,
-the last ones of this list are left out.
+last 7 days, 20 at most. Never one of the internship project. None is ever left out to make the file smaller (→ Size).
 
 | Field | What |
 |---|---|
@@ -242,6 +241,16 @@ the last ones of this list are left out.
 | `error` | why his last message got no whole answer, such as a Claude that did not start; else `null` |
 | `file` | the path of its chat file, or `null`: not there yet |
 | `action` | the id of the `new_chat` or `new_project` tap that opened it, else `null`. The app then drops its own waiting copy |
+
+**Size.** `state.json` stays under 250 KB (256000 bytes). `chats` goes in whole. Over the limit hubd leaves out, in this
+order and only as much as it has to:
+1. `about`, a project's last steps first;
+2. `tasks`, `report` and `started_at` of `done` steps, those done longest ago first: `tasks` is `[]`, the two others
+   `null`. The app then shows no checklist and no report button on the step's chat, and "done" instead of "done, to
+   read". The row of the step still opens the report from the vault.
+
+hubd writes a line to its log each time what it leaves out changes. With nothing left to leave out the file is bigger than
+the limit, and the log says so.
 
 **`acks`**: an object, action id → `{"result", "reason", "at"}`, kept 7 days.
 
@@ -426,8 +435,9 @@ New in 0.11.0:
 - `chat_model`: both are named (`opus`, `sonnet`, `haiku`; `low` to `max`). Refused while Claude answers in the chat.
 - `stop_chat` ends Claude in the middle of what it does. What it wrote stays, and the next message goes on in the same chat.
   Refused when Claude does not run in it.
-- Claude runs in three chats at most. For a fourth one the chat that did nothing for the longest time gives its place up, its
-  next message opens it again. When Claude works in all three, the tap is refused.
+- Claude runs in three chats. For a fourth one the chat that did nothing for the longest time gives its place up, its
+  next message opens it again. When Claude works in all of them, the new one opens all the same, up to six: then the tap
+  is refused.
 - `start_bulk` starts all of its steps or none. A step in `changes`, or one that stopped, goes on in its chat. The first
   one waits for room (→ `bulk`, `waiting`); a step of `start_step` does not wait.
 - After `stop_bulk` the steps that did not start stay in the run's `steps`, and `start_bulk` can start them again, also

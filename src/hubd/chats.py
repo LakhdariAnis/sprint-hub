@@ -19,7 +19,8 @@ from hubd.notify import Click
 from hubd.runners.chat import GRAPH_LINE, ChatEvent, ChatRunner
 from hubd.transcript import Transcript, no_transcript
 
-MAX_LIVE = 3  # claude processes at once
+KEEP_LIVE = 3  # claude processes at once; with more, idle ones give their place up
+MAX_LIVE = 6  # and never more than these, when all of them work
 IDLE = 15 * 60  # seconds without a message or an event before the process is closed
 EVERY = 60  # seconds between idle checks
 HEARD = 60  # seconds a window's last report counts: a window not heard from is not focused
@@ -29,7 +30,7 @@ Popup = Callable[[tuple[str, str], str, str, Click], bool]
 
 
 class Full(Exception):
-    """A 4th live chat process, or a change while Claude answers: the page shows why (409)."""
+    """Too many chats work, or a change while Claude answers: the page shows why (409)."""
 
 
 @dataclass
@@ -189,24 +190,24 @@ class Chats:
                     chat.context = await self.build(chat.project, chat.sprint, chat.step)
         return chat
 
-    def live(self, chat_id: str) -> bool:
+    def live(self, chat_id: str | None) -> bool:
         return chat_id in self.runner.chats
 
-    def _room(self, chat_id: str | None = None) -> None:
-        live = list(self.runner.chats)
-        if chat_id not in live and len(live) >= MAX_LIVE:
-            names = ", ".join(self._label(self.chats[i]) for i in live if i in self.chats)
-            raise Full(f"{MAX_LIVE} chats are open already ({names}): stop one first")
-
-    async def make_room(self, chat_id: str | None = None) -> None:
-        """For a message from the phone, where nobody can stop a chat of the PC: the chat that did
-        nothing for the longest time gives its process up. Its next message resumes it."""
-        live = [c for c in self.chats.values() if self.live(c.id)]
-        idle = [c for c in live if not c.busy]
-        if chat_id not in [c.id for c in live] and len(live) >= MAX_LIVE and idle:
-            chat = min(idle, key=lambda c: c.used)
+    async def _room(self, chat_id: str | None = None) -> None:
+        """Before a process starts: from `KEEP_LIVE` on, the chat that did nothing for the longest
+        time gives its process up, and its next message resumes it. Full: `MAX_LIVE` work."""
+        if self.live(chat_id):
+            return
+        idle = sorted(
+            (c for c in self.chats.values() if self.live(c.id) and not c.busy), key=lambda c: c.used
+        )
+        while idle and len(self.runner.chats) >= KEEP_LIVE:
+            chat = idle.pop(0)
             await self.runner.stop(chat.id)
             self.emit({"type": "chat", "id": chat.id, "kind": "closed"})
+        if len(live := list(self.runner.chats)) >= MAX_LIVE:
+            names = ", ".join(self._label(self.chats[i]) for i in live if i in self.chats)
+            raise Full(f"{MAX_LIVE} chats are working already ({names}): stop one first")
 
     async def open(
         self,
@@ -220,7 +221,7 @@ class Chats:
         place: str | None = None,
         chat_id: str | None = None,
     ) -> Chat:
-        self._room()
+        await self._room()
         chat_id = chat_id or str(uuid.uuid4())
         chat = Chat(chat_id, project, model, effort, cwd, context, sprint, step, place)
         self.chats[chat.id] = chat
@@ -251,7 +252,7 @@ class Chats:
         chat = await self.load(chat_id)
         chat.used = time.monotonic()
         if not self.live(chat_id):
-            self._room(chat_id)
+            await self._room(chat_id)
             await self._start(chat)
         chat.title = chat.title or chatlog.title_of(text or "Pictures")
         chat.open, chat.stamp = True, datetime.now()

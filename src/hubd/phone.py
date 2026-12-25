@@ -43,9 +43,7 @@ EVERY = 5.0  # seconds between two writes, at least
 REFRESH = 300.0  # with no change `written_at` is written again: "laptop seen"
 LOOK = 10  # seconds between two looks for the pictures of a tap that waits
 TICK = 1.0
-LIMIT = (
-    100 * 1024
-)  # bytes of the file; over it, `about` goes where it matters least, then old chats
+LIMIT = 250 * 1024  # bytes of the file; over it, `_fit` leaves out what matters least, never a chat
 ABOUT, GOAL, LINE = 600, 240, 120  # characters of an `about`, its goal, one of its tasks
 ROW = 80  # characters of the goal of a row of `all_sprints`
 
@@ -547,8 +545,9 @@ def _dump(data: object) -> bytes:
 
 
 def _fit(steps: list[dict], over: int) -> list[dict]:
-    """`steps` at least `over` bytes smaller, if their `about` can do it: a project's last ones go
-    first, what comes next stays longest."""
+    """`steps` at least `over` bytes smaller, if they can be. `about` goes first: a project's last
+    ones, what comes next stays longest. Then the checklist, the report and the start of finished
+    steps, those done longest ago first."""
     place, ranked, out = Counter(), [], list(steps)
     for i, step in enumerate(steps):
         if step["about"]:
@@ -559,7 +558,23 @@ def _fit(steps: list[dict], over: int) -> list[dict]:
             break
         out[i] = steps[i] | {"about": None}
         over -= len(_dump(steps[i]["about"])) - len("null")
+    done = [i for i, step in enumerate(out) if step["state"] == "done"]
+    for i in sorted(done, key=lambda i: _when(out[i])):
+        if over <= 0:
+            break
+        less = out[i] | {"tasks": [], "report": None, "started_at": None}
+        over -= len(_dump(out[i])) - len(_dump(less))
+        out[i] = less
     return out
+
+
+def _left_out(steps: list[dict], kept: list[dict], size: int) -> str:
+    """What `_fit` took, for the log."""
+    about = sum(a["about"] != b["about"] for a, b in zip(steps, kept, strict=True))
+    fields = ("tasks", "report", "started_at")
+    done = sum(any(a[f] != b[f] for f in fields) for a, b in zip(steps, kept, strict=True))
+    text = f"left out `about` of {about} steps, checklist and report of {done} finished ones"
+    return text + (", and it is still too big" if size >= LIMIT else "")
 
 
 class Writer:
@@ -602,6 +617,7 @@ class Writer:
         self.seen: int | None = None  # `hub.changes` of the last build
         self.pending = False
         self.error = ""
+        self.left = ""  # what the last write left out: each change goes to the log once
         self.retry = -REFRESH  # `hub.clock`: the inbox is not read before this
         self.looked = -REFRESH  # and when it was read last
 
@@ -703,13 +719,16 @@ class Writer:
         data = {"version": VERSION, "written_at": _moment(self.hub.now())} | new
         self.path.parent.mkdir(exist_ok=True)
         text = _dump(data)
+        left = ""
         if len(text) >= LIMIT:
-            data["steps"] = _fit(data["steps"], len(text) - LIMIT + 1)
+            steps = data["steps"]
+            data["steps"] = _fit(steps, len(text) - LIMIT + 1)
             text = _dump(data)
-        while len(text) >= LIMIT and data["chats"]:  # then the chats used longest ago
-            data["chats"] = data["chats"][:-1]
-            text = _dump(data)
+            left = _left_out(steps, data["steps"], len(text))
         _write_atomic(self.path, text)
+        if left and left != self.left:
+            log.warning("phone: %s over %d KB: %s", self.path.name, LIMIT // 1024, left)
+        self.left = left
 
     def _write_reports(self) -> None:
         """`phone/reports/<project>.json`, each only when it changed."""

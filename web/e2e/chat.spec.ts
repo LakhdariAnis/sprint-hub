@@ -43,12 +43,12 @@ test('New chat: a message gets an answer', async ({ page }) => {
 })
 
 test('a chat that hubd refuses shows the reason in the pane', async ({ page }) => {
-  await page.route('**/chats', (route) => route.fulfill({ status: 409, json: { detail: '3 chats are open already' } }))
+  await page.route('**/chats', (route) => route.fulfill({ status: 409, json: { detail: '6 chats are working already' } }))
   await page.goto('/#/chat')
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill('hello')
   await box.press('Enter')
-  await expect(page.getByRole('alert').filter({ hasText: '3 chats are open already' })).toBeVisible()
+  await expect(page.getByRole('alert').filter({ hasText: '6 chats are working already' })).toBeVisible()
   await expect(box).toHaveValue('hello') // not lost
 })
 
