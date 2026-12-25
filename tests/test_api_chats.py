@@ -121,24 +121,39 @@ def test_chat_events_stream_on_events(hub: Hub) -> None:
     assert kinds[0] == "text" and kinds[-1] == "turn_end" and "tool" in kinds
 
 
-def test_cap_of_three_live_chats(hub: Hub) -> None:
+def test_a_fourth_chat_takes_the_place_of_the_longest_idle_one(hub: Hub) -> None:
     c, events = client(hub)
     with c:
+        chats = c.app.state.chats
         ids = [c.post("/chats", json=NEW).json()["id"] for _ in range(3)]
-        for chat_id in ids:
+        for n, chat_id in enumerate(ids, 1):
             c.post(f"/chats/{chat_id}/message", json={"text": "hi"})
-        until(lambda: [e["kind"] for e in events].count("turn_end") == 3)
-        response = c.post("/chats", json=NEW)
-        assert response.status_code == 409
-        assert response.json()["detail"].startswith("3 chats are open already (")
-        assert response.json()["detail"].endswith("): stop one first")
+            until(lambda n=n: [e["kind"] for e in events].count("turn_end") == n)
+        assert c.post("/chats", json=NEW).status_code == 200
+        assert [chats.live(i) for i in ids] == [False, True, True]
+        # It comes back with its next message, and the next one in line makes room.
+        assert c.post(f"/chats/{ids[0]}/message", json={"text": "back"}).status_code == 200
+        assert chats.live(ids[0]) and len(chats.runner.chats) == 3
+
+
+def test_working_chats_keep_their_place_up_to_six(hub: Hub) -> None:
+    c, _ = client(hub)
+    with c:
+        chats = c.app.state.chats
+        chats.runner.delay = 1  # "stall": 40 s each, all six are at work
+        ids = []
+        for _ in range(6):
+            opened = c.post("/chats", json=NEW)
+            assert opened.status_code == 200
+            ids.append(opened.json()["id"])
+            c.post(f"/chats/{ids[-1]}/message", json={"text": "stall"})
+        assert all(chats.live(i) for i in ids)
+        seventh = c.post("/chats", json=NEW)
+        assert seventh.status_code == 409
+        assert seventh.json()["detail"].startswith("6 chats are working already (")
+        assert seventh.json()["detail"].endswith("): stop one first")
         c.post(f"/chats/{ids[0]}/stop")
-        fourth = c.post("/chats", json=NEW)
-        assert fourth.status_code == 200
-        # The stopped chat can't come back while 3 others are live.
-        again = c.post(f"/chats/{ids[0]}/message", json={"text": "back"})
-        assert again.status_code == 409
-        assert c.get(f"/chats/{ids[0]}").json()["turns"][-1]["text"] == "hi"  # nothing kept
+        assert c.post("/chats", json=NEW).status_code == 200
 
 
 def test_idle_close_then_resume(hub: Hub) -> None:

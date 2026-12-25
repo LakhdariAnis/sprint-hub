@@ -435,8 +435,9 @@ New in 0.11.0:
 - `chat_model`: both are named (`opus`, `sonnet`, `haiku`; `low` to `max`). Refused while Claude answers in the chat.
 - `stop_chat` ends Claude in the middle of what it does. What it wrote stays, and the next message goes on in the same chat.
   Refused when Claude does not run in it.
-- Claude runs in three chats at most. For a fourth one the chat that did nothing for the longest time gives its place up, its
-  next message opens it again. When Claude works in all three, the tap is refused.
+- Claude runs in three chats. For a fourth one the chat that did nothing for the longest time gives its place up, its
+  next message opens it again. When Claude works in all of them, the new one opens all the same, up to six: then the tap
+  is refused.
 - `start_bulk` starts all of its steps or none. A step in `changes`, or one that stopped, goes on in its chat. The first
   one waits for room (→ `bulk`, `waiting`); a step of `start_step` does not wait.
 - After `stop_bulk` the steps that did not start stay in the run's `steps`, and `start_bulk` can start them again, also

@@ -252,9 +252,9 @@ def test_a_fourth_chat_takes_the_place_of_an_idle_one(app: App) -> None:
     assert not app.chats.live(first.id) and app.chats.live(fourth.id)
     for chat in others:
         assert app.say(chat, "stall") == DONE
-    result, why = app.say(first, "Me too")
-    assert result == "refused" and why.startswith("3 chats are open already (")
-    assert "Chat 1" in why and said(first) == ["Chat 0"]
+    # All three work: the fourth opens all the same.
+    assert app.say(first, "Me too") == DONE
+    assert said(first) == ["Chat 0", "Me too"] and len(app.chats.runner.chats) == 4
 
 
 def test_claude_that_does_not_start_is_refused(app: App, monkeypatch) -> None:

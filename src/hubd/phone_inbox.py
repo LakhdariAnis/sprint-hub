@@ -680,7 +680,6 @@ class Inbox:
         effort: str | None = None,
     ) -> None:
         """A new chat with the text of the tap as its first message."""
-        await self.chats.make_room()
         model, effort, new = model or MODEL, effort or EFFORT, chat_id(tap.id)
         chat = await self.chats.open(
             project, folder, model, effort, context, place=place, chat_id=new
@@ -717,7 +716,6 @@ class Inbox:
         return f"{why.rstrip('.')}. Made: {there}.{more}{go_on}"
 
     async def _say(self, chat: Chat, tap: Written, found: list[bytes]) -> None:
-        await self.chats.make_room(chat.id)
         kept = self._keep_pictures(chat.id, tap, found)
         await self.chats.send(chat.id, tap.text, shown=False, images=kept)
         if not self.chats.live(chat.id):
