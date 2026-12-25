@@ -60,6 +60,7 @@ tests of hubd and of the app read the same ones.
 | `plan` | two days, today and tomorrow as the laptop saw them |
 | `places` | the names of the general folders where a chat without a project can start (`places` in `hub.toml`), those that are there now. New in 0.10.0: a file of an older hubd has none |
 | `folders` | where the last chats ran, the last used first, 8 at most, each `~/…`: a `new_chat` can name one as `folder`. Never one of the internship project. New in 0.11.0 |
+| `apps` | the apps of the PC that `screen_on` can open, by name, 60 at most: `{"id", "name"}`. Only those with a window of their own. It changes when apps come or go. `files`, `browser` and `terminal` can always be opened and are not in it. New in 1.0.0: a file of an older hubd has none, and then it opens no app |
 | `chats` | the chats without a step (→ `chats`). New in 0.10.0: a file of an older hubd has none |
 | `acks` | what happened to each tap |
 
@@ -114,11 +115,12 @@ once when a limit started again.
 | `programs` | the 5 biggest of it: `name` (the program only, never its command line), `ram`, `cpu`. Their sum can be less than the item's |
 | `other` | `ram` and `cpu` of everything that is not of hubd: the browser, the desktop, terminals. With all of `projects` it is `pc` |
 
-**`screen`**: only while the PC shares its screen for a test (→ The screen of the PC).
+**`screen`**: only while the PC shares its screen (→ The screen of the PC).
 
 | Field | What |
 |---|---|
-| `project`, `step` | the step it is for |
+| `project`, `step` | the step it is for. Both `null`: it is on for no step (new in 1.0.0) |
+| `app` | the id of the app that a tap opened last, `null`: none. New in 1.0.0 |
 | `show` | `apart`: a small desktop that only the phone sees, `whole`: the real screen |
 | `until` | when it goes off at the latest: 30 minutes after it went on |
 | `secret` | where to connect and with which password, encrypted (→ The password of the screen) |
@@ -415,6 +417,8 @@ New in 0.11.0:
 |---|---|---|
 | `usage_open` | none | the usage page is open: `resources.json` gets new numbers for 2 minutes more. **It has no ack**: hubd removes the file at once, and the app keeps no copy and does not show it as waiting. Older than 2 minutes when hubd reads it: it does nothing |
 | `screen_on` | `project`, `step`, `show` | shares the screen of the PC to try the step (→ The screen of the PC). `show`: `apart` or `whole` |
+| `screen_on` | `app` | new in 1.0.0. Opens an app of the PC on the separate screen. `app`: `files`, `browser`, `terminal`, or an `id` of `apps`; never a command, a path or an argument |
+| `screen_on` | `show` | new in 1.0.0. `whole`: the real screen as it is, for no step. Nothing opens |
 | `screen_off` | none | ends it. `done` also when it is off already |
 
 - `chat` is the id of a chat without a step. A step's chat is named by `project` and `step`, but in `permission`, where
@@ -525,8 +529,18 @@ Who connects has the whole laptop, so this is the most powerful tap. hubd shares
 Tailscale address of the PC and on no other one, with a new password each time.
 
 - `screen_on` counts for **5 minutes**, before or after `made_at` by the clock of the PC.
-- Refused, with the reason: Tailscale does not run or is not connected, the report of the step has no `Test:` line, it is on
-  for something else already. When it is on for that same step and `show`, the ack is `done` and nothing changes.
+- Refused, with the reason: Tailscale does not run or is not connected, the report of the step has no `Test:` line, for a
+  step: it is on for something else already. When it is on for that same step and `show`, the ack is `done` and nothing
+  changes.
+- **An app** opens on the separate screen that is on, also when that one is for a step, or on a new one. `until` and the
+  password stay as they are. The ack comes when its window is there, or after 6 seconds. Refused: an id that is not in the
+  list any more, an app that opened no window, and one that is open on the laptop, because its window would come there. Not
+  so for `files`, `terminal` and the browsers: those always open on the separate screen.
+- **From `apart` to `whole` and back** ends the share that is on and starts a new one, with a new password. The apps on the
+  separate screen close.
+- **The apps on the separate screen close with it**, however it ends. Each gets 2 seconds, as if he closed its window. What
+  is not saved by then is lost: say so next to the button that turns it off.
+- **The browser** there has a profile of its own, that stays: no logins, tabs or bookmarks of the one on the laptop.
 - With the ack `done` the screen is ready, and `screen` is in the same `state.json`.
 - An address of the PC that the report names opens by itself. A tap cannot name one. A command never runs by itself: with
   `apart` a terminal opens in the project's folder.

@@ -57,7 +57,8 @@ _YES_NO = re.compile(
 
 def state(hub: Hub) -> dict:
     """The whole file but `written_at`; `Writer` fills in the parts that are `None` or
-    empty here: `key_check`, `theme`, `resources`, `screen`, `folders`, `chats` and `acks`."""
+    empty here: `key_check`, `theme`, `resources`, `screen`, `folders`, `apps`,
+    `chats` and `acks`."""
     now = hub.now_view()
     index = hub.index
     # The internship project shows counts only: its steps and questions can name companies.
@@ -113,6 +114,7 @@ def state(hub: Hub) -> dict:
         "plan": plan,
         "places": [n for n, p in hub.limits.places.items() if Path(p).expanduser().is_dir()],
         "folders": [],
+        "apps": [],
         "chats": [],
         "acks": {},
     }
@@ -666,6 +668,7 @@ class Writer:
                 new["resources"] = _resources(self.hub, self.monitor.view)
             if self.screen:
                 new["screen"] = self.screen.for_phone()
+                new["apps"] = await asyncio.to_thread(self.screen.apps)
             # New numbers alone are no reason: they are never the same.
             same = self.last and new == self.last | {"resources": new["resources"]}
             if refresh or acked or not same:

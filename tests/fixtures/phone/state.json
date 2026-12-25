@@ -199,6 +199,7 @@
   "screen": {
     "project": "demo",
     "step": "103",
+    "app": null,
     "show": "apart",
     "until": "2026-12-22T15:03:50+01:00",
     "secret": "WctZkAKPq8rSYVcK1EmwFCcZUTL/PWWyPmgLtDDkv23iNyMgmXik+6X5ir0o3V6B0GBOo5mQ8lhjSupld90haA2a3jHD8PbiFZvqvTSx8mfDjC/RVNdmb+lq8Vhuq5bAn6r/LWpk/ZPi+TJI10ixUP78Spq6VhDp61HhDggmUpfeQD6ZwI0JPLcBKIIkPfTdNJBXi7puJQCplEV6VxDtB4u8s2v6cZJSFhCAdg=="
@@ -947,6 +948,11 @@
   ],
   "places": ["personal", "work"],
   "folders": ["~/Work/website", "~/Projects/demo"],
+  "apps": [
+    {"id": "org.gnome.Calculator.desktop", "name": "Calculator"},
+    {"id": "org.gnome.Papers.desktop", "name": "Document Viewer"},
+    {"id": "obsidian.desktop", "name": "Obsidian"}
+  ],
   "chats": [
     {
       "chat": "7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10",

@@ -982,9 +982,16 @@ def create_app(
             return hub.notifier.sent  # type: ignore[attr-defined]  # RecordingNotifier
 
         @app.post("/demo/screen")
-        async def demo_screen(project: str, step: str, show: Show = "apart") -> dict:
+        async def demo_screen(
+            project: str = "", step: str = "", show: Show = "apart", app: str = ""
+        ) -> dict:
             """Plays the tap on the phone. Nothing is shared: the demo has the fake."""
-            await screen.turn_on(project, step, show, "")
+            if step:
+                await screen.turn_on(project, step, show, "")
+            elif show == "whole":
+                await screen.whole("")
+            else:
+                await screen.open(app, "")
             return {"on": screen.view()}
 
         @app.post("/demo/room")

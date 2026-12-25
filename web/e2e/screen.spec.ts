@@ -32,6 +32,17 @@ test('the bar comes by itself, stays on every page and after a reload, and S tur
   await expect(page.getByText('the screen is not shared with the phone')).toBeVisible()
 })
 
+test('for an app and for the whole screen there is no step to name', async ({ page }) => {
+  await page.goto('/#/now')
+  expect((await page.request.post('/demo/screen?app=files')).status()).toBe(200)
+  await expect(bar(page)).toContainText(/Your phone uses this PC, on a screen of its own, until \d\d:\d\d/)
+  if (process.env.SHOT_APP) await page.screenshot({ path: process.env.SHOT_APP })
+  expect((await page.request.post('/demo/screen?show=whole')).status()).toBe(200)
+  await expect(bar(page)).toContainText(/Your phone sees and uses this screen, until \d\d:\d\d/)
+  await page.keyboard.press('S')
+  await expect(bar(page)).toHaveCount(0)
+})
+
 test('the button turns it off too, and the help names the key', async ({ page }) => {
   await page.goto('/#/now')
   await share(page, 'apart')

@@ -36,6 +36,7 @@ FIELDS = {
     "questions": "project step text options recommended",
     "deadlines": "date text tags link tick",
     "plan": "date started lanes goals",
+    "apps": "id name",
     "chats": "chat project place folder title model effort used_at open run error file action",
 }
 ACTIONS = {
@@ -74,7 +75,7 @@ RESOURCES = {
     "programs": "name ram cpu",
     "other": "ram cpu",
 }
-SCREEN = "project step show until secret"
+SCREEN = "project step app show until secret"
 SECRET = "host port user password until"
 PICTURE = "name size sha256"
 FILE = "project step chat name size at path why"
@@ -146,6 +147,8 @@ def test_tap(path: Path) -> None:
     assert file["sig"] == mac(file["payload"].encode())
     tap = json.loads(file["payload"])
     fields = {"version", "id", "made_at", "action", *ACTIONS[tap["action"]].split()}
+    if tap["action"] == "screen_on" and "step" not in tap:  # from 1.0.0 on
+        fields = {"version", "id", "made_at", "action", "show" if "show" in tap else "app"}
     if tap["action"] == "message":  # the app of 0.9.0 sends none
         fields |= tap.keys() & {"pictures"}
     assert set(tap) == fields
@@ -166,6 +169,12 @@ def test_every_action_has_an_example() -> None:
 def test_a_message_has_an_example_with_and_without_pictures() -> None:
     taps = [json.loads(json.loads(p.read_text())["payload"]) for p in INBOX]
     assert {"pictures" in t for t in taps if t["action"] == "message"} == {True, False}
+
+
+def test_the_screen_has_an_example_for_a_step_an_app_and_all_of_it() -> None:
+    taps = [json.loads(json.loads(p.read_text())["payload"]) for p in INBOX]
+    on = [{*t} & {"step", "app", "show"} for t in taps if t["action"] == "screen_on"]
+    assert on == [{"step", "show"}, {"app"}, {"show"}]
 
 
 def test_a_permission_question() -> None:
@@ -419,8 +428,10 @@ def test_taps_match_the_state() -> None:
             step = steps[tap["project"], tap["step"]]
             assert (step["run"] is None) == (tap["action"] == "start_step")
             assert step["blocked"] is None
-        if tap["action"] == "screen_on":
+        if tap["action"] == "screen_on" and "step" in tap:
             assert steps[tap["project"], tap["step"]]["test"]
+        if "app" in tap:
+            assert tap["app"] in [a["id"] for a in state["apps"]]
         if tap["action"] in ("start_bulk", "stop_bulk"):
             of = (tap["project"], tap["sprint"])
             ticked = tap.get("steps", [])
