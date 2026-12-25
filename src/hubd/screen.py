@@ -260,9 +260,16 @@ kill -9 $vnc 2>/dev/null
 [ -s popup ] && timeout 2 gdbus call --session --dest org.freedesktop.Notifications \
   --object-path /org/freedesktop/Notifications \
   --method org.freedesktop.Notifications.CloseNotification "$(head -n1 popup)" >/dev/null 2>&1
-# Nobody sees it any more. The apps get 2 seconds to close as if he closed them himself.
+# Nobody sees it any more. The apps get 2 seconds to close as if he closed them himself. Not only
+# their windows: a browser writes its logins after that.
+running() {
+  for of in $(grep -lsz "^XDG_RUNTIME_DIR=$run\$" /proc/[0-9]*/environ); do
+    cat "${of%environ}comm" 2>/dev/null
+  done | grep -qvxE 'sway|swaybg|Xwayland'
+}
 if [ "$desk" ] && timeout 1 swaymsg -s "$sock" '[all] kill' >/dev/null 2>&1; then
-  for _ in {1..20}; do [ "$(windows)" = 0 ] && break; sleep 0.1; done
+  end=$((SECONDS + 2))
+  while running && [ $SECONDS -le $end ]; do sleep 0.05; done
 fi
 exit 0
 """

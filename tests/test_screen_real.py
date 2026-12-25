@@ -351,6 +351,38 @@ def test_an_app_that_runs_on_the_laptop(quiet: Path) -> None:
         process.wait()
 
 
+def test_a_login_is_there_the_next_time(quiet: Path) -> None:
+    """The page gives a cookie; a new share, minutes or days later, still has it."""
+    cookies: list[str | None] = []
+
+    class Page(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path == "/":
+                cookies.append(self.headers["Cookie"])
+            self.send_response(200)
+            self.send_header("Set-Cookie", "login=yes; Max-Age=86400")
+            self.end_headers()
+
+        def log_message(self, *_: object) -> None: ...
+
+    page = HTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=page.serve_forever, daemon=True).start()
+
+    async def go() -> None:
+        for n in (1, 2):
+            share = Quiet(quiet)
+            await share.start(look(quiet, folder=None), PASSWORD, lambda _: None)
+            url = f"http://127.0.0.1:{page.server_port}/"
+            await share.open(App("x", "X", ("browser", url)))
+            await asyncio.to_thread(until, lambda n=n: len(cookies) == n, 15)
+            await asyncio.sleep(0.5)
+            await share.stop()
+
+    asyncio.run(go())
+    page.shutdown()
+    assert cookies == [None, "login=yes"]
+
+
 def laptop(quiet: Path) -> str:
     """Another hidden desktop that plays the real screen; returns its Wayland display."""
     config = quiet / "sway.conf"
