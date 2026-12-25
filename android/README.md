@@ -18,5 +18,6 @@ Shows `phone/state.json` from the vault that Syncthing copies to the phone (`doc
   `Frame.kt`. Every part on one page: install the debug build and start `PartsActivity` (its manifest says how).
 - A chat without a step: the field at the bottom of a project page, or *+ chat* on the + page (`NewChatPage.kt`, `TalkPage.kt`,
   `Talk.kt`). `MessageField.kt` is the field of every page.
+- *Test* in a report (`TestPart.kt`) asks the laptop for its screen and hands the link to AVNC; the line on every page turns it off.
 - A question is answered on the project page. *Tomorrow* (on the + page) sets the goals: one tap on a step. A deadline and a project taken out are sent 5 seconds later, with Undo.
 - A tap on a step opens its plan, its chat or its report, whichever fits. `Markdown.kt` reads only what reports use; other markdown stays text.
