@@ -59,7 +59,7 @@ from hubd.runners.chat import PROJECTS as SESSIONS
 from hubd.runners.chat import ChatEvent, ChatRunner, ClaudeChat
 from hubd.runners.claude import ClaudeCodeRunner
 from hubd.runners.fake import FakeChat
-from hubd.screen import FakeShare, Screen, Share, WayvncShare
+from hubd.screen import FakeShare, Screen, Share, Show, WayvncShare
 from hubd.settings import (
     Current,
     Settings,
@@ -882,6 +882,16 @@ def create_app(
     async def put_profile(body: ProfileChoice) -> dict:
         return hub.choose(body.choice)
 
+    @app.get("/screen")
+    async def get_screen() -> dict:
+        """The share of this PC's screen with the phone. `on`: None when it is off."""
+        return {"on": screen.view()}
+
+    @app.post("/screen/off")
+    async def screen_off() -> dict:
+        await screen.turn_off("Anis, in the app on the PC")
+        return {"on": screen.view()}
+
     @app.get("/events")
     async def events() -> StreamingResponse:
         async def stream() -> AsyncIterator[str]:
@@ -955,6 +965,12 @@ def create_app(
         @app.get("/demo/notifications")
         def demo_notifications() -> list[dict[str, str]]:
             return hub.notifier.sent  # type: ignore[attr-defined]  # RecordingNotifier
+
+        @app.post("/demo/screen")
+        async def demo_screen(project: str, step: str, show: Show = "apart") -> dict:
+            """Plays the tap on the phone. Nothing is shared: the demo has the fake."""
+            await screen.turn_on(project, step, show, "")
+            return {"on": screen.view()}
 
         @app.post("/demo/room")
         async def demo_room(body: DemoRoom) -> dict:
