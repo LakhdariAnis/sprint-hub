@@ -163,7 +163,7 @@ fun Part(block: Block, folder: File, change: Int, onZoom: (String) -> Unit) {
         )
         is Block.Picture -> Picture(folder, block, change) { onZoom(block.name) }
         is Block.Video -> Video(folder, block, change)
-        is Block.Options -> Unit
+        is Block.Options, is Block.Media -> Unit
     }
 }
 

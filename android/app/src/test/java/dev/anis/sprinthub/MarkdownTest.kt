@@ -96,6 +96,35 @@ class MarkdownTest {
     }
 }
 
+class GroupsTest {
+    private fun of(text: String) = grouped(parseReport(text))
+
+    @Test
+    fun pictures_right_after_each_other_are_one_group() {
+        val got = of("![a](1.png)\n\n![](2.png)\n![v](demo.mp4)\n\ntext\n\n![b](3.png)")
+        val groups = got.filterIsInstance<Block.Media>()
+        assertEquals(listOf(0 to 3, 3 to 1), groups.map { it.first to it.items.size })
+        assertEquals(3, got.size) // group, text, group
+        assertEquals(listOf("1.png", "2.png", "demo.mp4", "3.png"), swiped(got).map { it.name })
+        assertEquals(listOf(false, false, true, false), swiped(got).map { it.video })
+        assertEquals(listOf("a", "", "v", "b"), swiped(got).map { it.caption })
+    }
+
+    @Test
+    fun one_picture_and_none() {
+        assertEquals(listOf(Shown("1.png", "a")), swiped(of("# t\n![a](1.png)")))
+        assertEquals(emptyList<Shown>(), swiped(of("# t\n\nwords")))
+        assertEquals(emptyList<Shown>(), swiped(of("")))
+    }
+
+    @Test
+    fun the_designs_are_not_in_the_swipe_of_the_report() {
+        val got = of("![a](1.png)\n\n## Pick one\n\n### A\n![](a.png)\n\n### B\n![](b.png)")
+        assertEquals(listOf("1.png"), swiped(got).map { it.name })
+        assertEquals(1, got.filterIsInstance<Block.Options>().size)
+    }
+}
+
 class PicturesTest {
     @Test
     fun decoded_at_screen_size() {
