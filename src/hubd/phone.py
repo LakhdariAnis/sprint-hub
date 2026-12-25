@@ -28,6 +28,7 @@ from hubd import (
 from hubd.chats import Chats
 from hubd.daemon import Hub, gone
 from hubd.model import Run, State, TaskState, looks, pixels
+from hubd.screen import Screen
 from hubd.sprint_table import Sprint
 from hubd.states import InvalidTransition
 from hubd.theme import ThemeSource, for_phone
@@ -573,17 +574,21 @@ class Writer:
         theme: ThemeSource | None = None,
         chats: Chats | None = None,
         monitor: resources.Monitor | None = None,
+        screen: Screen | None = None,
     ):
         """`key`: the file `hubd phone pair` writes (None, demo and tests: never paired).
         `done`: where the ids of the taps are kept (None: memory only).
         `sessions`: where Claude keeps its session files (None, demo and tests: no chats).
         `theme`: the PC's colours (None: the file has none).
         `chats`: the chats without a step (None: the phone sees and opens none).
-        `monitor`: what takes the PC (None: not known)."""
+        `monitor`: what takes the PC (None: not known).
+        `screen`: the share of the PC's screen (None: it cannot be shared)."""
         self.hub, self.on, self.key, self.theme, self.free = hub, on, key, theme, chats
-        self.monitor = monitor
+        self.monitor, self.screen = monitor, screen
         looks = {"looks": lambda: monitor.look(resources.PHONE)} if monitor else {}
-        self.inbox = phone_inbox.Inbox(hub, done, lambda entry: done_at(hub, entry), chats, **looks)
+        self.inbox = phone_inbox.Inbox(
+            hub, done, lambda entry: done_at(hub, entry), chats, screen=screen, **looks
+        )
         self.chats = phone_chats.ChatFiles(hub, sessions, chats, self.inbox.said)
         self.files = phone_files.PhoneFiles(hub, chats)
         self.path = hub.vault / FOLDER / "state.json"
