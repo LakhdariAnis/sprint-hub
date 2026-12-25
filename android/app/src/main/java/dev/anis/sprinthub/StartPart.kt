@@ -58,6 +58,14 @@ fun StopSheet(project: Project, group: Group, step: String, close: () -> Unit) {
             close()
             phone.send("stop_step", linkedMapOf("project" to project.id, "step" to step))
         }
+        val open = group.steps.find { it.step == step }
+        if (open != null && canMarkDone(project, group, open, phone.taps, phone.link, OffsetDateTime.now())) {
+            Words("Is its work finished, and only the chat still open?")
+            Button("mark done", color = Ink.green, mark = "[x]") {
+                close()
+                phone.send("done_step", stepDoneFields(open))
+            }
+        }
         Button("No", onClick = close)
     }
 }
@@ -140,19 +148,45 @@ fun StartBar(project: Project, group: Group, step: Step, now: OffsetDateTime, to
     }
     // A stop that is on its way, while the step still runs.
     val row = rowNow(project, group, step, phone.taps, now)
-    val line = row.under?.takeIf { tap?.waiting == true && (row.mark == Mark.SENT || it.startsWith("stop")) }
+    val line = row.under?.takeIf { tap?.waiting == true && (row.mark == Mark.SENT || it.startsWith("stop") || it.startsWith("done")) }
     val refused = tap?.takeIf { told && it.result == "refused" }
-    if (!can && line == null && refused == null) return
+    // A run that goes has it behind its stop button.
+    val markable = step.run != "running" && canMarkDone(project, group, step, phone.taps, phone.link, now)
+    var marking by rememberSaveable(step.key) { mutableStateOf(false) }
+    if (marking && markable) DoneSheet(step) { marking = false }
+    if (!can && !markable && line == null && refused == null) return
     Column(Modifier, Arrangement.spacedBy(8.dp)) {
         if (line != null) Words(line, color = Ink.yellow, size = 14.sp)
         if (refused != null) {
             Words("Refused: ${refused.reason}", color = Ink.orange, size = 14.sp)
         }
-        if (can) {
-            val word = if (step.state == "todo" && step.run == null) "start" else "go on"
-            Button("$word ${step.step}", main = true, color = Ink.blue, mark = ">") {
-                phone.send("start_step", stepStartFields(step))
+        if (can || markable) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (can) {
+                    val word = if (step.state == "todo" && step.run == null) "start" else "go on"
+                    Button("$word ${step.step}", Modifier.weight(1f), main = true, color = Ink.blue, mark = ">") {
+                        phone.send("start_step", stepStartFields(step))
+                    }
+                }
+                if (markable) Button("mark done", Modifier.weight(1f), color = Ink.green, mark = "[x]") { marking = true }
             }
         }
+    }
+}
+
+/** It asks once. */
+@Composable
+private fun DoneSheet(step: Step, close: () -> Unit) {
+    val phone = LocalPhone.current
+    Sheet("Mark ${step.step} done?", close) {
+        Words(
+            (if (step.state == "doing") "Its run ends here." else "For work that was done without sprint-hub.") +
+                " The step then waits for your check.",
+        )
+        Button("mark done", main = true, color = Ink.green, mark = "[x]") {
+            close()
+            phone.send("done_step", stepDoneFields(step))
+        }
+        Button("No", onClick = close)
     }
 }

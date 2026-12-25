@@ -59,6 +59,23 @@ def test_start_stop_and_go_on(app: Phone) -> None:
     assert not is_stopped(app.hub, "201")
 
 
+def test_done_from_the_phone(app: Phone) -> None:
+    """A run whose chat stays open, one that was stopped, and a step that never ran."""
+
+    def state(step: str) -> str:
+        return app.hub.entry("demo", step).step.state
+
+    assert tap(app, "start_step", step="201") == DONE
+    assert tap(app, "done_step", step="201", state="doing") == DONE
+    assert state("201") == "done"
+    assert tap(app, "start_step", step="203") == DONE
+    assert tap(app, "stop_step", step="203") == DONE
+    assert tap(app, "done_step", step="203", state="doing") == DONE
+    assert state("203") == "done"
+    assert tap(app, "done_step", step="202", state="todo") == DONE
+    assert state("202") == "done" and app.hub.entry("demo", "202").step.runs == []
+
+
 def test_a_bulk_run_starts_and_stops(app: Phone) -> None:
     assert tap(app, "start_bulk", sprint=2, steps=["201", "202", "203"]) == DONE
     assert queue(app.hub) == ("201", ["202", "203"], None)
@@ -77,6 +94,9 @@ def test_a_bulk_run_starts_and_stops(app: Phone) -> None:
         ("start_step", {"step": "999"}, "no step demo/999"),
         ("start_step", {"step": "202"}, "step 202: needs 203 (todo)"),
         ("stop_step", {"step": "201"}, "step 201 does not run, it is todo"),
+        ("done_step", {"step": "201", "state": "doing"}, "the step is todo now, not doing"),
+        ("done_step", {"step": "102", "state": "todo"}, "the step is doing now, not todo"),
+        ("done_step", {"step": "999", "state": "todo"}, "no step demo/999"),
         ("start_bulk", {"sprint": 2, "steps": ["201", "202"]}, "step 202: needs 203 (todo)"),
         ("start_bulk", {"sprint": 3, "steps": ["201"]}, "step 201 is not in sprint 3"),
         ("start_bulk", {"sprint": 2, "steps": ["201"], "project": "x"}, "no project x"),
@@ -96,6 +116,8 @@ def test_a_step_of_anis_is_refused(app: Phone) -> None:
     for action in ("start_step", "stop_step"):
         result, why = tap(app, action, step="201")
         assert result == "refused" and "manual step" in why
+    result, why = tap(app, "done_step", step="201", state="todo")
+    assert result == "refused" and "manual step" in why
 
 
 @pytest.mark.parametrize(

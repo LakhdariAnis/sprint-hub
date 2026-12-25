@@ -356,7 +356,7 @@ the phone shows "done".
 - **Sync only between my own devices.** Syncthing with known device ids only. No cloud sync and no shared folders.
 - **The daemon accepts only known commands**, from the PC app or from a signed tap of the phone. A `verdict:` written in a step file does nothing (0.10.0): on Android every app with file access can write there. hubd never runs a command written in a vault file. A tap's text goes to Claude as my words, never to a shell.
 - **No automatic pairing.** IDC today accepts any new device. The Hub version pairs only through a QR code shown on the laptop, and a paired device can be revoked from the laptop.
-- **The phone may do a fixed list of things** (`docs/phone-format.md`): check, ask changes, approve, answer, tick, plan, write to a chat, and from 0.10.0 start and stop a step or a bulk run, open a chat, make a project, answer a permission question. Anything else is refused and logged.
+- **The phone may do a fixed list of things** (`docs/phone-format.md`): check, ask changes, approve, answer, tick, plan, write to a chat, and from 0.10.0 start and stop a step or a bulk run, open a chat, make a project, answer a permission question; from 0.11.0 also mark a step done, which only puts it up for my check. Anything else is refused and logged.
 - **Why the phone may start runs and allow tool calls** (Anis, 2026-12-23; before, both were for the laptop only):
   - *Signature*: each tap is signed with the key that `hubd phone pair` made. Another app on the phone can write a file, but not sign one, and a file without a good signature is thrown away.
   - *Fingerprint*: the app opens, and its key can be used, only with my fingerprint (step 1503). My unlocked phone in another hand cannot do anything.
