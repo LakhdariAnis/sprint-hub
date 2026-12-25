@@ -58,8 +58,7 @@ fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, files
     val opening = own.find { it.opensChat }
     val permits = rememberAsks(file, read?.asks, lines)
     val note = when {
-        talk == null && opening == null -> "This chat is not on this phone any more. It is on the laptop."
-        talk == null -> null
+        talk == null -> missingTalk(opening)
         talk.error != null -> talk.error
         talk.run == "asks" && permits.isEmpty() -> "Claude waits for a permission. Answer it on the laptop."
         read?.readable == false -> read?.why ?: "The laptop could not read this chat."

@@ -52,6 +52,17 @@ class ChatFileTest {
 }
 
 class MessageTest {
+    @Test
+    fun `a chat the laptop made but did not send says so`() {
+        val at = OffsetDateTime.parse("2026-12-22T12:00:00+01:00")
+        fun tap(result: String?) = Tap("20261222T110000Z-0000000a", "new_chat", "demo", null, null, at, result = result)
+        assertEquals("The laptop has not sent this chat yet.", missingTalk(tap("done")))
+        // On its way or refused: the message itself says it.
+        assertNull(missingTalk(tap(null)))
+        assertNull(missingTalk(tap("refused")))
+        assertEquals("This chat is not on this phone any more. It is on the laptop.", missingTalk(null))
+    }
+
     @get:Rule val temp = TemporaryFolder()
 
     private val vault by lazy { temp.newFolder("Hub") }

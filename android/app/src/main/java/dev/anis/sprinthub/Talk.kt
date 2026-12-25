@@ -32,6 +32,14 @@ fun newChats(talks: List<Talk>, taps: List<Tap>): List<Tap> {
     return taps.filter { it.action == "new_chat" && it.id !in there }.sortedByDescending { it.id }
 }
 
+/** A chat page with no chat behind it: what to say. [opening]: the tap that started it, null: none is left. */
+fun missingTalk(opening: Tap?): String? = when {
+    opening == null -> "This chat is not on this phone any more. It is on the laptop."
+    // The laptop made it, but its list does not have it: without this the page shows only his message and no field.
+    opening.result == "done" -> "The laptop has not sent this chat yet."
+    else -> null
+}
+
 /** The messages of this phone in this chat that its file does not show yet, in the order they were written. */
 fun talkMessages(talk: Talk?, key: String, chat: Chat?, taps: List<Tap>): List<Tap> {
     val shown = chat?.messages?.mapNotNull { it.action }?.toSet().orEmpty()
