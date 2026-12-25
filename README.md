@@ -246,6 +246,16 @@ For two sprints of one project that have nothing to do with each other. The proj
 If both changed the same lines, the second approve is refused: it names the files, merges nothing, and shows the commands that
 fix it (merge the base branch into that sprint, by hand). Then approve again.
 
+#### Talk to a finished step while another one runs
+
+`o` on a finished step, a message to it, or changes you asked for: when another step or a bulk run holds the folder, the chat
+opens in its own git worktree, `~/.local/share/sprint-hub/worktrees/<project>/step-<id>`, on the step's branch. The step that
+runs and its queue go on as if nothing happened. The Step page shows the folder.
+
+When the chat ends, its commits are merged into the sprint branch and the folder is removed. It stays when something is not
+committed or not merged (a conflict), and the Step page says why. Fix it there, in the chat or by hand, and commit: hubd looks
+again every minute. `sprint/setup.sh` runs in it first, as below. A step that stopped halfway keeps waiting for its folder.
+
 #### The folder of a parallel sprint
 
 `parallel: [16]` in `project.md` (with `review: sprint`) is for a sprint that has nothing to do with the current one. Its
