@@ -127,4 +127,15 @@ class TestPartTest {
         send("screen_off", emptyMap())!!
         send("screen_on")!!
     }
+
+    @Test
+    fun `only Tailscale's addresses count`() {
+        fun ip(vararg parts: Int) = ByteArray(parts.size) { parts[it].toByte() }
+        assertEquals(true, isTailscale(ip(100, 64, 0, 1)))
+        assertEquals(true, isTailscale(ip(100, 127, 255, 254)))
+        assertEquals(false, isTailscale(ip(100, 128, 0, 1)))
+        assertEquals(false, isTailscale(ip(10, 0, 2, 16)))
+        assertEquals(true, isTailscale(ip(0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)))
+        assertEquals(false, isTailscale(ByteArray(16)))
+    }
 }

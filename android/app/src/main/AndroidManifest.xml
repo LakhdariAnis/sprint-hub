@@ -19,6 +19,8 @@
     <!-- The app opens only with a fingerprint. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
+    <!-- Try a step: is Tailscale on? It says which networks there are, it cannot use them. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Speak a message: asked at the first tap on the microphone. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Android 11 shows an app no speech recognition that it did not ask for. -->

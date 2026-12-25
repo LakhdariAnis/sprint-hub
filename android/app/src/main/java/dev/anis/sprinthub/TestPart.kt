@@ -2,15 +2,22 @@ package dev.anis.sprinthub
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
@@ -28,6 +35,13 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** Try a step on the PC's own screen: docs/phone-format.md, "The screen of the PC". */
+
+/** An address Tailscale gives out: 100.64.0.0/10 or fd7a:115c:a1e0::/48. */
+fun isTailscale(ip: ByteArray): Boolean = when (ip.size) {
+    4 -> ip[0] == 100.toByte() && ip[1].toInt() and 0xc0 == 64
+    16 -> ip.take(6) == listOf(0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0).map(Int::toByte)
+    else -> false
+}
 
 private fun hmac(key: ByteArray, data: ByteArray): ByteArray =
     Mac.getInstance("HmacSHA256").run {
@@ -146,6 +160,20 @@ private val ENDS = setOf("checked", "checked_steps", "changes", "approve_step")
 /** The only app the password is given to (docs/decisions/0006). */
 private const val AVNC = "com.gaurav.avnc"
 private const val AVNC_PAGE = "https://f-droid.org/packages/$AVNC/"
+
+/** On every page while the laptop shows its screen. */
+@Composable
+fun ScreenStrip(screen: Shared?, now: OffsetDateTime) {
+    val phone = LocalPhone.current
+    val line = screenLine(screen, phone.taps, now) ?: return
+    val off = phone.link == Link.READY && phone.taps.none { it.action == "screen_off" && it.waiting }
+    Box(
+        (if (off) Modifier.clickable(role = Role.Button) { phone.send("screen_off", emptyMap()) } else Modifier)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        Alignment.CenterStart,
+    ) { Warn(if (off) "$line. [\u00A0turn\u00A0off\u00A0]" else line, Ink.yellow) }
+}
 
 /** The panel in the report of a finished step that has something to try. */
 @Composable
