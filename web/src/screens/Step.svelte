@@ -95,7 +95,7 @@
   // (a `review: sprint` step waits in its sprint's review), `c` request changes.
   const lane = $derived(day.view?.lanes.find((l) => l.project === project && l.mode === 'with-me' && l.state === 'waits' && l.current?.step === id))
   const canCheck = $derived(s?.state === 'done' && !s.checked && !!lane)
-  const fix = (s: Step) => `${s.folder ? `cd '${s.folder}' && ` : ''}git switch ${s.sprint_branch} && git merge ${s.branch}`
+  const fix = (s: Step) => s.own_folder ? `cd '${s.folder}' && git merge ${s.sprint_branch}` : `${s.folder ? `cd '${s.folder}' && ` : ''}git switch ${s.sprint_branch} && git merge ${s.branch}`
   const canApprove = $derived(s?.state === 'done' && !s.sprint_branch)
   const bar = $derived(!!s && (canCheck || canApprove) && s.state === 'done')
   const upNext = $derived(lane?.next[0]?.step)
@@ -316,11 +316,17 @@
     </form>
   </div>
 {/if}
+<!-- 1611b -->
+{#if s?.own_folder && s.state === 'doing'}
+  <p class="note" role="note">This chat works in a folder of its own: <code>{s.folder}</code></p>
+{:else if s?.own_folder && s.folder_kept}
+  <p class="note ask" role="note">Its own folder <code>{s.folder}</code> stays: {s.folder_kept}.</p>
+{/if}
 <!-- 802 -->
 {#if s?.sprint_note && s.state === 'done'}
   {@const stuck = s.sprint_note !== 'nothing to merge'}
   <!-- One box with the fix command: two did not fit a half-screen tile. -->
-  <p class="note" class:ask={stuck}>{s.sprint_branch}: {s.sprint_note}.{#if stuck}{' '}The next step of the sprint waits: merge it by hand, or request changes.{/if}{#if stuck && s.branch && s.sprint_note.startsWith('merge conflict')}<br />Fix by hand in {s.folder ? 'the folder of the sprint' : 'the repo'}: <code>{fix(s)}</code>, resolve the files, <code>git commit</code>. <Copy text={fix(s)} label="command" />{/if}</p>
+  <p class="note" class:ask={stuck}>{s.sprint_branch}: {s.sprint_note}.{#if stuck}{' '}{s.own_folder ? 'The other steps go on without it: tell its chat to merge the sprint branch, or do it by hand.' : 'The next step of the sprint waits: merge it by hand, or request changes.'}{/if}{#if stuck && s.branch && s.sprint_note.startsWith('merge conflict')}<br />Fix by hand in {s.own_folder ? 'its own folder' : s.folder ? 'the folder of the sprint' : 'the repo'}: <code>{fix(s)}</code>, resolve the files, <code>git commit</code>. <Copy text={fix(s)} label="command" />{/if}</p>
 {/if}
 {#if s}
   {#if s.messages?.length}
