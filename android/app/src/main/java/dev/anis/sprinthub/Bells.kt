@@ -96,7 +96,7 @@ fun news(state: State, taps: List<Tap>, told: Set<String>, now: OffsetDateTime):
  * that only now is in the list is not news.
  */
 private fun talkNews(state: State, told: Set<String>, now: OffsetDateTime): List<News> = state.chats.map { talk ->
-    val name = state.projects.find { it.id == talk.project }?.name ?: talk.place
+    val name = state.projects.find { it.id == talk.project }?.name ?: talk.place ?: talk.folder?.let(::lastName)
     val title = listOfNotNull(name, "chat").joinToString(" ")
     fun notice(kind: Kind, text: String, key: String) =
         Notice(kind, talk.project, null, title, text, "$TALK:${talk.chat}", setOf(key))
