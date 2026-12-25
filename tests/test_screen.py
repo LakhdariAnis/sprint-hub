@@ -1,12 +1,14 @@
 """The screen share with a fake (1610, 1701): how it goes on, for what, and how it goes off."""
 
 import asyncio
+import subprocess
+from pathlib import Path
 
 import pytest
 
 from hubd import step_report
 from hubd.daemon import Hub, NotFound
-from hubd.screen import FakeShare, Screen, seal, unseal
+from hubd.screen import KEEP, KEEPS, FakeShare, Screen, seal, unseal
 from hubd.states import InvalidTransition
 
 KEY = "DEM0DEM0DEM0DEM0DEM0"
@@ -252,6 +254,13 @@ def test_an_app_that_shows_nothing(screen: Screen) -> None:
     assert screen.view()["app"] == "files"
 
 
+def test_an_app_with_one_window_is_tapped_again(screen: Screen) -> None:
+    open_(screen, "zed.desktop")
+    screen.share.empty = {"zed.desktop"}  # nothing new comes: it is there
+    open_(screen, "zed.desktop")
+    assert screen.view()["app"] == "zed.desktop"
+
+
 def test_turning_it_off_does_not_wait_for_an_app(screen: Screen) -> None:
     async def go() -> None:
         opening = asyncio.Event()
@@ -278,3 +287,44 @@ def test_it_ends_by_itself_while_an_app_is_checked(screen: Screen) -> None:
     screen.share.check = ends
     open_(screen, "terminal")  # so on a new one
     assert len(screen.share.looks) == 2 and screen.view()["app"] == "terminal"
+
+
+CHROMIUM = "--user-data-dir=P/{0} --no-first-run --ozone-platform=wayland"
+
+
+@pytest.mark.parametrize(
+    ("argv", "runs"),
+    [
+        ("uwsm-app -- edit --new a", "edit --new a"),
+        ("uwsm app -- edit", "edit"),
+        ("systemd-run --user --quiet --unit=x uwsm-app -- edit -v", "edit -v"),
+        ("systemd-run --user edit", "edit"),
+        ("chromium --app=x", f"chromium {CHROMIUM.format('chromium')}"),
+        (
+            "uwsm-app -- R/google-chrome-stable",
+            f"google-chrome-stable {CHROMIUM.format('google-chrome')}",
+        ),
+        ("uwsm-app -- R/zen-bin a", "zen-bin --profile P/zen a"),
+        ("xdg-open https://a/?b", f"chromium {CHROMIUM.format('chromium')}"),
+        ("xdg-open R", "xdg-open R"),
+        ("browser", f"chromium {CHROMIUM.format('chromium')}"),
+    ],
+)
+def test_what_starts_on_the_separate_screen(tmp_path: Path, argv: str, runs: str) -> None:
+    """The programs hubd puts before the real ones there: nothing goes to the laptop's desktop."""
+    real, keep = tmp_path / "real", tmp_path / "keep"
+    real.mkdir()
+    keep.mkdir()
+    for name in ("edit", *KEEPS):
+        (real / name).write_text('#!/bin/sh\necho "${0##*/}" "$@"\n')
+        (real / name).chmod(0o755)
+    (real / "browser").unlink()  # that one is only hubd's
+    for name in KEEPS:
+        (keep / name).write_text(KEEP)
+        (keep / name).chmod(0o755)
+    env = {"PATH": f"{keep}:{real}:/usr/bin", "PHONE_BROWSER": str(tmp_path / "P")}
+    words = [w.replace("R", str(real)) if w[0] == "R" else w for w in argv.split()]
+    out = subprocess.run(words, env=env, capture_output=True, text=True, check=True).stdout
+    out = out.replace(str(tmp_path / "P"), "P").replace(str(real), "R").strip()
+    assert out.startswith(runs) and ("--user-data-dir" in runs or out == runs)
+    assert out.endswith("https://a/?b") == ("https" in argv)

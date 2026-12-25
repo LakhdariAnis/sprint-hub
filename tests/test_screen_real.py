@@ -4,6 +4,7 @@ Never Anis's screen, never his browser, and no popup: `notify-send` and `uwsm-ap
 """
 
 import asyncio
+import json
 import os
 import secrets
 import signal
@@ -21,6 +22,8 @@ from pathlib import Path
 
 import pytest
 
+from hubd import apps
+from hubd.apps import App
 from hubd.screen import USER, Look, WayvncShare
 from hubd.states import InvalidTransition
 
@@ -150,7 +153,7 @@ class Quiet(WayvncShare):
     """In the test's slice, with the stand-ins, and on this PC only."""
 
     def __init__(self, folder: Path, host: str = "127.0.0.1", display: str = ""):
-        super().__init__(slice_="hubtest.slice", port=PORT)
+        super().__init__(slice_="hubtest.slice", port=PORT, browser=folder / "browser")
         path = f"PATH={folder}/stubs:/usr/bin"
         self.env = [f"--setenv={path}", *([f"--setenv=WAYLAND_DISPLAY={display}"] * bool(display))]
         self.host = host
@@ -162,10 +165,9 @@ class Quiet(WayvncShare):
         return ""
 
 
-def look(folder: Path, **change: object) -> Look:
-    return Look(
-        **{"show": "apart", "address": None, "folder": folder, "title": "On"} | change, text="T"
-    )
+def look(folder: Path, /, **change: object) -> Look:
+    base = {"show": "apart", "address": None, "folder": folder, "title": "On", "text": "T"}
+    return Look(**base | change)
 
 
 def test_a_share_from_start_to_done(quiet: Path) -> None:
@@ -233,20 +235,174 @@ def test_an_address_opens_on_the_screen_of_its_own(quiet: Path) -> None:
     assert listens() == [] and left() == ""
 
 
-def test_the_whole_screen(quiet: Path) -> None:
-    """The "real screen" is another hidden desktop here. His own browser gets the address."""
+class Desk:
+    """The windows of a sway, asked from itself: `display` is a file it wrote."""
+
+    def __init__(self, display: Path):
+        self.socket = display.read_text().split()[-1]
+
+    @classmethod
+    def of(cls, share: Quiet) -> "Desk":
+        return cls(Path(f"/run/user/{os.getuid()}/{share.unit}/display"))
+
+    def windows(self) -> list[str]:
+        argv = ["swaymsg", "-s", self.socket, "-t", "get_tree", "-r"]
+        found, todo = [], [json.loads(subprocess.run(argv, capture_output=True).stdout)]
+        while todo:
+            node = todo.pop()
+            todo += node["nodes"] + node["floating_nodes"]
+            if node.get("pid"):
+                found.append(node["app_id"] or node.get("window_properties", {}).get("class", ""))
+        return found
+
+
+def on_the_laptop() -> set[str]:
+    """The windows Anis has: none may come from here."""
+    out = subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True).stdout
+    try:
+        return {c["address"] for c in json.loads(out) if c["class"] in ("folio", "chromium")}
+    except ValueError:
+        return set()  # no Hyprland
+
+
+def test_files_browser_and_terminal_open_there(quiet: Path) -> None:
+    before = on_the_laptop()
+
+    async def go() -> None:
+        share = Quiet(quiet)
+        await share.start(look(quiet, folder=None), PASSWORD, lambda _: None)
+        desk = Desk.of(share)
+        assert desk.windows() == []
+        for n, app in enumerate(("terminal", "files", "browser"), 1):
+            await share.open(apps.ALWAYS[app])
+            assert len(desk.windows()) == n, app
+        assert on_the_laptop() <= before
+        if out := os.environ.get("HUBD_PICTURE"):
+            await asyncio.sleep(2)
+            viewer = await asyncio.to_thread(Viewer, "127.0.0.1")
+            for _ in range(2):  # the first one can be from before the windows
+                await asyncio.to_thread(viewer.picture, Path(out).with_suffix(".apps.png"))
+                await asyncio.sleep(1)
+        assert (quiet / "browser").stat().st_mode & 0o777 == 0o700
+        await share.stop()
+
+    asyncio.run(go())
+    assert not (quiet / "opened").exists()  # `uwsm-app` starts apps on the laptop's screen
+    assert listens() == [] and left() == ""
+
+
+def test_what_an_app_hands_to_the_laptop_stays_there(quiet: Path) -> None:
+    """As Omarchy's own launchers do it, and with quotes in it."""
+    title = "a  b; $HOME 'c'"
+    foot = ("foot", f"--title={title}", "sleep", "60")
+    launcher = App("x", "X", ("systemd-run", "--user", "--unit=x", "uwsm-app", "--", *foot))
+
+    async def go() -> None:
+        share = Quiet(quiet)
+        await share.start(look(quiet, folder=None), PASSWORD, lambda _: None)
+        await share.open(launcher)
+        assert Desk.of(share).windows() == ["foot"]
+        ps = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout
+        assert title in ps
+        with pytest.raises(InvalidTransition, match="Gone opened no window"):
+            await share.open(App("gone", "Gone", ("true",)))
+        opening = asyncio.create_task(share.open(App("slow", "Slow", ("sleep", "60"))))
+        await asyncio.sleep(0.3)
+        start = time.monotonic()
+        await share.stop()
+        assert time.monotonic() - start < 4
+        with pytest.raises(InvalidTransition):
+            await opening
+
+    asyncio.run(go())
+    assert not (quiet / "opened").exists()
+    assert listens() == [] and left() == ""
+
+
+def test_an_app_can_save_before_it_ends(quiet: Path) -> None:
+    """Closed as a window is closed, not killed at once."""
+    end = f"trap 'echo saved > {quiet}/saved' HUP; sleep 60 & wait"
+    editor = App("e", "E", ("foot", "sh", "-c", end))
+
+    async def go() -> None:
+        share = Quiet(quiet)
+        await share.start(look(quiet, folder=None), PASSWORD, lambda _: None)
+        await share.open(editor)
+        await share.stop()
+
+    asyncio.run(go())
+    assert (quiet / "saved").read_text() == "saved\n"
+    assert left() == ""
+
+
+def test_an_app_that_runs_on_the_laptop(quiet: Path) -> None:
+    program = quiet / "hubd-test-app"
+    program.write_text("#!/bin/sh\nsleep 60\n")
+    program.chmod(0o755)
+    app = App("hubd-test.desktop", "Test", (str(program),))
+    asyncio.run(Quiet(quiet).check(app))
+    process = subprocess.Popen([program])
+    try:
+        with pytest.raises(InvalidTransition, match="Test is open on the laptop"):
+            asyncio.run(Quiet(quiet).check(app))
+        asyncio.run(Quiet(quiet).check(apps.ALWAYS["files"]))
+    finally:
+        process.kill()
+        process.wait()
+
+
+def laptop(quiet: Path) -> str:
+    """Another hidden desktop that plays the real screen; returns its Wayland display."""
     config = quiet / "sway.conf"
     config.write_text(
         "swaybg_command -\noutput HEADLESS-1 mode --custom 800x600@60Hz\n"
-        f"exec echo $WAYLAND_DISPLAY > {quiet}/display\n"
+        f"exec echo $WAYLAND_DISPLAY $SWAYSOCK > {quiet}/display\n"
     )
     argv = ["systemd-run", "--user", "--quiet", "--collect", "--slice=hubtest.slice"]
     argv += ["--setenv=WLR_BACKENDS=headless", "--setenv=WLR_LIBINPUT_NO_DEVICES=1"]
     subprocess.run([*argv, "sway", "-c", str(config)], check=True)
-    display = until(lambda: (p := quiet / "display").exists() and p.read_text().strip())
+    return until(lambda: (p := quiet / "display").exists() and p.read_text().split())[0]
+
+
+def test_a_browser_that_is_open_on_the_laptop_gets_nothing(quiet: Path) -> None:
+    """Chromium runs there with its normal profile, in a home of its own."""
+    home = quiet / "home"
+    home.mkdir()
+    env = [f"--setenv=HOME={home}", f"--setenv=XDG_CONFIG_HOME={home}/.config"]
+    env += ["--setenv=DBUS_SESSION_BUS_ADDRESS=disabled:"]
+    display = laptop(quiet)
+    argv = ["systemd-run", "--user", "--quiet", "--collect", "--slice=hubtest.slice", *env]
+    argv += [f"--setenv=WAYLAND_DISPLAY={display}", "/usr/bin/chromium", "--no-first-run"]
+    subprocess.run([*argv, "--ozone-platform=wayland", "--password-store=basic"], check=True)
+    there = Desk(quiet / "display")
+    until(there.windows, 15)
+    lock = home / ".config/chromium/SingletonLock"
+    before = lock.readlink()
 
     async def go() -> None:
-        share = Quiet(quiet, display=str(display))
+        share = Quiet(quiet)
+        share.env += env
+        await share.start(look(quiet, folder=None), PASSWORD, lambda _: None)
+        desk = Desk.of(share)
+        ways = [("xdg-open", "http://127.0.0.1:1/"), ("chromium",), ("env", "/usr/bin/chromium")]
+        ways += [("/usr/bin/chromium",), ("uwsm-app", "--", "/usr/bin/chromium")]
+        for n, way in enumerate(ways):
+            await share.open(App("x", "X", way))
+            assert there.windows() == ["chromium"], way
+            assert len(desk.windows()) == n + 1, way
+        await share.stop()
+
+    asyncio.run(go())
+    assert there.windows() == ["chromium"] and lock.readlink() == before
+    assert listens() == []
+
+
+def test_the_whole_screen(quiet: Path) -> None:
+    """The "real screen" is another hidden desktop here. His own browser gets the address."""
+    display = laptop(quiet)
+
+    async def go() -> None:
+        share = Quiet(quiet, display=display)
         whole = look(quiet, show="whole", address="http://127.0.0.1:1/x")
         await share.start(whole, PASSWORD, lambda _: None)
         viewer = await asyncio.to_thread(Viewer, "127.0.0.1")

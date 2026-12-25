@@ -13,10 +13,11 @@ import json
 import logging
 import os
 import secrets
+import shlex
 import shutil
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal, Protocol
@@ -39,6 +40,8 @@ TICK = 1.0
 START = 15.0  # seconds it gets to start
 TAILNET = ipaddress.ip_network("100.64.0.0/10")  # what Tailscale gives out
 USER = "sprint-hub"
+# Not his own profile, and not in RAM: he logs in once.
+BROWSER = Path("~/.local/state/sprint-hub/phone-browser").expanduser()
 # `apart`: a small desktop of its own that only the phone sees. `whole`: the real screen.
 Show = Literal["apart", "whole"]
 
@@ -119,36 +122,109 @@ def no_window(app: App) -> str:
     return f"{app.name} opened no window"
 
 
+# First on the PATH of the separate desktop, under the names in `KEEPS`: what an app there would
+# hand to the laptop's own desktop (its systemd, its open browser) starts here instead. The browsers
+# get a profile of their own, in $PHONE_BROWSER.
+KEEP = r"""#!/bin/bash
+bin=$(dirname "$0") name=$(basename "$0")
+real=${REAL:-$(type -aP "$name" | grep -vm1 "^$bin/")}
+unset REAL
+start() {
+  REAL=$(type -P "$1") name=$(basename "$1")
+  if [ -x "$bin/$name" ] && [ "$REAL" != "$bin/$name" ]; then export REAL; else unset REAL; fi
+  [ -x "$bin/$name" ] && set -- "$bin/$name" "${@:2}"
+  exec "$@"
+}
+case $name in
+  systemd-run | uwsm | uwsm-app) # the command comes after `--`, or after their options
+    [ "$name" = uwsm ] && shift
+    for arg; do [ "$arg" = -- ] && while [ "$1" != -- ]; do shift; done && break; done
+    while [[ $1 = -* ]]; do shift; done
+    start "$@" ;;
+  browser)
+    for name in chromium google-chrome-stable brave firefox zen-browser; do
+      type -aP "$name" | grep -qv "^$bin/" && start "$name" "$@"
+    done
+    echo "no browser to open" >&2; exit 1 ;;
+  xdg-open)
+    [[ $1 = http://* || $1 = https://* ]] && start browser "$@"
+    exec "$real" "$@" ;;
+  firefox | zen*) # Firefox does not make the folder itself
+    profile=$PHONE_BROWSER/${name%%-*} && mkdir -p "$profile"
+    exec "$real" --profile "$profile" "$@" ;;
+  *) exec "$real" --user-data-dir="$PHONE_BROWSER/${name%-stable}" --no-first-run \
+      --ozone-platform=wayland --no-default-browser-check --password-store=basic \
+      --hide-crash-restore-bubble "$@" ;;
+esac
+"""
+KEEPS = (
+    *("systemd-run", "uwsm", "uwsm-app", "xdg-open", "browser", "chromium", "brave"),
+    *("google-chrome", "google-chrome-stable", "firefox", "zen", "zen-bin", "zen-browser"),
+)
+
 # Runs as a systemd unit of its own. Its input is a pipe that only hubd holds: first the config of
-# wayvnc, then nothing. When hubd ends, in whatever way, the pipe closes, so the unit ends and
-# systemd kills all that is in it. The password is only in `RUNTIME_DIRECTORY`, in RAM: it goes too.
+# wayvnc, then an empty line, then one line for each app to open. When hubd ends, in whatever way,
+# the pipe closes, so the unit ends and systemd kills all that is in it. The password is only in
+# `RUNTIME_DIRECTORY`, in RAM: it goes too.
 SCRIPT = r"""
 cd "$RUNTIME_DIRECTORY" && umask 077 || exit 1
-ip=$1 show=$2 url=$3 title=$5 text=$6 output=$7
-export FOLDER=$4
+ip=$1 show=$2 url=$3 folder=$4 title=$5 text=$6 output=$7 keep=$8 keeps=$9
+export PHONE_BROWSER=${10}
 exec 3<&0
 while IFS= read -r line <&3 && [ "$line" ]; do printf '%s\n' "$line"; done > config
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -sha384 -days 2 -nodes \
   -keyout key.pem -out cert.pem -subj /CN=sprint-hub -addext "subjectAltName=IP:$ip" \
   2>/dev/null || exit 1
 
+# Runs a command on the separate desktop. It finds nothing of the laptop's own: no Wayland, no
+# Hyprland, no D-Bus (an open app would get the window, and Chromium would leave this unit).
+run=$PWD
+inside() (
+  cd && umask 022
+  exec env -u HYPRLAND_INSTANCE_SIGNATURE XDG_RUNTIME_DIR="$run" PATH="$run/bin:$PATH" \
+    DBUS_SESSION_BUS_ADDRESS=disabled: MOZ_ENABLE_WAYLAND=1 \
+    CHROME_USER_DATA_DIR="$PHONE_BROWSER/other" "$@"
+)
+windows() { timeout 1 swaymsg -s "$sock" -t get_tree -r 2>/dev/null | grep -o '"pid":' | wc -l; }
+# Opens what one line of hubd asks for, and says if a window came.
+open() {
+  local id=${1%% *} before=$(windows) came=true gone=0 pid
+  eval "set -- ${1#* }"
+  inside uwsm-app -- "$@" >/dev/null 2>&1 & pid=$!
+  for _ in {1..60}; do
+    sleep 0.1
+    [ "$(windows)" -gt "$before" ] && break
+    kill -0 $pid 2>/dev/null || gone=$((gone + 1))
+    [ $gone -gt 20 ] && came=false && break
+  done
+  printf '{"method":"app","params":{"id":"%s","window":%s}}\n' "$id" $came
+}
+
 desk=
 if [ "$show" = apart ]; then
+  mkdir -p bin "$PHONE_BROWSER"
+  printf '%s' "$keep" > bin/keep && chmod 700 bin/keep
+  for name in $keeps; do
+    case $name in browser | zen-bin) ;; *) command -v "$name" >/dev/null || continue ;; esac
+    ln bin/keep "bin/$name"
+  done
   cat > sway.conf <<'END'
 swaybg_command -
 output HEADLESS-1 mode --custom 1600x720@60Hz
 default_border none
+workspace_layout tabbed
 bindsym Mod4+Return exec xdg-terminal-exec --dir="$FOLDER"
 bindsym Mod4+w kill
 bindsym Mod4+Left focus left
 bindsym Mod4+Right focus right
-exec echo $WAYLAND_DISPLAY > display
+exec echo $WAYLAND_DISPLAY $DISPLAY $SWAYSOCK > "$XDG_RUNTIME_DIR/display"
 END
-  # Not his desktop: what runs here must not find Hyprland.
-  unset HYPRLAND_INSTANCE_SIGNATURE DISPLAY
-  WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway -c sway.conf >&2 3<&- & desk=$!
+  unset DISPLAY WAYLAND_DISPLAY
+  FOLDER=${folder:-$HOME} WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
+    inside sway -c "$run/sway.conf" >&2 3<&- & desk=$!
   until [ -s display ]; do kill -0 $desk || exit 1; sleep 0.05; done
-  export WAYLAND_DISPLAY=$(cat display)
+  read -r WAYLAND_DISPLAY DISPLAY sock < display
+  export DISPLAY WAYLAND_DISPLAY=$run/$WAYLAND_DISPLAY
   output=HEADLESS-1
 fi
 
@@ -173,23 +249,21 @@ if [ "$show" = whole ]; then
   # Not in this unit: his browser goes on when the share ends.
   [ "$url" ] && uwsm-app -- xdg-open "$url" >&2 3<&- &
 elif [ "$url" ]; then
-  browser=$(command -v chromium google-chrome-stable | head -n1)
-  # A profile of its own: his open browser would show the page on the laptop's screen. No D-Bus:
-  # with it Chromium moves itself out of this unit, and nothing would end it.
-  [ "$browser" ] || echo "no chromium or chrome to open the address with" >&2
-  DBUS_SESSION_BUS_ADDRESS=disabled: $browser --user-data-dir="$PWD/browser" --no-first-run \
-    --ozone-platform=wayland --no-default-browser-check --password-store=basic "$url" \
-    >/dev/null 2>&1 3<&- &
-else
-  xdg-terminal-exec --dir="$FOLDER" >&2 3<&- &
+  inside browser "$url" >/dev/null 2>&1 3<&- &
+elif [ "$folder" ]; then
+  inside xdg-terminal-exec --dir="$folder" >&2 3<&- &
 fi
 
-cat <&3 >/dev/null & hub=$!
+while IFS= read -r line <&3; do open "$line" 3<&- & done & hub=$!
 wait -n $hub $vnc $nap $popup $desk
 kill -9 $vnc 2>/dev/null
 [ -s popup ] && timeout 2 gdbus call --session --dest org.freedesktop.Notifications \
   --object-path /org/freedesktop/Notifications \
   --method org.freedesktop.Notifications.CloseNotification "$(head -n1 popup)" >/dev/null 2>&1
+# Nobody sees it any more. The apps get 2 seconds to close as if he closed them himself.
+if [ "$desk" ] && timeout 1 swaymsg -s "$sock" '[all] kill' >/dev/null 2>&1; then
+  for _ in {1..20}; do [ "$(windows)" = 0 ] && break; sleep 0.1; done
+fi
 exit 0
 """
 
@@ -197,12 +271,47 @@ exit 0
 class WayvncShare:
     """wayvnc over Tailscale; the phone shows it in AVNC (docs/decisions/0006)."""
 
-    def __init__(self, slice_: str = "app.slice", port: int = 5900):
-        self.slice, self.port = slice_, port
+    def __init__(self, slice_: str = "app.slice", port: int = 5900, browser: Path = BROWSER):
+        """`browser`: where the browsers on the separate screen keep their profile."""
+        self.slice, self.port, self.browser = slice_, port, browser
         self.env: list[str] = []  # more for systemd-run: tests give it stand-ins
         self.unit = ""
         self.process: asyncio.subprocess.Process | None = None
         self.reader: asyncio.Task | None = None
+        self.opening: dict[str, asyncio.Future[bool]] = {}  # each app that is opened now
+
+    def apps(self) -> list[App]:
+        return apps.installed(session.env())
+
+    async def check(self, app: App) -> None:
+        if app.id in apps.ALWAYS or Path(app.argv[0]).name in KEEPS:
+            return  # these stay on the separate screen, also when he has them open
+        env = await asyncio.to_thread(session.env)
+        try:
+            clients = json.loads(await _run("hyprctl", "clients", "-j", env=env))
+            classes = {str(c["class"]).casefold() for c in clients}
+        except (OSError, TimeoutError, ValueError, KeyError, TypeError):
+            classes = set()
+        own = {app.id.removesuffix(".desktop").casefold(), app.window.casefold()} - {""}
+        if own & classes or await asyncio.to_thread(apps.runs, app, self.unit):
+            raise InvalidTransition(runs_already(app))
+
+    async def open(self, app: App) -> None:
+        line = shlex.join(app.argv)
+        if (process := self.process) is None or "\n" in line:
+            raise InvalidTransition(no_window(app))
+        number = secrets.token_hex(4)
+        self.opening[number] = done = asyncio.get_running_loop().create_future()
+        try:
+            process.stdin.write(f"{number} {line}\n".encode())
+            await process.stdin.drain()
+            came = await asyncio.wait_for(done, START)
+        except (OSError, TimeoutError):
+            came = False
+        finally:
+            del self.opening[number]
+        if not came:
+            raise InvalidTransition(no_window(app))
 
     async def start(self, look: Look, password: str, said: Callable[[int | None], None]) -> str:
         env = await asyncio.to_thread(session.env)
@@ -212,7 +321,8 @@ class WayvncShare:
         host = await self._address()
         output = await self._output(env) if look.show == "whole" else ""
         self.unit = f"hubscreen-{secrets.token_hex(4)}"
-        args = [host, look.show, look.address or "", str(look.folder), look.title, look.text]
+        args = [host, look.show, look.address or "", str(look.folder or ""), look.title, look.text]
+        args += [output, KEEP, " ".join(KEEPS), str(self.browser)]
         self.process = await asyncio.create_subprocess_exec(
             *("systemd-run", "--user", "--pipe", "--wait", "--quiet", "--collect"),
             *(f"--slice={self.slice}", f"--unit={self.unit}.service", "--expand-environment=no"),
@@ -220,7 +330,7 @@ class WayvncShare:
             # In case hubd hangs: it ends the share itself just before.
             *("-p", f"RuntimeMaxSec={LONGEST.total_seconds() + 15:.0f}"),
             *("-p", "KillSignal=SIGKILL", *self.env),
-            *("bash", "-c", SCRIPT, "hubscreen", *args, output),
+            *("bash", "-c", SCRIPT, "hubscreen", *args),
             env=env,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
@@ -280,7 +390,10 @@ class WayvncShare:
                 method, viewer = event["method"], event.get("params", {}).get("id")
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue
-            if method == "client-connected":
+            if method == "app":
+                if (done := self.opening.get(viewer)) and not done.done():
+                    done.set_result(event["params"]["window"])
+            elif method == "client-connected":
                 try:
                     for old in viewers:
                         await _run("wayvncctl", "-S", path, "client-disconnect", old)
@@ -293,6 +406,9 @@ class WayvncShare:
                 viewers = [v for v in viewers if v != viewer]
                 said(len(viewers))
         await process.wait()
+        for done in self.opening.values():
+            if not done.done():
+                done.set_result(False)
         said(None)
 
     async def _address(self) -> str:
@@ -337,7 +453,7 @@ class On:
     until: datetime
     ends: float  # `hub.clock`
     secret: str
-    app: str | None = None  # the id of the app that was opened last
+    apps: list[str] = field(default_factory=list)  # the ids opened on it, the last one last
     left: float | None = None  # `hub.clock` when the viewer left
     why: str = "it ended by itself, or Anis turned it off on the PC"  # that it went off
 
@@ -387,11 +503,12 @@ class Screen:
         try:
             await self.share.open(app)
         except InvalidTransition:
-            if fresh and self.on is on and on.app is None:
+            if fresh and self.on is on and not on.apps:
                 await self.turn_off(f"{app.id} did not open on it")
-            raise
+            if self.on is not on or app.id not in on.apps:
+                raise  # else it is there: many apps have one window only
         if self.on is on:
-            on.app = app.id
+            on.apps.append(app.id)
             self._changed()
 
     async def _start(
@@ -444,7 +561,12 @@ class Screen:
         if (on := self.on) is None:
             return None
         until = on.until.isoformat(timespec="seconds")
-        of = {"project": on.project, "step": on.step, "app": on.app, "show": on.show}
+        of = {
+            "project": on.project,
+            "step": on.step,
+            "app": on.apps[-1] if on.apps else None,
+            "show": on.show,
+        }
         return of | {"until": until}
 
     def for_phone(self) -> dict | None:

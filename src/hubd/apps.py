@@ -2,6 +2,7 @@
 
 import configparser
 import logging
+import os
 import re
 import shlex
 import shutil
@@ -59,6 +60,30 @@ def pick(app_id: str, apps: list[App]) -> App:
     if app := ALWAYS.get(app_id) or next((a for a in apps if a.id == app_id), None):
         return app
     raise InvalidTransition("the laptop does not have this app")
+
+
+def runs(app: App, unit: str = "") -> bool:
+    """Does it run already? Then it would open its window there. Not counted: what runs in the
+    systemd unit `unit`. Goes by names, so an app whose program is called otherwise is missed."""
+    name = app.argv[-1] if Path(app.argv[0]).name == "env" else app.argv[0]
+    name = Path(name).name
+    own = str(Path.home())
+    for folder in Path("/proc").glob("[0-9]*"):
+        try:
+            if folder.stat().st_uid != os.getuid():
+                continue
+            words = (folder / "cmdline").read_bytes().decode(errors="replace").split("\0")
+            if unit and unit in (folder / "cgroup").read_text():
+                continue
+        except OSError:  # it ended
+            continue
+        # The program, and the script or the app folder that an interpreter got.
+        for word in [words[0], *[w for w in words[1:] if not w.startswith("-")][:1]]:
+            path = Path(word.removesuffix(" (deleted)"))
+            system = path.is_absolute() and not word.startswith(own)
+            if path.name == name or (system and name in path.parts):
+                return True
+    return False
 
 
 def _read(path: Path, app_id: str, env: Mapping[str, str]) -> App | None:
