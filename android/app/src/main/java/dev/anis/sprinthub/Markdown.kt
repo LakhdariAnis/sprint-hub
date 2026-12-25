@@ -13,7 +13,13 @@ sealed interface Block {
     data class Picture(val alt: String, val name: String) : Block
     data class Video(val alt: String, val name: String) : Block
     data class Options(val options: List<Option>) : Block
+
+    /** Pictures and videos right after each other; [first]: where they start in [swiped]. Only [grouped] makes it. */
+    data class Media(val items: List<Shown>, val first: Int) : Block
 }
+
+/** One picture or video that can be shown big. */
+data class Shown(val name: String, val caption: String, val video: Boolean = false)
 
 /** One design to choose from: its name, its picture and a line about it. */
 data class Option(val name: String, val picture: String, val line: List<Span>)
@@ -95,6 +101,30 @@ fun parseReport(text: String): List<Block> {
     close()
     return options(blocks)
 }
+
+/** The report as its page draws it, with every group of pictures and videos as one [Block.Media]. */
+fun grouped(blocks: List<Block>): List<Block> {
+    val out = mutableListOf<Block>()
+    var count = 0
+    for (block in blocks) {
+        val shown = when (block) {
+            is Block.Picture -> Shown(block.name, block.alt)
+            is Block.Video -> Shown(block.name, block.alt, video = true)
+            else -> null
+        }
+        if (shown == null) {
+            out.add(block)
+            continue
+        }
+        val last = out.lastOrNull() as? Block.Media
+        if (last == null) out.add(Block.Media(listOf(shown), count)) else out[out.lastIndex] = last.copy(items = last.items + shown)
+        count++
+    }
+    return out
+}
+
+/** What a swipe goes through, in the order of the report. The designs of `Pick one` are not in it. */
+fun swiped(grouped: List<Block>): List<Shown> = grouped.filterIsInstance<Block.Media>().flatMap { it.items }
 
 /** Cuts the `## Pick one` part into one block. A part with any other shape stays as it is written. */
 private fun options(blocks: List<Block>): List<Block> {

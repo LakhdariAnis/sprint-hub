@@ -334,7 +334,7 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
         val blocks = remember(line.said.text) { chatBlocks(line.said.text) }
         SelectionContainer {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (block in blocks) Part(block, vault, 0) {}
+                for (block in blocks) Part(block, vault, 0)
             }
         }
         line.state?.let { Words(it, color = Ink.soft, size = 13.sp, mono = true) }
@@ -369,18 +369,20 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
 @Composable
 private fun Had(said: Said) {
     val files = said.action?.let(LocalPics.current.sent).orEmpty()
-    var large by remember { mutableStateOf<File?>(null) }
+    var large by remember { mutableStateOf<Int?>(null) }
     if (files.isEmpty()) {
         val count = if (said.pictures == 1) "1 picture" else "${said.pictures} pictures"
         Words(count, color = Ink.soft, size = 13.sp, mono = true)
     } else {
         Row(Modifier.padding(bottom = 6.dp), Arrangement.spacedBy(6.dp)) {
             files.forEachIndexed { n, file ->
-                Thumb(file, "Picture ${n + 1}, open full screen", Modifier.weight(1f, fill = false)) { large = file }
+                Thumb(file, "Picture ${n + 1}, open full screen", Modifier.weight(1f, fill = false)) { large = n }
             }
         }
     }
-    large?.let { file -> FullScreen(file.parentFile!!, file.name, 0) { large = null } }
+    // The ones of a message lie in one folder.
+    val first = files.firstOrNull()
+    large?.let { n -> first?.let { FullScreen(it.parentFile!!, files.map { file -> Shown(file.name, "") }, n, 0) { large = null } } }
 }
 
 /** As a report, but a picture named in a message is only its words: the chat has no files. */

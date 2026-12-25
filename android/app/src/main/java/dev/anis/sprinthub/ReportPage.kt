@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -67,23 +68,37 @@ fun ReportPage(folder: File?, none: Boolean = false, step: Step? = null, below: 
         read = Read(withContext(Dispatchers.IO) { folder?.let(::loadReport) }, change)
     }
     val now = read ?: return
-    var zoomed by rememberSaveable(folder) { mutableStateOf<String?>(null) }
-    zoomed?.let { name -> folder?.let { FullScreen(it, name, change) { zoomed = null } } }
+    // Where the full screen starts: in the swipe of the report, or in that of the designs.
+    var big by rememberSaveable(folder) { mutableStateOf<Int?>(null) }
+    var design by rememberSaveable(folder) { mutableStateOf<Int?>(null) }
+    val blocks = remember(now.blocks) { now.blocks?.let(::grouped) }
+    if (folder != null && blocks != null) {
+        big?.let { FullScreen(folder, swiped(blocks), it, change) { big = null } }
+        val designs = blocks.filterIsInstance<Block.Options>().firstOrNull()?.options.orEmpty()
+        design?.let { FullScreen(folder, designs.map { d -> Shown(d.picture, d.name) }, it, change) { design = null } }
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         Arrangement.spacedBy(10.dp),
     ) {
         above()
-        if (now.blocks == null) {
+        if (blocks == null) {
             Words(missingText(none), color = if (none) Ink.soft else Ink.yellow)
         } else {
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (block in now.blocks) {
-                        if (block is Block.Options) {
-                            PickPart(block.options, folder!!, now.change, step) { zoomed = it }
-                        } else {
-                            Part(block, folder!!, now.change) { zoomed = it }
+                    for (block in blocks) {
+                        when (block) {
+                            is Block.Options -> PickPart(block.options, folder!!, now.change, step) { name ->
+                                design = block.options.indexOfFirst { it.picture == name }
+                            }
+                            // One group: its rows stand closer together than the parts of the report.
+                            is Block.Media -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                block.items.forEachIndexed { n, item ->
+                                    DisableSelection { MediaRow(folder!!, item, now.change) { big = block.first + n } }
+                                }
+                            }
+                            else -> Part(block, folder!!, now.change)
                         }
                     }
                 }
@@ -135,7 +150,7 @@ fun Watch(folder: File, change: Int, onChange: () -> Unit) = DisposableEffect(fo
 }
 
 @Composable
-fun Part(block: Block, folder: File, change: Int, onZoom: (String) -> Unit) {
+fun Part(block: Block, folder: File, change: Int) {
     when (block) {
         is Block.Heading -> if (block.level == 2) Headline(block.text.joinToString("") { it.text }) else Rich(
             block.text,
@@ -161,9 +176,8 @@ fun Part(block: Block, folder: File, change: Int, onZoom: (String) -> Unit) {
                 .padding(10.dp),
             TextStyle(color = Ink.text, fontSize = 13.sp, fontFamily = Mono),
         )
-        is Block.Picture -> Picture(folder, block, change) { onZoom(block.name) }
-        is Block.Video -> Video(folder, block, change)
-        is Block.Options -> Unit
+        // [grouped] puts these into a Media, and [chatBlocks] makes words of them.
+        is Block.Picture, is Block.Video, is Block.Options, is Block.Media -> Unit
     }
 }
 

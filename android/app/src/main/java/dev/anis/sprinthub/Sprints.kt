@@ -30,8 +30,8 @@ fun loadOld(vault: File, project: String): List<Old>? {
     }
 }
 
-/** Where a sprint stands, in the order of the page: the one Anis works on, one before it that still has open steps, those
- * that come later, the finished ones. */
+/** Where a sprint stands: the one Anis works on, one before it that still has open steps, those that come later,
+ * the finished ones. */
 enum class When { NOW, OPEN, LATER, DONE }
 
 /** One sprint of a project. [group]: its open steps. [old]: the reports of its approved steps that no row of it has. */
@@ -57,9 +57,15 @@ fun panels(project: Project, old: List<Old>): List<Panel> {
         val own = reports[n].orEmpty().sortedWith(compareBy<Old> { it.step.length }.thenBy { it.step })
         Panel(n, rows[n]?.goal, time, group, own)
     }
+    // The current one, those that come later counting up, then all earlier ones newest first, open or not.
+    fun part(panel: Panel) = when (panel.time) {
+        When.NOW -> 0
+        When.LATER -> 1
+        When.OPEN, When.DONE -> 2
+    }
     return panels.sortedWith(
-        compareBy<Panel> { it.time }.thenBy(nullsLast()) { panel ->
-            panel.sprint?.let { if (panel.time == When.DONE) -it else it }
+        compareBy<Panel> { part(it) }.thenBy(nullsLast()) { panel ->
+            panel.sprint?.let { if (part(panel) == 2) -it else it }
         },
     )
 }
