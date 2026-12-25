@@ -22,6 +22,7 @@ from hubd import (
     days,
     files,
     focus,
+    folders,
     importer,
     init,
     messages,
@@ -49,6 +50,7 @@ from hubd.model import (
     DayPlan,
     DayProject,
     Deadline,
+    NotFound,
     Project,
     Review,
     Run,
@@ -136,10 +138,6 @@ the folder it ran in before. Change files only in {own}, never in {before}, also
 named paths there. Commit what you change, in the worktree as it is: never switch its branch, and \
 never merge into another one, sprint-hub merges it when the chat ends. A fixed port may be taken: \
 use another one, and never stop a program you did not start."""
-
-
-class NotFound(Exception):
-    pass
 
 
 class MergeConflict(InvalidTransition):
@@ -506,6 +504,27 @@ class Hub:
         if settings and settings.type == "internship" and settings.path:
             return self.vault / settings.path.expanduser()
         return self.repo(project)
+
+    def chat_folder(self, typed: str) -> tuple[Path, str | None]:
+        """The folder of a chat that names one (1611c), and the project when it is its repo: that
+        opens as the project's chat. NotFound: why no chat runs there."""
+        real = folders.check(typed, self.home, self.vault)
+        for project in self.index.projects:
+            if (own := self.chat_dir(project)) and own.is_dir() and own.resolve() == real:
+                return own, project
+        if why := folders.untrusted(real, self.home):
+            raise NotFound(why)
+        return real, None
+
+    def of_internship(self, folder: Path) -> bool:
+        """Is `folder` the internship project's, or inside it? Its chats stay on the laptop."""
+        return any(
+            folder.resolve().is_relative_to(own.resolve())
+            for project, s in self.index.projects.items()
+            if s.type == "internship"
+            for own in (self.chat_dir(project), self.repo(project))
+            if own
+        )
 
     def new_chat_dir(self, project: str | None, place: str | None) -> Path:
         """Where a new chat from the phone runs. NotFound: why it cannot."""
