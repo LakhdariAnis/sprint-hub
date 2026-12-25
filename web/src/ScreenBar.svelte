@@ -8,7 +8,7 @@
 {#if s}
   <div class="on" role="alert">
     <span class="dot"></span>
-    <span>{s.show === 'whole' ? 'Your phone sees and uses this screen' : 'Your phone uses this PC, on a screen of its own'}: {s.project} {s.step}, until {s.until.slice(11, 16)}</span>
+    <span>{s.show === 'whole' ? 'Your phone sees and uses this screen' : 'Your phone uses this PC, on a screen of its own'}{s.step ? `: ${s.project} ${s.step}` : ''}, until {s.until.slice(11, 16)}</span>
     <button type="button" onclick={screenOff}><kbd>S</kbd> turn off</button>
   </div>
 {/if}

@@ -1,7 +1,8 @@
 import { say } from './keys.svelte'
 
 // The phone sees this PC's screen, or uses a small desktop of its own on it (1610). null: off.
-export type Shared = { project: string; step: string; show: 'apart' | 'whole'; until: string } | null
+// No step: it is on for an app, or for the whole screen as it is (1701).
+export type Shared = { project: string | null; step: string | null; show: 'apart' | 'whole'; until: string } | null
 
 // null too when this hubd does not know it (older than 0.11.0) or does not answer.
 export const loadScreen = (): Promise<Shared> => fetch('/screen').then((r) => (r.ok ? r.json().then((b) => b.on) : null)).catch(() => null)
