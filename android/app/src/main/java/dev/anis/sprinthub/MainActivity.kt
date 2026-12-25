@@ -200,6 +200,7 @@ class MainActivity : ComponentActivity() {
                     check = ::check,
                     post = ::send,
                     look = ::sayLooking,
+                    vnc = lock.key?.let { key -> seen.state?.screen?.let { vncLink(key, it.secret, now) } },
                 ),
                 tabs = tabs,
                 onTabs = ::keep,

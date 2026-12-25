@@ -309,6 +309,7 @@ fun App(
                     none = step != null && step.report == null,
                     step = step,
                     below = {
+                        if (step != null && state != null) TestPanel(step, state.screen, state.writtenAt, now)
                         val files = seen.files.filter { it.of == key }
                         if (files.isNotEmpty()) {
                             Headline("Files to send")

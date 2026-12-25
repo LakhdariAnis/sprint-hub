@@ -1,5 +1,19 @@
 package dev.anis.sprinthub
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import java.net.URLEncoder
 import java.security.GeneralSecurityException
 import java.time.Duration
@@ -128,3 +142,78 @@ fun endsTest(action: String, fields: Map<String, Any?>, screen: Shared?, taps: L
 }
 
 private val ENDS = setOf("checked", "checked_steps", "changes", "approve_step")
+
+/** The only app the password is given to (docs/decisions/0006). */
+private const val AVNC = "com.gaurav.avnc"
+private const val AVNC_PAGE = "https://f-droid.org/packages/$AVNC/"
+
+/** The panel in the report of a finished step that has something to try. */
+@Composable
+fun TestPanel(step: Step, screen: Shared?, laptopSeen: OffsetDateTime, now: OffsetDateTime) {
+    val phone = LocalPhone.current
+    val state = trying(step, screen, phone.taps, phone.link, phone.vnc, phone.tailnet, laptopSeen, now) ?: return
+    val test = step.test ?: return
+    val context = LocalContext.current
+    // Per share: a new one is opened for the first time.
+    var opened by rememberSaveable(screen?.until?.toString()) { mutableStateOf(false) }
+    var missing by rememberSaveable { mutableStateOf(false) }
+    fun view(link: String, only: String? = null): Boolean = try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri()).setPackage(only))
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    }
+    val ask = { phone.send("screen_on", screenOnFields(step)) }
+    val off = { phone.send("screen_off", emptyMap()) }
+    val type = if (test.opens) "" else " There, type: ${test.text}"
+    when (state) {
+        Trying.LaptopOff -> TryCard("the laptop is off", "You can test when it is on again.", Ink.orange)
+        Trying.NoTailscale ->
+            TryCard("no way to the laptop", "Tailscale is off on this phone. Turn it on and come back.", Ink.red)
+        is Trying.Offer -> TryCard(
+            if (state.refused == null) "try it yourself" else "the laptop said no",
+            state.refused ?: "Try this step on the laptop, from here.",
+            if (state.refused == null) Ink.green else Ink.red,
+        ) { Button(if (state.refused == null) "test" else "try again", main = true, onClick = ask) }
+        Trying.Waiting -> TryCard("the laptop gets ready...", "It turns its screen share on.", Ink.blue) {
+            Button("stop", onClick = off)
+        }
+        is Trying.Ready -> TryCard(
+            if (opened) "the screen is on" else "ready",
+            if (opened) {
+                "Look again, or say how it was: checked and changes turn it off too.$type"
+            } else {
+                "Only this phone gets in. The password is filled in for you.$type"
+            },
+            Ink.green,
+        ) {
+            if (missing) Words("AVNC, the app that shows the screen, is not installed.", color = Ink.orange, size = 15.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(if (opened) "open again" else "open the screen", main = true) {
+                    missing = !view(state.link, AVNC)
+                    if (!missing) opened = true
+                }
+                if (opened) Button("done", onClick = off)
+            }
+            if (missing) Button("get AVNC") { view(AVNC_PAGE) }
+        }
+        Trying.Unreadable -> TryCard(
+            "the password cannot be read",
+            "Turn it off and test again. If it stays so, pair this phone again.",
+            Ink.red,
+        ) { Button("turn off", onClick = off) }
+        Trying.Closing -> TryCard("turning the screen off...", "Waits for the laptop.", Ink.blue)
+        is Trying.Other -> TryCard(
+            "the screen is shared for step ${state.step}",
+            "Turn it off to test this one.",
+            Ink.orange,
+        ) { Button("turn off", onClick = off) }
+    }
+}
+
+@Composable
+private fun TryCard(label: String, text: String, tint: Color, buttons: @Composable () -> Unit = {}) = Card(tint = tint) {
+    Words(label, color = tint, size = 13.sp, mono = true)
+    Words(text)
+    buttons()
+}
