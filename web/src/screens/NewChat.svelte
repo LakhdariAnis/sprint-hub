@@ -3,6 +3,7 @@
   import { inView } from '../scroll'
   import { setContext, tick, untrack } from 'svelte'
   import Files from '../Files.svelte'
+  import FolderPick from '../FolderPick.svelte'
   import Header from '../Header.svelte'
   import Markdown from '../Markdown.svelte'
   import Pictures from '../Pictures.svelte'
@@ -12,7 +13,7 @@
   import { closeRow } from '../open.svelte'
   import { loadProject } from '../nav.svelte'
   import { loadProjects } from '../projects'
-  import { filter, options, slashQuery, split, type Opt } from '../slash'
+  import { filter, folderName, options, slashQuery, split, FOLDER, type Opt } from '../slash'
   import { graphOf, graphStatusOf, key, lists, steps } from '../store.svelte'
   import { specsWritten } from '../newstep'
   import GraphPane from '../graph/GraphPane.svelte'
@@ -132,6 +133,7 @@
     cid = id
     sel = null
     failed = ''
+    picking = false
     if (!id && prefill.text) {
       ;((text = prefill.text), (prefill.text = ''))
       tick().then(() => (focusBox(), box?.setSelectionRange(text.length, text.length)))
@@ -161,7 +163,7 @@
   }
 
   // What the chat on show runs with: its own once it has started, else the pills.
-  const view = $derived((cid && chats[cid]?.model ? chats[cid] : pills) as { model: string; effort: string; project: string | null; place?: string | null })
+  const view = $derived((cid && chats[cid]?.model ? chats[cid] : pills) as { model: string; effort: string; project: string | null; place?: string | null; folder?: string | null })
   // The chip above the box: what hubd will tell Claude (the pills, before the first send), or what it told this chat.
   let preview = $state<Context | string | null>(null)
   $effect(() => {
@@ -266,7 +268,7 @@
     if (p && !lists.steps[p]) loadProject(p).catch(() => {})
   })
 
-  const current = (name: string) => (name === 'model' ? view.model : name === 'effort' ? view.effort : name === 'project' ? (view.project ?? '') : name === 'sprint' ? (pills.sprint ?? '') : (pills.step ?? ''))
+  const current = (name: string) => (name === 'model' ? view.model : name === 'effort' ? view.effort : name === 'project' ? (view.folder ? FOLDER : (view.project ?? '')) : name === 'sprint' ? (pills.sprint ?? '') : (pills.step ?? ''))
   function toOptions() {
     if (!opts.length) return
     col = 1
@@ -281,13 +283,22 @@
       if ((name === 'model' || name === 'effort') && cid && chats[cid]?.model) await change(cid, { [name]: o.value })
       if (name === 'model' || name === 'effort') pills[name] = o.value
       else if (cid) throw new Error(`A chat keeps its ${name}: hubd told Claude when it started. Type /clear for a new chat.`)
-      else if (name === 'project') Object.assign(pills, { project: o.value || null, sprint: null, step: null })
+      else if (name === 'project' && o.value === FOLDER) picking = true
+      else if (name === 'project') Object.assign(pills, { project: o.value || null, sprint: null, step: null, folder: null })
       else pills[name] = o.value || null
       text = ''
       typed()
     } catch (e) {
       failed = (e as Error).message // the menu stays open
     }
+  }
+
+  // The folder picker takes the menu's place; a project's repo sets the project, as hubd opens it.
+  let picking = $state(false)
+  function picked(folder: string, project: string | null) {
+    Object.assign(pills, { project, folder: project ? null : folder, sprint: null, step: null })
+    picking = false
+    focusBox()
   }
 
   function clear() {
@@ -459,7 +470,9 @@
     </div>
     <form class="cmp" onsubmit={(e) => (e.preventDefault(), submit())}>
       <div class="col rel">
-        {#if cmds.length}
+        {#if picking}
+          <FolderPick onpick={picked} onback={() => ((picking = false), ask('project'))} />
+        {:else if cmds.length}
           <div class="menu" aria-label="Commands">
             <div class="cmds" role="listbox" aria-label="Commands">
               {#each cmds as c, i}
@@ -487,7 +500,7 @@
           <div class="in">
           <label class="sr" for="msg">Message</label>
           <textarea id="msg" rows="1" placeholder={typing ? 'Message Claude…' : 'i to type'} onfocus={() => (typing = true)} onblur={() => (typing = false)} bind:this={box} bind:value={text} {onkeydown} oninput={typed}></textarea>
-          {#if cid}<span class="meta" title="This chat's model and where it runs">{view.model} · {view.place ?? projectName(view.project)}</span>{/if}
+          {#if cid}<span class="meta" title={view.folder ?? "This chat's model and where it runs"}>{view.model} · {view.folder ? folderName(view.folder) : (view.place ?? projectName(view.project))}</span>{/if}
           {#if busy && !text.trim()}
             <button type="button" class="go stop" aria-label="Stop (Esc Esc)" title="Stop (Esc Esc)" onmousedown={stay} onclick={halt}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
           {:else}
@@ -497,7 +510,7 @@
         </div>
         <div class="pills">
           <div class="pg">
-            <button type="button" class="pill" disabled={!!cid} onclick={() => ask('project')}><span class="dim">{view.place ? 'place' : 'project'}</span> {view.place ?? projectName(view.project)}</button>
+            <button type="button" class="pill" disabled={!!cid} title={view.folder ?? undefined} onclick={() => ask('project')}><span class="dim">{view.folder ? 'folder' : view.place ? 'place' : 'project'}</span> {view.folder ? folderName(view.folder) : (view.place ?? projectName(view.project))}</button>
             {#if pills.sprint}<button type="button" class="pill" disabled={!!cid} onclick={() => ask('sprint')}><span class="dim">sprint</span> {pills.sprint}</button>{/if}
             {#if pills.step}<button type="button" class="pill" disabled={!!cid} onclick={() => ask('step')}><span class="dim">step</span> {pills.step}</button>{/if}
           </div>

@@ -33,11 +33,16 @@ export const split = (name: string, q: string) => [name.slice(0, q.length), name
 
 export type Ctx = { projects: { id: string; name: string }[]; steps: { step: string; title: string; sprint: number | null }[] }
 
+// The last option of `/project`: any folder of the PC (1611c).
+export const FOLDER = 'folder…'
+// A folder's name, as the screens show it; the full path is on hover.
+export const folderName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+
 // The options of a command; none for /clear.
 export function options(name: string, ctx: Ctx): Opt[] {
   if (name === 'model') return MODELS
   if (name === 'effort') return EFFORTS
-  if (name === 'project') return [{ value: '', label: 'none', desc: 'plain chat' }, ...ctx.projects.map((p) => ({ value: p.id, label: p.name }))]
+  if (name === 'project') return [{ value: '', label: 'none', desc: 'plain chat' }, ...ctx.projects.map((p) => ({ value: p.id, label: p.name })), { value: FOLDER, label: FOLDER, desc: 'any folder of this PC' }]
   if ((name === 'sprint' || name === 'step') && !ctx.steps.length) return []
   if (name === 'sprint') {
     const ns = [...new Set(ctx.steps.map((s) => s.sprint).filter((n): n is number => n !== null))].sort((a, b) => a - b)
