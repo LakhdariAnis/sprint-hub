@@ -4,7 +4,8 @@ copies `phone/` and the reports both ways. It taps through the app and checks wh
 
     # once, with the release build
     android/emulator.sh start && android/emulator.sh app && android/emulator.sh finger
-    uv run python scripts/phone-walk.py [walk] [steer] [bad] [bulk] [--shots DIR]
+    uv run python scripts/phone-walk.py [walk] [steer] [bad] [bulk] [folder] [new]
+        [--shots DIR]
 
 `walk`: a step runs, a question answered, a message, the report, changes, the rerun with the app
 closed and its notification, checked, tomorrow planned, approve the sprint.
@@ -14,6 +15,8 @@ on; a new chat, a command allowed and one denied, a message with a picture, stop
 `bulk`: a bulk run, a pick between designs in its last report, undo, check all.
 `folder`: a new chat in a folder of the last ones, in a typed one, and in a refused one (1611d);
 pictures at font size 1 and 1.3.
+`new`: what 0.11.0 added (1612): the usage page and its live numbers, files Claude made, the test
+panel, and the laptop's screen turned off from the line on top.
 Throwaway vault and key, port 8766; never `~/Hub`.
 """
 
@@ -86,8 +89,9 @@ def serve(vault: Path, work: Path) -> None:
 
     from hubd.api import create_app
     from hubd.daemon import Hub
-    from hubd.demo import RecordingNotifier, demo_settings
+    from hubd.demo import RecordingNotifier, demo_settings, demo_usage
     from hubd.internship import FakeInternship
+    from hubd.resources import FakePc
     from hubd.runners.fake import FakeChat, FakeRunner
     from hubd.settings import Current
 
@@ -146,6 +150,7 @@ def serve(vault: Path, work: Path) -> None:
         RecordingNotifier(),
         internship=FakeInternship(vault / "internship"),
         state=work / "state" / "bulk.json",
+        limits_of=demo_usage(),
         home=work / "home",  # of its own: a chat in a folder never sees Anis's
     )
     app = create_app(
@@ -155,6 +160,7 @@ def serve(vault: Path, work: Path) -> None:
         chat=lambda on: FakeChat(on, delay=0.5, sessions=work / "claude"),
         phone_key=work / "phone.key",
         sessions=work / "claude",
+        pc=FakePc(lambda: [e.step.runs[-1].session for e in hub._on() if e.step.runs]),
     )
     uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")
 
@@ -355,7 +361,8 @@ class Sync(threading.Thread):
             *self.vault.glob("phone/chats/*/*.json"),
             *self.vault.glob("phone/free-chats/*.json"),
             *(p for p in self.vault.glob("projects/*/reports/*/*") if p.is_file()),
-            self.vault / "phone" / "state.json",
+            *self.vault.glob("phone/files/*"),
+            *(self.vault / "phone" / f"{n}.json" for n in ("files", "resources", "state")),
         ]
         for path in files:
             if path.is_file() and self.sent.get(path) != (at := path.stat().st_mtime_ns):
@@ -905,6 +912,52 @@ def folder(laptop: Laptop, phone: Phone) -> None:
     print("folder: all of it worked")
 
 
+def new(laptop: Laptop, phone: Phone) -> None:
+    print("-- usage")
+    live = laptop.vault / "phone" / "resources.json"
+    assert not live.exists(), "no live numbers before the page is open"
+    while not phone.find("All projects"):
+        phone.back()
+    phone.tap("All projects")
+    phone.tap(", pc ")
+    phone.see("personal")
+    phone.shot("n1-usage")
+    until("live numbers come while the page is open", live.exists, 40)
+    phone.back()
+
+    print("-- files")
+    laptop.run("101")
+    report = laptop.vault / "projects" / "walk" / "reports" / "101" / "report.md"
+    made = report.parent / "files"
+    made.mkdir()
+    picture = Path(__file__).parents[1] / "tests/fixtures/phone/reports/demo/103/1.png"
+    shutil.copy(picture, made / "dates.png")
+    with (made / "all-dates.bin").open("wb") as f:
+        f.truncate(21 * 1024 * 1024)  # over the 20 MB a file may have
+    report.write_text(report.read_text() + f"\nTest: {URL}/\n")
+    read(phone, "101")
+    phone.scroll_to("Send dates.png")
+    phone.scroll_to("all-dates.bin")
+    assert not phone.find("Send all-dates.bin"), "the big one stays on the laptop"
+    copies = [p.stat().st_size for p in (laptop.vault / "phone" / "files").iterdir()]
+    assert copies == [picture.stat().st_size], copies
+    phone.shot("n2-files")
+    phone.tap("Send dates.png")
+    until("Android asks which app gets it", lambda: phone.find("Sharing") or phone.find("Share"))
+    phone.shot("n3-share")
+    phone.back()
+
+    print("-- the laptop's screen")
+    phone.scroll_to("no way to the laptop")  # no Tailscale on the emulator
+    laptop.post("/demo/screen?project=walk&step=101")
+    phone.see("the laptop shows its screen")
+    phone.shot("n4-screen")
+    phone.tap("the laptop shows its screen")
+    until("the screen is off on the laptop", lambda: laptop.state()["screen"] is None)
+    until("the line is gone", lambda: not phone.find("its screen"))
+    print("new: all of it worked")
+
+
 def main() -> None:
     args = sys.argv[1:]
     if args[:1] == ["serve"]:
@@ -922,8 +975,8 @@ def main() -> None:
             phone.fresh()
             sync.start()
             pair(phone)
-            if part in ("bulk", "steer", "folder"):
-                {"bulk": bulk, "steer": steer, "folder": folder}[part](laptop, phone)
+            if part in ("bulk", "steer", "folder", "new"):
+                {"bulk": bulk, "steer": steer, "folder": folder, "new": new}[part](laptop, phone)
             else:
                 {"walk": walk, "bad": bad}[part](laptop, phone, sync)
         except BaseException:

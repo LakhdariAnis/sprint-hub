@@ -4,7 +4,7 @@ The app shows what needs you and what runs, and you approve, answer, plan and wr
 Syncthing copies the vault `~/Hub` between laptop and phone, from device to device: no cloud, no server.
 Plan about 30 minutes. Commands run on the laptop, in `~/Projects/sprint-hub`.
 
-**The app is on the phone already?** Only [the update](#5-build-the-app-and-install-it), [the fingerprint](#the-app-opens-only-with-a-fingerprint) and [the notifications](#9-notifications) are new.
+**The app is on the phone already?** Only [the update](#5-build-the-app-and-install-it), [the fingerprint](#the-app-opens-only-with-a-fingerprint), [the notifications](#9-notifications) and [the test on the laptop's screen](#10-try-a-step-on-the-laptops-screen) are new.
 
 **Know this first**
 
@@ -67,10 +67,10 @@ On the phone, open `Hub/sprint-hub.apk` in the Files app and allow that app to i
 The first run of the script makes the signing key `~/.config/sprint-hub/apk.p12` and its password `apk.pass`.
 **Keep a copy of both.** An update installs over the app only when it is signed with the same key.
 
-**An update**, such as from 0.9.0 to 0.10.0:
+**An update**, such as from 0.10.0 to 0.11.0:
 
-1. Restart hubd first (step 7, the last commands): the new app shows only what the new hubd sends. For 0.10.0 also run
-   `uv run hubd install-hook` once, else permission questions of step chats stay in the terminal.
+1. Restart hubd first (step 7, the last commands): the new app shows only what the new hubd sends. From before
+   0.10.0 also run `uv run hubd install-hook` once, else permission questions of step chats stay in the terminal.
 2. Run the two commands above again and open the file on the phone. Android says *Update*; the pairing stays, and from
    0.10.0 on the first fingerprint puts it behind the lock.
 3. Turn the notifications on (step 9).
@@ -148,6 +148,18 @@ notification while it does (hide it in Android's settings, under *Watches for ne
   the battery saver of some makers. Set the battery of this app **and of Syncthing** to *Unrestricted*: when Android
   stops Syncthing, no file comes and nothing can ring.
 
+## 10. Try a step on the laptop's screen
+
+Optional. A report that names something to try (a line `Test:`) has a `test` button. The picture opens in AVNC and comes over Tailscale.
+
+1. Laptop: `sudo pacman -S --needed wayvnc sway tailscale`, then `sudo systemctl enable --now tailscaled` and `sudo tailscale up`.
+2. Phone: install Tailscale, log in with the same account and turn it on. Install
+   [AVNC](https://f-droid.org/packages/com.gaurav.avnc/).
+3. Tap `test`, then `open the screen`. The password goes to AVNC by itself. AVNC may ask to trust the certificate: it is new each time.
+4. `done` turns it off. So do *Checked* and *Ask changes*, 2 minutes without a viewer, 30 minutes in all, and sleep.
+
+Whoever is connected can use the whole laptop as you. What guards it: [HUB-DESIGN](HUB-DESIGN.md), section 8.
+
 ## Lost phone
 
 1. `uv run hubd phone pair`. The old phone's taps are refused from now on, also without a restart.
@@ -167,6 +179,9 @@ What was already synced is still on the lost phone.
 | No notifications | Step 9: the switch, the kinds, the muted ones, then the battery setting of both apps. |
 | A permission question of a step says to answer on the laptop | `uv run hubd install-hook` once. Runs that start after it ask on the phone. |
 | "older than 30 minutes" on a start or a stop | The laptop got the tap too late. Tap again when it is awake. |
+| "no way to the laptop" on a test | Turn Tailscale on, on the phone. |
+| "Tailscale does not run on the laptop" | `sudo systemctl enable --now tailscaled` |
+| "has Claude settings of its own" on a new chat | Run `claude` in that folder on the laptop once and answer its question. |
 | Doctor: "syncthing is not running" | `systemctl --user enable --now syncthing` |
 | Doctor: "older than an hour" | hubd is not running, or runs without `phone = true`: step 7. |
 | Now: "N sync conflicts in the vault" | Two sides edited one file. Keep what you want in the original, delete the `.sync-conflict-` copy. |

@@ -209,6 +209,8 @@ class Chats:
         )
         while idle and len(self.runner.chats) >= KEEP_LIVE:
             chat = idle.pop(0)
+            if chat.busy:  # it got a message while the one before it closed
+                continue
             await self.runner.stop(chat.id)
             self.emit({"type": "chat", "id": chat.id, "kind": "closed"})
         if len(live := list(self.runner.chats)) >= MAX_LIVE:

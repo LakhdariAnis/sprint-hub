@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -76,6 +77,8 @@ from hubd.theme import read as read_theme
 from hubd.theme import watch as watch_theme
 from hubd.transcript import Transcript, no_transcript, read_claude
 from hubd.vault import vault_path
+
+log = logging.getLogger(__name__)
 
 HOST = "127.0.0.1"  # localhost only: the API has no auth
 PORT = int(os.environ.get("HUBD_PORT", 8765))  # tests run a second hubd on another port
@@ -339,7 +342,10 @@ def create_app(
             tasks.append(asyncio.create_task(reminders.loop(hub, path, lambda: hour[0], stop)))
         yield
         stop.set()
-        await screen.turn_off("hubd stops")
+        try:
+            await screen.turn_off("hubd stops")
+        except Exception:  # the chats still have to close; its pipe goes with hubd and ends it
+            log.exception("screen: not turned off")
         await asyncio.gather(*tasks)
         await chats.close_all()
         await explainers.close_all()

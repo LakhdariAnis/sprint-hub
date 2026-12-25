@@ -156,6 +156,29 @@ def test_working_chats_keep_their_place_up_to_six(hub: Hub) -> None:
         assert c.post("/chats", json=NEW).status_code == 200
 
 
+def test_a_chat_that_gets_a_message_while_room_is_made_stays(hub: Hub) -> None:
+    async def go() -> None:
+        chats = create_app(hub, chat=lambda on: FakeChat(on, delay=1)).state.chats
+        ids = []
+        for _ in range(4):  # all four work, then three are done
+            ids.append((await chats.open(None, hub.vault, "haiku", "low", None)).id)
+            chats.chats[ids[-1]].turns.append({"text": "x", "events": [], "done": False})
+        for chat_id in ids[:3]:
+            chats.chats[chat_id].turns[-1]["done"] = True
+        stop = chats.runner.stop
+
+        async def slow(chat_id: str, now: bool = False) -> None:
+            if chat_id == ids[0]:
+                chats.chats[ids[1]].turns.append({"text": "go on", "events": [], "done": False})
+            await stop(chat_id, now)
+
+        chats.runner.stop = slow
+        await chats.open(None, hub.vault, "haiku", "low", None)
+        assert [chats.live(i) for i in ids] == [False, True, False, True]
+
+    asyncio.run(go())
+
+
 def test_idle_close_then_resume(hub: Hub) -> None:
     c, events = client(hub)
     with c:
@@ -189,6 +212,17 @@ def test_shutdown_closes_every_process(hub: Hub) -> None:
         c.post(f"/chats/{ids[0]}/message", json={"text": "a long one"})
         assert runners[0].chats == set(ids)
     assert runners[0].chats == set() and runners[0].turns == {}
+
+
+def test_a_screen_share_that_does_not_stop_does_not_keep_the_chats_open(hub: Hub) -> None:
+    async def stuck(why: str) -> None:
+        raise TimeoutError
+
+    with client(hub)[0] as c:
+        chats = c.app.state.chats
+        c.post("/chats", json=NEW)
+        c.app.state.screen.turn_off = stuck
+    assert chats.runner.chats == set()
 
 
 def test_patch_resumes_with_the_new_model(hub: Hub) -> None:
