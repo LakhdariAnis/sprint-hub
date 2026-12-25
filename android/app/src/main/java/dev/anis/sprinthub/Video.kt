@@ -31,7 +31,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import java.io.File
 
 /** The first frame: what is shown before the tap, and its shape is the video's. */
-private fun firstFrame(file: File): Bitmap? = try {
+fun firstFrame(file: File): Bitmap? = try {
     MediaMetadataRetriever().use {
         it.setDataSource(file.path)
         it.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 960, 960)
@@ -75,6 +75,25 @@ fun Video(folder: File, video: Block.Video, change: Int) {
         }
     }
     if (video.alt.isNotEmpty()) Words(video.alt, color = Ink.soft, size = 14.sp)
+}
+
+/** A video on the whole screen: it plays while it is the one shown, else its first frame stands there. */
+@Composable
+fun BigVideo(folder: File, video: Shown, change: Int, playing: Boolean, sound: Boolean) {
+    val loaded = fromFile(folder, video.name, change, ::firstFrame)
+    val frame = loaded?.value
+    Box(Modifier.fillMaxSize(), Alignment.Center) {
+        if (frame == null) {
+            if (loaded != null) Words(mediaText("video", video.name, loaded.missing), Modifier.padding(14.dp), Ink.soft)
+        } else {
+            val box = Modifier.aspectRatio(frame.width.toFloat() / frame.height)
+            if (playing) {
+                Player(File(folder, video.name), box, sound)
+            } else {
+                Image(frame.asImageBitmap(), video.caption.ifEmpty { video.name }, box, contentScale = ContentScale.Fit)
+            }
+        }
+    }
 }
 
 @Composable
