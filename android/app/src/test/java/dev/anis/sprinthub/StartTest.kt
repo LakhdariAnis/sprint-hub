@@ -137,6 +137,26 @@ class StartTapTest {
         JSONObject(JSONObject(File(vault, "phone/inbox/${tap.id}.json").readText()).getString("payload"))
 
     @Test
+    fun `a step can be marked done unless Claude asks, a run has it in line, or a tap is on its way`() {
+        val p = project("notes")
+        fun can(step: String, vararg taps: Tap, of: Project = p) =
+            canMarkDone(of, of.groups.single { g -> g.steps.any { it.step == step } }, of.step(step), taps.toList(), Link.READY, now)
+        assertTrue(can("301")) // it runs: its chat may only be open still
+        assertTrue(can("401"))
+        assertTrue(can("402")) // it cannot start, and may be done all the same
+        assertFalse(can("302"))
+        assertFalse(can("303"))
+        assertFalse(can("300")) // his own
+        val done = tap("done_step", "401")
+        assertFalse(can("401", done))
+        assertFalse(canStart(p, p.sprint(4), p.step("401"), listOf(done), Link.READY, now))
+        assertEquals("done $NOT_SEEN", rowNow(p, p.sprint(4), p.step("401"), listOf(done), now).under)
+        assertTrue(can("301", of = project("notes") { step("notes/301").put("run", "gone") }))
+        val sent = sent(send("done_step", stepDoneFields(p.step("301")))!!)
+        assertEquals("doing", sent.getString("state"))
+    }
+
+    @Test
     fun `each tap holds what the format says, and no model`() {
         val p = project("notes")
         val start = sent(send("start_step", stepStartFields(p.step("401")))!!)

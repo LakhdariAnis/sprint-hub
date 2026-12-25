@@ -16,7 +16,7 @@ on; a new chat, a command allowed and one denied, a message with a picture, stop
 `folder`: a new chat in a folder of the last ones, in a typed one, and in a refused one (1611d);
 pictures at font size 1 and 1.3.
 `new`: what 0.11.0 added (1612): the usage page and its live numbers, files Claude made, the test
-panel, and the laptop's screen turned off from the line on top.
+panel, the laptop's screen turned off from the line on top, and a step marked done.
 Throwaway vault and key, port 8766; never `~/Hub`.
 """
 
@@ -955,6 +955,31 @@ def new(laptop: Laptop, phone: Phone) -> None:
     phone.tap("the laptop shows its screen")
     until("the screen is off on the laptop", lambda: laptop.state()["screen"] is None)
     until("the line is gone", lambda: not phone.find("its screen"))
+
+    print("-- mark done")
+
+    def is_done() -> bool:
+        return laptop.step("walk", "102")["state"] == "done"
+
+    project(phone)
+    phone.tap(TITLES["102"])
+    phone.see("mark done")
+    phone.shot("n5-page")
+    phone.tap("mark done")
+    phone.see("For work that was done without")
+    phone.shot("n6-sheet")
+    phone.tap("mark done")
+    until("a step done without a run is done", is_done)
+    phone.shot("n7-after")
+    laptop.post("/steps/walk/102/reset")
+    (laptop.work / "slow").touch()
+    laptop.post("/steps/walk/102/start")
+    project(phone)
+    phone.tap("stop 102")
+    phone.see("mark done")
+    phone.shot("n8-stop-or-done")
+    phone.tap("mark done")
+    until("a step whose chat is open is done", is_done)
     print("new: all of it worked")
 
 

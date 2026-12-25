@@ -57,6 +57,7 @@ fun refusedWhat(tap: Tap): String = when (tap.action) {
     "deadline" -> "“${tap.text}” not ticked"
     "start_step" -> "${tap.step} not started"
     "stop_step" -> "${tap.step} not stopped"
+    "done_step" -> "${tap.step} not marked done"
     "start_bulk" -> "Bulk run of ${tap.steps.joinToString()} not started"
     "stop_bulk" -> "Bulk run of sprint ${tap.sprint} not stopped"
     else -> "Plan of ${tap.project} not saved"

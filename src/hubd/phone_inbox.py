@@ -193,6 +193,15 @@ class StopStep(Tap):
     step: str
 
 
+class DoneStep(Tap):
+    """A run whose chat is still open, or a step done outside hubd: `finish` or `D` on the PC."""
+
+    action: Literal["done_step"]
+    project: str
+    step: str
+    state: Literal["todo", "changes", "doing"]  # what the phone showed
+
+
 class StopBulk(Tap):
     action: Literal["stop_bulk"]
     project: str
@@ -286,7 +295,7 @@ class UsageOpen(Tap):
 
 
 # Done soon or not at all: the laptop may have slept since.
-SOON = StartStep | StartBulk | StopStep | StopBulk | StopChat | NewChat | NewProject
+SOON = StartStep | StartBulk | StopStep | StopBulk | DoneStep | StopChat | NewChat | NewProject
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
     "checked_steps": CheckedSteps,
@@ -311,6 +320,7 @@ ACTIONS: dict[str, type[Tap]] = {
     "usage_open": UsageOpen,
     "screen_on": ScreenOn,
     "screen_off": ScreenOff,
+    "done_step": DoneStep,
 }
 
 
@@ -635,6 +645,12 @@ class Inbox:
             case StopStep():
                 await self.hub.stop(tap.project, tap.step)
                 self._stopped(tap)
+            case DoneStep():
+                state = self.hub.entry(tap.project, tap.step).step.state
+                if state != tap.state:  # started or stopped meanwhile: he did not mean this run
+                    raise Refused(f"the step is {state} now, not {tap.state}")
+                end = self.hub.finish if state == State.doing else self.hub.mark_done
+                await end(tap.project, tap.step)
             case StopBulk():
                 await self.hub.bulk_stop(tap.project, tap.sprint, now=tap.running == "stop")
                 self._stopped(tap)
@@ -868,6 +884,8 @@ class Inbox:
                 return step.state not in (State.todo, State.changes) and not gone(entry)
             case StopStep():
                 return step.state != State.doing or entry.run_gone
+            case DoneStep():
+                return step.state in (State.done, State.approved)
             case _:
                 return step.state == State.approved
 

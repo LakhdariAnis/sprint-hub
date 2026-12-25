@@ -288,6 +288,7 @@ Added 2026-12-23 (Anis), ahead of 1.0.0.
   his phone in 1609; the button itself only on the emulator, without the real AVNC and Tailscale.
 - **Chats** (1611a–1611d, added 2026-12-25): every answer reaches the phone, with a notification; one more chat always opens; a finished
   step can be talked to while another one runs, in a folder of its own; a chat in any folder of the PC.
+- **Mark a step done from the phone** (added in 1612, Anis).
 - **Checked together** (1612): the whole diff, all suites, and `scripts/phone-walk.py`, also with a new part `new` for this version.
 - Changed from the plan: the screen share was to be a button only; Anis also wants buttons for apps on it, that is Sprint 17.
 - Known gaps: the phone's numbers of the PC are up to 5 minutes old unless its usage page is open; the phone does not say that a finished

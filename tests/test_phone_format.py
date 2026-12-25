@@ -64,6 +64,7 @@ ACTIONS = {
     "usage_open": "",
     "screen_on": "project step show",
     "screen_off": "",
+    "done_step": "project step state",
 }
 RESOURCES = {
     "": "at pc line projects other",
@@ -419,6 +420,9 @@ def test_taps_match_the_state() -> None:
             step = steps[tap["project"], tap["step"]]
             assert (step["run"] is None) == (tap["action"] == "start_step")
             assert step["blocked"] is None
+        if tap["action"] == "done_step":
+            step = steps[tap["project"], tap["step"]]
+            assert (step["state"], step["by"]) == (tap["state"], "claude")
         if tap["action"] == "screen_on":
             assert steps[tap["project"], tap["step"]]["test"]
         if tap["action"] in ("start_bulk", "stop_bulk"):

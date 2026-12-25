@@ -182,6 +182,7 @@ once when a limit started again.
 |---|---|---|
 | `start_step` | `by` is `claude`, and `state` is `todo` or `changes`, or `run` is `gone` ("go on") | `blocked`; or the sprint's `busy`, when that is another step |
 | `stop_step` | `run` is `running` or `asks` | |
+| `done_step` | `by` is `claude`, `state` is `todo`, `changes` or `doing`, `run` is not `asks`. New in 0.11.0 | |
 | `start_bulk` | each step as in `start_step` | the sprint's `bulk_no`; its `busy`, when that is not the first step of the run; the step is in `with_me`, or has one in `needs` that is not ticked before it |
 | `stop_bulk` | the run in `bulk` is `running` | |
 
@@ -416,6 +417,7 @@ New in 0.11.0:
 | `usage_open` | none | the usage page is open: `resources.json` gets new numbers for 2 minutes more. **It has no ack**: hubd removes the file at once, and the app keeps no copy and does not show it as waiting. Older than 2 minutes when hubd reads it: it does nothing |
 | `screen_on` | `project`, `step`, `show` | shares the screen of the PC to try the step (→ The screen of the PC). `show`: `apart` or `whole` |
 | `screen_off` | none | ends it. `done` also when it is off already |
+| `done_step` | `project`, `step`, `state` | the step is done and waits to be checked. `doing`: its run ends, and its chat closes when Claude does nothing in it. `todo`, `changes`: the work was done without hubd, no run is added. `state` is the one the phone shows |
 
 - `chat` is the id of a chat without a step. A step's chat is named by `project` and `step`, but in `permission`, where
   `chat` is Claude's own id of any chat, copied from the question.
@@ -554,7 +556,8 @@ The phone can show a state that is hours old. So a tap says what Anis was lookin
   is enough: nothing is checked, and `reason` names it.
 - `question`, or `date` with `text`, is not there any more exactly as sent: someone changed or answered it.
 - a `screen_on` was not made in the last 5 minutes. A `screen_off` counts however old it is.
-- a start, a stop, `new_chat` or `new_project` is older than 30 minutes when hubd reads it: the laptop slept, and it is not
+- a `done_step` whose `state` is not the step's any more: it started or ended meanwhile.
+- a start, a stop, `done_step`, `new_chat` or `new_project` is older than 30 minutes when hubd reads it: the laptop slept, and it is not
   done hours later. A message still arrives, however late.
 - a `permission` answer counts as long as that same question waits, and no longer.
 - a `profile` made before the last choice, on the laptop or in a later tap: that one stands, and `reason` says it.

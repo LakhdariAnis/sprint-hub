@@ -122,6 +122,7 @@ minutes: [docs/phone.md](docs/phone.md); `uv run hubd doctor` checks it. The fil
   There you tap *Checked*, *Ask changes* or one of the designs it lets you pick from. After a bulk run the last report checks all of its steps.
 - **It opens only with your fingerprint**, and so does the key that signs your taps: without your finger nothing is shown or sent.
 - **Start and stop**: a step from its page, a bulk run from its sprint. A tap that starts or stops something counts for 30 minutes.
+- **Mark done**: a step whose chat is still open or stopped, or one you did without sprint-hub. It then waits for your check.
 - **Chats and projects**: a new chat in a project, a general folder or any other folder of the PC, and a new project from one message. Speak a message with the
   microphone, or add pictures from the gallery or the camera.
 - **Permission questions**: the card shows the whole command and its folder. *allow once*, *no*, or in a chat without a step *allow every …
