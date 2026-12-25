@@ -90,7 +90,7 @@ class BellService : Service() {
         val bells = Bells.of(prefs)
         if (!bells.on) return
         val told = prefs.getStringSet(TOLD, null)?.toSet()
-        val ring = ring(state, Outbox(File(filesDir, "outbox")).all(), bells, told, OffsetDateTime.now())
+        val ring = ring(state, Outbox(File(filesDir, "outbox")).all(), bells, told, OffsetDateTime.now(), talkOnScreen)
         val (stay, gone) = shade.activeNotifications.filter { it.id == NOTICE }.partition { it.tag in ring.stay }
         for (old in gone) shade.cancel(old.tag, NOTICE)
         for (notice in ring.post) shade.notify(notice.tag, NOTICE, shown(notice))

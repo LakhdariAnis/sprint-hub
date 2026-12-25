@@ -20,12 +20,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import java.io.File
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -42,6 +44,13 @@ fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, files
     var read by remember(file) { mutableStateOf<Chat?>(null) }
     var looked by remember(file) { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { change++ }
+    val context = LocalContext.current
+    // While he reads it here its answers do not ring, and the notification of one goes.
+    LifecycleResumeEffect(talk?.chat) {
+        talkOnScreen = talk?.chat
+        if (talk != null) BellService.look(context)
+        onPauseOrDispose { talkOnScreen = null }
+    }
     file?.parentFile?.let { folder -> Watch(folder, change) { change++ } }
     LaunchedEffect(file, change, state) {
         // One that cannot be read just now leaves the last good one.

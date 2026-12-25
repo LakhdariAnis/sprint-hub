@@ -135,6 +135,8 @@ last apps is empty, and nothing can be sent.
 In the app: + → the wheel → *Notify me*. Android asks once. Each kind has its own switch, and a project, a step or the
 notification itself can be muted. A tap opens the chat or the report it is about.
 
+In a chat without a step, *Claude answered in a chat* rings when an answer is done, unless that chat is on the screen.
+
 The app has no internet: nothing is pushed. A small service watches the folder Syncthing writes and shows one fixed
 notification while it does (hide it in Android's settings, under *Watches for news*).
 

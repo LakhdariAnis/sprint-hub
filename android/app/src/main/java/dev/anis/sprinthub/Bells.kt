@@ -9,6 +9,7 @@ import java.time.OffsetDateTime
 enum class Kind(val words: String) {
     ASKS("Claude asks"),
     COMMAND("Claude waits for a permission"),
+    ANSWER("Claude answered in a chat"),
     STEP_DONE("A step is done"),
     BULK_DONE("A bulk run is done"),
     BULK_STOPPED("A bulk run stopped"),
@@ -75,21 +76,46 @@ class News(val notices: List<Notice>, val keys: Set<String>)
 
 private const val EVENING = 20
 private const val NIGHT_ENDS = 5
+private const val FRESH = 3600L
+
+/** The chat without a step that is on the screen now: its answer is read there and does not ring. */
+@Volatile var talkOnScreen: String? = null
 
 /** [told]: the keys of the last time. */
 fun news(state: State, taps: List<Tap>, told: Set<String>, now: OffsetDateTime): News {
-    val all = state.projects.map { news(it, taps, told) } + talkNews(state) + listOfNotNull(planNews(state, taps, now))
+    val all = state.projects.map { news(it, taps, told) } + talkNews(state, told, now) +
+        listOfNotNull(planNews(state, taps, now))
     return News(all.flatMap { it.notices }, all.flatMap { it.keys }.toSet())
 }
 
-/** A chat without a step has no line in `needs`. Its title is Anis's first message, so it is not named here. */
-private fun talkNews(state: State): List<News> = state.chats.filter { it.run == "asks" }.map { talk ->
+/**
+ * A chat without a step has no line in `needs`. Its title is Anis's first message, so it is not named here.
+ *
+ * It answered when it works no more and `used_at`, the time of Anis's last message, was not told as answered. The
+ * phone may never have seen it work, so a chat it knew, or one written in within the last hour, counts too. An old one
+ * that only now is in the list is not news.
+ */
+private fun talkNews(state: State, told: Set<String>, now: OffsetDateTime): List<News> = state.chats.map { talk ->
     val name = state.projects.find { it.id == talk.project }?.name ?: talk.place
-    val key = "${Kind.COMMAND}/$TALK/${talk.chat}"
     val title = listOfNotNull(name, "chat").joinToString(" ")
-    val text = "Claude waits for a permission"
-    val notice = Notice(Kind.COMMAND, talk.project, null, title, text, "$TALK:${talk.chat}", setOf(key))
-    News(listOf(notice), notice.keys)
+    fun notice(kind: Kind, text: String, key: String) =
+        Notice(kind, talk.project, null, title, text, "$TALK:${talk.chat}", setOf(key))
+
+    val chat = "${Kind.ANSWER}/$TALK/${talk.chat}/"
+    val at = talk.usedAt?.toInstant()
+    when {
+        talk.run != null -> {
+            val asks = notice(Kind.COMMAND, "Claude waits for a permission", "${Kind.COMMAND}/$TALK/${talk.chat}")
+                .takeIf { talk.run == "asks" }
+            News(listOfNotNull(asks), asks?.keys.orEmpty() + "${chat}works/$at")
+        }
+        talk.error != null || at == null -> News(emptyList(), setOf("${chat}failed/$at"))
+        else -> {
+            val known = told.any { it.startsWith(chat) } || at.isAfter(now.toInstant().minusSeconds(FRESH))
+            val answer = notice(Kind.ANSWER, "Claude answered", "$chat$at").takeIf { known }
+            News(listOfNotNull(answer), setOf("$chat$at"))
+        }
+    }
 }
 
 private fun news(project: Project, taps: List<Tap>, told: Set<String>): News {
@@ -183,9 +209,9 @@ class Ring(val post: List<Notice>, val stay: Set<String>, val told: Set<String>)
  * [told] null: the notifications were just turned on, and what waits is on the screen in front of him. What is muted
  * counts as told, so nothing old rings when it is not muted any more. What is gone is forgotten: it can come again.
  */
-fun ring(state: State, taps: List<Tap>, bells: Bells, told: Set<String>?, now: OffsetDateTime): Ring {
+fun ring(state: State, taps: List<Tap>, bells: Bells, told: Set<String>?, now: OffsetDateTime, open: String? = null): Ring {
     val news = news(state, taps.acked(state.acks), told.orEmpty(), now)
-    val loud = news.notices.filter(bells::rings)
+    val loud = news.notices.filter { bells.rings(it) && !(it.kind == Kind.ANSWER && it.place == "$TALK:$open") }
     return Ring(
         if (told == null) emptyList() else loud.filter { notice -> notice.keys.any { it !in told } },
         loud.map { it.tag }.toSet(),
