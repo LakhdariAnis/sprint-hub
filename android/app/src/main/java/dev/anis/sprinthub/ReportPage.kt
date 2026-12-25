@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -91,15 +92,13 @@ fun ReportPage(folder: File?, none: Boolean = false, step: Step? = null, below: 
                             is Block.Options -> PickPart(block.options, folder!!, now.change, step) { name ->
                                 design = block.options.indexOfFirst { it.picture == name }
                             }
-                            is Block.Media -> block.items.forEachIndexed { n, item ->
-                                val zoom = { big = block.first + n }
-                                if (item.video) {
-                                    Video(folder!!, Block.Video(item.caption, item.name), now.change)
-                                } else {
-                                    Picture(folder!!, Block.Picture(item.caption, item.name), now.change, zoom)
+                            // One group: its rows stand closer together than the parts of the report.
+                            is Block.Media -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                block.items.forEachIndexed { n, item ->
+                                    DisableSelection { MediaRow(folder!!, item, now.change) { big = block.first + n } }
                                 }
                             }
-                            else -> Part(block, folder!!, now.change) {}
+                            else -> Part(block, folder!!, now.change)
                         }
                     }
                 }
@@ -151,7 +150,7 @@ fun Watch(folder: File, change: Int, onChange: () -> Unit) = DisposableEffect(fo
 }
 
 @Composable
-fun Part(block: Block, folder: File, change: Int, onZoom: (String) -> Unit) {
+fun Part(block: Block, folder: File, change: Int) {
     when (block) {
         is Block.Heading -> if (block.level == 2) Headline(block.text.joinToString("") { it.text }) else Rich(
             block.text,
@@ -177,9 +176,8 @@ fun Part(block: Block, folder: File, change: Int, onZoom: (String) -> Unit) {
                 .padding(10.dp),
             TextStyle(color = Ink.text, fontSize = 13.sp, fontFamily = Mono),
         )
-        is Block.Picture -> Picture(folder, block, change) { onZoom(block.name) }
-        is Block.Video -> Video(folder, block, change)
-        is Block.Options, is Block.Media -> Unit
+        // [grouped] puts these into a Media, and [chatBlocks] makes words of them.
+        is Block.Picture, is Block.Video, is Block.Options, is Block.Media -> Unit
     }
 }
 

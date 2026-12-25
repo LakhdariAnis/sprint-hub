@@ -334,7 +334,7 @@ private fun Bubble(vault: File, line: Line) = when (line.said.from) {
         val blocks = remember(line.said.text) { chatBlocks(line.said.text) }
         SelectionContainer {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (block in blocks) Part(block, vault, 0) {}
+                for (block in blocks) Part(block, vault, 0)
             }
         }
         line.state?.let { Words(it, color = Ink.soft, size = 13.sp, mono = true) }

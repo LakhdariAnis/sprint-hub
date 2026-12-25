@@ -131,6 +131,32 @@ fun mediaText(kind: String, name: String, missing: Boolean): String = if (missin
     "The $kind $name cannot be read."
 }
 
+/** A picture or a video in a report: small and whole, its caption beside it. A tap anywhere on the row opens it big. */
+@Composable
+fun MediaRow(folder: File, item: Shown, change: Int, onOpen: () -> Unit) {
+    val (wide, high) = with(LocalDensity.current) { 96.dp.roundToPx() to 128.dp.roundToPx() }
+    val loaded = fromFile(folder, item.name, change) { file ->
+        if (item.video) firstFrame(file)?.asImageBitmap() else decode(file, wide * 2, wide * high * 4)
+    }
+    val image = loaded?.value
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Open full screen", role = Role.Button, onClick = onOpen),
+        Arrangement.spacedBy(10.dp),
+        Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(96.dp, 128.dp).clip(Corner).background(Ink.dark), Alignment.Center) {
+            image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+            if (item.video) Words("▶", Modifier.background(Ink.darker.copy(alpha = 0.85f), Corner).padding(10.dp, 6.dp))
+        }
+        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+            Words(item.caption.ifEmpty { item.name }, color = if (item.caption.isEmpty()) Ink.soft else Ink.text, size = 14.sp)
+            if (loaded != null && image == null) {
+                Words(mediaText(if (item.video) "video" else "picture", item.name, loaded.missing), color = Ink.soft, size = 13.sp)
+            }
+        }
+    }
+}
+
 /** A picture of a message field or of a message, small; [words] say what a tap on it does. */
 @Composable
 fun Thumb(file: File, words: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
