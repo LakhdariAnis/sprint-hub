@@ -217,11 +217,11 @@ fun TestPanel(step: Step, screen: Shared?, laptopSeen: OffsetDateTime, now: Offs
         ) {
             if (missing) Words("AVNC, the app that shows the screen, is not installed.", color = Ink.orange, size = 15.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(if (opened) "open again" else "open the screen", main = true) {
+                Button(if (opened) "open again" else "open the screen", Modifier.weight(2f), main = true) {
                     missing = !view(state.link, AVNC)
                     if (!missing) opened = true
                 }
-                if (opened) Button("done", onClick = off)
+                if (opened) Button("done", Modifier.weight(1f), onClick = off)
             }
             if (missing) Button("get AVNC") { view(AVNC_PAGE) }
         }
