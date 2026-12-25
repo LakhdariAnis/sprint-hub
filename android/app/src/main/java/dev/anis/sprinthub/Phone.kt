@@ -140,6 +140,7 @@ fun TextBox(
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     onDone: (() -> Unit)? = null,
+    keys: KeyboardOptions? = null,
 ) = BasicTextField(
     text,
     onChange,
@@ -148,7 +149,7 @@ fun TextBox(
     cursorBrush = SolidColor(Ink.accent),
     singleLine = onDone != null,
     maxLines = if (onDone != null) 1 else 6,
-    keyboardOptions = if (onDone != null) {
+    keyboardOptions = keys ?: if (onDone != null) {
         // No suggestions: a keyboard must not learn the code.
         KeyboardOptions(
             capitalization = KeyboardCapitalization.Characters,
