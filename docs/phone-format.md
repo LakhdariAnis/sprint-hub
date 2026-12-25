@@ -59,6 +59,7 @@ tests of hubd and of the app read the same ones.
 | `deadlines` | every open deadline: all late ones, and up to 30 days ahead; by day |
 | `plan` | two days, today and tomorrow as the laptop saw them |
 | `places` | the names of the general folders where a chat without a project can start (`places` in `hub.toml`), those that are there now. New in 0.10.0: a file of an older hubd has none |
+| `folders` | where the last chats ran, the last used first, 8 at most, each `~/…`: a `new_chat` can name one as `folder`. Never one of the internship project. New in 0.11.0 |
 | `chats` | the chats without a step (→ `chats`). New in 0.10.0: a file of an older hubd has none |
 | `acks` | what happened to each tap |
 
@@ -232,7 +233,8 @@ last 7 days, 20 at most. Never one of the internship project. None is ever left 
 | Field | What |
 |---|---|
 | `chat` | its id, for `chat_message`, `stop_chat` and `chat_model` |
-| `project`, `place` | where it runs: a project, or the name of a general folder. Both `null`: a chat of the PC with no project, which never runs commands |
+| `project`, `place` | where it runs: a project, or the name of a general folder. All of them and `folder` `null`: a chat of the PC with no project, which never runs commands |
+| `folder` | any other folder of the PC, `~/…`: the app shows its name. `null` with a `project` or a `place`. New in 0.11.0 |
 | `title` | the start of its first message, or the name Anis gave it on the PC; at most 80 characters |
 | `model`, `effort` | as in `new_chat`, never `null` |
 | `used_at` | when Anis last wrote in it |
@@ -401,7 +403,7 @@ New in 0.10.0. An older hubd refuses them: "hubd does not know the action …".
 | `stop_step` | `project`, `step` | stops the step's Claude. What it wrote stays, the step can go on later |
 | `stop_bulk` | `project`, `sprint`, `running` | stops the sprint's bulk run. `running` is what happens to the step that runs now: `finish` or `stop` |
 | `stop_chat` | `chat` | stops Claude in a chat without a step |
-| `new_chat` | `project`, `place`, `model`, `effort`, `text`, `pictures` | opens a chat with its first message. One of `project` and `place` is `null`: `place` is the name of a general folder (`personal`), never a path. `model` (`opus`, `sonnet`, `haiku`) and `effort` (`low`, `medium`, `high`, `xhigh`, `max`) are `null` unless Anis changed them |
+| `new_chat` | `project`, `place`, `folder`, `model`, `effort`, `text`, `pictures` | opens a chat with its first message. One of `project`, `place` and `folder` is not `null`: `place` is the name of a general folder (`personal`), never a path. `folder` (new in 0.11.0, can be left out) is a folder of the PC, `~/…`. `model` (`opus`, `sonnet`, `haiku`) and `effort` (`low`, `medium`, `high`, `xhigh`, `max`) are `null` unless Anis changed them |
 | `chat_message` | `chat`, `text`, `pictures` | writes to a chat without a step |
 | `chat_model` | `chat`, `model`, `effort` | the model of a chat without a step, from its next message on |
 | `permission` | `chat`, `request`, `hash`, `answer` | answers a permission question of Claude (→ Permission questions). `answer`: `allow` once, `chat` (allow for this whole chat) or `deny` |
@@ -421,6 +423,10 @@ New in 0.11.0:
   both, Claude asks before every command and every change of a file. `model` `null` is `sonnet`, `effort` `null` is `medium`.
   Refused: a project with no repo on the laptop, an archived one, the internship project, a name that is not in `places`, a
   folder that is gone.
+- `new_chat` with a `folder`: it must exist and be inside the home folder after links are resolved. Refused: the home
+  folder itself, `~/.ssh`, `~/.gnupg`, `~/.config`, `~/.claude*`, `~/.local`, the vault, the internship folder, and a
+  folder with Claude settings of its own that Claude does not trust yet. A project's repo opens as that project's chat.
+  Claude asks before every command and every change of a file, as with a `place`.
 - `new_project` makes an empty folder in `~/Projects` (`personal`) or `~/Work` (`work`), runs `git init` in it, adds the
   project to the vault and opens a chat in it with `text`, as `new_chat` with `model` and `effort` `null`. No GitHub
   repository, no commit, no push.

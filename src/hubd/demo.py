@@ -342,6 +342,14 @@ def demo_settings(vault: Path) -> Settings:
     return Settings(phone=True, places={name: str(folder) for name, folder in places.items()})
 
 
+def demo_home() -> Path:
+    """A home of its own, beside the vault: chats in a folder (1611c) never see Anis's."""
+    home = Path(tempfile.mkdtemp(prefix="hubd-demo-home-"))
+    for name in ("Work/website", "Work/wordlist", "Projects/garden", "Downloads", ".ssh"):
+        (home / name).mkdir(parents=True)
+    return home
+
+
 def demo_usage() -> FakeUsage:
     """Each colour of the bar once, and `backup` (only with `with_waiting`) is not known."""
     now = datetime.now().astimezone().replace(minute=40, second=0, microsecond=0)
@@ -356,6 +364,7 @@ def demo_usage() -> FakeUsage:
 def demo_app() -> FastAPI:
     vault = demo_vault()
     internship = FakeInternship(vault / "internship")
+    home = demo_home()
     hub = Hub(
         vault,
         lambda ended: FakeRunner(ended),
@@ -363,6 +372,7 @@ def demo_app() -> FastAPI:
         internship=internship,
         idle=FakeIdle(),
         limits_of=demo_usage(),
+        home=home,
     )
     if with_waiting():
         demo_waiting(hub)
@@ -380,6 +390,7 @@ def demo_app() -> FastAPI:
         async with serve(app):
             yield
         shutil.rmtree(vault, ignore_errors=True)  # each start makes its own
+        shutil.rmtree(home, ignore_errors=True)
 
     app.router.lifespan_context = lifespan
     return app

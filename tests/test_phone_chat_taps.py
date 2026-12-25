@@ -404,3 +404,20 @@ def test_hubd_is_killed_while_it_makes_a_project(
         "hubd stopped in the middle. Made: the folder ~/Projects/trip, its git, the project in"
         " Sprint Hub. Not made: the chat. Write to Claude on the project's page."
     )
+
+
+def test_a_new_chat_in_a_folder_of_the_pc(
+    app: App, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    home = tmp_path_factory.mktemp("me")  # beside the vault, not in it
+    (home / "Work" / "website").mkdir(parents=True)
+    (home / ".ssh").mkdir()
+    app.hub.home = home
+    result, said = app.tap("new_chat", **NEW | {"folder": "~/.ssh", "text": "Hi"})
+    assert result == "refused" and "keys or settings" in said
+    tap = app.put("new_chat", **NEW | {"folder": "~/Work/website", "text": "Hi"})
+    assert app.ack(tap) == DONE
+    [chat] = app.chats.chats.values()
+    assert (chat.project, chat.place, chat.folder) == (None, None, str(home / "Work" / "website"))
+    until(lambda: written(app.hub)["folders"] == ["~/Work/website"])
+    assert written(app.hub)["chats"][0]["folder"] == "~/Work/website"

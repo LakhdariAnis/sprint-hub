@@ -32,6 +32,7 @@ class ChatEntry:
     step: str | None = None
     place: str | None = None  # with no project: the general folder it runs in, by its name
     open: bool = True  # in the sidebar; `x` sets it off, the entry stays
+    folder: str | None = None  # with no project: any other folder, its full path (1611c)
 
 
 def title_of(text: str) -> str:
@@ -69,6 +70,7 @@ def _parse(id: str, block: list[str]) -> ChatEntry:
         step=given.get("step"),
         place=given.get("place"),
         open=given.get("open", "yes") != "no",
+        folder=given.get("folder"),
     )
 
 

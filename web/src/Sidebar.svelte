@@ -7,6 +7,7 @@
   import { now } from './now.svelte'
   import { hashOf, rows } from './open.svelte'
   import { toReview } from './review'
+  import { folderName } from './slash'
   import { router } from './route.svelte'
   import ProjectIcon from './ProjectIcon.svelte'
   import { steps, workspaceOf } from './store.svelte'
@@ -80,8 +81,8 @@
           {#if i < 3}<span class="k">{i + 7}</span>{/if}
         </a>
       {:else}
-        <a class="tb chat" class:on={here === row.id} href={hashOf(row)} aria-label="Chat: {row.title}" title={keys.rail ? undefined : row.title} {...tipped(row.title)}>
-          <span class="dot x-m"></span>{#if keys.rail}{@render icon(CHAT)}<span class="ini mono">{[...row.title].slice(0, 4).join('')}</span>{/if}<span class="lbl">{row.title}</span>
+        <a class="tb chat" class:on={here === row.id} href={hashOf(row)} aria-label="Chat: {row.title}" title={keys.rail ? undefined : row.title} {...tipped(row.folder ? `${row.title} · ${row.folder}` : row.title)}>
+          <span class="dot x-m"></span>{#if keys.rail}{@render icon(CHAT)}<span class="ini mono">{[...row.title].slice(0, 4).join('')}</span>{/if}<span class="lbl">{row.title}</span>{#if row.folder}<span class="fo lbl mono" title={row.folder}>{folderName(row.folder)}</span>{/if}
           {#if i < 3}<span class="k">{i + 7}</span>{/if}
         </a>
       {/if}
@@ -128,6 +129,7 @@
     font-size: 12.5px; white-space: normal; overflow-wrap: anywhere; pointer-events: none;
   }
   .pj { font-size: 12px; font-weight: 700; flex: none; }
+  .tb .fo { flex: 0 1 auto; max-width: 40%; font-size: 11px; color: var(--fgm); }
   .spr { font-size: 11px; color: var(--fgm); flex: none; }
   .k { margin-left: auto; font: 11px var(--mono); color: var(--fgm); }
   .bd { background: var(--y); color: var(--bg); border-radius: 8px; padding: 0 6px; font: 700 10.5px/16px var(--mono); }

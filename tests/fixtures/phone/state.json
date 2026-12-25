@@ -946,11 +946,13 @@
     }
   ],
   "places": ["personal", "work"],
+  "folders": ["~/Work/website", "~/Projects/demo"],
   "chats": [
     {
       "chat": "7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10",
       "project": "notes",
       "place": null,
+      "folder": null,
       "title": "What is in the export file?",
       "model": "sonnet",
       "effort": "medium",
@@ -965,6 +967,7 @@
       "chat": "c0a8f3de-5b7a-4c0e-8f51-3d2b1a09e876",
       "project": "demo",
       "place": null,
+      "folder": null,
       "title": "Clean the build folder",
       "model": "opus",
       "effort": "high",
@@ -979,6 +982,7 @@
       "chat": "1be0c5a4-9d1f-4c7e-8a33-0c9f5d2e7b61",
       "project": null,
       "place": "personal",
+      "folder": null,
       "title": "Compare the two CV versions…",
       "model": "sonnet",
       "effort": "medium",

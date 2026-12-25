@@ -34,7 +34,7 @@ def missing(account: str, folder: Path, home: Path | None = None) -> dict[str, s
         out["login"] = f"{account} account: not logged in. On the laptop run {claude}, then /login"
     if state is not None and not _trusted(state, folder):
         out["trust"] = (
-            f"{account} account: does not trust the folder {_tilde(_root(folder), home)} yet. "
+            f"{account} account: does not trust the folder {_tilde(root(folder), home)} yet. "
             "On the laptop answer Claude's question in the window of this step, "
             f"or run {claude} in that folder"
         )
@@ -43,6 +43,12 @@ def missing(account: str, folder: Path, home: Path | None = None) -> dict[str, s
             out["hooks"] = f"{account} account: {why}"
             break
     return out
+
+
+def trusts(folder: Path, home: Path, account: str = "claude") -> bool:
+    """Has Anis answered this login's trust question for `folder`? False: it cannot be read."""
+    state = _read((session.config_dir(account) or home) / ".claude.json")
+    return state is not None and _trusted(state, folder.resolve())
 
 
 def _tilde(path: Path, home: Path) -> str:
@@ -83,7 +89,7 @@ def _logged_in(config: Path, settings: dict, state: dict) -> bool:
     return bool(login.get("refreshToken") or login.get("accessToken"))
 
 
-def _root(folder: Path) -> Path:
+def root(folder: Path) -> Path:
     """The folder Claude keeps the trust for: the repository's, for a worktree the main one's."""
     for at in (folder, *folder.parents):
         git = at / ".git"
@@ -100,13 +106,13 @@ def _root(folder: Path) -> Path:
 
 
 def _trusted(state: dict, folder: Path) -> bool:
-    root = _root(folder)
+    top = root(folder)
     projects = state.get("projects", {})
     if not isinstance(projects, dict):
         return True
     # In a repository only its own root counts, else also a folder above it.
-    outside = root == folder and not (root / ".git").exists()
+    outside = top == folder and not (top / ".git").exists()
     return any(
         isinstance(p := projects.get(str(at)), dict) and p.get("hasTrustDialogAccepted") is True
-        for at in ((root, *root.parents) if outside else (root,))
+        for at in ((top, *top.parents) if outside else (top,))
     )
