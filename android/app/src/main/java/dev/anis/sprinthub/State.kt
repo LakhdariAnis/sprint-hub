@@ -35,12 +35,16 @@ class State(
     val usage: List<Account> = emptyList(),
     /** What takes the PC. Null: the laptop did not say. */
     val resources: Resources? = null,
-    /** The screen of the PC is shared for a test. Null: it is off. */
+    /** The screen of the PC is shared. Null: it is off. */
     val screen: Shared? = null,
+    /** The apps of the PC that the phone can open. Null: a laptop before 1.0.0, it opens none. */
+    val apps: List<PcApp>? = null,
 )
 
-/** [secret] is where to connect and with which password, encrypted: see [vncLink]. */
-class Shared(val project: String, val step: String, val until: OffsetDateTime, val secret: String)
+/** [secret] is where to connect and with which password, encrypted: see [vncLink]. No [project] and [step]: for no step. */
+class Shared(val project: String?, val step: String?, val until: OffsetDateTime, val secret: String, val show: String = "apart")
+
+class PcApp(val id: String, val name: String)
 
 /** What a report says to try on the PC. [opens]: it is an address there and opens by itself. */
 class ToTry(val text: String, val opens: Boolean)
@@ -289,8 +293,15 @@ fun parseState(text: String): State = try {
             )
         },
         screen = root.optJSONObject("screen")?.let {
-            Shared(it.getString("project"), it.getString("step"), OffsetDateTime.parse(it.getString("until")), it.getString("secret"))
+            Shared(
+                it.orNull("project") { key -> getString(key) },
+                it.orNull("step") { key -> getString(key) },
+                OffsetDateTime.parse(it.getString("until")),
+                it.getString("secret"),
+                it.getString("show"),
+            )
         },
+        apps = if (root.has("apps")) extra { root.objects("apps").map { PcApp(it.getString("id"), it.getString("name")) }.distinctBy { it.id } } else null,
         projects = root.objects("projects").map {
             val id = it.getString("id")
             val sprint = it.orNull("sprint") { key -> getInt(key) }

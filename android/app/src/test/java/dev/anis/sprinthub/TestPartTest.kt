@@ -129,6 +129,32 @@ class TestPartTest {
     }
 
     @Test
+    fun `apps and a screen for no step are read, an old file has no apps`() {
+        assertEquals("apart", screen.show)
+        assertEquals(true, state.apps!!.isNotEmpty())
+        val old = org.json.JSONObject(File(fixtures, "state.json").readText())
+        old.remove("apps")
+        old.getJSONObject("screen").put("project", org.json.JSONObject.NULL).put("step", org.json.JSONObject.NULL)
+        val read = parseState(old.toString())
+        assertNull(read.apps)
+        assertNull(read.screen!!.step)
+        assertEquals(Trying.Other(null), of(read.screen))
+    }
+
+    @Test
+    fun `another app is a new tap, the same one again is not`() {
+        val outbox = Outbox(temp.newFolder("own"))
+        val vault = temp.newFolder("Hub")
+        fun send(fields: Map<String, Any?>) = outbox.send(vault, KEY, "screen_on", fields, now)
+        assertEquals("files", send(mapOf("app" to "files"))!!.app)
+        assertNull(send(mapOf("app" to "files")))
+        send(mapOf("app" to "browser"))!!
+        assertEquals("whole", send(mapOf("show" to "whole"))!!.show)
+        assertNull(send(mapOf("show" to "whole")))
+        send(mapOf("app" to "files"))!!
+    }
+
+    @Test
     fun `only Tailscale's addresses count`() {
         fun ip(vararg parts: Int) = ByteArray(parts.size) { parts[it].toByte() }
         assertEquals(true, isTailscale(ip(100, 64, 0, 1)))

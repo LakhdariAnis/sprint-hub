@@ -1,6 +1,7 @@
 package dev.anis.sprinthub
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -81,6 +82,9 @@ private val REFUSED: Duration = Duration.ofMinutes(10)
 
 fun Tap.screenOnItsWay(now: OffsetDateTime) = action == "screen_on" && waiting && Duration.between(madeAt, now) < COUNTS
 
+fun Tap.asksSame(other: Tap) =
+    project == other.project && step == other.step && app == other.app && show == other.show
+
 /** `apart`: a small desktop that only the phone sees. */
 fun screenOnFields(step: Step) = linkedMapOf<String, Any?>("project" to step.project, "step" to step.step, "show" to "apart")
 
@@ -103,8 +107,8 @@ sealed interface Trying {
     data object Unreadable : Trying
     data object Closing : Trying
 
-    /** Shared for another step. */
-    data class Other(val step: String) : Trying
+    /** Shared for another step, or (null) for none. */
+    data class Other(val step: String?) : Trying
 }
 
 /** Null: no panel. [link]: of [vncLink]; [tailnet]: this phone has a Tailscale address. */
@@ -161,6 +165,24 @@ private val ENDS = setOf("checked", "checked_steps", "changes", "approve_step")
 private const val AVNC = "com.gaurav.avnc"
 private const val AVNC_PAGE = "https://f-droid.org/packages/$AVNC/"
 
+private fun Context.view(link: String, only: String?): Boolean = try {
+    startActivity(Intent(Intent.ACTION_VIEW, link.toUri()).setPackage(only))
+    true
+} catch (_: ActivityNotFoundException) {
+    false
+}
+
+/** False: AVNC is not on this phone. */
+fun Context.openAvnc(link: String): Boolean = view(link, AVNC)
+
+/** What to say when [openAvnc] could not. */
+@Composable
+fun NoAvnc() {
+    val context = LocalContext.current
+    Words("AVNC, the app that shows the screen, is not installed.", color = Ink.orange, size = 15.sp)
+    Button("get AVNC") { context.view(AVNC_PAGE, null) }
+}
+
 /** On every page while the laptop shows its screen. */
 @Composable
 fun ScreenStrip(screen: Shared?, now: OffsetDateTime) {
@@ -185,12 +207,6 @@ fun TestPanel(step: Step, screen: Shared?, laptopSeen: OffsetDateTime, now: Offs
     // Per share: a new one is opened for the first time.
     var opened by rememberSaveable(screen?.until?.toString()) { mutableStateOf(false) }
     var missing by rememberSaveable { mutableStateOf(false) }
-    fun view(link: String, only: String? = null): Boolean = try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri()).setPackage(only))
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    }
     val ask = { phone.send("screen_on", screenOnFields(step)) }
     val off = { phone.send("screen_off", emptyMap()) }
     val type = if (test.opens) "" else " There, type: ${test.text}"
@@ -215,15 +231,14 @@ fun TestPanel(step: Step, screen: Shared?, laptopSeen: OffsetDateTime, now: Offs
             },
             Ink.green,
         ) {
-            if (missing) Words("AVNC, the app that shows the screen, is not installed.", color = Ink.orange, size = 15.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(if (opened) "open again" else "open the screen", Modifier.weight(2f), main = true) {
-                    missing = !view(state.link, AVNC)
+                    missing = !context.openAvnc(state.link)
                     if (!missing) opened = true
                 }
                 if (opened) Button("done", Modifier.weight(1f), onClick = off)
             }
-            if (missing) Button("get AVNC") { view(AVNC_PAGE) }
+            if (missing) NoAvnc()
         }
         Trying.Unreadable -> TryCard(
             "the password cannot be read",
@@ -232,7 +247,7 @@ fun TestPanel(step: Step, screen: Shared?, laptopSeen: OffsetDateTime, now: Offs
         ) { Button("turn off", onClick = off) }
         Trying.Closing -> TryCard("turning the screen off...", "Waits for the laptop.", Ink.blue)
         is Trying.Other -> TryCard(
-            "the screen is shared for step ${state.step}",
+            state.step?.let { "the screen is shared for step $it" } ?: "the screen is shared already",
             "Turn it off to test this one.",
             Ink.orange,
         ) { Button("turn off", onClick = off) }
@@ -240,7 +255,7 @@ fun TestPanel(step: Step, screen: Shared?, laptopSeen: OffsetDateTime, now: Offs
 }
 
 @Composable
-private fun TryCard(label: String, text: String, tint: Color, buttons: @Composable () -> Unit = {}) = Card(tint = tint) {
+fun TryCard(label: String, text: String, tint: Color, buttons: @Composable () -> Unit = {}) = Card(tint = tint) {
     Words(label, color = tint, size = 13.sp, mono = true)
     Words(text)
     buttons()

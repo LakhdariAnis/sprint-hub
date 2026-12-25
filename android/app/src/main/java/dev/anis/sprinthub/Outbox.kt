@@ -126,6 +126,9 @@ data class Tap(
     val request: String? = null,
     /** How many pictures a message has. */
     val pictures: Int = 0,
+    /** Of a `screen_on`: the app to open, or how to show the screen. */
+    val app: String? = null,
+    val show: String? = null,
 ) {
     /** It decides about a step or a sprint. */
     val decides get() = action in DECISIONS
@@ -200,8 +203,9 @@ class Outbox(private val own: File) {
         val twice = when {
             tap.decides -> (tap.steps.ifEmpty { listOf(tap.step) }).any { all().waitingFor(tap.project, it, tap.sprint) != null }
             action == "answer" || action == "deadline" || action == "permission" -> all().any { it.waiting && it.target == tap.target }
-            // An impatient second tap; with a `screen_off` between them it is a new test.
-            action == "screen_on" -> all().lastOrNull { it.target == tap.target }?.screenOnItsWay(now) == true
+            // An impatient second tap; with a `screen_off` between them, or for something else, it is a new one.
+            action == "screen_on" -> all().lastOrNull { it.target == tap.target }
+                ?.let { it.screenOnItsWay(now) && it.asksSame(tap) } == true
             // Too old, the laptop does not do it any more: a new one can go.
             tap.startsOrStops || action == "stop_chat" -> all().any { it.action == action && it.target == tap.target && it.onItsWay(now) }
             else -> false
@@ -277,6 +281,8 @@ class Outbox(private val own: File) {
             request = text("request"),
             pictures = body.optJSONArray("pictures")?.length() ?: 0,
             goal = text("goal"),
+            app = text("app"),
+            show = text("show"),
             // Step id → done_at of a check, a list of ids of a bulk run.
             steps = body.optJSONObject("steps")?.keys()?.asSequence()?.toList()
                 ?: body.optJSONArray("steps")?.let { list -> List(list.length()) { list.getString(it) } }.orEmpty(),
