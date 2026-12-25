@@ -83,8 +83,10 @@ val EFFORTS = listOf("low", "medium", "high")
 const val MODEL = "sonnet"
 const val EFFORT = "medium"
 
-/** [model] and [effort] go only when Anis changed them. */
-/** [folder] goes only when there is one: an older laptop does not know the field. */
+/**
+ * [model] and [effort] go only when Anis changed them, [folder] only when there is one: an older laptop does not know
+ * that field.
+ */
 fun newChatFields(project: String?, place: String?, model: String, effort: String, text: String, folder: String? = null) =
     linkedMapOf(
         "project" to project,

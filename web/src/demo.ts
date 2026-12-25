@@ -9,11 +9,6 @@ export type Msg =
   | { kind: 'ai'; text: string; tool?: { ok: boolean | null; name: string; arg: string; info: string } }
 
 export const demo = {
-  usage: {
-    today: '3h12',
-    agents: { cpu: 34, ram: '1.2 GB' },
-    system: { cpu: 51, ram: '9.3/16 GB', temp: '62°C' },
-  },
   // `when` is the text shown on the right; `done` reminders are struck through.
   reminders: {
     overdue: [{ text: 'Follow up Bosch mail', when: 'Sat' }],

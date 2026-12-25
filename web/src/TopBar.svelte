@@ -37,13 +37,6 @@
         {/if}
       </span>
     {/each}
-    <!-- Agents and system numbers: fake in demo only, until hubd reads them (1602). -->
-    {#if hub.demo}
-      {@const u = hub.demo.usage}
-      <span class="g"><span>today <b>{u.today}</b></span></span>
-      <span class="g"><span class="cap">AGENTS</span><span>cpu <b>{u.agents.cpu}%</b></span><span>ram <b>{u.agents.ram}</b></span></span>
-      <span class="g"><span class="cap">SYSTEM</span><span class="um sys"><i style="width:{u.system.cpu}%;background:var(--ac)"></i></span><b>{u.system.cpu}%</b><span>{u.system.ram}</span><span>{u.system.temp}</span></span>
-    {/if}
   </span>
 </header>
 
@@ -60,15 +53,14 @@
   .cap { letter-spacing: .08em; }
   b { color: var(--fg); font-weight: 700; }
   .um { width: 64px; height: 6px; border-radius: 3px; background: var(--sel); overflow: hidden; }
-  .um.sys { width: 40px; }
   .um i { display: block; height: 100%; border-radius: 3px; background: var(--x); }
   b.x-y, b.x-r { color: var(--x); }
   .old b, .old .um { opacity: .55; }
   .acc .cap { color: var(--fg); }
   .lim ~ .lim { margin-left: 4px; }
   /* No account may wrap to the hidden line: what matters least goes first, the percentages stay. All of it is in the tooltip. */
-  @container (max-width: 1270px) { .um:not(.sys) { display: none; } }
-  @container (max-width: 1620px) { .slot:has(.acc:nth-child(3)) .um:not(.sys) { display: none; } }
+  @container (max-width: 1270px) { .um { display: none; } }
+  @container (max-width: 1620px) { .slot:has(.acc:nth-child(3)) .um { display: none; } }
   @container (max-width: 1240px) { .slot:has(.acc:nth-child(3)) :is(.new, .why, .age) { display: none; } }
   @container (max-width: 1000px) { .new, .part, .acc:has(.why) ~ .acc .why { display: none; } }
   @container (max-width: 690px) { .up, .why, .age { display: none; } }
