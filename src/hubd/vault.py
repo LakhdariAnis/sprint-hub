@@ -590,6 +590,9 @@ def sprint_of(step_id: str) -> int | None:
     return int(digits[:-2]) if len(digits) > 2 else None
 
 
+STEP_FOLDER = "hubd-step"  # git's own folder of a worktree has it: made for this one step
+
+
 def worktrees(repo: Path) -> list[Path]:
     """The linked worktrees of `repo` that are on disk; the same files `git worktree list` reads.
 
@@ -607,9 +610,24 @@ def worktrees(repo: Path) -> list[Path]:
     return sorted(found)
 
 
+def made_for(tree: Path) -> tuple[str, str] | None:
+    """The step a worktree was made for (1611b), and the commit its branch was on then."""
+    try:
+        gitdir = Path((tree / ".git").read_text().removeprefix("gitdir:").strip())
+        step_id, commit = (tree / gitdir / STEP_FOLDER).read_text().split()
+    except (OSError, ValueError):
+        return None
+    return step_id, commit
+
+
 def live_file(repo: Path, folder: str, step_id: str) -> Path | None:
-    """`sprint/<folder>/<id>.md` of the repo or one of its worktrees: the newest file wins."""
-    paths = [d / "sprint" / folder / f"{step_id}.md" for d in (repo, *worktrees(repo))]
+    """`sprint/<folder>/<id>.md` of the repo or one of its worktrees: the newest file wins.
+
+    Not from the worktree of another step: what it has of this one is old, though the file is new.
+    """
+    mine = [t for t in worktrees(repo) if not (own := made_for(t)) or own[0] == step_id]
+    trees = [repo, *mine]
+    paths = [d / "sprint" / folder / f"{step_id}.md" for d in trees]
     return max((p for p in paths if p.is_file()), key=lambda p: p.stat().st_mtime, default=None)
 
 

@@ -34,6 +34,9 @@ export type Step = {
   sprint_note?: string | null
   // The folder of its parallel sprint while it is on disk (1208); an older hubd does not send it.
   folder?: string | null
+  // That folder is the step's own (1611b): its chat goes on beside the step that runs. Why it stays once the chat ended.
+  own_folder?: boolean
+  folder_kept?: string | null
   // When Anis checked the done step (903); null = not yet.
   checked?: string | null
   // `Bulk: no — <why>` in the step's spec: a bulk run stops before it. Null = it may run in bulk.

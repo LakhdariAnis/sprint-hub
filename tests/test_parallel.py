@@ -13,7 +13,7 @@ from hubd.daemon import Hub, _branch_off
 from hubd.model import State
 from hubd.runners.fake import FakeRunner
 from hubd.states import InvalidTransition
-from hubd.vault import worktrees
+from hubd.vault import live_file, made_for, worktrees
 
 
 def git(repo: Path, *args: str) -> str:
@@ -312,3 +312,19 @@ def test_a_tick_in_the_folder_shows_once(hub: Hub, repo: Path, kind: str) -> Non
 
     ticks = [e for e in asyncio.run(main()) if e["type"] == "tasks"]
     assert [(e["step"], e["tasks"][0]["state"]) for e in ticks] == [("301", "done")]
+
+
+def test_the_checklist_of_another_step_is_not_read_there(repo: Path, tmp_path: Path) -> None:
+    """A project that commits `sprint/`: the new folder's files are new, their text is old."""
+    (repo / "sprint" / "progress").mkdir(exist_ok=True)
+    (repo / "sprint" / "progress" / "202.md").write_text("- [x] a\n")
+    git(repo, "add", "-f", "sprint")
+    git(repo, "commit", "-q", "-m", "specs")
+    git(repo, "branch", "step/201-x")
+    tree = tmp_path / "step-201"
+    worktree.make_own(repo, tree, "201", "step/201-x")
+    assert made_for(tree) == ("201", git(repo, "rev-parse", "main"))
+    (tree / "sprint" / "progress" / "201.md").write_text("- [ ] a\n")
+    (tree / "sprint" / "progress" / "202.md").write_text("- [ ] old\n")
+    assert live_file(repo, "progress", "202") == repo / "sprint" / "progress" / "202.md"
+    assert live_file(repo, "progress", "201") == tree / "sprint" / "progress" / "201.md"
