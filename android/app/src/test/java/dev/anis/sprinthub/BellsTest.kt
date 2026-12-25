@@ -95,6 +95,15 @@ class BellsTest {
     }
 
     @Test
+    fun `a chat in a folder is named after it`() {
+        val state = state {
+            chat("a", null, JUST)
+            getJSONArray("chats").getJSONObject(0).put("project", JSONObject.NULL).put("folder", "~/Work/site")
+        }
+        assertEquals(listOf("site chat: Claude answered > talk:a"), Shade().look(state))
+    }
+
+    @Test
     fun `each kind says what it is and where it opens`() {
         val state = state {
             need("question", "302", "Should the search ignore case?")

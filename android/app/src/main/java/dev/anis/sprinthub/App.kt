@@ -177,7 +177,8 @@ fun App(
                     isOld(state.writtenAt, now) -> seenText(state.writtenAt, now)
                     page == CHAT && step != null -> "${step.step}, ${stepText(step)}"
                     page == TALK -> listOfNotNull(
-                        project?.name ?: talk?.place ?: opening?.place ?: opening?.name,
+                        project?.name ?: talk?.place ?: opening?.place ?: (talk?.folder ?: opening?.folder)?.let(::lastName)
+                            ?: opening?.name,
                         if (talk == null) "waits for the laptop".takeIf { opening?.waiting == true } else talkState(talk),
                     ).joinToString(", ")
                     page == PLAN_OF_STEP -> step?.let(::planLine).orEmpty()

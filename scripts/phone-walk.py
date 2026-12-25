@@ -12,6 +12,8 @@ closed and its notification, checked, tomorrow planned, approve the sprint.
 on; a new chat, a command allowed and one denied, a message with a picture, stop.
 `bad`: laptop off, files in the wrong order, a file twice, a forged one.
 `bulk`: a bulk run, a pick between designs in its last report, undo, check all.
+`folder`: a new chat in a folder of the last ones, in a typed one, and in a refused one (1611d);
+pictures at font size 1 and 1.3.
 Throwaway vault and key, port 8766; never `~/Hub`.
 """
 
@@ -73,6 +75,8 @@ def make(work: Path) -> Path:
         )
     (work / "claude" / "-repo").mkdir(parents=True)
     (work / "phone.key").write_text(f"{KEY}\n")
+    for name in ("Work/website", "Projects/garden", ".ssh"):
+        (work / "home" / name).mkdir(parents=True)
     return vault
 
 
@@ -142,6 +146,7 @@ def serve(vault: Path, work: Path) -> None:
         RecordingNotifier(),
         internship=FakeInternship(vault / "internship"),
         state=work / "state" / "bulk.json",
+        home=work / "home",  # of its own: a chat in a folder never sees Anis's
     )
     app = create_app(
         hub,
@@ -825,6 +830,81 @@ def signed(work: Path, tap_id: str, action: str, key: str = KEY, **fields: objec
     return path
 
 
+def folder(laptop: Laptop, phone: Phone) -> None:
+    def chats(where: str) -> list[dict]:
+        return [c for c in laptop.state()["chats"] if c.get("folder") == where]
+
+    def new_chat() -> None:
+        while not phone.find("All projects"):
+            phone.back()
+        phone.tap("All projects")
+        phone.tap("New chat")
+        phone.see("other folder")
+
+    def shot(name: str) -> None:
+        """At both font sizes; the app and its page stay."""
+        time.sleep(1)
+        phone.shot(name)
+        adb("shell", "settings", "put", "system", "font_scale", "1.3")
+        time.sleep(3)
+        phone.unlock()
+        phone.shot(f"{name}-large")
+        adb("shell", "settings", "put", "system", "font_scale", "1.0")
+        time.sleep(3)
+        phone.unlock()
+
+    # One chat ran there before: the phone gets its folder as one of the last.
+    body = {"folder": "~/Work/website", "model": "sonnet", "effort": "low"}
+    request = urllib.request.Request(
+        URL + "/chats", json.dumps(body).encode(), {"Content-Type": "application/json"}
+    )
+    chat = json.loads(urllib.request.urlopen(request, timeout=60).read())["id"]
+    laptop.post(f"/chats/{chat}/message", {"text": "hello"})
+    until("the folder is in the state", lambda: "~/Work/website" in laptop.state()["folders"])
+    had = len(chats("~/Work/website"))
+
+    print("-- from the list")
+    new_chat()
+    phone.tap("other folder")
+    phone.see("The phone cannot see")
+    shot("f1-sheet")
+    phone.tap("~/Work/website")
+    phone.see("Message in website")
+    shot("f2-tile")
+    phone.write("Message in website", "list the files")
+    phone.tap("Send")
+    until("a chat runs in website", lambda: len(chats("~/Work/website")) > had)
+    phone.see("website")
+    phone.shot("f3-chat")
+
+    print("-- typed")
+    new_chat()
+    phone.tap("other folder")
+    phone.write("Path after ~/", "Projects/garden")
+    phone.shot("f4-typed")
+    adb("shell", "input", "keyevent", "ENTER")
+    phone.last = []
+    phone.see("Message in garden")
+    phone.write("Message in garden", "what grows here")
+    phone.tap("Send")
+    until("a chat runs in garden", lambda: chats("~/Projects/garden"))
+
+    print("-- refused")
+    new_chat()
+    phone.tap("other folder")
+    phone.write("Path after ~/", ".ssh")
+    adb("shell", "input", "keyevent", "ENTER")
+    phone.last = []
+    phone.see("Message in .ssh")
+    phone.write("Message in .ssh", "keep this text")
+    phone.tap("Send")
+    phone.see("it holds keys or settings")
+    phone.see("keep this text")
+    shot("f5-refused")
+    assert not chats("~/.ssh"), "nothing runs there"
+    print("folder: all of it worked")
+
+
 def main() -> None:
     args = sys.argv[1:]
     if args[:1] == ["serve"]:
@@ -842,8 +922,8 @@ def main() -> None:
             phone.fresh()
             sync.start()
             pair(phone)
-            if part in ("bulk", "steer"):
-                {"bulk": bulk, "steer": steer}[part](laptop, phone)
+            if part in ("bulk", "steer", "folder"):
+                {"bulk": bulk, "steer": steer, "folder": folder}[part](laptop, phone)
             else:
                 {"walk": walk, "bad": bad}[part](laptop, phone, sync)
         except BaseException:

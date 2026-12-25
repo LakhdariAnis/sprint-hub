@@ -105,6 +105,35 @@ class TalkTest {
     }
 
     @Test
+    fun `a chosen folder is a place and goes in the tap`() {
+        assertEquals(listOf("~/Work/website", "~/Projects/demo"), state.folders)
+        val one = whereOf(wheres(state, "~/Work/site"), "folder:~/Work/site")!!
+        assertEquals("site", one.name)
+        val fields = newChatFields(one.project, one.place, MODEL, EFFORT, "hi", one.folder)
+        val tap = outbox.send(vault, key, "new_chat", fields, now)!!
+        assertEquals("~/Work/site", tap.folder)
+        assertEquals("", tap.project)
+        assertNull(tap.place)
+        // No folder: the field is not there at all.
+        assertTrue("folder" !in newChatFields("notes", null, MODEL, EFFORT, "hi"))
+    }
+
+    @Test
+    fun `a laptop without folders gets no folder`() {
+        val json = JSONObject(File(fixtures, "state.json").readText()).apply { remove("folders") }
+        val old = parseState(json.toString())
+        assertNull(old.folders)
+        assertEquals("personal", whereOf(wheres(old, "~/Work/site"), "folder:~/Work/site")?.name)
+    }
+
+    @Test
+    fun `what is typed after the home is a path or nothing`() {
+        assertEquals("~/Work/site", typedFolder(" Work/site/ "))
+        assertEquals("~/Work", typedFolder("~/Work"))
+        for (bad in listOf("", "  ", "/etc", "~", "~other")) assertNull(bad, typedFolder(bad))
+    }
+
+    @Test
     fun `a chat stays in the way back`() {
         val tabs = Tabs(listOf("notes"), "notes")
         assertEquals(listOf("project:notes", "talk:abc"), places(listOf("project:notes", "talk:abc"), tabs))
