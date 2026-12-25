@@ -90,7 +90,7 @@ Out of scope: habits, streaks, generic personal todos, time blocking, calendar s
 
 ### Agent (my Claude Code setup)
 - **Skills view** `v2`: every skill in `~/.claude/skills/` and from plugins, with its description, use count and last use (read from session logs). One key opens the `SKILL.md` in `$EDITOR`. Plugin skills are read-only.
-- **Usage view** `v2`: tokens and time per day, per project, per model, and per skill. Built on the same session-log parsing as "Time and tokens per step".
+- **Usage view** `v2`: tokens and time per day, per project, per model, and per skill. Built on the same session-log parsing as "Time and tokens per step". From 0.11.0 the Usage page shows how much of each Claude account is used and what each project, run and chat takes of the PC (section 5); tokens come later.
 - **Project setup view** `v2`: per project, which `CLAUDE.md`, slash commands (`.claude/commands/`) and hooks apply. Shows broken or missing pieces (no checklist rule, no step command).
 - **Skills per step** `later`: `skills:` in step frontmatter. The run prompt tells Claude to use them, and the review shows which skills were used.
 - **Skill health** `later`: skills never used in 30 days, skills whose description never triggers, and a "turn this into a skill" hint when the same request repeats across sessions.
@@ -99,7 +99,7 @@ Out of scope: habits, streaks, generic personal todos, time blocking, calendar s
 - **Approve from Obsidian** `MVP`, off since 0.10.0: a `verdict:` in a step file does nothing (section 8). Approve in the phone app.
 - **Approve permission prompts** `MVP`: through Claude Code Remote Control in the Claude mobile app (see Core loop). From 0.10.0 also in the phone app, with a signed answer (section 8).
 - **Push notifications** `MVP`: ntfy for "done", "question", "merge conflict" and deadline reminders.
-- **Phone app** `v2`: a native Android app built from my IDC app (`~/Projects/IDC`). Today, review queue (report, diffstat, checklist), approve, request changes, answer questions, add and tick deadlines, live checklist of running steps. Native notifications over its own connection replace ntfy. Built in Kotlin in 0.8.0; from 0.10.0 it opens with a fingerprint, starts and stops runs, opens chats and projects, takes speech and pictures, and answers permission questions (section 8).
+- **Phone app** `v2`: a native Android app built from my IDC app (`~/Projects/IDC`). Today, review queue (report, diffstat, checklist), approve, request changes, answer questions, add and tick deadlines, live checklist of running steps. Native notifications over its own connection replace ntfy. Built in Kotlin in 0.8.0; from 0.10.0 it opens with a fingerprint, starts and stops runs, opens chats and projects, takes speech and pictures, and answers permission questions (section 8). From 0.11.0 it also shows the usage of the accounts and the PC, shares files Claude made, starts a chat in any folder and opens the laptop's screen for a test.
 - **Clipboard sync** `v2`: kept from IDC as a bonus (phone to laptop clipboard).
 - **Pairing** `v2`: QR code shown on the laptop gives the phone a secret token. No automatic pairing.
 
@@ -265,6 +265,7 @@ to use when: section 5, under "waits until there is room".
     - A program is named by its file (`node`), never by its command line or its own title: they can hold a password.
     - The PC: CPU, RAM, heat of the CPU, fan, free disk, battery. What it does not have is `null`. One point a minute for half an hour, for small lines.
     - `GET /resources` gives the last numbers and counts as "somebody looks" for 30 seconds: then new ones come every 2 seconds as the event `resources`. An open page asks again before that. Else hubd measures once a minute. A look costs 2 to 4 ms of CPU, an open page 0.24 % of one core.
+    - What hubd costs with no page open (step 1612, 13 projects and 234 steps): 0.36 % of one core, 0.24 % in 0.10.0. On top of that comes `claude -p /usage`, 1 to 2 seconds of CPU per account every 5 minutes: about 1 % of one core with two accounts.
     - The phone has the numbers in `state.json`, which is not written more often for them, and every 10 seconds in `phone/resources.json` while its usage page is open (`docs/phone-format.md`).
   - Started with `--remote-control <step-id>` (unless turned off), so the session can be followed and its permission prompts approved from the Claude mobile app. This goes through my Claude account, not through hubd.
   - A user-level hook (`~/.claude/settings.json`, so client repos stay clean) fires when the session ends and tells hubd on localhost. The hook only acts when the env variable from hubd is set.
@@ -361,7 +362,12 @@ the phone shows "done".
   - *Fingerprint*: the app opens, and its key can be used, only with my fingerprint (step 1503). My unlocked phone in another hand cannot do anything.
   - *Short life*: a start, a stop, a new chat or a new project older than 30 minutes is refused, so nothing starts hours later when the laptop wakes. A permission answer counts only while that same question waits. Each tap is done once.
   - *Hash*: what the phone shows is not signed. So the answer to a permission question carries the SHA-256 of the exact tool, input and folder I saw, and hubd refuses it when Claude asks for something else. A question takes no answer in its first 0.7 seconds on the screen, so a tap meant for the one before does not count for it.
-  - *No wider than the laptop*: the same methods and refusals as in the PC app. A start names no model and no effort: the step file decides. A chat's place is a name that hubd knows, never a path.
+  - *No wider than the laptop*: the same methods and refusals as in the PC app. A start names no model and no effort: the step file decides. A new chat's place is a name that hubd knows, or from 0.11.0 a folder (next point).
+- **A chat may run in any folder of my home, with exceptions** (0.11.0, `src/hubd/folders.py`), from the PC app and from the phone. The same rules for both:
+  - *Never in* the home folder itself, `~/.ssh`, `~/.gnupg`, `~/.config`, `~/.local`, `~/.claude*` or the vault. Links are followed first, and the folder is checked again before each message.
+  - *Trust*: `claude -p` never asks to trust a folder, but runs the hooks in its settings. So a folder with its own `.claude/settings.json` or `settings.local.json` is refused until I ran `claude` there once and said yes.
+  - The internship folder is refused from the phone, and its chats are not sent there.
+- **What Claude made leaves the laptop only from one folder** (0.11.0, `src/hubd/files.py`, `phone_files.py`): `files/` beside a step's report, or `chats/scratch/files/<chat>/`. Syncthing ignores both. hubd copies what may go to `phone/files/`: plain files, no links, at most 20 MB each and 200 MB together, nothing of the internship project. On the phone another app gets a copy of the one file I open or share, and cannot read the vault through it.
 - **The phone may see and use this screen, for one test** (0.11.0, step 1610). Whoever connects has the whole laptop, so this is the most powerful thing a tap can ask for:
   - *Going on*: only by a signed tap not older than 5 minutes, for a step whose report has a `Test:` line, with a new password each time. The password is in no synced file in plain text: it is encrypted for the paired phone.
   - *Who can connect*: wayvnc listens on the Tailscale address only, never on Wi-Fi, a cable or `0.0.0.0`. Without Tailscale it is refused. It asks for the password over TLS, and there is one viewer at a time.
