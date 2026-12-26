@@ -13,6 +13,7 @@ from test_phone_free_chats import listed
 from hubd.phone_inbox import Refused, parse
 
 SESSION = "7b1e…a04"  # of step 103
+NOBODY = "there is no account nobody in hub.toml: pick another one, or add it again"
 
 
 def moves(app: App):
@@ -137,3 +138,31 @@ def test_one_chat_and_no_more(fields: dict) -> None:
     tap = {"version": 1, "id": tap_id, "made_at": "2026-12-26T10:00:00Z", "action": "move_chat"}
     with pytest.raises(Refused, match="a chat or a step, one of the two"):
         parse(tap_id, json.dumps(tap | fields | {"account": "claude"}))
+
+
+def test_the_account_of_a_project(app: App) -> None:
+    assert app.tap("project_account", project="demo", account="personal") == ("done", None)
+    until(
+        lambda: {p["id"]: p["account"] for p in written(app.hub)["projects"]}["demo"] == "personal"
+    )
+    for what, why in (
+        ({"project": "demo", "account": "nobody"}, NOBODY),
+        ({"project": "nope", "account": "claude"}, "no project nope"),
+    ):
+        assert app.tap("project_account", **what) == ("refused", why)
+    late = app.put("project_account", ago=31, project="demo", account="claude")
+    assert app.ack(late)[0] == "refused"
+    assert app.hub.index.projects["demo"].account == "personal"
+
+
+def test_a_new_chat_in_the_account_he_chose(app: App) -> None:
+    where = {"project": None, "place": "personal", "model": None, "effort": None}
+    tap = app.put("new_chat", **where, account="personal", text="hi", pictures=[])
+    assert app.ack(tap) == ("done", None)
+    [chat] = app.chats.chats.values()
+    assert chat.account == "personal"
+    until(lambda: listed(app, chat.id))
+    assert listed(app, chat.id)["account"] == "personal"
+    bad = app.put("new_chat", **where, account="nobody", text="hi", pictures=[])
+    assert app.ack(bad) == ("refused", NOBODY)
+    assert len(app.chats.chats) == 1
