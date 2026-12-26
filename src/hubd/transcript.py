@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from hubd import pictures
-from hubd.messages import MARK, split
+from hubd.messages import MARK, MOVED, split
 from hubd.runners.base import CHANGES, GO_ON
 from hubd.runners.chat import PROJECTS, _result_text, _tool_input, tool_line, transcript_roots
 
@@ -48,7 +48,7 @@ def read_claude(chat_id: str, projects: Path = PROJECTS) -> list[dict[str, Any]]
                 _take(turns, message)
         except (ValueError, KeyError, TypeError, AttributeError):
             continue  # one bad line does not lose the rest
-    return turns or None
+    return [t for t in turns if t["text"] != MOVED] or None
 
 
 def _take(turns: list[dict[str, Any]], message: dict[str, Any]) -> None:
@@ -118,6 +118,7 @@ class Said:
         self.messages: deque[dict[str, Any]] = deque(maxlen=self.keep)
         self.cut = False  # older messages were left out
         self.known = False  # a line was understood: the file has the shape hubd knows
+        self.moved = False  # what comes now answers the short message of a move
         self.commands, self.files = 0, set[str]()  # of the last message, when that is `work`
         # Claude's last message: its id, its text and the input of each tool it calls. The file has
         # one line for each part of it.
@@ -164,6 +165,8 @@ class Said:
         if kind == "user":
             self._me(line, text, at)
             return
+        if self.moved:
+            return
         message = line["message"].get("id")
         before = self.last if message and message == self.last[0] else (message, "", [])
         calls = [b.get("input") for b in blocks if b["type"] == "tool_use"]
@@ -175,6 +178,9 @@ class Said:
                 self._work(block["name"], block.get("input") or {}, at)
 
     def _me(self, line: dict[str, Any], text: str, at: Any) -> None:
+        self.moved = text == MOVED
+        if self.moved:
+            return
         if (line.get("origin") or {}).get("kind", "human") != "human":
             return  # a background command that ended, another agent
         if asked := _ASKED.search(text):
