@@ -272,7 +272,7 @@
               {@render limit('week', u.week)}
               {#if u.why}<span class="why">{u.why}</span>{/if}
               <span class="why">projects: {a.projects.map((p) => hub.names[p] ?? p).join(', ') || 'none'}</span>
-              <span class="why">chats running: {a.open.map(chatTitle).join(', ') || 'none'}</span>
+              <span class="why">open chats: {a.open.map(chatTitle).join(', ') || 'none'}</span>
               {#if a.hooks}<span class="why no">{a.hooks}</span>{/if}
             </div>
           {:else}
@@ -335,8 +335,8 @@
   /* Fills the window: the list scrolls inside its pane. A low window scrolls the page instead. */
   .page { height: 100%; display: flex; flex-direction: column; container-type: size; overflow: auto; }
   .body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 8px 28px 22px; }
-  .top { flex: none; max-height: 58%; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .accs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .top { flex: none; max-height: 62%; overflow: auto; display: grid; grid-auto-rows: max-content; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .accs { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
   .acc { display: grid; grid-template-columns: auto minmax(40px, 1fr) auto auto; gap: 6px 10px; align-content: start; align-items: center; padding: 12px 16px; font: 12.5px var(--mono); color: var(--fg2); }
   .an { grid-column: 1 / -1; font: 600 14px var(--sans); color: var(--fg); }
   em { font: 12.5px var(--mono); font-style: normal; color: var(--fg2); margin-left: 10px; }
