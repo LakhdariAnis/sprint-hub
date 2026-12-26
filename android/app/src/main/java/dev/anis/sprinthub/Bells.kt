@@ -101,11 +101,11 @@ private fun talkNews(state: State, told: Set<String>, now: OffsetDateTime): List
     fun notice(kind: Kind, text: String, key: String) =
         Notice(kind, talk.project, null, title, text, "$TALK:${talk.chat}", setOf(key))
 
-    val chat = "${Kind.ANSWER}/$TALK/${talk.chat}/"
+    val chat = "${Kind.ANSWER}/$TALK/${talk.firstId}/"
     val at = talk.usedAt?.toInstant()
     when {
         talk.run != null -> {
-            val asks = notice(Kind.COMMAND, "Claude waits for a permission", "${Kind.COMMAND}/$TALK/${talk.chat}")
+            val asks = notice(Kind.COMMAND, "Claude waits for a permission", "${Kind.COMMAND}/$TALK/${talk.firstId}")
                 .takeIf { talk.run == "asks" }
             News(listOfNotNull(asks), asks?.keys.orEmpty() + "${chat}works/$at")
         }
@@ -230,7 +230,7 @@ fun List<Tap>.acked(acks: Map<String, Ack>): List<Tap> = map { tap ->
 
 /** Whether a notification's [place] can be opened: anyone can send the app one. */
 fun canOpen(place: String, projects: List<Project>, chats: List<Talk> = emptyList()): Boolean =
-    place == DAY || place == LIST || chats.any { place == "$TALK:${it.chat}" } ||
+    place == DAY || place == LIST || chats.any { chat -> chat.ids.any { place == "$TALK:$it" } } ||
     place.substringBefore(':') in setOf(PROJECT, CHAT, REPORT) &&
     projects.any { it.id == place.substringAfter(':', "").substringBefore('/') }
 

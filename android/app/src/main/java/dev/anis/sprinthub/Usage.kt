@@ -13,8 +13,18 @@ import org.json.JSONObject
 
 class Limit(val percent: Int, val level: String, val resetsAt: OffsetDateTime?)
 
-/** [fiveHour] or [week] null: not known, never shown as 0. */
-class Account(val name: String, val fiveHour: Limit?, val week: Limit?, val at: OffsetDateTime?, val why: String?)
+/** [fiveHour] or [week] null: not known, never shown as 0. [login] null: a laptop before 1.0.0, it does not say. */
+class Account(
+    val name: String,
+    val fiveHour: Limit?,
+    val week: Limit?,
+    val at: OffsetDateTime?,
+    val why: String?,
+    /** What Anis calls it, and its colour in the theme; null: he set none. */
+    val title: String? = null,
+    val color: String? = null,
+    val login: Boolean? = null,
+)
 
 /** A value the PC does not say is null. */
 class Pc(
@@ -61,6 +71,9 @@ fun accountOf(it: JSONObject): Account {
         limit("week"),
         it.moment("at"),
         it.orNull("why") { key -> getString(key) },
+        it.opt("title") as? String,
+        it.opt("color") as? String,
+        it.opt("login") as? Boolean,
     )
 }
 

@@ -129,6 +129,8 @@ data class Tap(
     /** Of a `screen_on`: the app to open, or how to show the screen. */
     val app: String? = null,
     val show: String? = null,
+    /** Of a `move_chat` or a `project_account`: the Claude account. */
+    val account: String? = null,
 ) {
     /** It decides about a step or a sprint. */
     val decides get() = action in DECISIONS
@@ -144,6 +146,8 @@ data class Tap(
         "stop_chat" -> "stop/$chat"
         "screen_on", "screen_off" -> "screen"
         "chat_model" -> "model/$chat"
+        "move_chat" -> "move/${chat ?: "$project/$step"}"
+        "project_account" -> "account/$project"
         "permission" -> "permission/$chat/$request"
         else -> "step/$project/$step/$sprint"
     }
@@ -206,6 +210,9 @@ class Outbox(private val own: File) {
             // An impatient second tap; with a `screen_off` between them, or for something else, it is a new one.
             action == "screen_on" -> all().lastOrNull { it.target == tap.target }
                 ?.let { it.screenOnItsWay(now) && it.asksSame(tap) } == true
+            // The same account again while the first tap waits; another one takes its place.
+            action == "move_chat" || action == "project_account" ->
+                all().lastOrNull { it.target == tap.target }?.let { it.waiting && it.account == tap.account } == true
             // Too old, the laptop does not do it any more: a new one can go.
             tap.startsOrStops || action == "stop_chat" -> all().any { it.action == action && it.target == tap.target && it.onItsWay(now) }
             else -> false
@@ -283,6 +290,7 @@ class Outbox(private val own: File) {
             goal = text("goal"),
             app = text("app"),
             show = text("show"),
+            account = text("account"),
             // Step id → done_at of a check, a list of ids of a bulk run.
             steps = body.optJSONObject("steps")?.keys()?.asSequence()?.toList()
                 ?: body.optJSONArray("steps")?.let { list -> List(list.length()) { list.getString(it) } }.orEmpty(),
