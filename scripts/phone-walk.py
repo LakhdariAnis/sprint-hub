@@ -4,7 +4,7 @@ copies `phone/` and the reports both ways. It taps through the app and checks wh
 
     # once, with the release build
     android/emulator.sh start && android/emulator.sh app && android/emulator.sh finger
-    uv run python scripts/phone-walk.py [walk] [steer] [bad] [bulk] [folder] [new]
+    uv run python scripts/phone-walk.py [walk] [steer] [bad] [bulk] [folder] [new] [report]
         [--shots DIR]
 
 `walk`: a step runs, a question answered, a message, the report, changes, the rerun with the app
@@ -17,6 +17,8 @@ on; a new chat, a command allowed and one denied, a message with a picture, stop
 pictures at font size 1 and 1.3.
 `new`: what 0.11.0 added (1612): the usage page and its live numbers, files Claude made, the test
 panel, and the laptop's screen turned off from the line on top.
+`report`: a chat writes a report with two pictures and a new version of it, and a running step has
+one before it is done (1705); pictures at font size 1 and 1.3.
 Throwaway vault and key, port 8766; never `~/Hub`.
 """
 
@@ -362,6 +364,7 @@ class Sync(threading.Thread):
             *self.vault.glob("phone/free-chats/*.json"),
             *(p for p in self.vault.glob("projects/*/reports/*/*") if p.is_file()),
             *self.vault.glob("phone/files/*"),
+            *self.vault.glob("phone/chat-reports/*/*"),
             *(self.vault / "phone" / f"{n}.json" for n in ("files", "resources", "state")),
         ]
         for path in files:
@@ -958,6 +961,61 @@ def new(laptop: Laptop, phone: Phone) -> None:
     print("new: all of it worked")
 
 
+def report(laptop: Laptop, phone: Phone) -> None:
+    def ask(title: str) -> None:
+        phone.write("Message", f"report {title}")
+        phone.tap("Send")
+
+    print("-- a chat")
+    project(phone)
+    phone.write("new chat in walk", "Which dates can it read?")
+    phone.tap("Send")
+    phone.see("fake answer")
+    assert not phone.find("report, "), "no report yet"
+    ask("Dates it can read")
+    phone.see("report, ")
+    phone.shot("r1-chat")
+    phone.tap("report, ")
+    phone.see("The list, first row selected")
+    phone.see("The same list, wider")
+    assert not phone.find("Checked") and not phone.find("Ask changes"), "nothing to check there"
+    time.sleep(1.5)  # the pictures are drawn
+    phone.shot("r2-report")
+    adb("shell", "settings", "put", "system", "font_scale", "1.3")
+    try:
+        phone.see("The list, first row selected")
+        time.sleep(1.5)
+        phone.shot("r3-report-large")
+        phone.back()
+        phone.see("report, ")
+        time.sleep(1)
+        phone.shot("r4-chat-large")
+    finally:
+        adb("shell", "settings", "put", "system", "font_scale", "1.0")
+    phone.see("report, ")
+    ask("Dates, second look")
+    until("the new version is on its way", lambda: phone.find("report, "))
+    phone.tap("report, ")
+    phone.see("Dates, second look")
+
+    print("-- a step that runs")
+    (laptop.work / "slow").touch()
+    laptop.post("/steps/walk/101/start")
+    folder = laptop.vault / "projects" / "walk" / "reports" / "101"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "report.md").write_text("# 101 — Read the dates\n\nHalf of it works.\n")
+    project(phone)
+    phone.scroll_to(TITLES["101"])
+    phone.tap(TITLES["101"])
+    phone.tap("Open the report")
+    phone.see("not finished")
+    phone.see("Half of it works.")
+    assert not phone.find("Checked") and not phone.find("Ask changes"), "not on Review"
+    assert laptop.step("walk", "101")["state"] == "doing"
+    phone.shot("r5-running-step")
+    print("report: all of it worked")
+
+
 def main() -> None:
     args = sys.argv[1:]
     if args[:1] == ["serve"]:
@@ -975,8 +1033,9 @@ def main() -> None:
             phone.fresh()
             sync.start()
             pair(phone)
-            if part in ("bulk", "steer", "folder", "new"):
-                {"bulk": bulk, "steer": steer, "folder": folder, "new": new}[part](laptop, phone)
+            if part in ("bulk", "steer", "folder", "new", "report"):
+                walks = {"bulk": bulk, "steer": steer, "folder": folder, "new": new}
+                (walks | {"report": report})[part](laptop, phone)
             else:
                 {"walk": walk, "bad": bad}[part](laptop, phone, sync)
         except BaseException:

@@ -55,7 +55,7 @@ private class Read(val blocks: List<Block>?, val change: Int)
 /** Far above any real report; a longer one would make the screen slow. */
 private const val MOST = 100_000
 
-/** The report of one step, from the vault. It follows the files as Syncthing brings them. */
+/** The report of a step or a chat, from the vault. It follows the files as Syncthing brings them. */
 @Composable
 /** [step]: the one whose options can be picked, null: none can, as in an old report. */
 fun ReportPage(folder: File?, none: Boolean = false, step: Step? = null, below: @Composable () -> Unit = {}, above: @Composable () -> Unit = {}) {

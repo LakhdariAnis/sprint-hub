@@ -13,8 +13,10 @@ from hubd import fence
 
 SIZES = {"small": 1.5, "medium": 3.0, "big": 6.0}
 MEDIUM = SIZES["medium"]
-LAST = 5  # runs a step without a `Size:` line is guessed from (1404)
+LAST = 5  # steps of the same kind a size is learned from
+ENOUGH = 3  # under this many of them the `Size:` line counts
 OVER = 1.5  # a run is stopped at its size plus half: a guess a bit low must not stop it
+GROW = 1.0  # GB a run that has settled may still take
 GB = 1024**3
 NO_LIMIT = 1000  # a budget of this many GB, the most Settings takes: no step waits for RAM
 
@@ -34,14 +36,23 @@ def said(spec: str | None) -> str | None:
 
 
 def size(spec: str | None, peaks: Sequence[float] = ()) -> float:
-    """The step file's `Size:` line. Without one: big when the step uses the emulator, else the
-    smallest size that holds the highest of the last `LAST` of `peaks` (measured runs of the
-    project, oldest first), else medium."""
-    if word := said(spec):
-        return SIZES[word]
-    if "emulator" in uses(spec):
-        return SIZES["big"]
-    return SIZES[fitting(max(peaks[-LAST:]))] if peaks else MEDIUM
+    """What steps like this one really took: the highest of the last `LAST` of `peaks` (one per
+    measured step of its `kind`, oldest first), from small to big. With under `ENOUGH` of them, and
+    for the emulator (many of its runs end before it starts): the `Size:` line, else a guess."""
+    emulator = "emulator" in uses(spec)
+    if len(peaks) >= ENOUGH and not emulator:
+        return min(max(*peaks[-LAST:], SIZES["small"]), SIZES["big"])
+    return SIZES[said(spec) or ("big" if emulator else "medium")]
+
+
+def kind(spec: str | None) -> tuple[str | None, frozenset[str]]:
+    """Steps of a project that say the same about their RAM learn from each other."""
+    return said(spec), frozenset(uses(spec))
+
+
+def counts(size: float, used: float | None, settled: bool) -> float:
+    """GB kept for a run: its size; once it has `settled`, no more than `GROW` over what it uses."""
+    return size if used is None or not settled else min(size, used + GROW)
 
 
 def fitting(peak: float) -> str:

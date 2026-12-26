@@ -1,5 +1,6 @@
 package dev.anis.sprinthub
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -19,8 +21,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -36,7 +40,7 @@ import kotlinx.coroutines.withContext
 
 /** A chat without a step: the messages and the field. [key]: the chat, or the tap that started it. */
 @Composable
-fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, files: List<Made>, modifier: Modifier = Modifier) {
+fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, files: List<Made>, modifier: Modifier = Modifier, onReport: () -> Unit = {}) {
     val phone = LocalPhone.current
     val talk = state?.let { talkOf(it.chats, key) }
     val file = remember(vault, talk?.chat) { talk?.let { talkFile(vault, it.chat) } }
@@ -75,6 +79,8 @@ fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, files
         else -> null
     }
     Column(modifier.fillMaxSize()) {
+        // It stays in sight while the chat goes on under it.
+        talk?.reportAt?.let { ReportRow(reportText(it, now, zone), onReport) }
         // Over the messages: the list is upside down, its "note" is above the oldest one.
         note?.takeIf { lines.isNotEmpty() }?.let { Words(it, Modifier.padding(14.dp, 8.dp), Ink.yellow, 14.sp) }
         val keys = permits.map { PERMIT + it.request }
@@ -101,6 +107,23 @@ fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, files
             }
         }
     }
+}
+
+@Composable
+private fun ReportRow(text: String, open: () -> Unit) = Row(
+    Modifier
+        .padding(10.dp, 8.dp, 10.dp, 0.dp)
+        .fillMaxWidth()
+        .panel()
+        .clickable(onClickLabel = "Open the report", role = Role.Button, onClick = open)
+        .heightIn(min = 48.dp)
+        .padding(horizontal = 14.dp, vertical = 8.dp),
+    Arrangement.spacedBy(9.dp),
+    Alignment.CenterVertically,
+) {
+    Words("[=]", color = Ink.blue, size = 14.sp, bold = true, mono = true)
+    Words(text, Modifier.weight(1f))
+    Words(">", color = Ink.soft, size = 14.sp, mono = true)
 }
 
 /** The bar at the bottom of a page with a field: above the buttons of the phone and above the keyboard. */

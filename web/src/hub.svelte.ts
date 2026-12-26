@@ -235,7 +235,7 @@ function connect() {
   events.addEventListener('usage', (e) => (hub.usage = JSON.parse(e.data).accounts))
   events.addEventListener('resources', (e) => (hub.resources = JSON.parse(e.data)))
   events.addEventListener('screen', (e) => (hub.screen = JSON.parse(e.data).screen))
-  events.addEventListener('step_report', () => reportsSeen.n++)
+  for (const type of ['step_report', 'chat_files']) events.addEventListener(type, () => reportsSeen.n++)
   for (const type of ['report_started', 'report_done', 'report_failed'])
     events.addEventListener(type, (e) => {
       reportSeen.failed = type === 'report_failed' ? (JSON.parse(e.data).reason ?? 'the report failed') : ''

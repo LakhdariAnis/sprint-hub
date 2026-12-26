@@ -23,6 +23,8 @@ class Talk(
     val action: String?,
     /** Any other folder of the PC it runs in, `~/…`. */
     val folder: String? = null,
+    /** When Claude wrote its report (docs/phone-format.md, Reports of chats). Null: none, or an older laptop. */
+    val reportAt: OffsetDateTime? = null,
 )
 
 /** A chat is named by its id, or by the tap that opened it: that one is known before the laptop has the chat. */
@@ -112,6 +114,13 @@ fun talkModel(talk: Talk, taps: List<Tap>): Pair<String, String> {
 
 fun talkFile(vault: File, chat: String): File? =
     if (chat in setOf("", ".", "..") || '/' in chat) null else File(vault, "phone/free-chats/$chat.json")
+
+/** Where the report of a chat is, as that of a step in [reportFolder]. */
+fun talkReportFolder(vault: File, chat: String): File? =
+    if (chat in setOf("", ".", "..") || '/' in chat) null else File(vault, "phone/chat-reports/$chat")
+
+/** The line on the chat that opens it. */
+fun reportText(at: OffsetDateTime, now: OffsetDateTime, zone: ZoneId): String = "report, ${atText(at, now, zone)}"
 
 /** The name a folder is shown with: its last part. */
 fun lastName(folder: String): String = folder.trimEnd('/').substringAfterLast('/')

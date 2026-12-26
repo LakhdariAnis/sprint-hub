@@ -14,6 +14,7 @@ tests of hubd and of the app read the same ones.
 | `phone/resources.json` | hubd | nobody | what takes the PC, live while the app's usage page is open. New in 0.11.0 |
 | `phone/files.json` | hubd | nobody | the files Claude made for Anis, and which are here. New in 0.11.0 |
 | `phone/files/<id>` | hubd | hubd, when the file is gone or has no room any more | a copy of one of them. New in 0.11.0 |
+| `phone/chat-reports/<chat>/` | hubd | hubd, when the chat is not in `chats` any more | the report of a chat, with its pictures and videos (→ Reports of chats). New in 1.0.0 |
 | `phone/reports/<project>.json` | hubd | hubd, when the project has none any more | the reports of its approved steps |
 | `phone/inbox/<id>.json` | the app | hubd, after its ack is in `state.json` | one tap |
 | `phone/pictures/<name>` | the app | hubd | a picture that a tap names (→ Pictures). New in 0.10.0 |
@@ -245,6 +246,7 @@ last 7 days, 20 at most. Never one of the internship project. None is ever left 
 | `error` | why his last message got no whole answer, such as a Claude that did not start; else `null` |
 | `file` | the path of its chat file, or `null`: not there yet |
 | `action` | the id of the `new_chat` or `new_project` tap that opened it, else `null`. The app then drops its own waiting copy |
+| `report` | the report Claude wrote in it, also while it goes on (→ Reports of chats): `{"path", "at", "pictures", "videos"}`, or `null`: none. `path` is from the vault's root, `at` when this version was written. New in 1.0.0: a file of an older hubd has none |
 
 **Size.** `state.json` stays under 250 KB (256000 bytes). `chats` goes in whole. Over the limit hubd leaves out, in this
 order and only as much as it has to:
@@ -352,6 +354,20 @@ internship project or of an archived one, and only the chats in `chats`.
 
 hubd looks every 5 seconds, writes the copies before the list, and removes a copy after the list does not name it any more.
 The folder `phone/files/` is made once and stays, for Syncthing.
+
+## `chat-reports/<chat>/`: reports of chats
+
+A chat has a report when `chats/scratch/files/<chat>/` has a `report.md`: Claude writes it when Anis asks for one, also in the
+middle of a chat. That folder stays on the laptop, so hubd copies `report.md` and the pictures and videos it shows to
+`phone/chat-reports/<chat>/`, with their own names. The app reads it as the report of a step; there is nothing to check or
+to approve. These files are not in `files.json`.
+
+- A new version takes the place of the old one, and `at` in `chats` changes.
+- The limits are those of `files.json`, and the 200 MB are for both: the reports go first. A picture over them is not
+  copied, and `pictures` and `videos` count only what is there.
+- Reports of the internship project's chats are copied too (Anis, 2026-12-25), but its chats are not in `chats` yet, so
+  the app has no way to them. Its other files stay on the laptop.
+- hubd looks every 5 seconds. The folder of a chat stays, empty, when its report goes, for Syncthing.
 
 ## `resources.json`: live numbers
 

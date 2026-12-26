@@ -15,11 +15,12 @@ from test_sprint_branch import repo as repo  # its fixture: steps 201, 202 (spri
 
 from hubd.api import create_app
 from hubd.daemon import Hub
-from hubd.model import DayPlan
+from hubd.model import DayPlan, Run
 from hubd.room import Ram
 from hubd.runners.fake import FakeRunner
 from hubd.settings import Settings
 from hubd.states import InvalidTransition
+from hubd.vault import save_step
 
 NOON = datetime(2026, 12, 15, 12)
 
@@ -489,20 +490,35 @@ def test_the_end_of_a_run_reads_the_peak_once_more(vault: Path, repo: Path, stat
     assert ran(hub, "201").peak == 1.25
 
 
-def test_a_step_without_a_size_is_guessed_from_the_last_runs_of_its_project(
+def test_a_size_is_learned_from_the_steps_of_its_kind(vault: Path, repo: Path, state: Path) -> None:
+    for step_id, peaks in (("204", [1.7]), ("205", [2.0, 0.2]), ("206", [1.6]), ("207", [5.0])):
+        add_step(vault, repo, step_id)
+        size(vault, step_id, "big" if step_id != "207" else "medium")
+        found = new_hub(vault, state).entry("demo", step_id)
+        found.step.runs = [
+            Run(started=NOON + timedelta(hours=i), model="sonnet", session=f"{step_id}-{i}", peak=p)
+            for i, p in enumerate(peaks)
+        ]
+        save_step(found.path, found.step)
+    hub = new_hub(vault, state)
+    entry = hub.entry("demo", "201")
+    assert hub._size(entry) == 2  # 205's highest, not its last; 207 is another kind
+    assert hub._ram(entry)[0] == 9  # learned low: its limit stays that of its line
+    assert hub._size(hub.entry("other", "401")) == 6  # another project
+    asyncio.run(hub.start("demo", "201"))
+    entry.step.runs[-1].peak = 5.5
+    assert hub._size(entry) == 2  # it goes on: its peak says nothing yet
+
+
+def test_a_run_that_settled_leaves_the_rest_of_its_size(
     vault: Path, repo: Path, state: Path
 ) -> None:
-    for spec in (vault / "demo-repo" / "sprint").glob("20[23]-*.md"):
-        spec.write_text(spec.read_text().replace("Size: big", ""))
     pc = Pc()
     hub = new_hub(vault, state, pc)
-    assert hub._size(hub.entry("demo", "202")) == 3  # no measured run yet: medium
-    asyncio.run(hub.bulk("demo", 1))
-    pc.peak[session(hub, "demo", "201")] = 1.2
+    asyncio.run(hub.start("demo", "201"))
+    pc.used[session(hub, "demo", "201")] = 0.5
+    asyncio.run(hub.bulk("other", 1))
+    assert waits(hub, "other") == f"401: {FULL}"  # just started: all of its size
+    hub.entry("demo", "201").step.runs[-1].started -= timedelta(minutes=11)
     check(hub)
-    assert hub._size(hub.entry("demo", "202")) == 3  # 201 goes on: its peak may still grow
-    checklist(repo, "201")
-    assert stop(hub, "201")
-    assert hub._size(hub.entry("demo", "202")) == 1.5
-    assert hub._size(hub.entry("demo", "201")) == 6  # its `Size:` line
-    assert hub._size(hub.entry("other", "401")) == 6
+    assert doing(hub) == ["201", "401"]

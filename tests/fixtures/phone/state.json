@@ -967,7 +967,13 @@
       "run": "running",
       "error": null,
       "file": "phone/free-chats/7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10.json",
-      "action": "20261222T133300Z-e1f2a3b4"
+      "action": "20261222T133300Z-e1f2a3b4",
+      "report": {
+        "path": "phone/chat-reports/7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10/report.md",
+        "at": "2026-12-22T14:32:00+01:00",
+        "pictures": 2,
+        "videos": 0
+      }
     },
     {
       "chat": "c0a8f3de-5b7a-4c0e-8f51-3d2b1a09e876",
@@ -982,7 +988,8 @@
       "run": "asks",
       "error": null,
       "file": "phone/free-chats/c0a8f3de-5b7a-4c0e-8f51-3d2b1a09e876.json",
-      "action": null
+      "action": null,
+      "report": null
     },
     {
       "chat": "1be0c5a4-9d1f-4c7e-8a33-0c9f5d2e7b61",
@@ -997,7 +1004,8 @@
       "run": null,
       "error": "claude did not start: not logged in",
       "file": null,
-      "action": null
+      "action": null,
+      "report": null
     }
   ],
   "acks": {

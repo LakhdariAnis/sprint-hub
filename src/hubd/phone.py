@@ -210,8 +210,11 @@ def _projects(hub: Hub, now: dict, shown: list[str], tables: dict[str, list[Spri
     return out
 
 
-def free_chats(hub: Hub, chats: Chats, opened: dict[str, str]) -> list[dict]:
-    """The chats without a step. `opened`: chat -> the tap that opened it."""
+def free_chats(
+    hub: Hub, chats: Chats, opened: dict[str, str], reports: dict[str, dict]
+) -> list[dict]:
+    """The chats without a step. `opened`: chat -> the tap that opened it. `reports`: chat -> its
+    report on the phone."""
     return [
         {
             "chat": c.id,
@@ -227,6 +230,7 @@ def free_chats(hub: Hub, chats: Chats, opened: dict[str, str]) -> list[dict]:
             "error": phone_chats.failed(c),
             "file": path if (hub.vault / path).is_file() else None,
             "action": opened.get(c.id),
+            "report": reports.get(c.id),
         }
         for c in phone_chats.recent(hub, chats)
         for path in [f"{FOLDER}/{phone_chats.FREE}/{c.id}.json"]
@@ -632,7 +636,8 @@ class Writer:
             return
         if await self.chats.tick():
             self.seen = None  # a step's `chat` changed
-        await self.files.tick()
+        if await self.files.tick():
+            self.seen = None  # a chat's `report` changed
         key = phone_inbox.load_key(self.key)
         if self.inbox.waiting() and self.hub.clock() - self.looked >= LOOK:
             self.hub.tapped = True  # their 30 minutes can be over, and the watcher can miss one
@@ -660,7 +665,9 @@ class Writer:
             new = await asyncio.to_thread(state, self.hub)
             new |= {"key_check": check, "acks": self.inbox.acks()}
             if self.free:
-                new["chats"] = free_chats(self.hub, self.free, self.inbox.opened())
+                new["chats"] = free_chats(
+                    self.hub, self.free, self.inbox.opened(), self.files.reports
+                )
                 new["folders"] = phone_chats.recent_folders(self.hub, self.free)
             if self.theme:
                 new["theme"] = await asyncio.to_thread(for_phone, self.theme)

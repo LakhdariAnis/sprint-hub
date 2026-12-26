@@ -11,7 +11,7 @@ from contextlib import suppress
 from datetime import datetime
 from itertools import count
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from hubd.context import _entries
 from hubd.vault import _write_atomic, live_file
@@ -66,8 +66,11 @@ phone and the pick comes as a message: then make it, and take the part out of th
 `Test: ` and the address to open (`http://127.0.0.1:<port>/…`), or the command to type. He can try \
 it from his phone. An address opens by itself, a command never does.
 - No secrets, no real mails or contacts: use demo data in pictures.
+- When Anis asks for the report before the step is finished, write it then too, with what is \
+there. It does not finish the step, and the one at the end replaces it.
 """
 
+_SHOWN = re.compile(r"!\[[^\]]*\]\((?:<([^>\n]+)>|([^)\s]+))")
 _TEST = re.compile(r"^Test:[ \t]+(\S.*?)[ \t]*$", re.M)
 
 
@@ -106,6 +109,11 @@ def read(where: Path, repo: Path | None, step_id: str) -> dict | None:
     else:
         return None
     return {"source": source, "text": text, "at": at, "media": _media(where, repo, step_id)}
+
+
+def shown(text: str) -> set[str]:
+    """The names of the pictures and videos that a report shows."""
+    return {unquote(a or b) for a, b in _SHOWN.findall(text)}
 
 
 def test(where: Path) -> dict | None:

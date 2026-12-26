@@ -37,7 +37,8 @@ FIELDS = {
     "deadlines": "date text tags link tick",
     "plan": "date started lanes goals",
     "apps": "id name",
-    "chats": "chat project place folder title model effort used_at open run error file action",
+    "chats": "chat project place folder title model effort used_at open run error file action "
+    "report",
 }
 ACTIONS = {
     "checked": "project step done_at",
@@ -390,6 +391,9 @@ def fits_together(state: dict) -> None:
         assert sum(c[k] is not None for k in ("project", "place", "folder")) <= 1
         assert is_moment(c["used_at"]) and c["title"]
         assert c["file"] in (None, f"phone/free-chats/{c['chat']}.json")
+        if (report := c["report"]) is not None:
+            assert set(report) == {"path", "at", "pictures", "videos"} and is_moment(report["at"])
+            assert report["path"] == f"phone/chat-reports/{c['chat']}/report.md"
     assert len(state["folders"]) <= 8 and all(f.startswith("~/") for f in state["folders"])
     used = [datetime.fromisoformat(c["used_at"]) for c in state["chats"]]
     assert used == sorted(used, reverse=True) and len(used) <= 20

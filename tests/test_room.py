@@ -189,18 +189,33 @@ def test_free_disk(tmp_path: Path) -> None:
     ("spec", "peaks", "gb"),
     [
         ("", [], MEDIUM),
-        ("", [1.2], SMALL),
-        ("", [1.6], MEDIUM),
-        ("", [7.0], BIG),  # more than big: still big
-        ("", [5.0, 1, 1, 1, 1, 1], SMALL),  # only the last 5
-        ("", [1, 1, 5.0, 1, 1], BIG),  # the highest of them
-        ("Size: small", [5.0], SMALL),  # the line always wins
-        ("Size: huge", [1.2], SMALL),  # a word hubd does not know is no line
-        ("Uses: emulator", [1.2], BIG),
+        ("", [1.6, 1.6], MEDIUM),  # too few to learn from
+        ("Size: big", [1.6, 1.6], BIG),
+        ("Size: medium", [1.6, 2, 1.7], 2),  # the highest, not the line
+        ("Size: medium", [4.5, 1, 4.17], 4.5),
+        ("", [0.3, 0.4, 0.5], SMALL),  # never under small
+        ("", [7.0, 1, 1], BIG),  # nor over big
+        ("", [5.0, 2, 2, 2, 2, 2], 2),  # only the last 5
+        ("Size: huge", [1.2], MEDIUM),  # a word hubd does not know is no line
+        ("Uses: emulator", [1.2] * 5, BIG),
+        ("Uses: emulator\nSize: small", [5.0] * 5, SMALL),
     ],
 )
 def test_the_guess(spec: str, peaks: list[float], gb: float) -> None:
     assert room.size(spec, peaks) == gb
+
+
+def test_steps_of_a_kind_say_the_same() -> None:
+    assert room.kind("Size: medium\nUses: gpu\n") == room.kind("uses: GPU\n\nSize: Medium\n")
+    assert room.kind("Size: medium\n") != room.kind("Size: medium\nUses: gpu\n")
+    assert room.kind(None) == room.kind("# x\n")
+
+
+def test_a_run_that_settled_counts_with_what_it_uses_and_a_bit() -> None:
+    assert room.counts(BIG, 0.5, False) == BIG
+    assert room.counts(BIG, 0.5, True) == 1.5
+    assert room.counts(BIG, 5.5, True) == BIG  # no more than its size; `wait_for` sees 6.5
+    assert room.counts(BIG, None, True) == BIG  # not known: all of it
 
 
 def test_the_lines_of_the_step_page() -> None:

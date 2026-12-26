@@ -120,6 +120,7 @@ MESSAGE_EVERY = 2.0  # seconds between two looks at the messages that wait (1214
 ACCOUNT_EVERY = 5.0  # seconds between two looks at the Claude accounts (1305)
 CLOSED = 3.0  # seconds a chat's process is gone before it is resumed: its `SessionEnd` comes first
 STARTING = timedelta(minutes=2)  # a new run may have no process yet
+SETTLED = timedelta(minutes=10)  # from here a run counts with what it uses (`room.counts`)
 MINUTE = 60.0  # seconds until the queues and the profile are looked at again; an event is sooner
 TURN = timedelta(minutes=30)  # a step that had no RAM this long goes before all others
 LAST = "~"  # sorts after every ISO time: a step that has not waited yet
@@ -599,6 +600,8 @@ class Hub:
             return tap or image or Path(path) in (inbox, images)
         if not synced(Path(path)):
             return ".sync-conflict-" in path  # never loaded, but Today counts them
+        if self._chat_of(Path(path)):  # its new folder too: a file in it may have had no event
+            return True
         if Path(path).is_dir():  # a new project or steps folder: reload reads the vault again
             return Path(path).is_relative_to(self.vault / "projects")
         shown = Path(path).suffix.lower() in step_report.MEDIA
@@ -691,6 +694,9 @@ class Hub:
             for project, step in steps:
                 self.emit({"type": "step_report", "project": project, "step": step})
             return
+        if chat := self._chat_of(path):
+            self.emit({"type": "chat_files", "chat": chat})
+            return
         if path.is_dir():  # a file written into a new folder before its watch existed has no event
             async with self.lock:
                 self._reload_all()
@@ -719,6 +725,11 @@ class Hub:
                 await self._reload_spec(project, path)
             else:
                 self._reload_tasks(path)
+
+    def _chat_of(self, path: Path) -> str | None:
+        """The chat whose report or files `path` is one of (1705)."""
+        root = files.of_chat(self.vault, "")
+        return path.relative_to(root).parts[0] if root in path.parents else None
 
     def _reported(self, path: Path) -> list[tuple[str, str]]:
         """(project, step) of the report `path` is in; a new `reports/` has all of its folders:
@@ -2199,24 +2210,26 @@ class Hub:
             await asyncio.gather(watch, return_exceptions=True)
 
     def _size(self, entry: StepEntry) -> float:
-        """GB hubd counts for the step: its `Size:` line, else a guess from its project's runs."""
-        runs = sorted(
-            (
-                run
-                for e in self.index.steps
-                if e.project == entry.project
-                # A run that goes on has not had its peak yet.
-                for run in (e.step.runs[:-1] if e.step.state == State.doing else e.step.runs)
-                if run.peak is not None
-            ),
-            key=lambda run: run.started,
-        )
-        return room.size(spec_text(entry), [run.peak for run in runs])
+        """GB the step is expected to take: learned from the steps of its project and kind, else
+        its `Size:` line."""
+        spec = spec_text(entry)
+        steps = []  # (last run, highest peak): a chat opened again for a moment is no low peak
+        for e in self.index.steps:
+            if e.project != entry.project:
+                continue
+            # A run that goes on has not had its peak yet.
+            runs = e.step.runs[:-1] if e.step.state == State.doing else e.step.runs
+            if runs := [run for run in runs if run.peak is not None]:
+                if room.kind(spec_text(e)) == room.kind(spec):
+                    steps.append((runs[-1].started, max(run.peak for run in runs)))
+        return room.size(spec, [peak for _, peak in sorted(steps)])
 
     def _ram(self, entry: StepEntry) -> tuple[float, float]:
         """GB the kernel lets the step's run take, and all runs together. Away's number also on
-        Laptop: a start then must not lower the limit of what runs already."""
-        return room.limit(self._size(entry)), room.together(self.limits.runs_ram_gb)
+        Laptop: a start then must not lower the limit of what runs already. What is learned only
+        raises the run's limit: a step that takes more than those before it is not stopped."""
+        size = max(self._size(entry), room.size(spec_text(entry)))
+        return room.limit(size), room.together(self.limits.runs_ram_gb)
 
     def _needs_away(self, entry: StepEntry) -> str | None:
         return room.needs_away(self._size(entry), self._budget()) if self.ram is not None else None
@@ -2242,13 +2255,15 @@ class Hub:
         )
 
     def _ram_now(self) -> tuple[list[tuple[float, float | None]], room.Ram]:
-        """(size, GB held) of each step that runs or is about to, and the PC's RAM now."""
-        on = [  # (size, session): "" when it has none yet
-            (self._size(e), e.step.runs[-1].session if self._runs_now(e) else "")
-            for e in self._on()
-        ]
-        now = self.ram([s for _, s in on if s]) if self.ram else room.Ram()
-        return [(size, now.used.get(session)) for size, session in on], now
+        """(GB kept for it, GB held) of each step that runs or is about to, and the PC's RAM now."""
+        on = [(self._size(e), e.step.runs[-1] if self._runs_now(e) else None) for e in self._on()]
+        now = self.ram([run.session for _, run in on if run]) if self.ram else room.Ram()
+        runs = []
+        for size, run in on:  # no run: it is about to start
+            used = now.used.get(run.session) if run else None
+            settled = run is not None and datetime.now() - run.started >= SETTLED
+            runs.append((room.counts(size, used, settled), used))
+        return runs, now
 
     def room_view(self) -> dict:
         """Now's line for the PC (1406): the GB the runs count as taken, the GB free (None: not

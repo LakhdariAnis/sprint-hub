@@ -16,7 +16,7 @@
   import type { NowView } from '../now'
   import { ago, approveWith, checkStep, finishStep, goal, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, stopStep, tickTask, whyParts, type Step } from '../steps'
   import { closeRow } from '../open.svelte'
-  import { openReport } from '../report.svelte'
+  import { openReport, reportOf, reportsSeen, stepBase } from '../report.svelte'
   import { key, put, remoteControlOf, steps, workspaceOf } from '../store.svelte'
 
   let { project, id }: { project: string; id: string } = $props()
@@ -171,17 +171,27 @@
 
   // Close the tab (the sidebar's OPEN entry) and fall back to Now.
   const chat = $derived(hub.demo && hub.demo.chat.step === key(project, id) ? hub.demo.chat : null)
-  // A finished step shows its report in place of the spec; `r` goes back and forth.
+  // A finished step shows its report in place of the spec; `r` goes back and forth. A step that is not finished can have one
+  // too, when Anis asked its chat for it (1705): `r` shows it, and it says so.
   const finished = $derived(s?.state === 'done' || s?.state === 'approved')
-  let other = $state(false) // the spec (or chat) was asked for
-  const reporting = $derived(finished && !other)
-  const swap = () => finished && (other = !other)
-  const view = () => finished && openReport(project, id).then((r) => r && say(r.line, r.bad))
+  let early = $state(false)
+  $effect(() => {
+    void reportsSeen.n
+    const base = stepBase(project, id)
+    if (s?.state !== 'doing') return void (early = false)
+    let live = true
+    reportOf(base).then((r) => live && (early = typeof r !== 'string' && r.source === 'report'))
+    return () => (live = false)
+  })
+  let want = $state<boolean | null>(null) // the report (true) or the spec or chat (false) was asked for
+  const reporting = $derived((finished || early) && (want ?? finished))
+  const swap = () => (finished || early) && (want = !reporting)
+  const view = () => (finished || early) && openReport(stepBase(project, id), id).then((r) => r && say(r.line, r.bad))
   let reportBody = $state<HTMLDivElement>()
   // The page takes j / k and the arrows from the browser: they scroll the report here.
   const scroll = (d: number) => reporting && (focus === 't' || !manual) && reportBody?.scrollBy({ top: d * 80 })
   let chosen = $state<'p' | 't' | null>(null) // p: checklist (from sprint/progress), t: report, chat or spec
-  const focus = $derived(chosen ?? (finished ? 't' : 'p')) // a finished step is opened to read its report
+  const focus = $derived(chosen ?? (finished || reporting ? 't' : 'p')) // a finished step is opened to read its report
   // Open questions first, answered ones after (stable sort keeps file order).
   const qs = $derived([...(s?.questions ?? [])].sort((a, b) => +a.answered - +b.answered))
 
@@ -252,7 +262,7 @@
     own = ''
     comment = ''
     said = ''
-    other = false
+    want = null
     chosen = null
     clearTimeout(leaving)
     leaving = undefined
@@ -338,7 +348,7 @@
       {#each s.messages as m (m.id)}<div class="ms"><span class="tm">{m.at.slice(11, 16)}</span><span class="tx" title={m.text}>{m.text}</span>{#if m.pictures?.length}<Pictures urls={m.pictures} small />{/if}</div>{/each}
     </section>
   {/if}
-  <div class="body" class:finished>
+  <div class="body" class:finished={finished || reporting}>
     <section class="pn head">
       <div class="crumb">STEP {s.step}</div>
       <h1>{s.title}</h1>
@@ -398,11 +408,14 @@
     <section class="pn right" class:f={focus === 't'}>
       {#if reporting}
         <div class="ph"><span class="hk">t</span>Report<span class="r"><button class="sw" type="button" onclick={view}><span class="kb">V</span> open in browser</button><button class="sw" type="button" onclick={swap}><span class="kb">r</span> spec</button></span></div>
-        <div class="spec" bind:this={reportBody}><Report {project} {id} /></div>
+        <div class="spec" bind:this={reportBody}>
+          {#if !finished}<p class="early" role="status">not finished</p>{/if}
+          <Report base={stepBase(project, id)} />
+        </div>
       {:else if chat}
         <div class="ph">
           <span class="hk">t</span>Chat<span class="n">session {chat.session} · {chat.count} messages</span>
-          <span class="r">{#if finished}<button class="sw" type="button" onclick={swap}><span class="kb">r</span> report</button>{/if}<span class="kb">^F</span> find <span class="kb">G</span> latest</span>
+          <span class="r">{#if finished || early}<button class="sw" type="button" onclick={swap}><span class="kb">r</span> report</button>{/if}<span class="kb">^F</span> find <span class="kb">G</span> latest</span>
         </div>
         <div class="chat">
           {#each chat.messages as m}
@@ -432,7 +445,7 @@
           <div class="bt"><span class="pill">{s.model ?? 'model'}</span><span>resumes {chat.session}</span><span class="go">^↵ send</span></div>
         </div>
       {:else}
-        <div class="ph"><span class="hk">t</span>Spec<span class="n">from the repo</span>{#if finished}<span class="r"><button class="sw" type="button" onclick={swap}><span class="kb">r</span> report</button></span>{/if}</div>
+        <div class="ph"><span class="hk">t</span>Spec<span class="n">from the repo</span>{#if finished || early}<span class="r"><button class="sw" type="button" onclick={swap}><span class="kb">r</span> report</button></span>{/if}</div>
         <div class="spec">
           {#if s.spec}
             <Spec text={s.spec} />
@@ -538,6 +551,7 @@
   .qt.ans { color: var(--fgm); }
   .qt .a { color: var(--fg2); }
   .spec { padding: 16px 20px; overflow: auto; min-height: 0; font-size: 14.5px; }
+  .early { margin: 0 0 12px; padding: 4px 12px; border-left: 3px solid var(--y); color: var(--y); }
   .sw { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
   .chat { flex: 1; padding: 20px 28px; display: flex; flex-direction: column; gap: 18px; overflow: auto; font-size: 15px; line-height: 1.65; }
   .ts { align-self: center; color: var(--fgm); font: 11.5px var(--mono); display: flex; align-items: center; gap: 10px; }

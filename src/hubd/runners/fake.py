@@ -11,6 +11,7 @@ from pathlib import Path
 from hubd import fence, step_report
 from hubd.client_report import HEAD as REPORT_HEAD
 from hubd.explainer import HEAD
+from hubd.files import report_folder_in
 from hubd.model import Step
 from hubd.runners.base import RunEnded
 from hubd.runners.chat import ChatEvent, no_one, tool_line
@@ -152,6 +153,18 @@ def _report(folder: Path, step: Step) -> None:
     )
 
 
+def _chat_report(folder: Path, title: str) -> None:
+    """What `files.report_rules` ask for: two pictures, and only the parts that fit."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in ("1.png", "2.png"):
+        shutil.copyfile(MEDIA / "1.png", folder / name)
+    (folder / step_report.FILE).write_text(
+        f"# {title}\n\nThe list shows which row is selected.\n\n"
+        "## See it\n![The list, first row selected](1.png)\n![The same list, wider](2.png)\n\n"
+        "## Not checked\n- The list with 1000 rows.\n"
+    )
+
+
 REPLY = ["This is ", "a fake ", "answer. ", "The folder ", "has one file."]
 # `md …` gets this: each markdown construct, the fence split like a stream, markup left as text.
 MARKDOWN = [
@@ -283,7 +296,7 @@ class FakeChat:
     starts with "stall" takes 40 times longer, one that starts with "graph" asks the graph. The
     explainer prompt asks the graph and gets EXPLAINER; the client report prompt gets REPORT.
     A "new-sprint-step" message writes a step's spec and command, a card for each (1114); ending
-    in "(command first)", in the other order.
+    in "(command first)", in the other order. "report <title>" writes the chat's report (1705).
 
     `sessions`: it writes each chat down there, in the lines of Claude's own session files.
     """
@@ -296,6 +309,7 @@ class FakeChat:
         self.chats: set[str] = set()
         self.models: dict[str, str] = {}
         self.cwds: dict[str, Path] = {}
+        self.told: dict[str, str] = {}  # its `system`
         self.ask = no_one
         self.opened: list[tuple[str, str, str | None]] = []  # (chat id, model, effort) per open
         self.systems: list[str | None] = []  # `system` per open
@@ -315,6 +329,7 @@ class FakeChat:
         self.opened.append((chat_id, model, effort))
         self.models[chat_id] = model
         self.cwds[chat_id] = cwd
+        self.told[chat_id] = system or ""
         self.systems.append(system)
         self.workspaces.append(workspace)
         self.chats.add(chat_id)
@@ -354,6 +369,9 @@ class FakeChat:
             answer = await self.ask(chat_id, "Bash", {"command": text.removeprefix("run ")})
             if answer["behavior"] != "allow":
                 reply = [f"Not run: {answer['message']}"]
+        if text.startswith("report ") and (where := report_folder_in(self.told[chat_id])):
+            _chat_report(where, text.removeprefix("report "))
+            reply = ["The report is written."]
         if "new-sprint-step" in text:
             reply = await self._new_step(chat_id, text, delay)
         for piece in reply[:3]:

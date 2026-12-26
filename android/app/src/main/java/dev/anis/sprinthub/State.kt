@@ -360,6 +360,8 @@ private fun talk(it: JSONObject) = Talk(
     error = it.orNull("error") { key -> getString(key) },
     file = it.orNull("file") { key -> getString(key) },
     action = it.orNull("action") { key -> getString(key) },
+    // Not in a file from before 1.0.0.
+    reportAt = it.optJSONObject("report")?.let { report -> OffsetDateTime.parse(report.getString("at")) },
 )
 
 private fun step(it: JSONObject): Step {

@@ -1,3 +1,10 @@
+// "report, 14:32", on another day "report, 24 Dec 14:32" (1705). `at`: hubd's local time.
+export function reportText(at: string, now = new Date()) {
+  const d = new Date(at)
+  const day = d.toDateString() === now.toDateString() ? '' : `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} `
+  return `report, ${day}${at.slice(11, 16)}`
+}
+
 // The client report of a sprint (811a's route, 811b's PUT).
 export type Rep =
   | { exists: false; writing: boolean; client: string }

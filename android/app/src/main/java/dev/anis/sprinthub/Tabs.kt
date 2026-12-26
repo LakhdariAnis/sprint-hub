@@ -41,6 +41,8 @@ const val DAY = "day"
 const val PAIR = "pair"
 /** A chat without a step, `talk:<chat, or the tap that opened it>`, and the pages that start one. */
 const val TALK = "talk"
+/** The report of one, `talkreport:<chat>`. */
+const val TALK_REPORT = "talkreport"
 const val NEW_CHAT = "newchat"
 const val NEW_PROJECT = "newproject"
 const val SETTINGS = "settings"
@@ -50,7 +52,7 @@ const val LAPTOP = "laptop"
 /** Where Anis has been and still can be: the place he is on last, a project always first. [tabs] are the shown ones. */
 fun places(been: List<String>, tabs: Tabs): List<String> {
     val there = been.filter {
-        ':' !in it || it.startsWith("$TALK:") || it.substringAfter(':').substringBefore('/') in tabs.open
+        ':' !in it || it.startsWith("$TALK:") || it.startsWith("$TALK_REPORT:") || it.substringAfter(':').substringBefore('/') in tabs.open
     }
     return if (there.firstOrNull()?.startsWith("$PROJECT:") == true) there else listOf("$PROJECT:${tabs.current.orEmpty()}") + there
 }
