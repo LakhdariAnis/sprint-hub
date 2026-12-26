@@ -159,3 +159,31 @@ test('a new chat has the pill account: that of its project, or another', async (
   await expect.poll(async () => (await (await request.get(`/chats/${id}`)).json()).account).toBe('backup')
   await request.post(`/chats/${id}/stop`)
 })
+
+test('A on a project: what each account has left, chats stay or move along', async ({ page, request }) => {
+  const project = await sprintProject(request, 'shift', [{ id: '9931', title: 'Shift it', tasks: 2 }])
+  const chat = (await (await request.post('/chats', { data: { project: 'shift', model: 'haiku', effort: 'low' } })).json()).id
+  await request.post(`/chats/${chat}/message`, { data: { text: 'hello' } })
+  const account = async (of: string) => (await (await request.get(of)).json()).account
+  await open(page, '#/projects/shift')
+  await page.keyboard.press('A')
+  await expect(asks(page)).toContainText('stay where they are')
+  await expect(asks(page).getByRole('option').filter({ hasText: 'backup' })).toContainText('week')
+  await page.keyboard.press('3') // backup
+  await expect(asks(page)).toContainText('Move the open chat too?')
+  await page.keyboard.press('n')
+  expect(await account(`/chats/${chat}`)).toBe('claude')
+  await expect.poll(async () => (await (await request.get('/projects')).json()).find((p: { id: string }) => p.id === 'shift').account).toBe('backup')
+
+  await page.keyboard.press('A')
+  await page.keyboard.press('1') // claude again: the chat is there already, no question
+  await expect(asks(page)).toHaveCount(0)
+  await expect(page.locator('footer.keys')).toContainText('use claude')
+  await page.keyboard.press('A')
+  await page.keyboard.press('3')
+  await expect(asks(page)).toContainText('Move the open chat too?')
+  await page.keyboard.press('y')
+  await expect.poll(async () => account(`/chats/${chat}`), { timeout: 15_000 }).toBe('backup')
+  await request.post(`/chats/${chat}/stop`)
+  await project.cleanup()
+})
