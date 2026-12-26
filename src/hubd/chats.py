@@ -19,7 +19,8 @@ from hubd.notify import Click
 from hubd.runners.chat import GRAPH_LINE, ChatEvent, ChatRunner
 from hubd.transcript import Transcript, no_transcript
 
-MAX_LIVE = 3  # claude processes at once
+KEEP_LIVE = 3  # claude processes at once; with more, idle ones give their place up
+MAX_LIVE = 6  # and never more than these, when all of them work
 IDLE = 15 * 60  # seconds without a message or an event before the process is closed
 EVERY = 60  # seconds between idle checks
 HEARD = 60  # seconds a window's last report counts: a window not heard from is not focused
@@ -29,7 +30,7 @@ Popup = Callable[[tuple[str, str], str, str, Click], bool]
 
 
 class Full(Exception):
-    """A 4th live chat process, or a change while Claude answers: the page shows why (409)."""
+    """Too many chats work, or a change while Claude answers: the page shows why (409)."""
 
 
 @dataclass
@@ -51,6 +52,8 @@ class Chat:
     open: bool = True  # in the sidebar
     # Loaded from the vault at hubd start: its turns and context are rebuilt when it is first used.
     restored: bool = False
+    # With no project: any other folder of the PC, its full path (1611c). `cwd` is the same.
+    folder: str | None = None
     hidden: bool = False  # the session file gave no turns: the page says "earlier turns not shown"
     used: float = field(default_factory=time.monotonic)  # last message or event
     # One turn = the message sent and the events it got (as `chat` events, text deltas joined).
@@ -79,8 +82,8 @@ class Chat:
 
     @property
     def scratch(self) -> bool:
-        """The one kind that runs no commands. In a general folder they ask, as in a project."""
-        return self.project is None and self.place is None
+        """The one kind that runs no commands. In a folder of the PC they ask, as in a project."""
+        return self.project is None and self.place is None and self.folder is None
 
     @property
     def busy(self) -> bool:
@@ -99,6 +102,8 @@ class Chats:
         workspace: Callable[[str], int | None] = lambda _: None,
         account: Callable[[str], str] = lambda _: "claude",
         graph: Callable[[str], Path | None] = lambda _: None,
+        rules: Callable[[Chat], str] = lambda _: "",
+        check: Callable[[Path], None] = lambda _: None,
     ):
         self.runner = runner(self.on_event)
         self.runner.ask = self.ask
@@ -107,11 +112,14 @@ class Chats:
         self.build = context  # what a project chat is told, built again when it resumes
         self.transcript = transcript
         self.chats: dict[str, Chat] = {}
+        self.starting = asyncio.Lock()
         self.ask_wait = permits.ASK_WAIT
         self.popup = popup
         self.workspace = workspace  # a project's Hyprland workspace, read at each open
         self.account = account  # and its Claude login
         self.graph = graph  # its graph.json when `graph: on`: graphify reads of it need no card
+        self.rules = rules  # told after the context: where files for Anis go (1608)
+        self.check = check  # raises why no chat runs in a `folder` chat's folder now
         self.clock = time.monotonic  # tests move it
         # Each page window's last report: window id -> (focused, chat it shows, when).
         self.windows: dict[str, tuple[bool, str | None, float]] = {}
@@ -168,9 +176,11 @@ class Chats:
                     if e.place not in places:  # never as a scratch chat instead
                         continue
                     folder = Path(places[e.place]).expanduser()
+                if e.folder:  # gone or not: it can be read, and `_check` says why not to write
+                    folder = Path(e.folder)
                 self.chats[e.id] = Chat(
                     e.id, project, e.model, e.effort, folder, None, e.sprint, e.step, e.place,
-                    e.title, e.created, e.used, True, e.open, True,
+                    e.title, e.created, e.used, True, e.open, True, folder=e.folder,
                 )  # fmt: skip
 
     async def load(self, chat_id: str) -> Chat:
@@ -186,24 +196,26 @@ class Chats:
                     chat.context = await self.build(chat.project, chat.sprint, chat.step)
         return chat
 
-    def live(self, chat_id: str) -> bool:
+    def live(self, chat_id: str | None) -> bool:
         return chat_id in self.runner.chats
 
-    def _room(self, chat_id: str | None = None) -> None:
-        live = list(self.runner.chats)
-        if chat_id not in live and len(live) >= MAX_LIVE:
-            names = ", ".join(self._label(self.chats[i]) for i in live if i in self.chats)
-            raise Full(f"{MAX_LIVE} chats are open already ({names}): stop one first")
-
-    async def make_room(self, chat_id: str | None = None) -> None:
-        """For a message from the phone, where nobody can stop a chat of the PC: the chat that did
-        nothing for the longest time gives its process up. Its next message resumes it."""
-        live = [c for c in self.chats.values() if self.live(c.id)]
-        idle = [c for c in live if not c.busy]
-        if chat_id not in [c.id for c in live] and len(live) >= MAX_LIVE and idle:
-            chat = min(idle, key=lambda c: c.used)
+    async def _room(self, chat_id: str | None = None) -> None:
+        """Before a process starts: from `KEEP_LIVE` on, the chat that did nothing for the longest
+        time gives its process up, and its next message resumes it. Full: `MAX_LIVE` work."""
+        if self.live(chat_id):
+            return
+        idle = sorted(
+            (c for c in self.chats.values() if self.live(c.id) and not c.busy), key=lambda c: c.used
+        )
+        while idle and len(self.runner.chats) >= KEEP_LIVE:
+            chat = idle.pop(0)
+            if chat.busy:  # it got a message while the one before it closed
+                continue
             await self.runner.stop(chat.id)
             self.emit({"type": "chat", "id": chat.id, "kind": "closed"})
+        if len(live := list(self.runner.chats)) >= MAX_LIVE:
+            names = ", ".join(self._label(self.chats[i]) for i in live if i in self.chats)
+            raise Full(f"{MAX_LIVE} chats are working already ({names}): stop one first")
 
     async def open(
         self,
@@ -216,27 +228,38 @@ class Chats:
         step: str | None = None,
         place: str | None = None,
         chat_id: str | None = None,
+        folder: str | None = None,
     ) -> Chat:
-        self._room()
+        await self._room()
         chat_id = chat_id or str(uuid.uuid4())
-        chat = Chat(chat_id, project, model, effort, cwd, context, sprint, step, place)
+        chat = Chat(
+            chat_id, project, model, effort, cwd, context, sprint, step, place, folder=folder
+        )
         self.chats[chat.id] = chat
         await self._start(chat)
         return chat
 
+    def _check(self, chat: Chat) -> None:
+        """A folder can go, or turn into a link to another one, between two messages."""
+        if chat.folder:
+            self.check(chat.cwd)
+
     async def _start(self, chat: Chat) -> None:
+        self._check(chat)
         workspace = self.workspace(chat.project) if chat.project else None
         account = self.account(chat.project) if chat.project else "claude"
-        await self.runner.open(
-            chat.id,
-            chat.cwd,
-            chat.model,
-            chat.effort,
-            chat.system,
-            chat.scratch,
-            workspace,
-            account,
-        )
+        system = "\n".join(filter(None, [chat.system, self.rules(chat)])) or None
+        async with self.starting:  # two messages at once: the second finds the first one's process
+            await self.runner.open(
+                chat.id,
+                chat.cwd,
+                chat.model,
+                chat.effort,
+                system,
+                chat.scratch,
+                workspace,
+                account,
+            )
 
     async def send(
         self, chat_id: str, text: str, shown: bool = True, images: Sequence[str] = ()
@@ -244,9 +267,10 @@ class Chats:
         """`shown` False: no page wrote it (1507), so an open page of the chat is told of it.
         `images`: the paths of its pictures (1513)."""
         chat = await self.load(chat_id)
+        self._check(chat)
         chat.used = time.monotonic()
         if not self.live(chat_id):
-            self._room(chat_id)
+            await self._room(chat_id)
             await self._start(chat)
         chat.title = chat.title or chatlog.title_of(text or "Pictures")
         chat.open, chat.stamp = True, datetime.now()
@@ -261,11 +285,16 @@ class Chats:
         """The chat's line in the vault (written on the first send, then kept up to date)."""
         entry = chatlog.ChatEntry(
             chat.id, chat.title, chat.model, chat.effort, chat.kind, chat.created, chat.stamp,
-            chat.sprint, chat.step, chat.place, chat.open,
+            chat.sprint, chat.step, chat.place, chat.open, chat.folder,
         )  # fmt: skip
         chatlog.save(chatlog.path_of(self.vault, chat.project), entry)
         chat.saved = True
         self.emit({"type": "chats"})
+
+    def folders(self) -> list[Path]:
+        """Where the saved chats ran, the last used first."""
+        saved = sorted((c for c in self.chats.values() if c.saved), key=lambda c: c.stamp)
+        return list(dict.fromkeys(c.cwd for c in reversed(saved)))
 
     def listing(self) -> list[dict]:
         """The saved chats, last used first: the sidebar's open ones and the Chats screen's."""
@@ -275,6 +304,7 @@ class Chats:
                 "id": c.id,
                 "project": c.project,
                 "place": c.place,
+                "folder": c.folder,
                 "title": c.title,
                 "model": c.model,
                 "effort": c.effort,
@@ -289,6 +319,8 @@ class Chats:
         chat = await self.load(chat_id)
         if chat.busy:  # closing now would cut the answer
             raise Full("Claude is answering: change model or effort when it is done")
+        if self.live(chat_id):
+            self._check(chat)  # before the process goes
         chat.model, chat.effort = model or chat.model, effort or chat.effort
         if chat.saved:
             self._save(chat)
@@ -435,6 +467,7 @@ class Chats:
             "id": chat.id,
             "project": chat.project,
             "place": chat.place,
+            "folder": chat.folder,
             "model": chat.model,
             "effort": chat.effort,
             "cwd": str(chat.cwd),

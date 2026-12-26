@@ -25,7 +25,7 @@ from pydantic import (
     model_validator,
 )
 
-from hubd import bulk, permits, pictures
+from hubd import bulk, permits, pictures, screen
 from hubd.chats import Chat, Chats, Full
 from hubd.context import Context
 from hubd.daemon import Hub, NotFound, gone
@@ -42,8 +42,10 @@ VERSION = 1
 ID = r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}"
 MAX_BYTES = 32 * 1024
 MAX_AGE = timedelta(days=7)
+SCREEN = timedelta(minutes=5)  # the screen share: the most powerful thing a tap can ask for
 FRESH = timedelta(minutes=30)  # a start, a stop, something new: never done hours later
 KEEP = timedelta(days=30)  # ids: longer than `MAX_AGE`, Syncthing can bring a file back
+LOOKS = timedelta(minutes=2)  # a page that said it is open longer ago may be closed
 AHEAD = timedelta(hours=1)  # the phone's clock can be a bit off
 MAX_PICTURE = 3 * 1024 * 1024
 COMING = "its pictures are not on the laptop yet"
@@ -191,6 +193,15 @@ class StopStep(Tap):
     step: str
 
 
+class DoneStep(Tap):
+    """A run whose chat is still open, or a step done outside hubd: `finish` or `D` on the PC."""
+
+    action: Literal["done_step"]
+    project: str
+    step: str
+    state: Literal["todo", "changes", "doing"]  # what the phone showed
+
+
 class StopBulk(Tap):
     action: Literal["stop_bulk"]
     project: str
@@ -234,13 +245,14 @@ class NewChat(Written):
     action: Literal["new_chat"]
     project: str | None
     place: str | None  # a general folder's name, hubd knows its path
+    folder: str | None = None  # or any folder of the PC, `~/…` (1611c)
     model: Literal["opus", "sonnet", "haiku"] | None  # None: `MODEL`, and `EFFORT`
     effort: Literal["low", "medium", "high", "xhigh", "max"] | None
 
     @model_validator(mode="after")
     def _one_place(self) -> "NewChat":
-        if (self.project is None) == (self.place is None):
-            raise ValueError("a new chat has a project or a place, one of the two")
+        if sum(x is not None for x in (self.project, self.place, self.folder)) != 1:
+            raise ValueError("a new chat has a project, a place or a folder, one of the three")
         return self
 
 
@@ -261,8 +273,29 @@ class Permission(Tap):
     answer: Literal["allow", "chat", "deny"]  # chat: allow for this chat
 
 
+class ScreenOn(Tap):
+    """Share the PC's screen, to try what the report of the step names."""
+
+    action: Literal["screen_on"]
+    project: str
+    step: str
+    show: screen.Show
+
+
+class ScreenOff(Tap):
+    """Never too old: off is the safe side."""
+
+    action: Literal["screen_off"]
+
+
+class UsageOpen(Tap):
+    """The usage page is open: it gets new numbers for `LOOKS` more. Changes nothing, so no ack."""
+
+    action: Literal["usage_open"]
+
+
 # Done soon or not at all: the laptop may have slept since.
-SOON = StartStep | StartBulk | StopStep | StopBulk | StopChat | NewChat | NewProject
+SOON = StartStep | StartBulk | StopStep | StopBulk | DoneStep | StopChat | NewChat | NewProject
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
     "checked_steps": CheckedSteps,
@@ -284,6 +317,10 @@ ACTIONS: dict[str, type[Tap]] = {
     "chat_model": ChatModel,
     "new_project": NewProject,
     "permission": Permission,
+    "usage_open": UsageOpen,
+    "screen_on": ScreenOn,
+    "screen_off": ScreenOff,
+    "done_step": DoneStep,
 }
 
 
@@ -373,6 +410,8 @@ def in_time(tap: Tap, now: datetime) -> None:
         raise Refused("older than 7 days")
     if isinstance(tap, SOON) and now - tap.made_at > FRESH:
         raise Refused("older than 30 minutes, the laptop saw it too late: tap again")
+    if isinstance(tap, ScreenOn) and abs(now - tap.made_at) > SCREEN:
+        raise Refused("not made in the last 5 minutes, by the clock of the laptop: tap again")
     if tap.made_at - now > AHEAD:
         raise Refused("made in the future: look at the clock of the phone")
 
@@ -386,9 +425,15 @@ class Inbox:
         path: Path | None,
         shown: Callable[[StepEntry], str | None],
         chats: Chats | None = None,
+        looks: Callable[[], None] = lambda: None,
+        screen: screen.Screen | None = None,
     ):
-        """`shown`: a step's `done_at` as `state.json` has it. `chats`: those without a step."""
+        """`shown`: a step's `done_at` as `state.json` has it. `chats`: those without a step.
+        `looks`: called when the phone says that its usage page is open.
+        `screen`: the share of the PC's screen; None: it cannot be shared."""
         self.hub, self.path, self.shown, self.chats = hub, path, shown, chats
+        self.looks, self.screen = looks, screen
+        self.key = ""  # of the phone whose taps are read now
         self.folder = hub.vault / "phone" / "inbox"
         self.pictures = hub.vault / "phone" / "pictures"
         # id -> its ack; `result` None: begun, and hubd stopped before it knew how it ended. A plan
@@ -427,6 +472,7 @@ class Inbox:
     async def read(self, key: str | None) -> list[Path]:
         """Act on every file, in the order of the taps. Returns those to remove once their ack is
         in `state.json`."""
+        self.key = key or ""
         if self.done is None:  # a broken file raises: better no tap than one done twice
             known = self.path is not None and self.path.is_file()
             self.done = json.loads(self.path.read_text()) if known else {}
@@ -450,9 +496,23 @@ class Inbox:
             except OSError as exc:  # gone again, or not readable: the others go on
                 log.warning("phone: %r not read: %s", path.name, exc)
                 continue
+            if self._page_open(path.stem, payload):
+                remove(path)
+                continue
             await self._once(tap_id, path.stem, payload)
             acked.append(path)
         return acked
+
+    def _page_open(self, name: str, payload: str) -> bool:
+        """Is it a `usage_open`? One comes every minute: an ack for each would write `state.json`
+        again, and doing one twice does nothing."""
+        try:
+            tap = parse(name, payload)
+        except Refused:  # `_once` says so
+            return False
+        if isinstance(tap, UsageOpen) and -AHEAD <= self._now() - tap.made_at < LOOKS:
+            self.looks()
+        return isinstance(tap, UsageOpen)
 
     async def _once(self, tap_id: str, name: str, payload: str) -> None:
         known = self.done.get(tap_id)
@@ -585,14 +645,20 @@ class Inbox:
             case StopStep():
                 await self.hub.stop(tap.project, tap.step)
                 self._stopped(tap)
+            case DoneStep():
+                state = self.hub.entry(tap.project, tap.step).step.state
+                if state != tap.state:  # started or stopped meanwhile: he did not mean this run
+                    raise Refused(f"the step is {state} now, not {tap.state}")
+                end = self.hub.finish if state == State.doing else self.hub.mark_done
+                await end(tap.project, tap.step)
             case StopBulk():
                 await self.hub.bulk_stop(tap.project, tap.sprint, now=tap.running == "stop")
                 self._stopped(tap)
             case NewChat():
-                folder = self.hub.new_chat_dir(tap.project, tap.place)
-                context = await self.hub.context(tap.project, None, None) if tap.project else None
+                folder, project, own = self._where(tap)
+                context = await self.hub.context(project, None, None) if project else None
                 await self._open(
-                    tap, found, folder, context, tap.project, tap.place, tap.model, tap.effort
+                    tap, found, folder, context, project, tap.place, tap.model, tap.effort, own
                 )
             case NewProject():
                 await self._new_project(tap, found)
@@ -606,11 +672,29 @@ class Inbox:
                     raise Refused("Claude does not run in this chat")
                 await self.chats.stop(chat.id)
                 self._stopped(tap)
+            case ScreenOn():
+                if self.screen is None:
+                    raise Refused("this hubd cannot share the screen")
+                await self.screen.turn_on(tap.project, tap.step, tap.show, self.key)
+            case ScreenOff():
+                if self.screen:
+                    await self.screen.turn_off("a tap on the phone")
             case Permission():  # `_as_shown` compared its hash just now
                 if self.chats and tap.chat in self.chats.chats:
                     self.chats.answer(tap.chat, tap.request, tap.answer)
                 else:
                     await self.hub.answer_permission(tap.chat, tap.request, tap.answer)
+
+    def _where(self, tap: NewChat) -> tuple[Path, str | None, str | None]:
+        """Where a new chat runs, its project, and the folder it keeps when it has none."""
+        if tap.folder is None:
+            return self.hub.new_chat_dir(tap.project, tap.place), tap.project, None
+        folder, project = self.hub.chat_folder(tap.folder)
+        if project:  # the folder is its repo: the rules of its chats
+            return self.hub.new_chat_dir(project, None), project, None
+        if self.hub.of_internship(folder):
+            raise Refused("the chats of the internship folder stay on the laptop")
+        return folder, None, str(folder)
 
     async def _open(
         self,
@@ -622,12 +706,12 @@ class Inbox:
         place: str | None = None,
         model: str | None = None,
         effort: str | None = None,
+        own: str | None = None,
     ) -> None:
         """A new chat with the text of the tap as its first message."""
-        await self.chats.make_room()
         model, effort, new = model or MODEL, effort or EFFORT, chat_id(tap.id)
         chat = await self.chats.open(
-            project, folder, model, effort, context, place=place, chat_id=new
+            project, folder, model, effort, context, place=place, chat_id=new, folder=own
         )
         await self._say(chat, tap, found)
 
@@ -661,7 +745,6 @@ class Inbox:
         return f"{why.rstrip('.')}. Made: {there}.{more}{go_on}"
 
     async def _say(self, chat: Chat, tap: Written, found: list[bytes]) -> None:
-        await self.chats.make_room(chat.id)
         kept = self._keep_pictures(chat.id, tap, found)
         await self.chats.send(chat.id, tap.text, shown=False, images=kept)
         if not self.chats.live(chat.id):
@@ -748,6 +831,8 @@ class Inbox:
             return tap.id in self.hub.messages
         if isinstance(tap, Permission):
             return False  # a question that was answered does not wait any more
+        if isinstance(tap, ScreenOn | ScreenOff):
+            return False  # it went off with hubd; doing it again changes nothing
         if isinstance(tap, StopChat):
             return bool(self.chats) and not self.chats.live(tap.chat)
         if isinstance(tap, Written):  # a `Message` is not one
@@ -799,6 +884,8 @@ class Inbox:
                 return step.state not in (State.todo, State.changes) and not gone(entry)
             case StopStep():
                 return step.state != State.doing or entry.run_gone
+            case DoneStep():
+                return step.state in (State.done, State.approved)
             case _:
                 return step.state == State.approved
 

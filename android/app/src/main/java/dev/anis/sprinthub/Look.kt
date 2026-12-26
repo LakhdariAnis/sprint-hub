@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.PathParser
@@ -135,9 +136,10 @@ fun Button(
     modifier
         .fillMaxWidth()
         .heightIn(min = 48.dp)
+        // Before the surface: all of the button gives way, not only its word.
+        .clickable(role = Role.Button, onClick = onClick)
         .clip(Corner)
         .background(if (main) color else Ink.text.copy(alpha = 0.09f))
-        .clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = 6.dp, vertical = 8.dp),
     Alignment.Center,
 ) {
@@ -171,6 +173,8 @@ fun ItemRow(
     on: Boolean? = null,
     /** What a screen reader calls a row with [on]. */
     role: Role = Role.Switch,
+    /** How large the mark is drawn, for its small jump. Null: it stands still. */
+    markScale: (() -> Float)? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val line = Ink.line
@@ -191,7 +195,19 @@ fun ItemRow(
         Arrangement.spacedBy(9.dp),
         Alignment.CenterVertically,
     ) {
-        if (mark != null) MarkText(mark)
+        if (mark != null) {
+            MarkText(
+                mark,
+                if (markScale == null) {
+                    Modifier
+                } else {
+                    Modifier.graphicsLayer {
+                        scaleX = markScale()
+                        scaleY = scaleX
+                    }
+                },
+            )
+        }
         if (number != null) Words(number, color = Ink.soft, size = 13.sp, mono = true)
         Column(Modifier.weight(1f)) {
             Words(title)
@@ -244,6 +260,7 @@ enum class Sign(path: String) {
     BELL("M6 17h12M8 17v-7a4 4 0 0 1 8 0v7M12 4v2M11 20h2"),
     BELL_OFF("M6 17h12M8 17v-7a4 4 0 0 1 8 0v7M12 4v2M11 20h2M4 4l16 16"),
     SETTINGS("M4 7h9M17 7h3M4 17h3M11 17h9M13 4v6M7 14v6"),
+    SHARE("M12 15V4M8 8l4-4 4 4M5 12v8h14v-8"),
     MORE("M4 12h2M11 12h2M18 12h2"),
     ;
 
@@ -269,8 +286,10 @@ fun SignButton(sign: Sign, words: String, modifier: Modifier = Modifier, color: 
 @Composable
 fun Sheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
     Over(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
-        (LocalView.current.parent as DialogWindowProvider).window.setGravity(Gravity.BOTTOM)
-        Card(Modifier.padding(10.dp).verticalScroll(rememberScrollState())) {
+        val window = (LocalView.current.parent as DialogWindowProvider).window
+        window.setGravity(Gravity.BOTTOM)
+        window.setWindowAnimations(0) // Android's own would run on top of ours
+        Card(Modifier.padding(10.dp).comesIn(Unit, y = 48.dp).verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Words(title, Modifier.weight(1f).semantics { heading() }, size = 19.sp, bold = true)
                 SignButton(Sign.CLOSE, "Close", onClick = onClose)

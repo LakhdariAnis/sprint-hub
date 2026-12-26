@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "files": [
+    {
+      "project": "notes",
+      "step": "301",
+      "chat": null,
+      "name": "two-designs.pdf",
+      "size": 621,
+      "at": "2026-12-22T13:58:00+01:00",
+      "path": "phone/files/1f0c5a7e9b2d4c68",
+      "why": null
+    },
+    {
+      "project": "demo",
+      "step": "103",
+      "chat": null,
+      "name": "demo-full.mp4",
+      "size": 48200000,
+      "at": "2026-12-22T12:12:00+01:00",
+      "path": null,
+      "why": "too big: only on the laptop"
+    },
+    {
+      "project": "demo",
+      "step": "103",
+      "chat": null,
+      "name": "list.png",
+      "size": 20542,
+      "at": "2026-12-22T12:11:00+01:00",
+      "path": "phone/files/8e41b7d2c09a35f6",
+      "why": null
+    },
+    {
+      "project": "demo",
+      "step": "103",
+      "chat": null,
+      "name": "report-for-client.pdf",
+      "size": 621,
+      "at": "2026-12-22T12:10:00+01:00",
+      "path": "phone/files/1f0c5a7e9b2d4c68",
+      "why": null
+    },
+    {
+      "project": "notes",
+      "step": null,
+      "chat": "7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10",
+      "name": "ideas.txt",
+      "size": 2140,
+      "at": "2026-12-21T18:00:00+01:00",
+      "path": "phone/files/c27d90ab5e31f684",
+      "why": null
+    }
+  ]
+}

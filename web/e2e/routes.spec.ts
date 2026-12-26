@@ -20,7 +20,7 @@ for (const old of ['today', 'review/demo/103', 'review/hours/801']) {
 test('1…6, 0 and ? : the nav, the keys and Help agree', async ({ page }) => {
   await page.goto('/#/projects')
   const tabs = page.locator('nav.sb .sl > a.tb').filter({ has: page.locator('svg') })
-  await expect(tabs).toHaveText([/^Chat\s*1$/, /^Now\s*(\d+\s*)?2$/, /^Tomorrow\s*3$/, /^Projects\s*4$/, /^Questions\s*(\d+\s*)?5$/, /^Settings\s*6$/, /^Review\s*(\d+\s*)?0$/])
+  await expect(tabs).toHaveText([/^Chat\s*1$/, /^Now\s*(\d+\s*)?2$/, /^Tomorrow\s*3$/, /^Projects\s*4$/, /^Questions\s*(\d+\s*)?5$/, /^Settings\s*6$/, /^Usage\s*U$/, /^Review\s*(\d+\s*)?0$/])
   for (const [key, url, tab] of [['1', /#\/chat$/, 'Chat'], ['2', /#\/now$/, 'Now'], ['3', /#\/tomorrow$/, 'Tomorrow'], ['4', /#\/projects$/, 'Projects'], ['5', /#\/questions$/, 'Questions'], ['6', /#\/settings$/, 'Settings'], ['0', /#\/review$/, 'Review']] as const) {
     await page.goto('/#/projects')
     await page.keyboard.press(key)

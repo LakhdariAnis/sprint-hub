@@ -1,0 +1,261 @@
+<script lang="ts">
+  import { appear } from '../motion'
+  import { untrack } from 'svelte'
+  import { stop as stopChat } from '../chat.svelte'
+  import Header from '../Header.svelte'
+  import { hub, tintOf } from '../hub.svelte'
+  import { ask, say, useKeys } from '../keys.svelte'
+  import { loadNow, now as view } from '../now.svelte'
+  import { stepHash } from '../palette'
+  import ProjectIcon from '../ProjectIcon.svelte'
+  import { inView } from '../scroll'
+  import { stopStep } from '../steps'
+  import { key as stepKey, steps } from '../store.svelte'
+  import { rowsOf, type Item, type Row } from '../takes'
+  import { LEVEL, shownOf, startsOf, type Limit } from '../usage'
+
+  let now = $state(Date.now())
+  // An older hubd has no /resources.
+  let missing = $state(false)
+  // Asking says "somebody looks" for 30 s: hubd then measures every 2 s and sends `resources` events.
+  async function look() {
+    now = Date.now()
+    if (document.hidden) return
+    try {
+      const r = await fetch('/resources')
+      missing = r.status === 404
+      if (r.ok) hub.resources = (await r.json()) ?? hub.resources
+      await loadNow()
+    } catch {
+      // hubd down: the frame says so
+    }
+  }
+  $effect(() => {
+    untrack(look)
+    const t = setInterval(look, 10_000)
+    return () => clearInterval(t)
+  })
+
+  const res = $derived(hub.resources)
+  // The biggest project starts unfolded (the picture of 1501).
+  let open = $state<Set<string> | null>(null)
+  $effect(() => {
+    if (!open && res?.projects.length) open = new Set([`p:${res.projects[0].project ?? ''}`])
+  })
+  // The order stays while he moves in the list, and 10 s after his last key.
+  let order = $state.raw<string[] | null>(null)
+  let release: ReturnType<typeof setTimeout>
+  $effect(() => () => clearTimeout(release))
+  const rows = $derived(res ? rowsOf(res, open ?? new Set(), order) : [])
+  function hold() {
+    order ??= rows.map((r) => r.key)
+    clearTimeout(release)
+    release = setTimeout(() => (order = null), 10_000)
+  }
+
+  // The selected row by key; when it is gone, the row now in its place.
+  let sel = $state({ key: null as string | null, at: 0 })
+  const at = $derived.by(() => {
+    const i = rows.findIndex((r) => r.key === sel.key)
+    return i >= 0 ? i : sel.key === null ? 0 : Math.max(0, Math.min(sel.at, rows.length - 1))
+  })
+  function select(i: number) {
+    hold()
+    const n = Math.max(0, Math.min(rows.length - 1, i))
+    if (rows[n]) sel = { key: rows[n].key, at: n }
+  }
+  $effect(() => {
+    void [rows[at]?.key, at]
+    inView('.tree .ur')
+  })
+
+  function fold(r: Row | undefined) {
+    if (!r || r.open === null) return
+    hold()
+    sel = { key: r.key, at }
+    const next = new Set(open)
+    if (!next.delete(r.key)) next.add(r.key)
+    open = next
+  }
+
+  const projectName = (p: string | null) => (p === null ? 'no project' : (hub.names[p] ?? p))
+  const nameOf = (i: Item) => (i.kind === 'step' ? `${i.id} ${i.title}` : i.title)
+  function go(r: Row | undefined) {
+    if (!r) return
+    if (r.kind === 'item' && r.item.kind === 'step' && r.project) location.hash = stepHash(r.project, r.item.id)
+    else if (r.kind === 'item' && r.item.kind === 'chat') location.hash = `#/chat/${r.item.id}`
+    else if (r.kind === 'item' && r.project) location.hash = `#/projects/${encodeURIComponent(r.project)}`
+    else if (r.kind === 'project' && r.group.project) location.hash = `#/projects/${encodeURIComponent(r.group.project)}`
+    else if (r.kind === 'program') say('A program has no page: Enter on its run or chat opens that')
+  }
+
+  function stop(r: Row | undefined) {
+    if (!r) return
+    if (r.kind === 'other') return say('Not started by hubd: it cannot be stopped from here', true)
+    if (r.kind !== 'item' || r.item.kind === 'job') return say('Only a run or a chat can be stopped: move to its row', true)
+    const { item, project } = r
+    if (item.kind === 'step' && !project) return
+    ask({
+      title: `Stop ${item.kind === 'step' ? `step ${item.id}` : 'this chat'}?`,
+      text:
+        item.kind === 'step'
+          ? `${item.title}: Claude ends, with all it started. What it wrote stays, and starting the step goes on in the same chat. A bulk run it is in stops too.`
+          : `${item.title}: Claude ends, with all it started. The next message goes on in the same chat.`,
+      yes: 'Stop',
+      run: () =>
+        void (item.kind === 'step' ? stopStep(project!, item.id) : stopChat(item.id)).then(
+          () => (say(`Stopped: ${nameOf(item)}`), look()),
+          (e: Error) => say(e.message, true),
+        ),
+    })
+  }
+
+  useKeys({ j: () => select(at + 1), k: () => select(at - 1), ' ': () => fold(rows[at]), Enter: () => go(rows[at]), x: () => stop(rows[at]) })
+
+  const gb = (n: number | null) => (n === null ? '–' : `${n.toFixed(1)} GB`)
+  const pct = (n: number | null) => (n === null ? '–' : `${Math.round(n)} %`)
+  const part = (n: number | null, of: number | null) => (n === null || !of ? 0 : Math.min((100 * n) / of, 100))
+  const what = (r: Row) => {
+    if (r.kind === 'other') return 'browser, desktop, other programs'
+    if (r.kind === 'project') {
+      const n = (kind: Item['kind'], one: string) => {
+        const c = r.group.items.filter((i) => i.kind === kind).length
+        return c ? `${c} ${one}${c > 1 ? 's' : ''}` : ''
+      }
+      return [n('step', 'step'), n('chat', 'chat'), n('job', 'job')].filter(Boolean).join(', ')
+    }
+    if (r.kind !== 'item') return ''
+    if (r.item.kind !== 'step') return r.item.kind
+    const tasks = r.project ? steps[stepKey(r.project, r.item.id)]?.tasks : undefined
+    return tasks?.length ? `${tasks.filter((t) => t.state === 'done').length} of ${tasks.length} tasks` : ''
+  }
+</script>
+
+{#snippet limit(name: string, l: Limit | null)}
+  <span>{name}</span>
+  {#if l}
+    <span class="um {LEVEL[l.level]}"><i style="width:{Math.min(l.percent, 100)}%"></i></span><b>{l.percent} %</b><span class="new">{l.resets_at ? `new ${startsOf(l, now)}` : ''}</span>
+  {:else}
+    <span class="nk">not known</span>
+  {/if}
+{/snippet}
+
+{#snippet stat(name: string, value: string, unit: string, warn = false)}
+  <div><span>{name}</span><b class:warn>{value}</b><span>{unit}</span></div>
+{/snippet}
+
+<div class="page">
+  <Header>
+    {#snippet crumb()}This PC and Claude{/snippet}
+    Usage
+  </Header>
+
+  <div class="body">
+    <div class="top">
+      <section class="pn" aria-label="Claude accounts">
+        <div class="ph">Claude</div>
+        <div class="accs">
+          {#each hub.usage as a (a.account)}
+            {@const s = shownOf(a, now)}
+            <div class="acc" class:old={s.old}>
+              <b class="an">{a.account}{#if s.old}<em>{s.age} old</em>{/if}</b>
+              {@render limit('5 h', s.five)}
+              {@render limit('week', s.week)}
+              {#if s.why}<span class="why">{s.why}</span>{/if}
+            </div>
+          {:else}
+            <p class="dim">No account read yet.</p>
+          {/each}
+        </div>
+      </section>
+      <section class="pn" aria-label="This PC">
+        <div class="ph">This PC</div>
+        {#if res}
+          {@const pc = res.pc}
+          <div class="stats">
+            {@render stat('cpu', pct(pc.cpu), pc.cores ? `of ${pc.cores} cores` : '')}
+            {@render stat('ram', gb(pc.ram), pc.ram_total ? `of ${Math.round(pc.ram_total)}` : '')}
+            {#if pc.heat !== null}{@render stat('heat', `${pc.heat}°`, 'cpu')}{/if}
+            {#if pc.fan !== null}{@render stat('fan', `${pc.fan}`, 'rpm')}{/if}
+            <!-- Under 10 GB hubd starts nothing by itself (1403). -->
+            {#if pc.disk !== null}{@render stat('disk', `${Math.round(pc.disk)} GB`, 'free', pc.disk < 10)}{/if}
+            {#if pc.battery !== null}{@render stat('battery', `${pc.battery} %`, pc.plugged === null ? '' : pc.plugged ? 'plugged in' : 'on battery')}{/if}
+          </div>
+        {/if}
+      </section>
+    </div>
+
+    <section class="pn f list" aria-label="Who takes it">
+      <div class="ph">
+        Who takes it
+        {#if view.view?.room && view.view.profile}<span class="n">runs {view.view.room.used} of {view.view.profile.gb} GB</span>{/if}
+        <span class="r">ram · cpu</span>
+      </div>
+      {#if res}
+        <div class="scroll tree" role="tree" aria-label="Who takes it">
+          {#each rows as r, i (r.key)}
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
+            <div class="lr ur l{r.level}" use:appear={r.level ? -6 : 0} class:f={i === at} role="treeitem" aria-level={r.level + 1} aria-selected={i === at} aria-expanded={r.open ?? undefined} onclick={() => select(i)} ondblclick={() => go(r)}>
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <span class="mk" onclick={() => fold(r)}>{r.open === null ? '' : r.open ? '▾' : '▸'}</span>
+              <span class="nm">
+                {#if r.kind === 'project'}
+                  {#if r.group.project}<span class="ic" style="color:{tintOf(r.group.project)}"><ProjectIcon project={r.group.project} /></span>{/if}{projectName(r.group.project)}
+                {:else if r.kind === 'item'}{nameOf(r.item)}
+                {:else if r.kind === 'program'}<span class="mono">{r.name}</span>
+                {:else}everything else{/if}
+                <em>{what(r)}</em>
+              </span>
+              <span class="um ram" aria-hidden="true"><i style="width:{part(r.ram, res.pc.ram_total)}%"></i></span><b class="gb">{gb(r.ram)}</b>
+              <span class="um cpu" aria-hidden="true"><i style="width:{part(r.cpu, 100)}%"></i></span><b class="pc">{pct(r.cpu)}</b>
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <p class="dim pad">{missing ? 'This hubd does not measure the PC yet: restart it to get the list.' : 'Measuring…'}</p>
+      {/if}
+    </section>
+  </div>
+</div>
+
+<style>
+  /* Fills the window: the list scrolls inside its pane. A low window scrolls the page instead. */
+  .page { height: 100%; display: flex; flex-direction: column; container-type: size; overflow: auto; }
+  .body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 8px 28px 22px; }
+  .top { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; }
+  .accs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .acc { display: grid; grid-template-columns: auto minmax(40px, 1fr) auto auto; gap: 6px 10px; align-content: start; align-items: center; padding: 12px 16px; font: 12.5px var(--mono); color: var(--fg2); }
+  .an { grid-column: 1 / -1; font: 600 14px var(--sans); color: var(--fg); }
+  em { font: 12.5px var(--mono); font-style: normal; color: var(--fg2); margin-left: 10px; }
+  .acc b:not(.an) { color: var(--fg); text-align: right; }
+  .old b:not(.an), .old .um { opacity: .55; }
+  .nk { grid-column: 2 / -1; }
+  .why { grid-column: 1 / -1; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 16px; padding: 12px 16px; font: 12.5px var(--mono); color: var(--fg2); }
+  .stats span { display: block; }
+  .stats b { display: block; color: var(--fg); font-size: 16px; }
+  .stats b.warn { color: var(--y); }
+  .um { height: 8px; border-radius: 4px; background: var(--sel); overflow: hidden; display: block; }
+  .um i { display: block; height: 100%; background: var(--x, var(--ac)); }
+  .um.cpu i { background: var(--m); }
+  .ur.f .um { background: var(--bg); }
+  .list { flex: 1; min-height: 220px; }
+  .ur { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(40px, 150px) 66px minmax(40px, 150px) 48px; gap: 12px; align-items: center; padding: 0 16px; font: 13px var(--mono); cursor: default; }
+  .ur:hover:not(.f) { background: var(--lt); }
+  .ur.l1 { padding-left: 46px; min-height: 42px; }
+  .ur.l2 { padding-left: 74px; min-height: 32px; color: var(--fg2); }
+  .ur b { text-align: right; font-weight: 600; white-space: nowrap; }
+  .ur.l2 b { color: var(--fg2); font-weight: 400; }
+  .mk { color: var(--fg2); cursor: pointer; align-self: stretch; display: flex; align-items: center; }
+  .nm { font: 14px var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ic { display: inline-block; vertical-align: -3px; margin-right: 8px; font: 700 12px var(--mono); }
+  .dim { color: var(--fgd); }
+  .pad, .accs > p { padding: 12px 16px; margin: 0; }
+  @container (max-width: 1100px) { .ur { grid-template-columns: 18px minmax(0, 1fr) 60px 62px 60px 42px; gap: 10px; } .body { padding: 8px 16px 14px; } }
+  @container (max-width: 640px) {
+    .ur { grid-template-columns: 14px minmax(0, 1fr) 62px 42px; }
+    .ur .um { display: none; }
+    .ur.l1 { padding-left: 30px; }
+    .ur.l2 { padding-left: 44px; }
+  }
+</style>

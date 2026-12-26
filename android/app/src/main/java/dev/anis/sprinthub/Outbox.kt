@@ -116,6 +116,8 @@ data class Tap(
     val chat: String? = null,
     /** Of a `new_chat`: the general folder. Of it and a `chat_model`: what was chosen. */
     val place: String? = null,
+    /** Of a `new_chat`: any other folder. */
+    val folder: String? = null,
     val model: String? = null,
     val effort: String? = null,
     /** Of a `new_project`. */
@@ -137,6 +139,7 @@ data class Tap(
         "profile" -> "profile"
         "start_bulk", "stop_bulk" -> "run/$project/$sprint"
         "stop_chat" -> "stop/$chat"
+        "screen_on", "screen_off" -> "screen"
         "chat_model" -> "model/$chat"
         "permission" -> "permission/$chat/$request"
         else -> "step/$project/$step/$sprint"
@@ -197,6 +200,8 @@ class Outbox(private val own: File) {
         val twice = when {
             tap.decides -> (tap.steps.ifEmpty { listOf(tap.step) }).any { all().waitingFor(tap.project, it, tap.sprint) != null }
             action == "answer" || action == "deadline" || action == "permission" -> all().any { it.waiting && it.target == tap.target }
+            // An impatient second tap; with a `screen_off` between them it is a new test.
+            action == "screen_on" -> all().lastOrNull { it.target == tap.target }?.screenOnItsWay(now) == true
             // Too old, the laptop does not do it any more: a new one can go.
             tap.startsOrStops || action == "stop_chat" -> all().any { it.action == action && it.target == tap.target && it.onItsWay(now) }
             else -> false
@@ -218,6 +223,20 @@ class Outbox(private val own: File) {
         // What was said about an earlier try is old now.
         if (!tap.isMessage) all().filter { !it.waiting && it.target == tap.target }.forEach { drop(it.id) }
         return tap.copy(madeAt = now)
+    }
+
+    /**
+     * `usage_open`: the usage page is open. hubd gives it no ack, so no copy is kept and nothing waits; when it cannot
+     * be written the next one comes in a minute.
+     */
+    fun look(vault: File, key: String, now: OffsetDateTime) {
+        val id = tapId(now)
+        val text = payload(id, now.truncatedTo(ChronoUnit.SECONDS).format(MOMENT), "usage_open", emptyMap())
+        try {
+            deliver(vault, id, inboxText(text, sign(key, text)))
+        } catch (_: IOException) {
+            // No vault now.
+        }
     }
 
     /** A picture under a new name, as the tap says it: each file belongs to one tap. */
@@ -251,6 +270,7 @@ class Outbox(private val own: File) {
             mode = text("mode"),
             chat = text("chat"),
             place = text("place"),
+            folder = text("folder"),
             model = text("model"),
             effort = text("effort"),
             name = text("name"),

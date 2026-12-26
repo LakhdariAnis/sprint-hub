@@ -1,6 +1,8 @@
 package dev.anis.sprinthub
 
-import androidx.activity.compose.BackHandler
+import android.animation.ValueAnimator
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,12 +24,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -35,7 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
 import java.time.OffsetDateTime
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun App(
@@ -65,6 +72,7 @@ fun App(
     val projects = state?.projects.orEmpty()
     val shown = remember(tabs, state) { tabs.shown(projects) }
     // Where Anis has been, see [places].
+    val scope = rememberCoroutineScope()
     var been by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val places = places(been, shown)
     fun show(next: List<String>) {
@@ -73,8 +81,28 @@ fun App(
     }
     fun go(place: String) = show(places.goTo(place))
     fun back() = show(places.dropLast(1))
-    BackHandler(places.size > 1) { back() }
     val place = places.last()
+    // The way the page came, worked out once for each new list of places.
+    val before = remember { mutableListOf<String>() }
+    val way = remember(places) {
+        pageWay(before, places, shown.open).also {
+            before.clear()
+            before.addAll(places)
+        }
+    }
+    // How far Android's back gesture has come: the page goes with the finger.
+    val drag = remember { Animatable(0f) }
+    PredictiveBackHandler(places.size > 1) { progress ->
+        try {
+            progress.collect { if (ValueAnimator.areAnimatorsEnabled()) drag.snapTo(it.progress) }
+            back()
+            drag.snapTo(0f)
+        } catch (stopped: CancellationException) {
+            // Let go: the page comes back. This coroutine is over, so another one moves it.
+            scope.launch { drag.animateTo(0f, Motion.move(Motion.PAGE)) }
+            throw stopped
+        }
+    }
     val page = place.substringBefore(':')
     // "<project>/<step>" of a chat, a report or a plan.
     val key = place.substringAfter(':', "").takeIf { '/' in it }
@@ -123,7 +151,7 @@ fun App(
     val color = tint?.let { projectColor(it.color) } ?: Color.Unspecified
     val needing = if (page == LIST) projects.count { needsHim(it, phone.taps, phone.link) } else 0
     val trouble = troubleLine(seen.trouble).takeIf { page == CHAT || page == TALK || page == REPORT }
-    val top = @Composable {
+    val top = @Composable { Column {
         if (page == PROJECT) {
             TabBar(projects, shown, phone) { go(it) }
         } else {
@@ -132,6 +160,7 @@ fun App(
                     page == PAIR -> "Pair this phone"
                     page == DAY -> if (dayOffset == 0) "Today" else "Tomorrow"
                     page == LIST -> "Projects"
+                    page == USAGE -> "Usage"
                     page == SETTINGS -> "Settings"
                     page == NEW_CHAT -> "New chat"
                     page == NEW_PROJECT -> "New project"
@@ -148,7 +177,8 @@ fun App(
                     isOld(state.writtenAt, now) -> seenText(state.writtenAt, now)
                     page == CHAT && step != null -> "${step.step}, ${stepText(step)}"
                     page == TALK -> listOfNotNull(
-                        project?.name ?: talk?.place ?: opening?.place ?: opening?.name,
+                        project?.name ?: talk?.place ?: opening?.place ?: (talk?.folder ?: opening?.folder)?.let(::lastName)
+                            ?: opening?.name,
                         if (talk == null) "waits for the laptop".takeIf { opening?.waiting == true } else talkState(talk),
                     ).joinToString(", ")
                     page == PLAN_OF_STEP -> step?.let(::planLine).orEmpty()
@@ -179,7 +209,8 @@ fun App(
                 if (page == LIST) SignButton(Sign.SETTINGS, "Settings") { go(SETTINGS) }
             }
         }
-    }
+        ScreenStrip(state?.screen, now)
+    } }
     if (talkMore && talk != null) {
         CompositionLocalProvider(LocalPhone provides phone, LocalTint provides color) { TalkSheet(talk) { talkMore = false } }
     }
@@ -244,11 +275,19 @@ fun App(
         LocalPhone provides screen,
         LocalOpenChat provides { go("$CHAT:$it") },
         LocalTint provides color,
+        LocalUsage provides state?.usage.orEmpty(),
     ) {
         ShareSheet(state, now, ::go)
         Frame(top, bottom) {
         val swipes = if (page != PROJECT) Modifier else Modifier.swipe { way -> beside(shown, way)?.let { go("$PROJECT:$it") } }
-        Box(Modifier.windowInsetsPadding(sides).then(swipes)) { saved.SaveableStateProvider(place) {
+        val moved = Modifier
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                translationX = drag.value * BACK_FAR.toPx()
+                alpha = 1 - 0.6f * drag.value
+            }
+            .comesIn(place, x = PAGE_FAR * way, run = way != 0)
+        Box(Modifier.windowInsetsPadding(sides).then(swipes).then(moved)) { saved.SaveableStateProvider(place) {
             when (page) {
                 // Paired: back to where Anis was.
                 PAIR -> PairPage { typed -> onPair(typed).also { if (it == null) back() } }
@@ -258,8 +297,9 @@ fun App(
                     step,
                     state,
                     now,
+                    seen.files.filter { it.of == key },
                 )
-                TALK -> TalkPage(File(folder), talkKey.orEmpty(), state, now)
+                TALK -> TalkPage(File(folder), talkKey.orEmpty(), state, now, seen.files)
                 // The new chat takes the place of this page: back goes to where he came from.
                 NEW_CHAT -> NewChatPage(state, now, go = ::go, onSent = { show(places.dropLast(1).goTo("$TALK:${it.id}")) })
                 // Back goes to the page of the new project, once the laptop has made it.
@@ -270,6 +310,14 @@ fun App(
                     reportFolder(File(folder), of.orEmpty(), key.orEmpty().substringAfter('/')),
                     none = step != null && step.report == null,
                     step = step,
+                    below = {
+                        if (step != null && state != null) TestPanel(step, state.screen, state.writtenAt, now)
+                        val files = seen.files.filter { it.of == key }
+                        if (files.isNotEmpty()) {
+                            Headline("Files to send")
+                            MadeRows(File(folder), files)
+                        }
+                    },
                 ) {
                     bulk?.let { BulkPart(it, ::go) }
                     if (step?.chat != null) ChatButton(step.key)
@@ -277,7 +325,11 @@ fun App(
                 PLAN_OF_STEP -> StepPage(seen, step, folder)
                 DAY -> PlanPage(seen, now, folder, dayOffset) { chosenDay = it }
                 LIST -> ListPage(seen, now, folder, ::go)
-                SETTINGS -> SettingsPage(seen, now, folder, pickProblem, onPick, follow, onFollow)
+                USAGE -> UsagePage(seen, now, folder) { place ->
+                    // A step of another project opens its tab too; back comes here.
+                    if (place.startsWith("$TALK:")) go(place) else show(places.goFromBell(place))
+                }
+                SETTINGS -> SettingsPage(seen, now, folder, pickProblem, onPick, follow, onFollow) { go(USAGE) }
                 else -> ProjectPage(seen, project, now, folder, pickProblem, onPick, onClose = {
                     been = emptyList() // else a project from before would come up, not the next tab
                     project?.let { onTabs(tabs.closed(it.id)) }
@@ -289,6 +341,10 @@ fun App(
         } }
     } }
 }
+
+/** How far off a page comes from, and how far the back gesture takes it. */
+private val PAGE_FAR = 32.dp
+private val BACK_FAR = 96.dp
 
 private val sides @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
 

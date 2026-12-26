@@ -2,6 +2,8 @@
 
 Its path never changes: Claude finds a chat to resume by the folder it ran in.
 It is set up once by the project's `sprint/setup.sh`, and removed after the sprint's approve (1202).
+
+The same for the chat of a finished step whose folder another step holds (1611b): `step_path`.
 """
 
 import asyncio
@@ -14,6 +16,7 @@ from pathlib import Path
 from hubd import session
 from hubd.importer import git
 from hubd.states import InvalidTransition
+from hubd.vault import STEP_FOLDER
 
 ROOT = Path.home() / ".local" / "share" / "sprint-hub" / "worktrees"
 # What a worktree lacks when git ignores it, and a path that tells whether git does.
@@ -39,10 +42,15 @@ def path(root: Path, project: str, sprint: int) -> Path:
     return root / project / f"sprint-{sprint}"
 
 
-def make(repo: Path, folder: Path, branch: str) -> None:
+def step_path(root: Path, project: str, step_id: str) -> Path:
+    return root / project / f"step-{step_id}"
+
+
+def make(repo: Path, folder: Path, branch: str, detach: bool = False) -> None:
     """The worktree `folder` of `repo`, made on `branch` unless it is there already, and its links.
 
-    A folder that is there keeps its branch and files: a run switches by itself.
+    A folder that is there keeps its branch and files: a run switches by itself. `detach`: at the
+    branch's commit, not on it.
     """
     repo = repo.resolve()  # the links point at it
     try:
@@ -50,7 +58,7 @@ def make(repo: Path, folder: Path, branch: str) -> None:
             folder.parent.mkdir(parents=True, exist_ok=True)
             if not folder.exists():  # deleted by hand: git still has it on its list
                 git(repo, "worktree", "remove", str(folder))
-            _add(repo, folder, branch)
+            _add(repo, folder, branch, detach)
         _link(repo, folder)
     except OSError as exc:
         raise InvalidTransition(f"folder {folder} not made: {exc}") from exc
@@ -65,9 +73,50 @@ def _ours(repo: Path, folder: Path) -> bool:
     return folder.resolve() in [t.resolve() for t in trees]
 
 
-def _add(repo: Path, folder: Path, branch: str) -> None:
+def make_own(repo: Path, folder: Path, step_id: str, branch: str) -> None:
+    """`make` for the chat of one finished step. Git opens a branch in one folder only: while it is
+    still open in another one, the chat works beside it, and `land` moves the branch afterwards."""
+    was = git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
+    open_ = f"branch refs/heads/{branch}" in git(repo, "worktree", "list", "--porcelain")
+    make(repo, folder, branch, detach=open_)
+    if not (mark := _git_dir(folder) / STEP_FOLDER).exists():
+        mark.write_text(f"{step_id}\n{was}\n")
+
+
+def let_go(folder: Path, branch: str) -> None:
+    """The chat opened `branch` itself: free it for a merge, its files stay as they are."""
+    if git(folder, "branch", "--show-current") == branch:
+        git(folder, "checkout", "-q", "--detach")
+
+
+def land(folder: Path, branch: str) -> None:
+    """Commits made beside `branch` (`make_own`) go on it; refuses while it is open elsewhere."""
+    if git(folder, "branch", "--show-current"):
+        return
+    if git(folder, "rev-list", "--count", f"refs/heads/{branch}..HEAD") == "0":
+        return
+    done = subprocess.run(  # moves it forward only, and never a branch another folder has open
+        ["git", "fetch", "-q", "--no-write-fetch-head", ".", f"HEAD:refs/heads/{branch}"],
+        cwd=folder,
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode:
+        used = f"branch refs/heads/{branch}" in git(folder, "worktree", "list", "--porcelain")
+        why = "is open in another folder" if used else "has other commits by now"
+        raise InvalidTransition(f"{branch} {why}, the chat's commits are in {folder}")
+
+
+def changed(folder: Path) -> str | None:
+    """`uncommitted changes in a.txt, b.txt`; None: everything is committed."""
+    if not (lines := git(folder, "status", "--porcelain").splitlines()):
+        return None
+    return f"uncommitted changes in {', '.join(c.split(maxsplit=1)[1] for c in lines)}"
+
+
+def _add(repo: Path, folder: Path, branch: str, detach: bool) -> None:
     done = subprocess.run(
-        ["git", "worktree", "add", "-q", str(folder), branch],
+        ["git", "worktree", "add", "-q", *(["--detach"] if detach else []), str(folder), branch],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -164,8 +213,7 @@ def remove(repo: Path, folder: Path) -> str | None:
         if not done.returncode:
             return None
         why = (done.stderr or done.stdout).strip() or "git worktree remove failed"
-        if changed := git(folder, "status", "--porcelain").splitlines():
-            why = f"uncommitted changes in {', '.join(c.split(maxsplit=1)[1] for c in changed)}"
+        why = changed(folder) or why
         _link(repo, folder)  # it stays: usable as before
         return why
     except OSError as exc:

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { flash } from './motion'
   import { hub, tintOf } from './hub.svelte'
   import { keys, toggleRail } from './keys.svelte'
   import { saved } from './chat.svelte'
@@ -6,6 +7,7 @@
   import { now } from './now.svelte'
   import { hashOf, rows } from './open.svelte'
   import { toReview } from './review'
+  import { folderName } from './slash'
   import { router } from './route.svelte'
   import ProjectIcon from './ProjectIcon.svelte'
   import { steps, workspaceOf } from './store.svelte'
@@ -20,6 +22,7 @@
     { id: 'projects', key: 4, label: 'Projects', icon: '<path d="M2 5.5h6l1.8 2H18v9H2z"/>' },
     { id: 'questions', key: 5, label: 'Questions', icon: '<circle cx="10" cy="10" r="7.5"/><path d="M7.8 8a2.3 2.3 0 114 1.5c-.8.7-1.8 1-1.8 2.2M10 14.2v.1"/>' },
     { id: 'settings', key: 6, label: 'Settings', icon: '<path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/>' },
+    { id: 'usage', key: 'U', label: 'Usage', icon: '<path d="M3 17V9M8 17V4M13 17v-6M18 17V7"/>' },
     { id: 'review', key: 0, label: 'Review', icon: '<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M6.5 10l2.5 2.5 4.5-5"/>' },
   ]
   const CHAT = tabs[0].icon
@@ -72,14 +75,14 @@
     {#each open as row, i}
       {#if row.kind === 'step'}
         {@const n = sprintOf(row.project, row.key)}
-        <a class="tb step" class:on={here === row.key} href={hashOf(row)} aria-label="{row.project}{n ? ` sprint ${n}` : ''} {row.id}" {...tipped([hub.names[row.project] ?? row.project, n && `sprint ${n}`, row.id, steps[row.key]?.title].filter(Boolean).join(' · '))}>
+        <a class="tb step flash s-{steps[row.key]?.state}" use:flash={[row.key, steps[row.key]?.state]} class:on={here === row.key} href={hashOf(row)} aria-label="{row.project}{n ? ` sprint ${n}` : ''} {row.id}" {...tipped([hub.names[row.project] ?? row.project, n && `sprint ${n}`, row.id, steps[row.key]?.title].filter(Boolean).join(' · '))}>
           <span class="dot s-{steps[row.key]?.state}"></span><span class="pj mono" style="color: {tintOf(row.project)}"><ProjectIcon project={row.project} /></span>{#if n}<span class="spr mono">s{n}</span>{/if}<b class="mono">{row.id}</b><span class="lbl">{steps[row.key]?.title ?? row.project}</span>
           <Workspace n={workspaceOf(row.project)} />
           {#if i < 3}<span class="k">{i + 7}</span>{/if}
         </a>
       {:else}
-        <a class="tb chat" class:on={here === row.id} href={hashOf(row)} aria-label="Chat: {row.title}" title={keys.rail ? undefined : row.title} {...tipped(row.title)}>
-          <span class="dot x-m"></span>{#if keys.rail}{@render icon(CHAT)}<span class="ini mono">{[...row.title].slice(0, 4).join('')}</span>{/if}<span class="lbl">{row.title}</span>
+        <a class="tb chat" class:on={here === row.id} href={hashOf(row)} aria-label="Chat: {row.title}" title={keys.rail ? undefined : row.title} {...tipped(row.folder ? `${row.title} · ${row.folder}` : row.title)}>
+          <span class="dot x-m"></span>{#if keys.rail}{@render icon(CHAT)}<span class="ini mono">{[...row.title].slice(0, 4).join('')}</span>{/if}<span class="lbl">{row.title}</span>{#if row.folder}<span class="fo lbl mono" title={row.folder}>{folderName(row.folder)}</span>{/if}
           {#if i < 3}<span class="k">{i + 7}</span>{/if}
         </a>
       {/if}
@@ -126,6 +129,7 @@
     font-size: 12.5px; white-space: normal; overflow-wrap: anywhere; pointer-events: none;
   }
   .pj { font-size: 12px; font-weight: 700; flex: none; }
+  .tb .fo { flex: 0 1 auto; max-width: 40%; font-size: 11px; color: var(--fgm); }
   .spr { font-size: 11px; color: var(--fgm); flex: none; }
   .k { margin-left: auto; font: 11px var(--mono); color: var(--fgm); }
   .bd { background: var(--y); color: var(--bg); border-radius: 8px; padding: 0 6px; font: 700 10.5px/16px var(--mono); }
@@ -134,9 +138,9 @@
   .sbf .lbl { display: flex; align-items: center; gap: 8px; }
   .hide { margin-left: auto; display: flex; align-items: center; gap: 4px; background: none; border: 0; padding: 0; cursor: pointer; color: inherit; }
 
-  /* ^B: the icon rail. Rows keep their height and icons their place, only the width slides and the text goes. */
-  .sb { transition: width 0.16s ease; white-space: nowrap; }
-  @media (prefers-reduced-motion: reduce) { .sb { transition: none; } }
+  /* ^B: the icon rail. Rows keep their height and icons their place, the text goes, and fades back in. */
+  .sb { white-space: nowrap; }
+  .sb:not(.rail) .lbl { animation: fade var(--t-move) var(--ease); }
   .rail { width: 56px; }
   .rail .lbl, .rail .k, .rail .spr, .rail :global(.ws) { display: none; }
   .rail .sl { margin: 0 -10px; }

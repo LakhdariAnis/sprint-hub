@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "resources": {
+    "at": "2026-12-22T14:37:31+01:00",
+    "pc": {
+      "cpu": 38.0,
+      "cores": 8,
+      "ram": 8.2,
+      "ram_total": 15.46,
+      "heat": 61,
+      "fan": 3800,
+      "disk": 19.0,
+      "battery": 80,
+      "plugged": false
+    },
+    "line": {
+      "cpu": [
+        12.5,
+        30.0,
+        51.2,
+        44.8
+      ],
+      "ram": [
+        6.1,
+        7.4,
+        8.3,
+        8.2
+      ],
+      "heat": [
+        51,
+        58,
+        66,
+        64
+      ],
+      "fan": [
+        2900,
+        3300,
+        3900,
+        3800
+      ]
+    },
+    "projects": [
+      {
+        "project": "notes",
+        "ram": 3.1,
+        "cpu": 27.5,
+        "items": [
+          {
+            "kind": "step",
+            "id": "301",
+            "title": "Parse the notes",
+            "ram": 2.7,
+            "cpu": 26.0,
+            "programs": [
+              {
+                "name": "python",
+                "ram": 1.4,
+                "cpu": 19.0
+              },
+              {
+                "name": "claude",
+                "ram": 0.9,
+                "cpu": 5.0
+              },
+              {
+                "name": "node",
+                "ram": 0.4,
+                "cpu": 2.0
+              }
+            ]
+          },
+          {
+            "kind": "chat",
+            "id": "7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10",
+            "title": "What is in the export file?",
+            "ram": 0.4,
+            "cpu": 1.5,
+            "programs": [
+              {
+                "name": "claude",
+                "ram": 0.38,
+                "cpu": 1.5
+              }
+            ]
+          },
+          {
+            "kind": "step",
+            "id": "302",
+            "title": "Search the notes",
+            "ram": null,
+            "cpu": null,
+            "programs": []
+          }
+        ]
+      },
+      {
+        "project": "demo",
+        "ram": 0.9,
+        "cpu": 0.4,
+        "items": [
+          {
+            "kind": "step",
+            "id": "104",
+            "title": "Release notes",
+            "ram": 0.6,
+            "cpu": 0.4,
+            "programs": [
+              {
+                "name": "claude",
+                "ram": 0.55,
+                "cpu": 0.4
+              }
+            ]
+          },
+          {
+            "kind": "chat",
+            "id": "c0a8f3de-5b7a-4c0e-8f51-3d2b1a09e876",
+            "title": "Clean the build folder",
+            "ram": 0.3,
+            "cpu": 0.0,
+            "programs": [
+              {
+                "name": "claude",
+                "ram": 0.29,
+                "cpu": 0.0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "project": "internship",
+        "ram": 0.3,
+        "cpu": 0.1,
+        "items": []
+      }
+    ],
+    "other": {
+      "ram": 3.9,
+      "cpu": 10.0
+    }
+  }
+}

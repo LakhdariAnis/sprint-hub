@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -29,17 +30,22 @@ from hubd import (
     client_report,
     doctor,
     fence,
+    files,
+    folders,
     phone,
+    phone_files,
     phone_inbox,
     pictures,
     reminders,
+    resources,
     room,
     service,
     syncthing,
+    usage,
     windows,
     worktree,
 )
-from hubd.chats import Chats, Full
+from hubd.chats import Chat, Chats, Full
 from hubd.daemon import Hub, MergeConflict, NotFound, spec_text
 from hubd.explainer import FILE as EXPLAINER_FILE
 from hubd.explainer import Explainers
@@ -55,6 +61,7 @@ from hubd.runners.chat import PROJECTS as SESSIONS
 from hubd.runners.chat import ChatEvent, ChatRunner, ClaudeChat
 from hubd.runners.claude import ClaudeCodeRunner
 from hubd.runners.fake import FakeChat
+from hubd.screen import FakeShare, Screen, Share, Show, WayvncShare
 from hubd.settings import (
     Current,
     Settings,
@@ -70,6 +77,8 @@ from hubd.theme import read as read_theme
 from hubd.theme import watch as watch_theme
 from hubd.transcript import Transcript, no_transcript, read_claude
 from hubd.vault import vault_path
+
+log = logging.getLogger(__name__)
 
 HOST = "127.0.0.1"  # localhost only: the API has no auth
 PORT = int(os.environ.get("HUBD_PORT", 8765))  # tests run a second hubd on another port
@@ -152,6 +161,7 @@ class NewChat(BaseModel):
     project: str | None = None  # none: a plain chat in `chats/scratch/` of the vault
     sprint: int | None = None  # with a project: its context is told to Claude (606)
     step: str | None = None
+    folder: str | None = None  # or any folder of the PC, `~/…` or from `/` (1611c)
     model: Literal["opus", "sonnet", "haiku"]
     effort: Literal["low", "medium", "high", "xhigh", "max"]  # `claude --effort`
 
@@ -225,13 +235,17 @@ def create_app(
     transcript: Transcript = no_transcript,
     phone_key: Path | None = None,
     sessions: Path | None = None,
+    pc: resources.Read | None = None,
+    share: Share | None = None,
 ) -> FastAPI:
     """`reminder_hour` set: send deadline reminders (only `hubd serve`, never tests or demo).
 
     `chat` makes the chat runner: FakeChat unless `hubd serve` passes ClaudeChat. `transcript`
     reads a restarted chat's turns back: `hubd serve` passes `read_claude`. `phone_key`: the file
     of `hubd phone pair`; None accepts no tap. `sessions`: Claude's session files, for the step
-    chats on the phone; None writes none.
+    chats on the phone; None writes none. `pc` reads what the PC and its runs take
+    (`resources.read`); None: not measured. `share` shows the PC's screen on the phone; None: a
+    fake that shows nothing.
     """
     theme = theme or FakeTheme()
     # hub.toml as hubd runs with it; `hour` is the live reminder hour, read by the reminder loop.
@@ -253,13 +267,44 @@ def create_app(
         p = hub.index.projects.get(project)
         return hub.graph.where(project) if p and p.graph else None
 
+    def told(chat: Chat) -> str:
+        return phone_files.chat_rules(hub, chat)
+
+    def check_folder(folder: Path) -> None:
+        if folders.check(str(folder), hub.home, hub.vault) != folder:
+            raise NotFound(f"{hub.tilde(folder)} is a link to another folder now")
+        if why := folders.untrusted(folder, hub.home):
+            raise NotFound(why)
+
     chats = (
-        Chats(chat, hub.emit, hub.vault, hub.context, transcript, popup, workspace, account, graph)
+        Chats(
+            chat,
+            hub.emit,
+            hub.vault,
+            hub.context,
+            transcript,
+            popup,
+            workspace,
+            account,
+            graph,
+            told,
+            check_folder,
+        )  # fmt: skip
         if hub
         else None
     )
     explainers = Explainers(chat, hub.emit, hub.weakspots) if hub else None
     reports = client_report.Reports(chat, hub.emit) if hub else None
+
+    def jobs() -> dict[str, tuple[str, str]]:
+        return {
+            i: (job.project, name)
+            for name, of in (("explainer", explainers), ("client report", reports))
+            for i, job in of.jobs.items()
+        }
+
+    monitor = resources.Monitor(hub, chats, pc, jobs) if hub else None
+    screen = Screen(hub, share or FakeShare()) if hub else None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -273,11 +318,22 @@ def create_app(
         tasks.append(asyncio.create_task(hub.profile_loop(stop)))
         tasks.append(asyncio.create_task(hub.message_loop(stop)))
         tasks.append(asyncio.create_task(hub.account_loop(stop)))
+        tasks.append(asyncio.create_task(hub.usage_loop(stop)))
+        tasks.append(asyncio.create_task(monitor.loop(stop)))
         done = hub.bulk_path.with_name("phone.json") if hub.bulk_path else None
         writer = phone.Writer(
-            hub, lambda: current.settings.phone, phone_key, done, sessions, theme, chats
+            hub,
+            lambda: current.settings.phone,
+            phone_key,
+            done,
+            sessions,
+            theme,
+            chats,
+            monitor,
+            screen,
         )
         tasks.append(asyncio.create_task(writer.loop(stop)))
+        tasks.append(asyncio.create_task(screen.loop(stop)))
         if isinstance(theme, OmarchyTheme):  # FakeTheme (demo, tests) never changes
             tasks.append(asyncio.create_task(watch_theme(theme, hub.emit, stop)))
             tasks.append(asyncio.create_task(windows.loop(stop)))  # the real desktop only
@@ -286,6 +342,10 @@ def create_app(
             tasks.append(asyncio.create_task(reminders.loop(hub, path, lambda: hour[0], stop)))
         yield
         stop.set()
+        try:
+            await screen.turn_off("hubd stops")
+        except Exception:  # the chats still have to close; its pipe goes with hubd and ends it
+            log.exception("screen: not turned off")
         await asyncio.gather(*tasks)
         await chats.close_all()
         await explainers.close_all()
@@ -297,6 +357,8 @@ def create_app(
     app.state.chats = chats  # tests reach the idle check through it
     app.state.explainers = explainers
     app.state.reports = reports
+    app.state.monitor = monitor
+    app.state.screen = screen
 
     @app.exception_handler(InvalidTransition)
     async def conflict(_: Request, exc: InvalidTransition) -> JSONResponse:
@@ -595,6 +657,37 @@ def create_app(
         headers = {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
         return FileResponse(path, media_type=MEDIA[Path(name).suffix.lower()], headers=headers)
 
+    def file_of(where: Path, name: str) -> FileResponse:
+        """A file Claude made. Only a picture, a video and a PDF open in the page's own address:
+        any other, such as a web page, could act as sprint-hub there, so it is a download."""
+        if (path := files.find(hub.vault, where, name)) is None:
+            raise NotFound(f"no file {name}")
+        kind = {**MEDIA, ".pdf": "application/pdf"}.get(path.suffix.lower())
+        return FileResponse(
+            path,
+            media_type=kind or "application/octet-stream",
+            filename=name,
+            content_disposition_type="inline" if kind else "attachment",
+            headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"},
+        )
+
+    @app.get("/steps/{project}/{step_id}/files")
+    def step_files(project: str, step_id: str) -> list[dict]:
+        """The files Claude made for Anis (1608); `why`: this one is only on the laptop."""
+        return files.view(hub.vault, hub.step_files(project, step_id), hub.left_out)
+
+    @app.get("/steps/{project}/{step_id}/files/{name}")
+    def step_file(project: str, step_id: str, name: str) -> FileResponse:
+        return file_of(hub.step_files(project, step_id), name)
+
+    @app.get("/chats/{chat_id}/files")
+    def chat_files(chat_id: str) -> list[dict]:
+        return files.view(hub.vault, files.of_chat(hub.vault, chats.get(chat_id).id), hub.left_out)
+
+    @app.get("/chats/{chat_id}/files/{name}")
+    def chat_file(chat_id: str, name: str) -> FileResponse:
+        return file_of(files.of_chat(hub.vault, chats.get(chat_id).id), name)
+
     @app.get("/pictures/{folder}/{name}")
     def picture(folder: str, name: str) -> FileResponse:
         """A picture that Anis sent from the phone (1513)."""
@@ -785,6 +878,17 @@ def create_app(
             hub.runner.terminal = new.terminal  # the next start opens it
         return settings_json()
 
+    @app.get("/usage")
+    async def get_usage() -> list[dict]:
+        return hub.usage_view()
+
+    @app.get("/resources")
+    async def get_resources() -> dict | None:
+        """The last numbers. For 30 seconds from now new ones follow as events, every 2 seconds:
+        an open page asks again before that. None: nothing was measured yet."""
+        monitor.look(resources.LAPTOP)
+        return monitor.view
+
     @app.get("/profile")
     async def get_profile() -> dict:
         return hub.profile_view()
@@ -792,6 +896,16 @@ def create_app(
     @app.put("/profile")
     async def put_profile(body: ProfileChoice) -> dict:
         return hub.choose(body.choice)
+
+    @app.get("/screen")
+    async def get_screen() -> dict:
+        """The share of this PC's screen with the phone. `on`: None when it is off."""
+        return {"on": screen.view()}
+
+    @app.post("/screen/off")
+    async def screen_off() -> dict:
+        await screen.turn_off("Anis, in the app on the PC")
+        return {"on": screen.view()}
 
     @app.get("/events")
     async def events() -> StreamingResponse:
@@ -867,6 +981,12 @@ def create_app(
         def demo_notifications() -> list[dict[str, str]]:
             return hub.notifier.sent  # type: ignore[attr-defined]  # RecordingNotifier
 
+        @app.post("/demo/screen")
+        async def demo_screen(project: str, step: str, show: Show = "apart") -> dict:
+            """Plays the tap on the phone. Nothing is shared: the demo has the fake."""
+            await screen.turn_on(project, step, show, "")
+            return {"on": screen.view()}
+
         @app.post("/demo/room")
         async def demo_room(body: DemoRoom) -> dict:
             hub.ram = None if body.free is None else room.FakeRam(body.free)
@@ -911,18 +1031,46 @@ def create_app(
 
     @app.post("/chats", response_model=None)
     async def new_chat(body: NewChat) -> JSONResponse | dict:
-        if body.project is None:
+        project, folder = body.project, None
+        sprint, step = body.sprint, body.step
+        if body.folder is not None:
+            if project is not None:
+                detail = "a chat has a project or a folder, one of the two"
+                return JSONResponse({"detail": detail}, status_code=422)
+            cwd, project = hub.chat_folder(body.folder)  # a project's repo is its chat
+            folder, sprint, step = None if project else str(cwd), None, None
+        elif project is None:
             cwd = hub.vault / "chats" / "scratch"
             cwd.mkdir(parents=True, exist_ok=True)
-        elif body.project not in hub.index.projects:
-            return JSONResponse({"detail": f"no project {body.project}"}, status_code=422)
-        elif (cwd := hub.chat_dir(body.project)) is None or not cwd.is_dir():
-            return JSONResponse({"detail": f"project {body.project} has no repo"}, status_code=422)
-        context = await hub.context(body.project, body.sprint, body.step) if body.project else None
+        elif project not in hub.index.projects:
+            return JSONResponse({"detail": f"no project {project}"}, status_code=422)
+        elif (cwd := hub.chat_dir(project)) is None or not cwd.is_dir():
+            return JSONResponse({"detail": f"project {project} has no repo"}, status_code=422)
+        context = await hub.context(project, sprint, step) if project else None
         chat = await chats.open(
-            body.project, cwd, body.model, body.effort, context, body.sprint, body.step
+            project, cwd, body.model, body.effort, context, sprint, step, folder=folder
         )
-        return {"id": chat.id, "context": context.json() if context else None}
+        return {
+            "id": chat.id,
+            "context": context.json() if context else None,
+            "project": project,
+            "folder": folder,
+        }
+
+    @app.get("/folders")
+    def list_folders(path: str = "") -> dict:
+        """The folders that fit what is typed. Nothing typed: where the last chats ran, then
+        the places of `hub.toml`."""
+        if path:
+            return {"folders": folders.listing(path, hub.home, hub.vault)}
+        offered = [*chats.folders(), *(Path(p).expanduser() for p in hub.limits.places.values())]
+        return {"folders": folders.suggest(offered, hub.home, hub.vault)}
+
+    @app.get("/folders/pick")
+    def pick_folder(path: str) -> dict:
+        """The folder Anis chose, before he writes: why not, or whose chat it opens."""
+        real, project = hub.chat_folder(path)
+        return {"folder": str(real), "project": project}
 
     @app.get("/projects/{project}/context")
     async def chat_context(
@@ -1152,6 +1300,7 @@ def serve_app() -> FastAPI:
         idle=HyprlandIdle(),
         weigh=fence.weigh,
         home=Path.home(),
+        limits_of=usage.read,
     )
     return create_app(
         hub,
@@ -1162,4 +1311,6 @@ def serve_app() -> FastAPI:
         transcript=read_claude,
         phone_key=phone_inbox.KEY,
         sessions=SESSIONS,
+        pc=lambda: resources.read(vault),
+        share=WayvncShare(),
     )

@@ -1,4 +1,5 @@
 import { mount } from 'svelte'
+import './motion'
 import App from './App.svelte'
 import { askBeforeLeave } from './leave'
 import { reportPresence } from './presence'

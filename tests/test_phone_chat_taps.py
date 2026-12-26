@@ -252,9 +252,9 @@ def test_a_fourth_chat_takes_the_place_of_an_idle_one(app: App) -> None:
     assert not app.chats.live(first.id) and app.chats.live(fourth.id)
     for chat in others:
         assert app.say(chat, "stall") == DONE
-    result, why = app.say(first, "Me too")
-    assert result == "refused" and why.startswith("3 chats are open already (")
-    assert "Chat 1" in why and said(first) == ["Chat 0"]
+    # All three work: the fourth opens all the same.
+    assert app.say(first, "Me too") == DONE
+    assert said(first) == ["Chat 0", "Me too"] and len(app.chats.runner.chats) == 4
 
 
 def test_claude_that_does_not_start_is_refused(app: App, monkeypatch) -> None:
@@ -404,3 +404,20 @@ def test_hubd_is_killed_while_it_makes_a_project(
         "hubd stopped in the middle. Made: the folder ~/Projects/trip, its git, the project in"
         " Sprint Hub. Not made: the chat. Write to Claude on the project's page."
     )
+
+
+def test_a_new_chat_in_a_folder_of_the_pc(
+    app: App, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    home = tmp_path_factory.mktemp("me")  # beside the vault, not in it
+    (home / "Work" / "website").mkdir(parents=True)
+    (home / ".ssh").mkdir()
+    app.hub.home = home
+    result, said = app.tap("new_chat", **NEW | {"folder": "~/.ssh", "text": "Hi"})
+    assert result == "refused" and "keys or settings" in said
+    tap = app.put("new_chat", **NEW | {"folder": "~/Work/website", "text": "Hi"})
+    assert app.ack(tap) == DONE
+    [chat] = app.chats.chats.values()
+    assert (chat.project, chat.place, chat.folder) == (None, None, str(home / "Work" / "website"))
+    until(lambda: written(app.hub)["folders"] == ["~/Work/website"])
+    assert written(app.hub)["chats"][0]["folder"] == "~/Work/website"

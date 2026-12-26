@@ -28,6 +28,181 @@
     "choice": "auto",
     "now": "laptop"
   },
+  "usage": [
+    {
+      "account": "claude",
+      "five_hour": {
+        "percent": 62,
+        "level": "ok",
+        "resets_at": "2026-12-22T17:40:00+01:00"
+      },
+      "week": {
+        "percent": 84,
+        "level": "warn",
+        "resets_at": "2026-12-25T16:00:00+01:00"
+      },
+      "at": "2026-12-22T14:32:08+01:00",
+      "why": null
+    },
+    {
+      "account": "personal",
+      "five_hour": null,
+      "week": {
+        "percent": 96,
+        "level": "full",
+        "resets_at": "2026-12-24T18:00:00+01:00"
+      },
+      "at": "2026-12-22T12:10:41+01:00",
+      "why": "Claude could not get it"
+    }
+  ],
+  "resources": {
+    "at": "2026-12-22T14:34:21+01:00",
+    "pc": {
+      "cpu": 45.0,
+      "cores": 8,
+      "ram": 8.2,
+      "ram_total": 15.46,
+      "heat": 64,
+      "fan": 3800,
+      "disk": 19.0,
+      "battery": 81,
+      "plugged": true
+    },
+    "line": {
+      "cpu": [
+        12.5,
+        30.0,
+        51.2,
+        44.8
+      ],
+      "ram": [
+        6.1,
+        7.4,
+        8.3,
+        8.2
+      ],
+      "heat": [
+        51,
+        58,
+        66,
+        64
+      ],
+      "fan": [
+        2900,
+        3300,
+        3900,
+        3800
+      ]
+    },
+    "projects": [
+      {
+        "project": "notes",
+        "ram": 3.1,
+        "cpu": 27.5,
+        "items": [
+          {
+            "kind": "step",
+            "id": "301",
+            "title": "Parse the notes",
+            "ram": 2.7,
+            "cpu": 26.0,
+            "programs": [
+              {
+                "name": "python",
+                "ram": 1.4,
+                "cpu": 19.0
+              },
+              {
+                "name": "claude",
+                "ram": 0.9,
+                "cpu": 5.0
+              },
+              {
+                "name": "node",
+                "ram": 0.4,
+                "cpu": 2.0
+              }
+            ]
+          },
+          {
+            "kind": "chat",
+            "id": "7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10",
+            "title": "What is in the export file?",
+            "ram": 0.4,
+            "cpu": 1.5,
+            "programs": [
+              {
+                "name": "claude",
+                "ram": 0.38,
+                "cpu": 1.5
+              }
+            ]
+          },
+          {
+            "kind": "step",
+            "id": "302",
+            "title": "Search the notes",
+            "ram": null,
+            "cpu": null,
+            "programs": []
+          }
+        ]
+      },
+      {
+        "project": "demo",
+        "ram": 0.9,
+        "cpu": 0.4,
+        "items": [
+          {
+            "kind": "step",
+            "id": "104",
+            "title": "Release notes",
+            "ram": 0.6,
+            "cpu": 0.4,
+            "programs": [
+              {
+                "name": "claude",
+                "ram": 0.55,
+                "cpu": 0.4
+              }
+            ]
+          },
+          {
+            "kind": "chat",
+            "id": "c0a8f3de-5b7a-4c0e-8f51-3d2b1a09e876",
+            "title": "Clean the build folder",
+            "ram": 0.3,
+            "cpu": 0.0,
+            "programs": [
+              {
+                "name": "claude",
+                "ram": 0.29,
+                "cpu": 0.0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "project": "internship",
+        "ram": 0.3,
+        "cpu": 0.1,
+        "items": []
+      }
+    ],
+    "other": {
+      "ram": 3.9,
+      "cpu": 17.0
+    }
+  },
+  "screen": {
+    "project": "demo",
+    "step": "103",
+    "show": "apart",
+    "until": "2026-12-22T15:03:50+01:00",
+    "secret": "WctZkAKPq8rSYVcK1EmwFCcZUTL/PWWyPmgLtDDkv23iNyMgmXik+6X5ir0o3V6B0GBOo5mQ8lhjSupld90haA2a3jHD8PbiFZvqvTSx8mfDjC/RVNdmb+lq8Vhuq5bAn6r/LWpk/ZPi+TJI10ixUP78Spq6VhDp61HhDggmUpfeQD6ZwI0JPLcBKIIkPfTdNJBXi7puJQCplEV6VxDtB4u8s2v6cZJSFhCAdg=="
+  },
   "projects": [
     {
       "id": "demo",
@@ -37,6 +212,7 @@
       "icon": "..1......|..111....|..1111...|..111111.|..1111111|..111111.|..1111...|..111....|..1......",
       "lane": "A",
       "sprint": 1,
+      "account": "claude",
       "hours_left": 3,
       "state": "needs you",
       "mails": null,
@@ -54,6 +230,7 @@
       "icon": "...111...|...1.1...|111111111|1.......1|1.......1|1111.1111|1.......1|1.......1|111111111",
       "lane": "@",
       "sprint": null,
+      "account": "claude",
       "hours_left": null,
       "state": "needs you",
       "mails": {
@@ -72,6 +249,7 @@
       "icon": ".111111..|.1....11.|.1.11..1.|.1.....1.|.1.111.1.|.1.....1.|.1.111.1.|.1.....1.|.1111111.",
       "lane": "B",
       "sprint": 3,
+      "account": "personal",
       "hours_left": 5,
       "state": "running",
       "mails": null,
@@ -92,6 +270,7 @@
       "icon": ".111.....|.1.1111..|.111..11.|..1....1.|..1...1.1|..1...1.1|..1......|.111.....|1111111..",
       "lane": null,
       "sprint": 2,
+      "account": "claude",
       "hours_left": 8.5,
       "state": "quiet",
       "mails": null,
@@ -226,6 +405,7 @@
         "pictures": 2,
         "videos": 0
       },
+      "test": null,
       "chat": "phone/chats/demo/101.json"
     },
     {
@@ -248,6 +428,7 @@
         "pictures": 1,
         "videos": 0
       },
+      "test": null,
       "chat": "phone/chats/demo/102.json"
     },
     {
@@ -269,6 +450,10 @@
         "path": "projects/demo/reports/103/report.md",
         "pictures": 2,
         "videos": 1
+      },
+      "test": {
+        "text": "http://127.0.0.1:5173/",
+        "opens": true
       },
       "chat": "phone/chats/demo/103.json"
     },
@@ -297,6 +482,7 @@
       "about": null,
       "blocked": null,
       "report": null,
+      "test": null,
       "chat": "phone/chats/demo/104.json"
     },
     {
@@ -315,6 +501,7 @@
       "about": null,
       "blocked": null,
       "report": null,
+      "test": null,
       "chat": null
     },
     {
@@ -346,6 +533,7 @@
       "about": null,
       "blocked": null,
       "report": null,
+      "test": null,
       "chat": "phone/chats/notes/301.json"
     },
     {
@@ -373,6 +561,7 @@
       "about": null,
       "blocked": null,
       "report": null,
+      "test": null,
       "chat": "phone/chats/notes/302.json"
     },
     {
@@ -398,6 +587,7 @@
       },
       "blocked": "needs 302",
       "report": null,
+      "test": null,
       "chat": null
     },
     {
@@ -429,6 +619,7 @@
         "pictures": 0,
         "videos": 0
       },
+      "test": null,
       "chat": "phone/chats/notes/401.json"
     },
     {
@@ -452,6 +643,7 @@
       },
       "blocked": "needs 401",
       "report": null,
+      "test": null,
       "chat": null
     },
     {
@@ -470,6 +662,7 @@
       "about": null,
       "blocked": null,
       "report": null,
+      "test": null,
       "chat": null
     },
     {
@@ -492,6 +685,7 @@
         "pictures": 1,
         "videos": 1
       },
+      "test": null,
       "chat": "phone/chats/robot-arm/12.json"
     },
     {
@@ -514,6 +708,10 @@
         "pictures": 1,
         "videos": 0
       },
+      "test": {
+        "text": "uv run arm --read",
+        "opens": false
+      },
       "chat": "phone/chats/robot-arm/21.json"
     },
     {
@@ -532,6 +730,7 @@
       "about": null,
       "blocked": null,
       "report": null,
+      "test": null,
       "chat": null
     }
   ],
@@ -747,11 +946,13 @@
     }
   ],
   "places": ["personal", "work"],
+  "folders": ["~/Work/website", "~/Projects/demo"],
   "chats": [
     {
       "chat": "7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10",
       "project": "notes",
       "place": null,
+      "folder": null,
       "title": "What is in the export file?",
       "model": "sonnet",
       "effort": "medium",
@@ -766,6 +967,7 @@
       "chat": "c0a8f3de-5b7a-4c0e-8f51-3d2b1a09e876",
       "project": "demo",
       "place": null,
+      "folder": null,
       "title": "Clean the build folder",
       "model": "opus",
       "effort": "high",
@@ -780,6 +982,7 @@
       "chat": "1be0c5a4-9d1f-4c7e-8a33-0c9f5d2e7b61",
       "project": null,
       "place": "personal",
+      "folder": null,
       "title": "Compare the two CV versions…",
       "model": "sonnet",
       "effort": "medium",

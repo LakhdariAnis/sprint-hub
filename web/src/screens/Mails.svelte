@@ -8,6 +8,7 @@
   import { say } from '../keys.svelte'
   import { FOLDERS, answer, checkReplies, companyOf, dayOf, loadMail, loadMails, loadReplies, loadTracker, mark, readable, type Mail, type Replies, type Reply, type Tracker } from '../internship'
   import { fade } from 'svelte/transition'
+  import { ms } from '../motion'
   import { internship } from '../store.svelte'
 
   let { project, onrow }: { project: string; onrow: (row: number) => void } = $props()
@@ -151,7 +152,7 @@
       {#each items as it, i (it.reply ? it.reply.id : it.mail.folder + it.mail.file)}
         {#if it.reply && it.reply.state !== 'open' && !(items[i - 1]?.reply && items[i - 1].reply!.state !== 'open')}<div class="dh">Done today</div>{/if}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <div class="lr row" class:f={i === at} class:dn={it.reply && it.reply.state !== 'open'} role="button" tabindex="0" onclick={() => (mi = i)} in:fade={{ duration: 120 }} out:fade={{ duration: 220 }}>
+        <div class="lr row" class:f={i === at} class:dn={it.reply && it.reply.state !== 'open'} role="button" tabindex="0" onclick={() => (mi = i)} in:fade={{ duration: ms() }}>
           {#if it.reply}
             {@const r = it.reply}
             <span class="t"><b>{r.company}</b><span class="mono when">{r.date}</span></span>

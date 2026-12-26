@@ -92,6 +92,16 @@ class OutboxTest {
     }
 
     @Test
+    fun `an open usage page is said, and nothing waits for an answer`() {
+        val outbox = Outbox(own)
+        outbox.look(vault, key, now)
+        val body = JSONObject(JSONObject(inbox.single().readText()).getString("payload"))
+        assertEquals("usage_open", body.getString("action"))
+        assertEquals(listOf("action", "id", "made_at", "version"), body.keys().asSequence().toList().sorted())
+        assertTrue(outbox.all().isEmpty())
+    }
+
+    @Test
     fun `the typed code gives the key`() {
         assertEquals(key, keyFromCode(example.getString("typed")))
         assertEquals(key, keyFromCode(example.getString("code")))
@@ -103,7 +113,7 @@ class OutboxTest {
     @Test
     fun `every example tap is written byte for byte`() {
         val files = File(fixtures, "inbox").listFiles()!!.sorted()
-        assertEquals(23, files.size)
+        assertEquals(27, files.size)
         for (file in files) {
             val text = file.readText()
             val body = JSONObject(JSONObject(text).getString("payload"))
@@ -117,7 +127,10 @@ class OutboxTest {
                 "deadline" -> listOf("date", "text")
                 "plan" -> listOf("date", "project", "mode", "goal")
                 "profile" -> listOf("choice")
+                "usage_open", "screen_off" -> emptyList()
+                "screen_on" -> listOf("project", "step", "show")
                 "start_step", "stop_step" -> listOf("project", "step")
+                "done_step" -> listOf("project", "step", "state")
                 "start_bulk" -> listOf("project", "sprint", "steps")
                 "stop_bulk" -> listOf("project", "sprint", "running")
                 "stop_chat" -> listOf("chat")

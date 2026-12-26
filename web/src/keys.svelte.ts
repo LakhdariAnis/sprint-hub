@@ -2,13 +2,14 @@ import { onMount } from 'svelte'
 import { hashOf, rows } from './open.svelte'
 import { cycleProfile } from './profile'
 import { parse } from './route.svelte'
+import { screenOff } from './screen'
 import { focusProject } from './steps'
 
 // The one key handler of the app. Screens add their own keys with `useKeys`; `g` + letter and `?` live here; a screen that defines `g` (the chat's split) takes the key instead.
 // `rail`: the sidebar is collapsed to its icon rail (^B). `shown`: the URL hash of the screen on show (nav.svelte.ts).
 const railKey = 'sprint-hub:rail'
 const saved = (() => { try { return localStorage.getItem(railKey) === '1' } catch { return false } })()
-export const keys = $state({ help: false, errors: false, palette: false, push: false, pending: false, rail: saved, shown: null as string | null, notice: null as { text: string; bad: boolean } | null, confirm: null as Ask | null })
+export const keys = $state({ help: false, errors: false, palette: false, push: false, pending: false, rail: saved, shown: null as string | null, notice: null as { text: string; bad: boolean } | null, confirm: null as Ask | null, again: null as string | null })
 // A yes / no popup (Confirm.svelte): y or Enter runs `run`, n or Esc closes; every other key waits.
 // With `choices`: one button each, 1 to 9 runs `run` with that choice instead of y.
 export type Ask = { title: string; text: string; yes: string; run: (choice?: string) => void; choices?: string[] }
@@ -34,6 +35,29 @@ export function say(text: string | null, bad = false) {
 }
 // `w`: the project's workspace; the status line says why when hubd cannot.
 export const jump = (project: string) => focusProject(project).then((why) => why && say(why, true))
+
+// Esc twice stops Claude (1605): the screen arms after the first Esc, `keys.again` is the line shown for 1.5 s,
+// and the second Esc runs `run`, also when the first one already left the screen. Any other key disarms.
+let armed: (() => boolean) | null = null
+let armedTimer: ReturnType<typeof setTimeout> | undefined
+export function escArm(line: string, run: () => boolean) {
+  clearTimeout(armedTimer)
+  armed = run
+  keys.again = line
+  armedTimer = setTimeout(() => escOff(), 1500)
+}
+// `run`: only if it is the one armed.
+export function escOff(run?: () => boolean) {
+  if (run && run !== armed) return
+  clearTimeout(armedTimer)
+  armed = keys.again = null
+}
+// True: this Esc was the second one and did its work. False: nothing armed, or Claude is done: Esc as ever.
+export function escAgain() {
+  const run = armed
+  escOff()
+  return !!run?.()
+}
 
 export const openPalette = () => (keys.palette = true)
 // `P`, from any screen: the night push panel (813).
@@ -79,12 +103,13 @@ const go: Handlers = {
   q: () => (location.hash = '#/questions'),
 }
 const review = () => (location.hash = '#/review')
+// `S`: the phone's look at this screen ends (1610).
 // Plain digits, `b` and `e`: 1–6 and 0 tabs, 7–9 the OPEN steps and chats, b the icon rail, e the broken-files list (a screen with its own `e`, the Project page's Explainer tab, takes it). Ctrl+1–6 (app window only, see below) = the tabs too.
 const openRow = (n: number) => {
   const row = rows()[n]
   if (row) location.hash = hashOf(row)
 }
-const plain: Handlers = { '/': openPalette, P: openPush, v: () => void cycleProfile(), '1': go.c, '2': go.n, '3': go.m, '4': go.p, '5': go.q, '6': go.s, '0': review, b: () => (current.b ? current.b() : toggleRail()), e: () => (current.e ? current.e() : (keys.errors = true)) }
+const plain: Handlers = { '/': openPalette, U: () => (location.hash = '#/usage'), P: openPush, S: () => void screenOff(), v: () => void cycleProfile(), '1': go.c, '2': go.n, '3': go.m, '4': go.p, '5': go.q, '6': go.s, '0': review, b: () => (current.b ? current.b() : toggleRail()), e: () => (current.e ? current.e() : (keys.errors = true)) }
 for (const n of [7, 8, 9]) plain[n] = () => openRow(n - 7)
 // A normal Chrome tab keeps Ctrl+1…9 for its own tabs; the `--app` window (bin/sprint-hub-app) has none, so the page gets them.
 const ctrl: Handlers = { '1': go.c, '2': go.n, '3': go.m, '4': go.p, '5': go.q, '6': go.s }
@@ -134,6 +159,10 @@ addEventListener('keydown', (e) => {
     return
   }
   if (e.key === 'Enter' && el.closest('a, button')) return
+  // A held Esc is one press.
+  if (e.key === 'Escape' && e.repeat) return
+  if (e.key === 'Escape' && !keys.help && !keys.errors && escAgain()) return e.preventDefault()
+  if (e.key !== 'Escape') escOff()
   // A screen that scrolls with Space / Shift+Space (Review) leaves a focused button its own Space.
   if (e.key === ' ' && current.ShiftSpace && el.closest('button, summary')) return
   // Non-Latin layout (Arabic…): `e.key` is not "b", but the physical key is still KeyB.

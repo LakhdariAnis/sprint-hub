@@ -20,7 +20,9 @@ from hubd import (
     bulk,
     close,
     days,
+    files,
     focus,
+    folders,
     importer,
     init,
     messages,
@@ -32,6 +34,7 @@ from hubd import (
     session,
     sprint_table,
     step_report,
+    usage,
     video,
     worktree,
 )
@@ -47,6 +50,7 @@ from hubd.model import (
     DayPlan,
     DayProject,
     Deadline,
+    NotFound,
     Project,
     Review,
     Run,
@@ -73,6 +77,7 @@ from hubd.vault import (
     load_day,
     load_deadlines,
     load_vault,
+    made_for,
     parse_questions,
     parse_tasks,
     planned_hours,
@@ -126,8 +131,13 @@ CHOICES = ("auto", "away", "laptop")  # who sets how much RAM the runs may take 
 HEARD = 10.0  # seconds since the listening hook of an open chat asked: longer ago, it is not there
 
 
-class NotFound(Exception):
-    pass
+# For Claude, when the chat of a finished step goes on in a folder of its own (1611b).
+OWN_FOLDER = """\
+This chat goes on in {own}, a git worktree with the work of branch {branch}: another step works in \
+the folder it ran in before. Change files only in {own}, never in {before}, also when this chat \
+named paths there. Commit what you change, in the worktree as it is: never switch its branch, and \
+never merge into another one, sprint-hub merges it when the chat ends. A fixed port may be taken: \
+use another one, and never stop a program you did not start."""
 
 
 class MergeConflict(InvalidTransition):
@@ -201,6 +211,7 @@ class Hub:
         idle: Idle | None = None,
         weigh: Callable[[str], bool] | None = None,
         home: Path | None = None,
+        limits_of: usage.Read | None = None,
     ):
         """`state`: the file the bulk queues are kept in (None: memory only).
 
@@ -212,6 +223,8 @@ class Hub:
 
         `folders`: where parallel sprints get their folder (None, demo and tests: in the vault).
         `home`: new projects go in its `Projects` and `Work` (the same).
+
+        `limits_of`: reads how much of a Claude account is used (`usage.read`); None: not known.
         """
         self.vault = vault = vault.resolve()  # watchfiles reports absolute paths
         self.folders = folders or vault / "worktrees"
@@ -221,6 +234,7 @@ class Hub:
         self.queues: set[asyncio.Queue[dict]] = set()
         self.runner = runner(self.run_ended)
         self.notifier = notifier
+        self.left_out: dict[Path, str] = {}  # files too big for the phone, and why (`phone_files`)
         self.limits = Settings()  # hub.toml: how much RAM the runs may take (`create_app` sets it)
         self.ram = ram
         self.ram_error = False  # logged once
@@ -236,6 +250,8 @@ class Hub:
         self.lacks: dict[tuple[str, str], dict[str, str]] = {}
         self.asked: set[tuple[str, str]] = set()  # to start, also when that was refused
         self.account_error = ""  # logged once
+        self.limits_of = limits_of
+        self.usage: dict[str, usage.Account] = {}  # Claude account -> how much of it is used (1601)
         self.rc_warned = False  # the "no --remote-control" popup is sent once
         # Now's needs (906): when each was first seen, so the list is oldest first.
         # shortcut: memory only, a restart dates them all anew; keep them in day.json if it matters
@@ -251,6 +267,8 @@ class Hub:
         self.graphs: dict[str, dict] = {}  # project -> its graph's status, for its page
         self.builds: dict[str, asyncio.Task[None]] = {}  # the one build running per project
         self.setups: set[Path] = set()  # sprint folders whose `setup.sh` runs now (1202)
+        self.launches = 0  # chats that open now: `tidy` leaves their folders alone
+        self.kept: dict[tuple[str, str], str] = {}  # why a finished step's own folder stays (1611b)
         self.shrinks: set[asyncio.Task[None]] = set()  # report videos made smaller (1105)
         self.closing: set[asyncio.Task[None]] = set()  # terminals of steps that are done
         self.shrink_lock = asyncio.Lock()  # one ffmpeg at a time
@@ -440,7 +458,10 @@ class Hub:
         self.emit({"type": f"graph_{status['state']}", "project": project, **status})
 
     def emit(self, event: dict) -> None:
-        self.changes += 1
+        if (
+            event.get("type") != "resources"
+        ):  # the phone's file is not built again for these numbers
+            self.changes += 1
         for queue in self.queues:
             queue.put_nowait(event)
         if event.get("type") in ("step", "tasks") and event.get("sprint_branch"):
@@ -483,6 +504,27 @@ class Hub:
         if settings and settings.type == "internship" and settings.path:
             return self.vault / settings.path.expanduser()
         return self.repo(project)
+
+    def chat_folder(self, typed: str) -> tuple[Path, str | None]:
+        """The folder of a chat that names one (1611c), and the project when it is its repo: that
+        opens as the project's chat. NotFound: why no chat runs there."""
+        real = folders.check(typed, self.home, self.vault)
+        for project in self.index.projects:
+            if (own := self.chat_dir(project)) and own.is_dir() and own.resolve() == real:
+                return own, project
+        if why := folders.untrusted(real, self.home):
+            raise NotFound(why)
+        return real, None
+
+    def of_internship(self, folder: Path) -> bool:
+        """Is `folder` the internship project's, or inside it? Its chats stay on the laptop."""
+        return any(
+            folder.resolve().is_relative_to(own.resolve())
+            for project, s in self.index.projects.items()
+            if s.type == "internship"
+            for own in (self.chat_dir(project), self.repo(project))
+            if own
+        )
 
     def new_chat_dir(self, project: str | None, place: str | None) -> Path:
         """Where a new chat from the phone runs. NotFound: why it cannot."""
@@ -559,7 +601,8 @@ class Hub:
             return ".sync-conflict-" in path  # never loaded, but Today counts them
         if Path(path).is_dir():  # a new project or steps folder: reload reads the vault again
             return Path(path).is_relative_to(self.vault / "projects")
-        if Path(path).suffix.lower() in step_report.MEDIA and self._reported(Path(path)):
+        shown = Path(path).suffix.lower() in step_report.MEDIA
+        if (shown or Path(path).parent.name == files.FOLDER) and self._reported(Path(path)):
             return True
         return path.endswith(".md") or Path(path) == self.projects_file  # `.md` skips `.tmp` too
 
@@ -1806,6 +1849,8 @@ class Hub:
             "blocked_by": self.blocked_by(entry),
             "blocked_why": self.blocked_why(entry),
             "folder": self._own_folder(entry),
+            "own_folder": self._talk(entry) is not None,
+            "folder_kept": self.kept.get((entry.project, entry.step.step)),
             "messages": [
                 {k: m[k] for k in ("id", "text", "at", "reason")}
                 | {"pictures": [pictures.url(p) for p in m.get("pictures", [])]}
@@ -1814,7 +1859,8 @@ class Hub:
         }
 
     def _own_folder(self, entry: StepEntry) -> str | None:
-        """The parallel sprint's folder when it is on disk: a conflict is fixed there."""
+        """The parallel sprint's folder, or the step's own (1611b), when it is on disk: a conflict
+        is fixed there."""
         where = self.run_dir(entry)
         own = where and where.is_relative_to(self.folders) and where.is_dir()
         return str(where) if own else None
@@ -1841,7 +1887,9 @@ class Hub:
         if s.state == State.approved:
             return True
         theirs = self.sprint_branch(need)
-        if s.state != State.done or sprint is None or theirs is None:
+        # Talked to again beside the step that runs: it was done.
+        done = s.state == State.done or (s.state != State.todo and self._talk(need) is not None)
+        if not done or sprint is None or theirs is None:
             return False
         if review.merged(need) and (theirs == sprint or not s.sprint_commit):
             return True
@@ -1849,8 +1897,14 @@ class Hub:
             return self._starts_with(need, sprint)
         # Not merged when its run ended (a conflict): by hand since?
         repo = self.repo(need.project)
-        ahead = git(repo, "rev-list", "--count", f"{sprint}..{s.branch}") if repo else ""
+        ahead = git(repo, "rev-list", "--count", f"{sprint}..{self._work(need)}") if repo else ""
         return ahead == "0"
+
+    def _work(self, entry: StepEntry) -> str | None:
+        """What other steps need of it: its branch; without what a chat beside the running step
+        added since (1611b), or a queue would wait for that chat."""
+        own = self._talk(entry)
+        return made[1] if own and (made := made_for(own)) else entry.step.branch
 
     def _starts_with(self, need: StepEntry, sprint: str) -> bool:
         """The work of `need`, a step of another sprint, is in `sprint`, or will be once made."""
@@ -1859,7 +1913,7 @@ class Hub:
             return False
         if not git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{sprint}"):
             sprint = _stack_on(repo, settings.base, sprint, settings.parallel)
-        return git(repo, "rev-list", "--count", f"{sprint}..{need.step.branch}") == "0"
+        return git(repo, "rev-list", "--count", f"{sprint}..{self._work(need)}") == "0"
 
     def blocked_why(self, entry: StepEntry, ahead: Collection[str] = ()) -> str | None:
         """`needs 1105 (todo)`: why the step cannot start; None when it can."""
@@ -1938,21 +1992,26 @@ class Hub:
     async def _set_up(self, launch: Callable[[], Awaitable[Step]]) -> Step:
         """`launch`; when its folder needs its setup first (1202), again after that, so what
         changed meanwhile counts. The lock is free while the setup runs."""
-        while True:
-            try:
-                return await launch()
-            except worktree.NeedsSetup as need:
-                repo, folder = need.repo, need.folder
-            if folder in self.setups:
-                raise InvalidTransition(f"{folder} is still being set up, try again after that")
-            self.setups.add(folder)
-            self.notifier.notify(
-                "Setting up a folder", f"{folder}: {worktree.SETUP} runs, the chat opens after it"
-            )
-            try:
-                await worktree.setup(repo, folder)
-            finally:
-                self.setups.discard(folder)
+        self.launches += 1
+        try:
+            while True:
+                try:
+                    return await launch()
+                except worktree.NeedsSetup as need:
+                    repo, folder = need.repo, need.folder
+                if folder in self.setups:
+                    raise InvalidTransition(f"{folder} is still being set up, try again after that")
+                self.setups.add(folder)
+                self.notifier.notify(
+                    "Setting up a folder",
+                    f"{folder}: {worktree.SETUP} runs, the chat opens after it",
+                )
+                try:
+                    await worktree.setup(repo, folder)
+                finally:
+                    self.setups.discard(folder)
+        finally:
+            self.launches -= 1
 
     async def _start(self, project: str, step_id: str, fresh: bool, in_bulk: bool) -> Step:
         async with self.lock:
@@ -1984,14 +2043,15 @@ class Hub:
             else:
                 model = new.model or self.command_model(entry) or settings.model
                 session = str(uuid4())
-            running = self._running_in(entry)
+            beside = not in_bulk and self._beside_busy(entry)
+            running = None if beside else self._running_in(entry)
             if reason := self.runner.refusal(
                 step_id, repo, resume is None, running, self.index.projects[project].account
             ):
                 raise InvalidTransition(f"step {step_id}: {reason}")
             if not new.branch and entry.spec:
                 new.branch = f"step/{entry.spec.stem}"
-            note, cwd = "", repo
+            note = ""
             if settings.review == "sprint":
                 if (sprint := self.sprint_branch(entry)) is None:
                     raise InvalidTransition(
@@ -2008,17 +2068,20 @@ class Hub:
                 await asyncio.to_thread(
                     _branch_off, repo, settings.base, sprint, new.branch, settings.parallel
                 )
-                cwd = await self._run_folder(entry, repo, new.branch)
-                if cwd != repo and (
-                    reason := self.runner.refusal(  # commands the project commits: on this branch?
-                        step_id, cwd, resume is None, running, settings.account
-                    )
-                ):
-                    raise InvalidTransition(f"step {step_id}: {reason}")
                 note = (
                     f"Work on branch {new.branch}, made from {sprint}: switch to it, do not "
                     f"branch from {settings.base}. "
                 )
+            cwd = await self._run_folder(entry, repo, new.branch, beside)
+            if cwd != repo and (
+                reason := self.runner.refusal(  # commands the project commits: on this branch?
+                    step_id, cwd, resume is None, running, settings.account
+                )
+            ):
+                raise InvalidTransition(f"step {step_id}: {reason}")
+            if own := self._own_note(entry):
+                note = f"{own}\n\n"
+                comment = f"{comment}\n\n{own}" if resume else comment
             started = datetime.now().replace(second=0, microsecond=0)  # the file keeps minutes
             new.runs = [*new.runs, Run(started=started, model=model, session=session)]
             before = entry.path.read_bytes()
@@ -2698,6 +2761,7 @@ class Hub:
                 await self.check_bulk()
             except Exception:  # the next look may go well: a night of queues hangs on this loop
                 log.exception("the bulk queues were not looked at")
+            await self.tidy()
             await _any_of(stop, self.freed)
 
     def _bulk_stop(self, key: str, step_id: str, reason: str, tell: bool = True) -> None:
@@ -2757,7 +2821,7 @@ class Hub:
                 and e.step.sprint == entry.step.sprint
                 and e.step.state == State.done
                 and e.step.branch
-                and git(repo, "rev-list", "--count", f"{sprint}..{e.step.branch}") not in ("", "0")
+                and git(repo, "rev-list", "--count", f"{sprint}..{self._work(e)}") not in ("", "0")
             ),
             None,
         )
@@ -2786,26 +2850,65 @@ class Hub:
         return repo
 
     def run_dir(self, entry: StepEntry) -> Path | None:
-        """The folder the step runs in: its sprint's own (1201), else the project's; may not exist.
+        """The folder the step runs in: its own while that is there (1611b), its sprint's (1201),
+        else the project's; may not exist.
 
         Git reads and merges stay on `repo`, except a merge into the branch open in this folder.
         """
+        return self._talk(entry) or self._first_dir(entry)
+
+    def _first_dir(self, entry: StepEntry) -> Path | None:
+        """`run_dir` of a step without a folder of its own."""
         settings, sprint = self.index.projects.get(entry.project), entry.step.sprint
         if settings and sprint in settings.parallel:
             return worktree.path(self.folders, entry.project, sprint)
         return self.chat_dir(entry.project)
 
-    async def _run_folder(self, entry: StepEntry, repo: Path, branch: str | None) -> Path:
-        """`run_dir`, made when it is a parallel sprint's and not there yet.
+    def _talk_path(self, entry: StepEntry) -> Path:
+        return worktree.step_path(self.folders, entry.project, entry.step.step)
+
+    def _talk(self, entry: StepEntry) -> Path | None:
+        """The folder of a finished step's own chat (1611b): on disk from the moment it was needed
+        until `tidy` removes it, so a restart of hubd knows it too."""
+        return own if (own := self._talk_path(entry)).is_dir() else None
+
+    def _beside_busy(self, entry: StepEntry) -> bool:
+        """A finished step whose folder another step or a bulk run holds: its chat gets a folder of
+        its own. Not without a branch: there is nothing to open there."""
+        repo, branch = self.repo(entry.project), entry.step.branch
+        return bool(
+            entry.step.state in (State.done, State.changes)
+            and repo
+            and branch
+            and self._busy(entry)
+            and git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
+        )
+
+    def _own_note(self, entry: StepEntry) -> str:
+        """What Claude has to know in the step's own folder; "" when it has none."""
+        if not (own := self._talk(entry)):
+            return ""
+        before = self._first_dir(entry)
+        return OWN_FOLDER.format(own=own, before=before, branch=entry.step.branch)
+
+    async def _run_folder(
+        self, entry: StepEntry, repo: Path, branch: str | None, beside: bool = False
+    ) -> Path:
+        """`run_dir`, made when it is a parallel sprint's and not there yet. `beside`: the step's
+        own, made too.
 
         Raises `NeedsSetup` until the project's `sprint/setup.sh` has run in it.
         """
-        where = self.run_dir(entry)
+        own = beside or self._talk(entry) is not None
+        where = self._talk_path(entry) if own else self.run_dir(entry)
         if where is None or where == repo:
             return repo
         if not branch:
             raise InvalidTransition(f"step {entry.step.step}: no branch; add `branch:` to it")
-        await asyncio.to_thread(worktree.make, repo, where, branch)
+        if own:
+            await asyncio.to_thread(worktree.make_own, repo, where, entry.step.step, branch)
+        else:
+            await asyncio.to_thread(worktree.make, repo, where, branch)
         if where in self.setups or await asyncio.to_thread(worktree.needs_setup, repo, where):
             raise worktree.NeedsSetup(repo, where)
         return where
@@ -2906,6 +3009,42 @@ class Hub:
             with suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), ACCOUNT_EVERY)
 
+    def _accounts(self) -> list[str]:
+        """`claude`, which chats without a project use, and those of the projects."""
+        used = {s.account for s in self.index.projects.values() if not s.archived}
+        return ["claude", *(a for a in session.CONFIG_DIRS if a in used)]
+
+    def usage_view(self) -> list[dict]:
+        now = self.now().astimezone()
+        return [self.usage.get(a, usage.Account()).view(a, now) for a in self._accounts()]
+
+    async def read_usage(self) -> None:
+        """Ask for the limits of each account that is due, one after the other."""
+        assert self.limits_of
+        for name in self._accounts():
+            account = self.usage.setdefault(name, usage.Account())
+            if not account.due(now := self.now().astimezone()):
+                continue
+            try:
+                account.limits, account.why = await self.limits_of(name), None
+                account.at = self.now().astimezone()
+            except usage.Unknown as exc:
+                account.why = str(exc)
+            account.looked = now
+            self.emit({"type": "usage", "accounts": self.usage_view()})
+
+    async def usage_loop(self, stop: asyncio.Event) -> None:
+        async def look() -> None:
+            while True:
+                await self.read_usage()
+                await asyncio.sleep(MINUTE)
+
+        if self.limits_of:
+            looks = asyncio.create_task(look())
+            await stop.wait()
+            looks.cancel()  # also in the middle of a look: hubd ends at once
+            await asyncio.gather(looks, return_exceptions=True)
+
     async def _reopen(self, project: str, step_id: str, give: bool = False) -> Step:
         """`give`: with the messages that wait as the prompt (1214); none can go: nothing opens."""
         async with self.lock:
@@ -2923,12 +3062,13 @@ class Hub:
             goes_on = gone(entry)
             new = entry.step.model_copy() if goes_on else self._again(entry, bool(given))
             repo = self._run_repo(project)
-            running = self._running_in(entry)
+            beside = self._beside_busy(entry)
+            running = None if beside else self._running_in(entry)
             if reason := self.runner.refusal(
                 step_id, repo, False, running, self.index.projects[project].account
             ):
                 raise InvalidTransition(f"step {step_id}: {reason}")
-            cwd = await self._run_folder(entry, repo, new.branch)
+            cwd = await self._run_folder(entry, repo, new.branch, beside)
             started = datetime.now().replace(second=0, microsecond=0)
             new.runs = [*new.runs, Run(started=started, model=last.model, session=last.session)]
             before = entry.path.read_bytes()
@@ -2966,9 +3106,17 @@ class Hub:
             return new
 
     def _rules(self, entry: StepEntry) -> str:
-        """What every run is told: its report, and what a message is."""
-        report = step_report.rules(self._report_dir(entry), entry.step.step)
-        return f"{report}\n{messages.RULES}"
+        """What every run is told: its report, the files for Anis, and what a message is."""
+        rules = [step_report.rules(self._report_dir(entry), entry.step.step)]
+        if self.index.projects[entry.project].type != "internship":  # its files stay here
+            rules.append(files.rules(files.of_step(self.vault, entry.project, entry.step.step)))
+        if own := self._own_note(entry):
+            rules.append(own)
+        return "\n".join([*rules, messages.RULES])
+
+    def step_files(self, project: str, step_id: str) -> Path:
+        self.entry(project, step_id)
+        return files.of_step(self.vault, project, step_id)
 
     def _again(self, entry: StepEntry, message: bool) -> Step:
         """The step `doing` again in its last chat. A message (1214) opens one in `changes` too."""
@@ -3038,7 +3186,13 @@ class Hub:
             return "the step has no chat now: its next one gets it"
         if step.state != State.doing or entry.run_gone:
             if busy := self._busy(entry):
-                return f"step {busy} works in the same folder: Claude gets it after that"
+                if not self._beside_busy(entry):
+                    return f"step {busy} works in the same folder: Claude gets it after that"
+                if self.runner.running(step.runs[-1].session):  # Anis left it open (`/clear`)
+                    return (
+                        f"its chat is still open where step {busy} works in the same folder: "
+                        "Claude gets it once that chat is closed"
+                    )
         if step.runs[-1].session in self.halted and not entry.run_gone:
             return "the step is stopping"
         if step.runs[-1].session in self.asking:
@@ -3073,7 +3227,9 @@ class Hub:
         step, notes = entry.step, []
         if step.state == State.changes and step.review and step.review.comment:
             notes.append(f"{CHANGES}{step.review.comment}")
-        if step.state != State.doing and step.branch:
+        if step.state != State.doing and (own := self._own_note(entry)):
+            notes.append(f"Step {step.step} goes on with this. {own}")
+        elif step.state != State.doing and step.branch:
             notes.append(
                 f"Step {step.step} goes on with this. Its branch is {step.branch}: if another one "
                 "is open in this folder, switch to it before you change a file."
@@ -3724,29 +3880,126 @@ class Hub:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def _into_sprint(self, entry: StepEntry, sprint: str) -> tuple[list[str], str | None]:
+    def _open_in(self, entry: StepEntry, branch: str) -> str | None:
+        """Another step that runs in a folder with `branch` open: a merge into it would change the
+        files under that step."""
+        return next(
+            (
+                e.step.step
+                for e in self.index.steps
+                if e is not entry
+                and e.step.state == State.doing
+                and e.step.by == "claude"
+                and self.repo(e.project) == self.repo(entry.project)
+                and (where := self.run_dir(e))
+                and git(where, "branch", "--show-current") == branch
+            ),
+            None,
+        )
+
+    def _merge_step(self, entry: StepEntry, repo: Path, sprint: str, branch: str) -> str | None:
+        """`_into_sprint` in git, with the steps' own folders (1611b) out of its way."""
+        for e in self.index.steps:
+            if e.project == entry.project and (talk := self._talk(e)):
+                worktree.let_go(talk, sprint)
+        if own := self._talk(entry):
+            worktree.land(own, branch)
+            if by := self._open_in(entry, sprint):
+                raise InvalidTransition(f"step {by} has it open in its folder, it goes in later")
+        return _into_sprint(repo, sprint, branch)
+
+    async def _into_sprint(
+        self, entry: StepEntry, sprint: str, tell: bool = True
+    ) -> tuple[list[str], str | None]:
         """Merge the step branch into `sprint`: (its merges + this one, None), or (kept, why not).
 
         Never raises: the run has ended either way, the note and a popup say what went wrong.
+        `tell` False: only the note.
         """
         where, kept = f"{entry.project} {entry.step.step}", entry.step.sprint_commit
         repo, branch = self.repo(entry.project), entry.step.branch
         try:
             if not repo or not branch:
                 raise InvalidTransition("no repo or no branch")
-            commit = await asyncio.to_thread(_into_sprint, repo, sprint, branch)
+            commit = await asyncio.to_thread(self._merge_step, entry, repo, sprint, branch)
         except MergeConflict as exc:
             files, tree = ", ".join(exc.files), shlex.quote(str(self._tree(entry)))
-            self.notifier.notify(
-                "Merge conflict",
-                f"{where}: {files}; {sprint} unchanged. Fix: cd {tree} "
-                f"&& git switch {sprint} && git merge {branch}, resolve, git commit",
-            )
+            fix = f"cd {tree} && git switch {sprint} && git merge {branch}, resolve, git commit"
+            if self._talk(entry):  # its branch is open there, and `tidy` merges it then
+                fix = f"cd {tree} && git merge {sprint}, resolve, git commit"
+            if tell:
+                self.notifier.notify(
+                    "Merge conflict", f"{where}: {files}; {sprint} unchanged. Fix: {fix}"
+                )
             return kept, f"merge conflict in {files}"
         except InvalidTransition as exc:
-            self.notifier.notify("Not merged", f"{where}: {exc.reason}")
+            if tell:
+                self.notifier.notify("Not merged", f"{where}: {exc.reason}")
             return kept, f"not merged into {sprint}: {exc.reason}"
         return ([*kept, commit], None) if commit else (kept, "nothing to merge")
+
+    async def tidy(self) -> None:
+        """Merge and remove the steps' own folders (1611b) whose chat has ended. One that has
+        something left stays, and the step says why; looked at again each time."""
+        for entry in list(self.index.steps):
+            if not self._talk(entry):
+                if self.kept.pop((entry.project, entry.step.step), None):  # removed by hand
+                    self.emit({"type": "step", **self.step_json(entry)})
+                continue
+            async with self.lock:
+                # A chat that opens now, or that runs or stopped halfway, needs its folder.
+                if self.launches or entry.step.state == State.doing or not self._talk(entry):
+                    continue
+                if self._waiting(entry.project, entry.step.step):
+                    continue  # it opens again in a moment
+                before = entry.step, self.kept.pop((entry.project, entry.step.step), None)
+                try:
+                    why = await self._tidy(entry)
+                except Exception as exc:  # odd files, git: the other folders go on
+                    log.exception("the folder of %s %s", entry.project, entry.step.step)
+                    why = f"hubd failed: {exc!r}"
+                if why:
+                    self.kept[entry.project, entry.step.step] = why
+                if before != (entry.step, why) or not why:
+                    self.emit({"type": "step", **self.step_json(entry)})
+
+    async def _tidy(self, entry: StepEntry) -> str | None:
+        """Why the step's own folder stays; None: everything in it is merged and it is gone."""
+        step, own, repo = entry.step, self._talk(entry), self.repo(entry.project)
+        if not own or not repo or not step.branch:
+            return "its project has no repo or the step no branch any more"
+        if step.runs and await asyncio.to_thread(self.runner.left, step.runs[-1].session):
+            return "its chat is still open"
+        sprint = self.sprint_branch(entry)
+        ahead = await asyncio.to_thread(self._ahead, own, step.branch, sprint)
+        stuck = step.sprint_note and step.sprint_note != "nothing to merge"
+        if step.state == State.done and sprint and (ahead or stuck):
+            commits, note = await self._into_sprint(entry, sprint, tell=False)
+            if (commits, note) != (step.sprint_commit, step.sprint_note):
+                new = step.model_copy(update={"sprint_commit": commits, "sprint_note": note})
+                save_step(entry.path, new)
+                entry.step = new
+                self.rebuild(entry.project)
+            if note and note != "nothing to merge":
+                return note
+        elif not sprint:
+            try:
+                await asyncio.to_thread(worktree.land, own, step.branch)
+            except InvalidTransition as exc:
+                return exc.reason
+        if why := await asyncio.to_thread(worktree.changed, own):
+            return why
+        # Approved: all of it is in the base. `review: step`: hubd merges the branch at the approve.
+        base = self.index.projects[entry.project].base
+        into = base if step.state == State.approved else sprint or step.branch
+        if await asyncio.to_thread(self._ahead, own, step.branch, into):
+            return f"commits that are not in {into}"
+        return await asyncio.to_thread(worktree.remove, repo, own)
+
+    def _ahead(self, own: Path, branch: str, into: str | None) -> bool:
+        """The step's folder or its branch has commits `into` lacks; None: nothing to be in."""
+        refs = ["HEAD", f"refs/heads/{branch}", "--not", f"refs/heads/{into}"]
+        return into is not None and git(own, "rev-list", "--count", *refs) != "0"
 
     async def pushes(self) -> list[dict]:
         """Each project whose base is ahead of its upstream (812), as of the last fetch.
@@ -3874,6 +4127,8 @@ class Hub:
         try:
             if not repo or not branch:
                 raise InvalidTransition("no repo or no branch")
+            if by := self._open_in(entry, branch):
+                raise InvalidTransition(f"step {by} has {branch} open in its folder")
             # A worktree's branch only moves in that worktree.
             await asyncio.to_thread(_merge, self._tree(entry) or repo, branch, sprint)
         except MergeConflict as exc:

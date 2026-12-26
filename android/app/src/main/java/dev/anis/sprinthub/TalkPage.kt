@@ -20,12 +20,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import java.io.File
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -34,21 +36,30 @@ import kotlinx.coroutines.withContext
 
 /** A chat without a step: the messages and the field. [key]: the chat, or the tap that started it. */
 @Composable
-fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, modifier: Modifier = Modifier) {
+fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, files: List<Made>, modifier: Modifier = Modifier) {
     val phone = LocalPhone.current
     val talk = state?.let { talkOf(it.chats, key) }
     val file = remember(vault, talk?.chat) { talk?.let { talkFile(vault, it.chat) } }
     var change by remember { mutableIntStateOf(0) }
     var read by remember(file) { mutableStateOf<Chat?>(null) }
+    var looked by remember(file) { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { change++ }
+    val context = LocalContext.current
+    // While he reads it here its answers do not ring, and the notification of one goes.
+    LifecycleResumeEffect(talk?.chat) {
+        talkOnScreen = talk?.chat
+        if (talk != null) BellService.look(context)
+        onPauseOrDispose { talkOnScreen = null }
+    }
     file?.parentFile?.let { folder -> Watch(folder, change) { change++ } }
     LaunchedEffect(file, change, state) {
         // One that cannot be read just now leaves the last good one.
         read = withContext(Dispatchers.IO) { file?.let(::loadChat) ?: read?.takeIf { file?.isFile == true } }
+        looked = true
     }
     val zone = ZoneId.systemDefault()
     val own = talkMessages(talk, key, read, phone.taps)
-    val lines = chatLines(read, own, now, zone)
+    val lines = withFiles(chatLines(read, own, now, zone), files.filter { it.of == talk?.chat })
     val shown = read?.messages?.mapNotNull { it.action }.orEmpty()
     LaunchedEffect(shown, phone.taps) {
         phone.taps.filter { it.isMessage && it.result == "done" && it.id in shown }.forEach { phone.dismiss(it.id) }
@@ -56,8 +67,7 @@ fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, modif
     val opening = own.find { it.opensChat }
     val permits = rememberAsks(file, read?.asks, lines)
     val note = when {
-        talk == null && opening == null -> "This chat is not on this phone any more. It is on the laptop."
-        talk == null -> null
+        talk == null -> missingTalk(opening)
         talk.error != null -> talk.error
         talk.run == "asks" && permits.isEmpty() -> "Claude waits for a permission. Answer it on the laptop."
         read?.readable == false -> read?.why ?: "The laptop could not read this chat."
@@ -68,7 +78,7 @@ fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, modif
         // Over the messages: the list is upside down, its "note" is above the oldest one.
         note?.takeIf { lines.isNotEmpty() }?.let { Words(it, Modifier.padding(14.dp, 8.dp), Ink.yellow, 14.sp) }
         val keys = permits.map { PERMIT + it.request }
-        Messages(vault, lines, note.takeIf { lines.isEmpty() }, read?.cut == true, keys, Modifier.weight(1f)) { key ->
+        Messages(vault, lines, note.takeIf { lines.isEmpty() }, read?.cut == true, keys, Modifier.weight(1f), looked) { key ->
             permits.find { PERMIT + it.request == key }?.let { PermitCard(it, read?.asks?.contains(it) != true) }
         }
         FieldBar {

@@ -78,7 +78,7 @@
       // The sticky footer covers the bottom of the page: a card stops above it.
       const under = document.querySelector<HTMLElement>('.foot')?.offsetHeight ?? 0
       for (const c of document.querySelectorAll<HTMLElement>('.card')) c.style.scrollMarginBottom = `${under}px`
-      inView('.card', '.focus', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
+      inView('.card', '.focus')
     })
   }
   function goal(project: string, f: (d: Day) => Day) {
@@ -262,15 +262,15 @@
   .shead h2 { margin: 0; font-size: 15px; font-weight: 600; }
   .shead .sub { font-size: 12.5px; }
   .srows { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px 14px; }
-  .srow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'tag who pills' 'sq sq sq'; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid transparent; outline: 2px solid transparent; outline-offset: 2px; transition: outline-color 150ms ease-out, background-color 150ms ease-out; }
+  .srow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'tag who pills' 'sq sq sq'; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid transparent; outline: 2px solid transparent; outline-offset: 2px; }
   .srow.focus { outline-color: var(--fg); background: color-mix(in srgb, var(--x) 8%, transparent); }
   .srow .tag { grid-area: tag; background: var(--x); color: var(--dkr); }
   .srow .who { grid-area: who; }
   .sq { grid-area: sq; display: flex; flex-wrap: wrap; gap: 3px; }
-  .sq span { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--x); transition: background-color 150ms ease-out; }
+  .sq span { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--x); }
   .sq span.fill { background: var(--x); }
   .pills { grid-area: pills; display: inline-flex; gap: 4px; }
-  .pill { min-height: 30px; min-width: 34px; padding: 0 8px; border-radius: 15px; border: 1px solid var(--mu); background: transparent; color: var(--fg2); font: 13px var(--mono); cursor: pointer; transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out; }
+  .pill { min-height: 30px; min-width: 34px; padding: 0 8px; border-radius: 15px; border: 1px solid var(--mu); background: transparent; color: var(--fg2); font: 13px var(--mono); cursor: pointer; }
   .pill[aria-pressed='true'] { background: var(--x); border-color: var(--x); color: var(--dkr); font-weight: 700; }
   .days { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
   .dayoff { color: var(--y); font-weight: 600; }
@@ -280,31 +280,31 @@
   .warn { margin-top: 12px; font-size: 13.5px; color: var(--o); }
 
   .seg { display: inline-flex; border: 1px solid var(--mu); border-radius: 8px; overflow: hidden; align-items: center; }
-  .seg button { border: 0; background: transparent; color: var(--fg2); padding: 0 14px; min-height: 36px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; transition: background-color 150ms ease-out, color 150ms ease-out; }
+  .seg button { border: 0; background: transparent; color: var(--fg2); padding: 0 14px; min-height: 36px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
   .seg button[aria-pressed='true'] { background: var(--sel); color: var(--fg); }
   .seg.small { align-self: flex-start; }
   .seg.small button { min-height: 28px; padding: 0 12px; font-size: 12.5px; }
   .seg.small .kb { margin: 0 6px; }
-  .sw { display: inline-flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 14px 0 12px; border-radius: 20px; border: 1px solid var(--mu); background: var(--dk); color: var(--fg2); cursor: pointer; transition: border-color 150ms ease-out, color 150ms ease-out; }
+  .sw { display: inline-flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 14px 0 12px; border-radius: 20px; border: 1px solid var(--mu); background: var(--dk); color: var(--fg2); cursor: pointer; }
   .sw[aria-pressed='true'] { border-color: var(--ac); color: var(--fg); }
   .sw:disabled { opacity: 0.45; cursor: not-allowed; }
-  .knob { width: 34px; height: 20px; border-radius: 10px; background: var(--mu); position: relative; flex: none; transition: background-color 150ms ease-out; }
-  .knob::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--fg2); transition: left 150ms ease-out, background-color 150ms ease-out; }
+  .knob { width: 34px; height: 20px; border-radius: 10px; background: var(--mu); position: relative; flex: none; }
+  .knob::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--fg2); transition: transform var(--t-fast) var(--ease); }
   .sw[aria-pressed='true'] .knob { background: var(--ac); }
-  .sw[aria-pressed='true'] .knob::after { left: 17px; background: var(--dkr); }
+  .sw[aria-pressed='true'] .knob::after { transform: translateX(14px); background: var(--dkr); }
 
-  .card { border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--sel); background: var(--dk); min-width: 0; outline: 2px solid transparent; outline-offset: 3px; transition: outline-color 150ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out; }
+  .card { border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--sel); background: var(--dk); min-width: 0; outline: 2px solid transparent; outline-offset: 3px; }
   .card.in { border-color: color-mix(in srgb, var(--x) 70%, transparent); background: color-mix(in srgb, var(--x) 7%, var(--dk)); }
   .card.out { background: transparent; border-style: dashed; }
   .card.focus { outline-color: var(--fg); }
   .top { display: flex; align-items: center; gap: 12px; }
-  .tag { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font: 700 15px var(--mono); flex: none; background: var(--lt); color: var(--fg2); transition: background-color 150ms ease-out; }
+  .tag { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font: 700 15px var(--mono); flex: none; background: var(--lt); color: var(--fg2); }
   .card.in .tag { background: var(--x); color: var(--dkr); }
   .who { min-width: 0; flex: 1; }
   .nm { font-size: 15.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { font: 11.5px var(--mono); color: var(--fg2); }
   .rows { display: flex; flex-direction: column; gap: 3px; }
-  .st { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; font-size: 12.5px; line-height: 1.3; color: var(--fgm); cursor: pointer; border: 1px solid transparent; background: transparent; text-align: left; transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out; }
+  .st { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; font-size: 12.5px; line-height: 1.3; color: var(--fgm); cursor: pointer; border: 1px solid transparent; background: transparent; text-align: left; }
   .st .id { color: var(--fg2); min-width: 36px; flex: none; }
   .st .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .st.take { background: color-mix(in srgb, var(--x) 16%, transparent); color: var(--fg); }
@@ -333,7 +333,4 @@
   .msg { margin-left: auto; color: var(--ac); }
   .msg.bad { color: var(--o); }
 
-  @media (prefers-reduced-motion: reduce) {
-    .seg button, .sw, .knob, .knob::after, .card, .tag, .st, .srow, .sq span, .pill { transition: none; }
-  }
 </style>

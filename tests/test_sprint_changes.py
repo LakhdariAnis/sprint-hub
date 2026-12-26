@@ -25,6 +25,7 @@ FILES = {
 @pytest.fixture
 def merged(vault: Path, repo: Path, sprint_hub: Hub) -> Hub:
     """Sprint 2 with steps 201, 202, 203 run one after the other, each merged into sprint/2."""
+    sprint_hub.entry("demo", "102").step.state = State.done  # its run would hold the folder
     for step_id, (branch, name) in FILES.items():
         start(sprint_hub, step_id)
         work(repo, branch, name, f"{step_id}\n")

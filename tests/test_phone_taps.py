@@ -24,6 +24,7 @@ NEW = {
     "start_bulk": {"project": "demo", "sprint": 1, "steps": ["101", "102"]},
     "stop_step": {"project": "demo", "step": "104"},
     "stop_bulk": {"project": "demo", "sprint": 1, "running": "finish"},
+    "done_step": {"project": "demo", "step": "104", "state": "doing"},
     "stop_chat": {"chat": CHAT},
     "chat_message": {"chat": CHAT, **SAID},
     "new_chat": {"project": "demo", "place": None, "model": None, "effort": None, **SAID},
@@ -34,7 +35,7 @@ NEW = {
 OVER = "this question does not wait any more"
 each = pytest.mark.parametrize("action", NEW)
 # test_phone_starts.py, test_phone_chat_taps.py; those with pictures: test_phone_pictures.py
-WORKS = ("start_step", "start_bulk", "stop_step", "stop_bulk", "stop_chat")
+WORKS = ("start_step", "start_bulk", "stop_step", "stop_bulk", "stop_chat", "done_step")
 later = pytest.mark.parametrize("action", [a for a in NEW if a not in WORKS])
 
 
@@ -103,8 +104,8 @@ def test_the_same_tap_twice_changes_nothing(app: Phone, action: str) -> None:
         ("stop_bulk", {"running": "kill"}, "`running` has a wrong value"),
         ("chat_message", {"text": " ", "pictures": []}, "write something first"),
         ("chat_message", {"text": "x" * 8001}, "`text` has a wrong value"),
-        ("new_chat", {"project": None}, "a project or a place"),
-        ("new_chat", {"place": "personal"}, "a project or a place"),
+        ("new_chat", {"project": None}, "a project, a place or a folder"),
+        ("new_chat", {"place": "personal"}, "a project, a place or a folder"),
         ("new_chat", {"model": "gpt"}, "`model` has a wrong value"),
         ("new_chat", {"effort": "huge"}, "`effort` has a wrong value"),
         ("new_project", {"name": ""}, "`name` has a wrong value"),

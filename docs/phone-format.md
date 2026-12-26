@@ -11,6 +11,9 @@ tests of hubd and of the app read the same ones.
 | `phone/state.json` | hubd | nobody | everything the app's lists show |
 | `phone/chats/<project>/<step>.json` | hubd | hubd, when the step is approved | the last messages of a step chat |
 | `phone/free-chats/<chat>.json` | hubd | hubd, when it is not in `chats` any more | the last messages of a chat without a step. New in 0.10.0 |
+| `phone/resources.json` | hubd | nobody | what takes the PC, live while the app's usage page is open. New in 0.11.0 |
+| `phone/files.json` | hubd | nobody | the files Claude made for Anis, and which are here. New in 0.11.0 |
+| `phone/files/<id>` | hubd | hubd, when the file is gone or has no room any more | a copy of one of them. New in 0.11.0 |
 | `phone/reports/<project>.json` | hubd | hubd, when the project has none any more | the reports of its approved steps |
 | `phone/inbox/<id>.json` | the app | hubd, after its ack is in `state.json` | one tap |
 | `phone/pictures/<name>` | the app | hubd | a picture that a tap names (→ Pictures). New in 0.10.0 |
@@ -44,6 +47,9 @@ tests of hubd and of the app read the same ones.
 | `key_check` | which key the laptop holds (→ Key), `null`: not paired, no tap is accepted |
 | `theme` | the colours of the PC, `null`: hubd cannot read them now, the app keeps the last ones |
 | `profile` | how much of the PC the runs may use (→ `profile`). New in 0.9.1: a file of an older hubd has none |
+| `usage` | how much of each Claude account is used (→ `usage`). New in 0.11.0: a file of an older hubd has none |
+| `resources` | what takes the PC (→ `resources`), `null`: hubd did not measure yet. New in 0.11.0: a file of an older hubd has none |
+| `screen` | the PC shares its screen (→ `screen`), `null`: it does not. New in 0.11.0: a file of an older hubd has none |
 | `projects` | every project that is not archived |
 | `sprints` | every sprint with a step in `steps` |
 | `steps` | every step that is not approved, but the old finished ones (→ Old finished steps) |
@@ -53,6 +59,7 @@ tests of hubd and of the app read the same ones.
 | `deadlines` | every open deadline: all late ones, and up to 30 days ahead; by day |
 | `plan` | two days, today and tomorrow as the laptop saw them |
 | `places` | the names of the general folders where a chat without a project can start (`places` in `hub.toml`), those that are there now. New in 0.10.0: a file of an older hubd has none |
+| `folders` | where the last chats ran, the last used first, 8 at most, each `~/…`: a `new_chat` can name one as `folder`. Never one of the internship project. New in 0.11.0 |
 | `chats` | the chats without a step (→ `chats`). New in 0.10.0: a file of an older hubd has none |
 | `acks` | what happened to each tap |
 
@@ -75,6 +82,47 @@ changes on the PC, hubd writes the file again.
 | `choice` | what Anis set: `auto`, `away` or `laptop` |
 | `now` | what holds now: `away`, the runs may use the PC fully, or `laptop`, they leave room for him. With `auto` it is `away` after 10 minutes without keyboard or mouse, or while the screen is locked |
 
+**`usage[]`**: `claude` first, then each other account that a project uses. hubd asks Claude Code every 5 minutes, and at
+once when a limit started again.
+
+| Field | What |
+|---|---|
+| `account` | `claude`, `personal` or `backup` |
+| `five_hour`, `week` | the 5 hour and the weekly limit: `{"percent", "level", "resets_at"}`. `null`: not known, never shown as 0 |
+| `percent`, `level` | how much is used, a whole number; `ok`, `warn` from 80 or `full` from 95 |
+| `resets_at` | when the limit starts again, `null`: Claude did not say. Once it is past, `percent` says nothing any more: show "not known" |
+| `at` | when the numbers were read: their age. `null`: never |
+| `why` | why the last look gave no number, or why one is `null`; `null`: nothing is wrong. With numbers they are those of `at` |
+
+**`resources`**: the PC, and which project, run or chat takes it. The same object is in `resources.json`.
+
+| Field | What |
+|---|---|
+| `at` | when it was measured: the age of all its numbers. hubd measures once a minute, but new numbers alone do not write `state.json`, so they can be 5 minutes old in a file that is up to date. Newer ones: `resources.json` |
+| `pc` | the PC itself, a value it does not have or does not say is `null`, never 0: |
+| `cpu`, `cores` | percent of all cores together, over the last seconds; how many cores |
+| `ram`, `ram_total` | GB in use, without what the kernel gives back when needed; GB there are |
+| `heat` | of the CPU, in °C |
+| `fan` | the fastest one, turns a minute; 0: it stands still |
+| `disk` | GB free on the disk of the vault |
+| `battery`, `plugged` | percent; `true`: on the mains |
+| `line` | for a small line: `cpu`, `ram`, `heat` and `fan`, each a list with one point a minute, oldest first, 30 at most, all four equally long. A point can be `null`. `cpu` is that of the whole minute |
+| `projects` | what each project takes, the most RAM first: `project` (`null`: chats without a project), `ram`, `cpu`, `items`. It can be a project that is not in the `projects` of `state.json`, such as an archived one |
+| `items` | its runs and chats, the most RAM first. `[]` for the internship and an archived project: only their sums |
+| `kind`, `id`, `title` | `step` (`id` is the step), `chat` (`id` as in `chats`), or `job`: Claude writes something for the project, such as its explainer, and there is nothing to open. An item can be a step that ended and left a program running |
+| `ram`, `cpu` | GB and percent of the whole PC, as in `pc`. `null`: not known, never shown as 0 |
+| `programs` | the 5 biggest of it: `name` (the program only, never its command line), `ram`, `cpu`. Their sum can be less than the item's |
+| `other` | `ram` and `cpu` of everything that is not of hubd: the browser, the desktop, terminals. With all of `projects` it is `pc` |
+
+**`screen`**: only while the PC shares its screen for a test (→ The screen of the PC).
+
+| Field | What |
+|---|---|
+| `project`, `step` | the step it is for |
+| `show` | `apart`: a small desktop that only the phone sees, `whole`: the real screen |
+| `until` | when it goes off at the latest: 30 minutes after it went on |
+| `secret` | where to connect and with which password, encrypted (→ The password of the screen) |
+
 **`projects[]`**
 
 | Field | What |
@@ -85,6 +133,7 @@ changes on the PC, hubd writes the file again.
 | `icon` | the pixels of its icon: 9 rows of 9 with `\|` between them, `1` is a filled square, `.` an empty one. Never `null` |
 | `lane` | the letter in today's plan (`"A"`), `"@"` for the internship project, else `null` |
 | `sprint` | the current sprint, or `null` |
+| `account` | the Claude account its runs use, one of `usage`: `claude`, `personal` or `backup`. New in 0.11.0 |
 | `hours_left` | hours still to do, the same number as on the Project screen, or `null` when the project has no sprint table |
 | `state` | `needs you`, `running` or `quiet` |
 | `mails` | only the internship project: `{"check": 3, "send": 2, "reply": 2}`, else `null` |
@@ -120,9 +169,10 @@ changes on the PC, hubd writes the file again.
 | `minutes` | all its finished runs together, `null`: not recorded |
 | `checked` | `true`: Anis looked at it |
 | `tasks` | the checklist: `{"text", "state"}` with state `todo`, `doing` or `done`. `[]` for a `todo` step, and for a `done` one with every task ticked |
-| `about` | what a step that did not start will do: `{"goal", "tasks"}` from its step file. `goal` is a text or `null`, `tasks` a list of texts, together 600 characters at most; a text that was cut ends in `…`, and a last task `…` means there are more. `null`: it started, its file says nothing, or `state.json` would pass 100 KB (a project's last steps lose it first) |
+| `about` | what a step that did not start will do: `{"goal", "tasks"}` from its step file. `goal` is a text or `null`, `tasks` a list of texts, together 600 characters at most; a text that was cut ends in `…`, and a last task `…` means there are more. `null`: it started, its file says nothing, or `state.json` would pass its limit (→ Size) |
 | `blocked` | why it cannot start yet, or `null` |
 | `report` | `{"path", "pictures", "videos"}`: the path from the vault's root and how many of each, or `null`: no report in the vault |
+| `test` | what the `Test:` line of its report names to try on the PC: `{"text", "opens"}`, or `null`: nothing. `opens`: `true` when `text` is an address on the PC, which opens by itself after `screen_on`. Else it is a text to show, such as a command he types himself. New in 0.11.0: a file of an older hubd has none |
 | `chat` | the path of its chat file, or `null` |
 
 **What can be started and stopped** (0.10.0). hubd checks it again when the tap comes, and more than is in the file: the
@@ -132,6 +182,7 @@ changes on the PC, hubd writes the file again.
 |---|---|---|
 | `start_step` | `by` is `claude`, and `state` is `todo` or `changes`, or `run` is `gone` ("go on") | `blocked`; or the sprint's `busy`, when that is another step |
 | `stop_step` | `run` is `running` or `asks` | |
+| `done_step` | `by` is `claude`, `state` is `todo`, `changes` or `doing`, `run` is not `asks`. New in 0.11.0 | |
 | `start_bulk` | each step as in `start_step` | the sprint's `bulk_no`; its `busy`, when that is not the first step of the run; the step is in `with_me`, or has one in `needs` that is not ticked before it |
 | `stop_bulk` | the run in `bulk` is `running` | |
 
@@ -178,13 +229,13 @@ a step's `due:` and goes when the step is approved, it cannot be ticked.
 - The app finds a day by its `date`, never by its place: after midnight a laptop that sleeps still says yesterday.
 
 **`chats[]`**: the chats without a step, those of the PC app too, the last used first: every open one and every one of the
-last 7 days, 20 at most. Never one of the internship project. When `state.json` would pass 100 KB, also without any `about`,
-the last ones of this list are left out.
+last 7 days, 20 at most. Never one of the internship project. None is ever left out to make the file smaller (→ Size).
 
 | Field | What |
 |---|---|
 | `chat` | its id, for `chat_message`, `stop_chat` and `chat_model` |
-| `project`, `place` | where it runs: a project, or the name of a general folder. Both `null`: a chat of the PC with no project, which never runs commands |
+| `project`, `place` | where it runs: a project, or the name of a general folder. All of them and `folder` `null`: a chat of the PC with no project, which never runs commands |
+| `folder` | any other folder of the PC, `~/…`: the app shows its name. `null` with a `project` or a `place`. New in 0.11.0 |
 | `title` | the start of its first message, or the name Anis gave it on the PC; at most 80 characters |
 | `model`, `effort` | as in `new_chat`, never `null` |
 | `used_at` | when Anis last wrote in it |
@@ -193,6 +244,16 @@ the last ones of this list are left out.
 | `error` | why his last message got no whole answer, such as a Claude that did not start; else `null` |
 | `file` | the path of its chat file, or `null`: not there yet |
 | `action` | the id of the `new_chat` or `new_project` tap that opened it, else `null`. The app then drops its own waiting copy |
+
+**Size.** `state.json` stays under 250 KB (256000 bytes). `chats` goes in whole. Over the limit hubd leaves out, in this
+order and only as much as it has to:
+1. `about`, a project's last steps first;
+2. `tasks`, `report` and `started_at` of `done` steps, those done longest ago first: `tasks` is `[]`, the two others
+   `null`. The app then shows no checklist and no report button on the step's chat, and "done" instead of "done, to
+   read". The row of the step still opens the report from the vault.
+
+hubd writes a line to its log each time what it leaves out changes. With nothing left to leave out the file is bigger than
+the limit, and the log says so.
 
 **`acks`**: an object, action id → `{"result", "reason", "at"}`, kept 7 days.
 
@@ -267,6 +328,41 @@ the phone.
 - hubd writes a file only when it changed, so it has no `written_at`. The app reads it only on a project page, where each report stands in its sprint.
 - The videos of a closed sprint move to the laptop, so `videos` can be 0 where the report names one.
 
+## `files.json`: files to send on
+
+Claude puts what Anis asked for or will send on in one folder per step, `projects/<project>/reports/<step>/files/`, or per
+chat, `chats/scratch/files/<chat>/`. `.stignore` keeps these folders on the laptop: hubd copies what may go to `phone/files/`.
+
+| Field | What |
+|---|---|
+| `version` | `1` |
+| `files` | the 300 newest at most, newest first |
+
+**`files[]`**: `project`, `step`, `chat`, `name`, `size`, `at`, `path`, `why`.
+- `step` with its `project`, or `chat` with the `project` it is about, if any; the other one is `null`.
+- `name` is the real name, for the screen and for the app that gets the file. `size` is in bytes, `at` is when it was changed.
+- `path`: the copy, from the vault's root. Its name is an id: two files can have the same name, and Android's storage does
+  not take every name. A copy that is not there or has another size is still on its way.
+- `why`: why it is only on the laptop, as a text to show; `path` is `null` then. One of the two is always `null`.
+
+**What goes**: files up to 20 MB, and 200 MB of them together, the newest first. Never a link, a folder, a hidden file, a `.tmp`
+or an empty file. Which steps and chats: those of the projects the phone sees, also approved steps; so nothing of the
+internship project or of an archived one, and only the chats in `chats`.
+
+hubd looks every 5 seconds, writes the copies before the list, and removes a copy after the list does not name it any more.
+The folder `phone/files/` is made once and stays, for Syncthing.
+
+## `resources.json`: live numbers
+
+`version` and `resources`, the same object as in `state.json`. hubd writes it about every 10 seconds while the app's usage page
+is open, and only then: the app says so with a `usage_open` tap when the page opens and every minute while it stays open.
+2 minutes without one end it. The file stays, with its old numbers.
+
+- The app shows the newer of the two by `at`, here or in `state.json`, and always how old it is.
+- Measured with two Syncthings on one PC, with the vault's settings (24 Dec 2026): `resources.json` takes 7 seconds, a tap 8
+  to 16. So the first live numbers come up to about 25 seconds after the page opened, and what the page shows is 12 seconds
+  old on average, 17 at most. A real phone on mobile data can be slower.
+
 ## `inbox/<id>.json`: one tap
 
 The file has two fields and no others:
@@ -308,11 +404,20 @@ New in 0.10.0. An older hubd refuses them: "hubd does not know the action …".
 | `stop_step` | `project`, `step` | stops the step's Claude. What it wrote stays, the step can go on later |
 | `stop_bulk` | `project`, `sprint`, `running` | stops the sprint's bulk run. `running` is what happens to the step that runs now: `finish` or `stop` |
 | `stop_chat` | `chat` | stops Claude in a chat without a step |
-| `new_chat` | `project`, `place`, `model`, `effort`, `text`, `pictures` | opens a chat with its first message. One of `project` and `place` is `null`: `place` is the name of a general folder (`personal`), never a path. `model` (`opus`, `sonnet`, `haiku`) and `effort` (`low`, `medium`, `high`, `xhigh`, `max`) are `null` unless Anis changed them |
+| `new_chat` | `project`, `place`, `folder`, `model`, `effort`, `text`, `pictures` | opens a chat with its first message. One of `project`, `place` and `folder` is not `null`: `place` is the name of a general folder (`personal`), never a path. `folder` (new in 0.11.0, can be left out) is a folder of the PC, `~/…`. `model` (`opus`, `sonnet`, `haiku`) and `effort` (`low`, `medium`, `high`, `xhigh`, `max`) are `null` unless Anis changed them |
 | `chat_message` | `chat`, `text`, `pictures` | writes to a chat without a step |
 | `chat_model` | `chat`, `model`, `effort` | the model of a chat without a step, from its next message on |
 | `permission` | `chat`, `request`, `hash`, `answer` | answers a permission question of Claude (→ Permission questions). `answer`: `allow` once, `chat` (allow for this whole chat) or `deny` |
 | `new_project` | `name`, `kind`, `text`, `pictures` | makes a project and opens a chat in it with its first message. `name`: 1 to 60 characters on one line, no `/` or `\`, no `.` or space at the start. `kind`: `personal` or `work` |
+
+New in 0.11.0:
+
+| `action` | Its fields | What it does |
+|---|---|---|
+| `usage_open` | none | the usage page is open: `resources.json` gets new numbers for 2 minutes more. **It has no ack**: hubd removes the file at once, and the app keeps no copy and does not show it as waiting. Older than 2 minutes when hubd reads it: it does nothing |
+| `screen_on` | `project`, `step`, `show` | shares the screen of the PC to try the step (→ The screen of the PC). `show`: `apart` or `whole` |
+| `screen_off` | none | ends it. `done` also when it is off already |
+| `done_step` | `project`, `step`, `state` | the step is done and waits to be checked. `doing`: its run ends, and its chat closes when Claude does nothing in it. `todo`, `changes`: the work was done without hubd, no run is added. `state` is the one the phone shows |
 
 - `chat` is the id of a chat without a step. A step's chat is named by `project` and `step`, but in `permission`, where
   `chat` is Claude's own id of any chat, copied from the question.
@@ -320,6 +425,10 @@ New in 0.10.0. An older hubd refuses them: "hubd does not know the action …".
   both, Claude asks before every command and every change of a file. `model` `null` is `sonnet`, `effort` `null` is `medium`.
   Refused: a project with no repo on the laptop, an archived one, the internship project, a name that is not in `places`, a
   folder that is gone.
+- `new_chat` with a `folder`: it must exist and be inside the home folder after links are resolved. Refused: the home
+  folder itself, `~/.ssh`, `~/.gnupg`, `~/.config`, `~/.claude*`, `~/.local`, the vault, the internship folder, and a
+  folder with Claude settings of its own that Claude does not trust yet. A project's repo opens as that project's chat.
+  Claude asks before every command and every change of a file, as with a `place`.
 - `new_project` makes an empty folder in `~/Projects` (`personal`) or `~/Work` (`work`), runs `git init` in it, adds the
   project to the vault and opens a chat in it with `text`, as `new_chat` with `model` and `effort` `null`. No GitHub
   repository, no commit, no push.
@@ -334,8 +443,9 @@ New in 0.10.0. An older hubd refuses them: "hubd does not know the action …".
 - `chat_model`: both are named (`opus`, `sonnet`, `haiku`; `low` to `max`). Refused while Claude answers in the chat.
 - `stop_chat` ends Claude in the middle of what it does. What it wrote stays, and the next message goes on in the same chat.
   Refused when Claude does not run in it.
-- Claude runs in three chats at most. For a fourth one the chat that did nothing for the longest time gives its place up, its
-  next message opens it again. When Claude works in all three, the tap is refused.
+- Claude runs in three chats. For a fourth one the chat that did nothing for the longest time gives its place up, its
+  next message opens it again. When Claude works in all of them, the new one opens all the same, up to six: then the tap
+  is refused.
 - `start_bulk` starts all of its steps or none. A step in `changes`, or one that stopped, goes on in its chat. The first
   one waits for room (→ `bulk`, `waiting`); a step of `start_step` does not wait.
 - After `stop_bulk` the steps that did not start stay in the run's `steps`, and `start_bulk` can start them again, also
@@ -411,13 +521,43 @@ A question that waits stands in `asks` of its chat's file, of a step or without 
 - hubd refuses the answer when that question of that chat does not wait any more (answered, over, the chat is closed), and
   when the hash is another one.
 
+### The screen of the PC
+
+Who connects has the whole laptop, so this is the most powerful tap. hubd shares the screen with a VNC server on the
+Tailscale address of the PC and on no other one, with a new password each time.
+
+- `screen_on` counts for **5 minutes**, before or after `made_at` by the clock of the PC.
+- Refused, with the reason: Tailscale does not run or is not connected, the report of the step has no `Test:` line, it is on
+  for something else already. When it is on for that same step and `show`, the ack is `done` and nothing changes.
+- With the ack `done` the screen is ready, and `screen` is in the same `state.json`.
+- An address of the PC that the report names opens by itself. A tap cannot name one. A command never runs by itself: with
+  `apart` a terminal opens in the project's folder.
+- **One viewer**: a new one with the password takes the place of the one before, so a phone that lost its connection gets in
+  again.
+- It goes off after `screen_off`, 2 minutes after the viewer left, 30 minutes after it went on, when the PC goes to sleep, when
+  hubd stops or falls over, and when Anis turns it off on the PC. `screen` is then `null`.
+
+### The password of the screen
+
+`secret` is Base64 (the standard alphabet, with `=`) of 12 bytes of nonce, then what AES-256-GCM gives: the encrypted text with
+its tag of 16 bytes at the end. No additional data.
+
+- The AES key: HKDF-SHA256 (RFC 5869) over the 20 ASCII characters of the pairing key, no salt, info `sprint-hub screen v1`,
+  32 bytes. No salt is 32 zero bytes: `PRK = HMAC-SHA256(zeros, key)`, then the AES key is `HMAC-SHA256(PRK, info + 0x01)`.
+- The text inside is JSON: `host`, `port`, `user`, `password` and `until`.
+- The app connects only to the `host` and `port` in there, and only before the `until` in there: those it can trust, the rest of
+  `state.json` is not signed. It cannot be decrypted: another key, or somebody changed it. Then it connects to nothing.
+- The example's password in `state.json` of the fixtures is `0f1e2d3c4b5a69788796a5b4c3d2e1f0`.
+
 ### Taps on something old
 
 The phone can show a state that is hours old. So a tap says what Anis was looking at, and hubd refuses it when that is gone:
 - `done_at` is not the same as now: the step ran again and he has not seen that result. In `checked_steps` one such step
   is enough: nothing is checked, and `reason` names it.
 - `question`, or `date` with `text`, is not there any more exactly as sent: someone changed or answered it.
-- a start, a stop, `new_chat` or `new_project` is older than 30 minutes when hubd reads it: the laptop slept, and it is not
+- a `screen_on` was not made in the last 5 minutes. A `screen_off` counts however old it is.
+- a `done_step` whose `state` is not the step's any more: it started or ended meanwhile.
+- a start, a stop, `done_step`, `new_chat` or `new_project` is older than 30 minutes when hubd reads it: the laptop slept, and it is not
   done hours later. A message still arrives, however late.
 - a `permission` answer counts as long as that same question waits, and no longer.
 - a `profile` made before the last choice, on the laptop or in a later tap: that one stands, and `reason` says it.
@@ -457,7 +597,7 @@ In this order. "Dropped" is: logged, removed, no ack, because hubd cannot know t
 3. The `id` was done before: removed, the ack stays as it is. hubd remembers ids for 30 days, because Syncthing
    can bring a file back.
 4. Refused with a reason: a newer `version`, a name that is not its `id`, an unknown `action`, a field missing, unknown or
-   of the wrong type, `made_at` older than 7 days (30 minutes for some, → Taps on something old) or
+   of the wrong type, `made_at` older than 7 days (30 or 5 minutes for some, → Taps on something old) or
    more than 1 hour ahead.
 5. The same method as in the web app, with the same rules. What that refuses is refused here, with its reason.
 6. The ack is written first, then the file is removed.
@@ -507,6 +647,9 @@ The screens of the first draft, and the field behind each value that is not fixe
 | all | the colours | `theme` |
 | all | the project's icon | `projects`: `icon` |
 | Step before it runs | what it will do | the step's `about` |
+| Report | try it yourself, and what | the step's `test` |
+| all | the laptop shows its screen, 30 min left | `screen`: `until` |
+| Usage | the PC, who takes it | `resources`, of `resources.json` or `state.json` |
 | Project | stop 302, go on 302, run 304 305 | the step's `run`; the sprint's `busy`, `bulk_no`, `needs`, `with_me` |
 
 ## Versions

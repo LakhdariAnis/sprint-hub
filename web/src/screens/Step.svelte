@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { flash } from '../motion'
   import { inView } from '../scroll'
   import Approve from '../Approve.svelte'
   import Copy from '../Copy.svelte'
@@ -9,11 +10,11 @@
   import Workspace from '../Workspace.svelte'
   import { hub } from '../hub.svelte'
   import { chatAbout } from '../chat.svelte'
-  import { ask, jump, newChat, say, useKeys } from '../keys.svelte'
+  import { ask, escArm, jump, newChat, say, useKeys } from '../keys.svelte'
   import { nav } from '../nav.svelte'
   import { loadNow, now as day } from '../now.svelte'
   import type { NowView } from '../now'
-  import { ago, approveWith, checkStep, finishStep, goal, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, tickTask, whyParts, type Step } from '../steps'
+  import { ago, approveWith, checkStep, finishStep, goal, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, stopStep, tickTask, whyParts, type Step } from '../steps'
   import { closeRow } from '../open.svelte'
   import { key, put, remoteControlOf, steps, workspaceOf } from '../store.svelte'
 
@@ -52,6 +53,14 @@
   }
   const finishKey = () => canFinish && !busy && (confirming ? finish() : (confirming = true))
 
+  // 1605: Esc twice or the red button ends the run's Claude (1504). It is more than one turn, so it asks once.
+  const canStop = $derived(s?.state === 'doing' && !manual && !s.run_gone)
+  const stop = (project: string, id: string) => {
+    ask({ title: `Stop step ${id}?`, text: `Claude ends, with all it started. What it wrote stays, and starting the step goes on in the same chat. A bulk run it is in stops too.`, yes: 'Stop', run: () =>
+      void stopStep(project, id).then(() => say(`${id} stopped by you`), (e: Error) => say(e.message, true)),
+    })
+  }
+
   // The terminal was closed: the last run's chat opens again. hubd says why when it cannot (chat still open…).
   const canReopen = $derived(!!s?.runs.length && !manual && (s.state === 'done' || (s.state === 'doing' && !!s.run_gone)))
   const reopen = () => {
@@ -86,7 +95,7 @@
   // (a `review: sprint` step waits in its sprint's review), `c` request changes.
   const lane = $derived(day.view?.lanes.find((l) => l.project === project && l.mode === 'with-me' && l.state === 'waits' && l.current?.step === id))
   const canCheck = $derived(s?.state === 'done' && !s.checked && !!lane)
-  const fix = (s: Step) => `${s.folder ? `cd '${s.folder}' && ` : ''}git switch ${s.sprint_branch} && git merge ${s.branch}`
+  const fix = (s: Step) => s.own_folder ? `cd '${s.folder}' && git merge ${s.sprint_branch}` : `${s.folder ? `cd '${s.folder}' && ` : ''}git switch ${s.sprint_branch} && git merge ${s.branch}`
   const canApprove = $derived(s?.state === 'done' && !s.sprint_branch)
   const bar = $derived(!!s && (canCheck || canApprove) && s.state === 'done')
   const upNext = $derived(lane?.next[0]?.step)
@@ -193,7 +202,20 @@
   // First paragraph under `## Goal`, else the first paragraph of the spec.
   const lead = $derived((goal(s?.spec) || s?.spec || '').split(/\n\s*\n/)[0].replace(/^#+\s.*\n?/, '').trim())
 
-  useKeys({ close: leave, j: () => scroll(1) || walk(1), k: () => scroll(-1) || walk(-1), r: swap, x: () => manual && s?.tasks.length && tick(sel), p: () => (chosen = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (chosen = 't'), s: () => canStart && !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start()), n: () => (canFresh ? !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start(true)) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: () => (leaving ? (clearTimeout(leaving), (leaving = undefined)) : approving ? (approving = false) : confirming ? (confirming = false) : back()) })
+  const goBack = () => (leaving ? (clearTimeout(leaving), (leaving = undefined)) : approving ? (approving = false) : confirming ? (confirming = false) : back())
+  // The first Esc does what it did (it leaves the page), so the second one is caught wherever it lands.
+  function esc() {
+    const armed = canStop && !leaving && !approving && !confirming
+    const at = [project, id] as const
+    goBack()
+    if (armed) escArm(`Esc again to stop ${at[1]}`, () => {
+      const run = steps[key(...at)]
+      if (run?.state !== 'doing' || run.run_gone) return false
+      stop(...at)
+      return true
+    })
+  }
+  useKeys({ close: leave, j: () => scroll(1) || walk(1), k: () => scroll(-1) || walk(-1), r: swap, x: () => manual && s?.tasks.length && tick(sel), p: () => (chosen = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (chosen = 't'), s: () => canStart && !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start()), n: () => (canFresh ? !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start(true)) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: esc, ArrowLeft: goBack })
 
   // Ticked tasks show the clock time, the current one its minutes so far (re-read every 30 s).
   let now = $state(Date.now())
@@ -239,16 +261,15 @@
 <div class="page">
 <div class="hd">
   <div class="crumb"><a href="#/projects/{encodeURIComponent(project)}">{project}</a> › <span class="cur">{id}</span></div>
-  {#if s}<Workspace n={workspaceOf(project)} /><span class="chip s-{s.state}">● {label}</span>{#if manual}<span class="chip">manual</span>{/if}{/if}
+  {#if s}<Workspace n={workspaceOf(project)} /><span class="chip flash s-{s.state}" use:flash={[`${project}/${id}`, s.state]}><span class:breathe={s.state === 'doing'}>●</span> {label}</span>{#if manual}<span class="chip">manual</span>{/if}{/if}
   <span class="acts">
     {#if canStart}
       <button class="btn pri" type="button" disabled={busy || !!blocked} title={blocked} onclick={() => start()}>{s?.state === 'changes' ? 'Continue chat' : 'Start'} <span class="kb">s</span></button>
       {#if canFresh}
         <button class="btn" type="button" disabled={busy || !!blocked} onclick={() => start(true)} title={blocked || 'Claude cannot resume the old chat: start a new one with your comment'}>New chat <span class="kb">n</span></button>
       {/if}
-    {:else if s?.state === 'doing'}
-      <!-- hubd has no stop API yet -->
-      <button class="btn stop" type="button" disabled title="Stopping a run comes in a later sprint">Stop <span class="kb">s</span></button>
+    {:else if canStop}
+      <button class="btn stop" type="button" title="Stop the run (Esc Esc)" onclick={() => stop(project, id)}>Stop <span class="kb">Esc Esc</span></button>
     {/if}
     {#if canReopen}
       <button class="btn" type="button" disabled={busy} onclick={reopen}><span class="t">Reopen chat</span> <span class="kb">o</span></button>
@@ -295,11 +316,17 @@
     </form>
   </div>
 {/if}
+<!-- 1611b -->
+{#if s?.own_folder && s.state === 'doing'}
+  <p class="note" role="note">This chat works in a folder of its own: <code>{s.folder}</code></p>
+{:else if s?.own_folder && s.folder_kept}
+  <p class="note ask" role="note">Its own folder <code>{s.folder}</code> stays: {s.folder_kept}.</p>
+{/if}
 <!-- 802 -->
 {#if s?.sprint_note && s.state === 'done'}
   {@const stuck = s.sprint_note !== 'nothing to merge'}
   <!-- One box with the fix command: two did not fit a half-screen tile. -->
-  <p class="note" class:ask={stuck}>{s.sprint_branch}: {s.sprint_note}.{#if stuck}{' '}The next step of the sprint waits: merge it by hand, or request changes.{/if}{#if stuck && s.branch && s.sprint_note.startsWith('merge conflict')}<br />Fix by hand in {s.folder ? 'the folder of the sprint' : 'the repo'}: <code>{fix(s)}</code>, resolve the files, <code>git commit</code>. <Copy text={fix(s)} label="command" />{/if}</p>
+  <p class="note" class:ask={stuck}>{s.sprint_branch}: {s.sprint_note}.{#if stuck}{' '}{s.own_folder ? 'The other steps go on without it: tell its chat to merge the sprint branch, or do it by hand.' : 'The next step of the sprint waits: merge it by hand, or request changes.'}{/if}{#if stuck && s.branch && s.sprint_note.startsWith('merge conflict')}<br />Fix by hand in {s.own_folder ? 'its own folder' : s.folder ? 'the folder of the sprint' : 'the repo'}: <code>{fix(s)}</code>, resolve the files, <code>git commit</code>. <Copy text={fix(s)} label="command" />{/if}</p>
 {/if}
 {#if s}
   {#if s.messages?.length}
@@ -432,14 +459,12 @@
   .wait .tx { min-width: 0; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
   @container (max-width: 700px) { .wait { max-height: 104px; } .wait .tx { -webkit-line-clamp: 1; line-clamp: 1; } }
   .note a { color: inherit; font-weight: 600; text-decoration: underline; }
-  .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 12px 20px 0; padding: 10px 14px; border: 1px solid var(--y); border-radius: 8px; background: color-mix(in srgb, var(--y) 8%, transparent); animation: rise 160ms ease-out; }
+  .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 12px 20px 0; padding: 10px 14px; border: 1px solid var(--y); border-radius: 8px; background: color-mix(in srgb, var(--y) 8%, transparent); animation: unfold var(--t-move) var(--ease); }
   .bar .q { color: var(--y); }
   .bar form { display: flex; flex: 1; gap: 8px; min-width: 240px; }
   .bar input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--mu); border-radius: 7px; background: var(--bg); }
   .bar :global(.btn.ghost) { background: transparent; }
   .bar input:focus-visible, .bar .btn:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
-  @keyframes rise { from { opacity: 0; transform: translateY(-4px); } }
-  @media (prefers-reduced-motion: reduce) { .bar { animation: none; } }
   .head .last.ram { color: var(--y); }
   .hd { height: 60px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 24px; border-bottom: 1px solid var(--sel); }
   .crumb { font: 12.5px var(--mono); color: var(--fg2); white-space: nowrap; }
@@ -458,6 +483,8 @@
   .btn.pri { border-color: var(--ac); background: var(--ac); color: var(--bg); font-weight: 500; }
   .btn.pri .kb { background: var(--bg); color: var(--ac); }
   .btn.dim { color: var(--fg2); }
+  .btn.stop { border-color: var(--r); background: var(--r); color: var(--bg); font-weight: 500; }
+  .btn.stop .kb { background: var(--bg); color: var(--r); }
   .btn:disabled { opacity: 0.5; cursor: default; }
   .body { flex: 1; padding: 16px 20px; display: grid; grid-template-columns: minmax(360px, 5fr) minmax(0, 7fr); grid-template-rows: auto minmax(0, 1fr); gap: 16px; min-height: 0; }
   .head { grid-column: 1; grid-row: 1; padding: 18px 20px; gap: 10px; }
@@ -541,7 +568,7 @@
   @container (max-width: 600px) {
     .btn { white-space: nowrap; padding: 0 8px; gap: 6px; }
     .hd, .acts { gap: 6px; }
-    .btn.stop:disabled { display: none; } /* the dead Stop gives its room to Finish and Close tab */
+    .btn.stop .kb { display: none; }
     .body { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); }
     .head { grid-column: 1 / -1; }
     .right { grid-row: 2; }

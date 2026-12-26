@@ -83,6 +83,7 @@ fun SettingsPage(
     onPick: () -> Unit,
     follow: Boolean,
     onFollow: (Boolean) -> Unit,
+    openUsage: () -> Unit,
 ) {
     val phone = LocalPhone.current
     val ring = LocalBells.current
@@ -107,6 +108,27 @@ fun SettingsPage(
             heading("Room for the runs")
             item(key = "profile") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { ProfileRows(profile) }
+            }
+        }
+        val accounts = seen.state?.usage.orEmpty()
+        if (accounts.isNotEmpty()) {
+            heading("Claude accounts")
+            item(key = "accounts") {
+                Rows {
+                    for (account in accounts) {
+                        val works = worksText(account) == "works"
+                        ItemRow(
+                            account.name,
+                            under = worksText(account).takeIf { !works },
+                            underColor = Ink.orange,
+                            end = if (works) "works >" else ">",
+                            // Grey: that it worked can be long ago.
+                            endColor = if (works && !accountOld(account.at, now)) Ink.green else Ink.soft,
+                            last = account == accounts.last(),
+                            onClick = openUsage,
+                        )
+                    }
+                }
             }
         }
         heading("Notifications")

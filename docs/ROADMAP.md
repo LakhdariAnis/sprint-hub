@@ -1,6 +1,6 @@
 # sprint-hub v2 — Roadmap
 
-Status: 2026-12-24. This file sets the **scope and order** of v2. It overrides the `MVP` / `v2` / `later` tags in
+Status: 2026-12-25. This file sets the **scope and order** of v2. It overrides the `MVP` / `v2` / `later` tags in
 `docs/HUB-DESIGN.md`. HUB-DESIGN stays the long-term picture. This file says what gets built, and when.
 
 A version takes one or more sprints. Sprint sizes follow the `new-sprint` skill (≤ 15 h planned of an 18 h budget). Sprints have an order, not a calendar week (Anis, 2026-12-22); the sprint table is in `sprint/README.md`. Each version ends with something that runs, tests that pass in CI and a short demo.
@@ -275,13 +275,30 @@ with a fingerprint.
 - Not in it: internship mails and applications on the phone.
 - No new tool.
 
-### 0.11.0 — Usage and resources (Sprint 16, steps 1601–1612)
-Added 2026-12-23 (Anis). The real usage of the Claude accounts and what each project, run and chat takes of the PC, on the
-laptop and the phone; Esc Esc stops Claude; animations; files Claude made to share from the phone; a screen share, only for a
-test (1609 to 1611 wait for a try with Anis).
+### 0.11.0 — Usage and resources (Sprint 16). Built 2026-12-25, steps 1601–1612
+Released once Anis approves the sprint. Step 1613 tries the app on his own phone after that.
+
+Added 2026-12-23 (Anis), ahead of 1.0.0.
+- **Usage** (1601–1604): how much of each Claude account is used, from Claude Code itself (`claude -p /usage`, no tokens), and what
+  each project, run and chat takes of the PC. On a Usage page (`U`) and on the phone. How it works: `docs/HUB-DESIGN.md`, section 5.
+- **Esc Esc** stops Claude in a chat at once, and on a running step after one question (1605).
+- **Animations** on both (1606, 1607): short, a key never waits for one, and off with the system's own setting.
+- **Files Claude made** for Anis open on the phone and go on to other apps from there (1608).
+- **The laptop's screen on the phone, for one test** (1609–1611): a `test` button on a report that has a `Test:` line. Tried with Anis on
+  his phone in 1609; the button itself only on the emulator, without the real AVNC and Tailscale.
+- **Chats** (1611a–1611d, added 2026-12-25): every answer reaches the phone, with a notification; one more chat always opens; a finished
+  step can be talked to while another one runs, in a folder of its own; a chat in any folder of the PC.
+- **Mark a step done from the phone** (added in 1612, Anis).
+- **Checked together** (1612): the whole diff, all suites, and `scripts/phone-walk.py`, also with a new part `new` for this version.
+- Changed from the plan: the screen share was to be a button only; Anis also wants buttons for apps on it, that is Sprint 17.
+- Known gaps: the phone's numbers of the PC are up to 5 minutes old unless its usage page is open; the phone does not say that a finished
+  step's chat works in a folder of its own.
+- New tools: wayvnc, sway and Tailscale on the laptop, AVNC on the phone, and the Python package `cryptography`; all but the last are
+  needed only for the screen share. ADR 0006 has the options. TODO(Anis): its Decision and Why.
 
 ### 1.0.0 — Insight (Sprints 17–18)
-Tokens per step, chat history (Sprint 17); the Chats and Planning chat screens from the mockups (Sprint 18).
+Sprint 17: chat history, apps of the laptop on the phone, more Claude accounts, internship on the phone. Sprint 18: tokens per step,
+the Chats and Planning chat screens from the mockups.
 Tokens and chats read the undocumented Claude logs through `UsageSource` (rule 4).
 
 ### Parked (not planned)

@@ -90,6 +90,9 @@ fun ListPage(seen: Seen, now: OffsetDateTime, folder: String, go: (String) -> Un
             item(key = "none") { Nothing("No project yet", "Make one here or on the laptop.") }
             return@Screen
         }
+        if (state.usage.isNotEmpty() || state.resources != null) {
+            item(key = "usage") { UsageLine(state.usage, newer(state.resources, seen.live), now) { go(USAGE) } }
+        }
         val (rest, awake) = tiles(state.projects, phone.taps, phone.link).partition { it.busy == Busy.RESTS }
         items(awake.chunked(2), key = { it.first().project.id }) { pair ->
             Row(Modifier.height(IntrinsicSize.Max), Arrangement.spacedBy(10.dp)) {
@@ -148,10 +151,10 @@ private fun ProjectTile(tile: Tile, now: OffsetDateTime, modifier: Modifier, onC
     }
     Column(
         modifier
+            .clickable(role = Role.Button, onClick = onClick)
             .clip(Corner)
             .background(Ink.text.copy(alpha = 0.06f))
             .border(1.dp, color.copy(alpha = 0.45f), Corner)
-            .clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {}
             .heightIn(min = 128.dp)
             .padding(12.dp),

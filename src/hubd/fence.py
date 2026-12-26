@@ -1,4 +1,5 @@
-"""A step run in a systemd scope of its own, with a RAM limit the kernel keeps (1401)."""
+"""A step run in a systemd scope of its own, with a RAM limit the kernel keeps (1401). A chat of the
+app has a scope too, without a limit: only to see what it takes (1602)."""
 
 import logging
 import re
@@ -12,6 +13,7 @@ log = logging.getLogger(__name__)
 
 # All runs together. No dash in the name: `hub-runs.slice` would be a child of `hub.slice`.
 SLICE = "hubruns.slice"
+CHATS = "app.slice"  # the app's chats: beside the browser and hubd, where they were before 1602
 # Swap is zram here: it lives in RAM and `MemoryMax` does not count it, so it has its own limit.
 ALL = {"MemorySwapMax": "2G"}
 # `CPUWeight` of the slice by profile (`weigh`). It works between neighbours: the browser has 100
@@ -34,13 +36,24 @@ READ_BACK = 'cat "/sys/fs/cgroup$(cut -d: -f3- /proc/self/cgroup)/memory.max"'
 
 def unit(project: str, step: str, session_id: str) -> str:
     """`hubrun-<project>-<step>-<session>-<random>.scope`: a reopened chat gets a new scope."""
-    name = f"{_safe(project[:80])}-{_safe(step[:40])}-{_safe(session_id[:8])}"
+    name = f"{_safe(project[:80])}-{_safe(step[:40])}-{short(session_id)}"
     return f"hubrun-{name}-{secrets.token_hex(4)}.scope"
 
 
 def scopes(session_id: str) -> str:
     """The glob that finds the scopes of a session's runs in the folder of `SLICE`."""
-    return f"hubrun-*-{_safe(session_id[:8])}-*.scope"
+    return f"hubrun-*-{short(session_id)}-*.scope"
+
+
+def short(session_id: str) -> str:
+    """How a session stands in the name of its scope."""
+    return _safe(session_id[:8])
+
+
+def session_of(scope: str) -> str | None:
+    """Which session (as `short` has it) a scope of hubd is of; None: another scope."""
+    m = re.fullmatch(r"hub(?:run|chat)-(?:.*-)?(.{8})-[0-9a-f]{8}\.scope", scope)
+    return m and m[1]
 
 
 def _safe(text: str) -> str:
@@ -51,14 +64,17 @@ def _max(gb: float) -> str:
     return f"MemoryMax={round(gb * 1024)}M"
 
 
-def _scope(name: str, gb: float) -> list[str]:
+def _scope(slice_: str, name: str, *properties: str) -> list[str]:
     return [
         *("systemd-run", "--user", "--scope", "--quiet", "--collect"),
-        *(f"--slice={SLICE}", f"--unit={name}"),
+        *(f"--slice={slice_}", f"--unit={name}"),
         "--expand-environment=no",  # a `$` in a prompt stays a `$`
-        f"--property={_max(gb)}",
-        *(f"--property={k}={v}" for k, v in RUN.items()),
+        *(f"--property={p}" for p in properties),
     ]
+
+
+def _limited(name: str, gb: float) -> list[str]:
+    return _scope(SLICE, name, _max(gb), *(f"{k}={v}" for k, v in RUN.items()))
 
 
 def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -103,7 +119,7 @@ def problem() -> str | None:
     if shutil.which("systemd-run") is None:
         return "systemd-run not on PATH"
     try:
-        probe = _scope(f"hubprobe-{secrets.token_hex(4)}.scope", RAM[0])
+        probe = _limited(f"hubprobe-{secrets.token_hex(4)}.scope", RAM[0])
         done = _run([*probe, "sh", "-c", READ_BACK])
     except (OSError, subprocess.SubprocessError) as exc:
         return f"systemd-run failed: {exc}"
@@ -123,4 +139,14 @@ def prefix(project: str, step: str, session_id: str, ram: tuple[float, float] = 
     limits = [_max(ram[1]), *(f"{k}={v}" for k, v in ALL.items())]
     if (error := _set_slice(limits)) is not None:  # the run's own limit still holds
         log.warning("no RAM limit for all runs together: %s", error)
-    return _scope(unit(project, step, session_id), ram[0])
+    return _limited(unit(project, step, session_id), ram[0])
+
+
+def chat_prefix(chat_id: str) -> list[str]:
+    """The argv in front of the `claude` of a chat, as `prefix`; empty: nobody can measure it."""
+    if why := problem():
+        log.warning("chat %s is not measured: %s", chat_id, why)
+        return []
+    name = f"hubchat-{short(chat_id)}-{secrets.token_hex(4)}.scope"
+    # Without `OOMPolicy` systemd ends the whole chat when the kernel stops one program of it.
+    return _scope(CHATS, name, "OOMPolicy=continue")

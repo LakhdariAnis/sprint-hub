@@ -13,9 +13,13 @@ const SPRINT_FLOW = /sprint-(branch|review-flow|changes|approve-flow|client-repo
 // step-messages.spec (1214) adds a project.
 // room.spec (1406) makes every run wait for room, or go: alone, and it puts the settings back.
 // two-sprints.spec (1208) adds a project and walks the Review page.
-const DAY_PLAN = /(\/now|now-parallel|own-time|step-check|report-flow|motion|internship|\/review|review-act|no-code|needs|new-step|two-sprints|step-messages|room)\.spec\.ts$/
-// hubd keeps 3 Claude processes at most and refuses the next (chats.py MAX_LIVE): the specs that talk to one go one at a time (1117).
-const CHATS = /\/(chat|chat-keys|chat-links|chat-split|explainer|client-report)\.spec\.ts$/
+// pc-usage.spec (1603) adds a project with a long run and a chat.
+// files.spec (1608) adds a project.
+// talk.spec (1611b) adds a project with a long run.
+// screen.spec (1610) puts a bar on top of every page.
+const DAY_PLAN = /(\/now|now-parallel|own-time|step-check|report-flow|motion|internship|\/review|review-act|no-code|needs|new-step|two-sprints|step-messages|room|pc-usage|files|talk|screen)\.spec\.ts$/
+// hubd keeps 3 Claude processes and closes an idle one for a 4th (chats.py): the specs that talk to one go one at a time (1117).
+const CHATS = /\/(chat|chat-folder|chat-keys|chat-links|chat-split|explainer|client-report)\.spec\.ts$/
 
 export default defineConfig({
   testDir: 'e2e',
@@ -40,6 +44,8 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     video: 'retain-on-failure',
+    // No moves in the specs (1606): they act the moment a thing shows. motion.spec turns them on again.
+    contextOptions: { reducedMotion: 'reduce' },
     trace: 'retain-on-failure',
     // Google Fonts sometimes never answers, so `load` never fires and page.goto times out: tests use the fallback fonts.
     launchOptions: { args: ['--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND'] },

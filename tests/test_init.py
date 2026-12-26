@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from hubd import init
+from hubd.syncthing import NEEDED
 from hubd.vault import load_vault
 
 
@@ -204,4 +205,4 @@ def test_init_writes_stignore_once(tmp_path: Path, vault: Path) -> None:
     assert ".obsidian/workspace*" in (vault / ".stignore").read_text()
     (vault / ".stignore").write_text("mine\n")
     assert init.main(cfg) == 0
-    assert (vault / ".stignore").read_text() == "mine\n\n/phone/**.tmp\n/hub.toml\n"
+    assert (vault / ".stignore").read_text() == "mine\n\n" + "\n".join(NEEDED) + "\n"

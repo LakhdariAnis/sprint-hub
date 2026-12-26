@@ -34,6 +34,9 @@ export type Step = {
   sprint_note?: string | null
   // The folder of its parallel sprint while it is on disk (1208); an older hubd does not send it.
   folder?: string | null
+  // That folder is the step's own (1611b): its chat goes on beside the step that runs. Why it stays once the chat ended.
+  own_folder?: boolean
+  folder_kept?: string | null
   // When Anis checked the done step (903); null = not yet.
   checked?: string | null
   // `Bulk: no — <why>` in the step's spec: a bulk run stops before it. Null = it may run in bulk.
@@ -74,6 +77,9 @@ async function post(project: string, id: string, move: string, body?: object): P
   if (!r.ok) throw new Error(typeof reply?.detail === 'string' ? reply.detail : `hubd answered ${r.status}`)
   return reply
 }
+
+// Ends the step's Claude (1504): the step stays `doing`, and a bulk run it is in stops with it.
+export const stopStep = (project: string, id: string) => post(project, id, 'stop')
 
 // `fresh`: from `changes`, a new chat with the comment in its prompt instead of resuming the last one.
 export const startStep = (project: string, id: string, fresh = false) => post(project, id, fresh ? 'start?fresh=true' : 'start')

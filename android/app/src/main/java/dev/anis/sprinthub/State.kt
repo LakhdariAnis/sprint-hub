@@ -27,9 +27,23 @@ class State(
     val profile: Profile? = null,
     /** The general folders where a chat without a project can start. Empty before 0.10.0. */
     val places: List<String> = emptyList(),
+    /** Where the last chats ran, `~/…`. Null: a laptop before 0.11.0, it takes no folder. */
+    val folders: List<String>? = null,
     /** The chats without a step, the last used first. */
     val chats: List<Talk> = emptyList(),
+    /** Per Claude account how much is used, `claude` first. Empty before 0.11.0. */
+    val usage: List<Account> = emptyList(),
+    /** What takes the PC. Null: the laptop did not say. */
+    val resources: Resources? = null,
+    /** The screen of the PC is shared for a test. Null: it is off. */
+    val screen: Shared? = null,
 )
+
+/** [secret] is where to connect and with which password, encrypted: see [vncLink]. */
+class Shared(val project: String, val step: String, val until: OffsetDateTime, val secret: String)
+
+/** What a report says to try on the PC. [opens]: it is an address there and opens by itself. */
+class ToTry(val text: String, val opens: Boolean)
 
 /** [options] are the answers the question names itself, [recommended] is one of them or null. */
 class Question(val project: String, val step: String, val text: String, val options: List<String>, val recommended: String?)
@@ -87,6 +101,8 @@ class Step(
     val about: About? = null,
     /** `claude` or `me`. */
     val by: String = "claude",
+    /** Null: the report names nothing to try. */
+    val test: ToTry? = null,
 ) {
     val key = "$project/$step"
 }
@@ -160,6 +176,8 @@ class Project(
     val rows: List<SprintRow> = emptyList(),
     /** A chat can start in it. */
     val newChat: Boolean = false,
+    /** The Claude account its runs use. Null: a laptop before 0.11.0. */
+    val account: String? = null,
 )
 
 class SprintRow(val sprint: Int, val goal: String?, val closed: Boolean)
@@ -223,8 +241,12 @@ fun parseState(text: String): State = try {
         writtenAt = OffsetDateTime.parse(root.getString("written_at")),
         needs = needs,
         places = if (root.has("places")) root.strings("places") else emptyList(),
+        folders = if (root.has("folders")) root.strings("folders") else null,
         chats = (if (root.has("chats")) root.objects("chats") else emptyList()).map(::talk).distinctBy { it.chat },
         keyCheck = root.orNull("key_check") { key -> getString(key) },
+        // New in 0.11.0, and only numbers: broken ones never hide the rest.
+        usage = extra { root.objects("usage").map(::accountOf).distinctBy { it.name } }.orEmpty(),
+        resources = extra { root.optJSONObject("resources")?.let(::resourcesOf) },
         profile = root.optJSONObject("profile")?.let { Profile(it.getString("choice"), it.getString("now")) },
         acks = root.getJSONObject("acks").let { all ->
             all.keys().asSequence().associateWith { id ->
@@ -266,6 +288,9 @@ fun parseState(text: String): State = try {
                 goals = goals.keys().asSequence().associateWith { id -> goals.strings(id) },
             )
         },
+        screen = root.optJSONObject("screen")?.let {
+            Shared(it.getString("project"), it.getString("step"), OffsetDateTime.parse(it.getString("until")), it.getString("secret"))
+        },
         projects = root.objects("projects").map {
             val id = it.getString("id")
             val sprint = it.orNull("sprint") { key -> getInt(key) }
@@ -289,6 +314,7 @@ fun parseState(text: String): State = try {
                 groups = groups(id, steps.filter { step -> step.project == id }, sprint, sprints),
                 bulk = bulk[id].orEmpty(),
                 newChat = it.optBoolean("new_chat"),
+                account = it.opt("account") as? String,
                 rows = (if (it.has("all_sprints")) it.objects("all_sprints") else emptyList()).map { row ->
                     SprintRow(row.getInt("sprint"), row.orNull("goal") { key -> getString(key) }, row.getBoolean("closed"))
                 },
@@ -301,10 +327,20 @@ fun parseState(text: String): State = try {
     throw TroubleException(Trouble.BROKEN)
 }
 
+private fun <T> extra(read: () -> T): T? = try {
+    read()
+} catch (_: JSONException) {
+    null
+} catch (_: java.time.format.DateTimeParseException) {
+    null
+}
+
 private fun talk(it: JSONObject) = Talk(
     chat = it.getString("chat"),
     project = it.orNull("project") { key -> getString(key) },
     place = it.orNull("place") { key -> getString(key) },
+    // Not in a file from before 0.11.0.
+    folder = it.opt("folder") as? String,
     title = it.getString("title"),
     model = it.getString("model"),
     effort = it.getString("effort"),
@@ -337,6 +373,7 @@ private fun step(it: JSONObject): Step {
         chat = it.orNull("chat") { key -> getString(key) },
         about = it.optJSONObject("about")?.let { a -> About(a.orNull("goal") { key -> getString(key) }, a.strings("tasks")) },
         by = it.getString("by"),
+        test = it.optJSONObject("test")?.let { t -> ToTry(t.getString("text"), t.getBoolean("opens")) },
     )
 }
 

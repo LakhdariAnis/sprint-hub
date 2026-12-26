@@ -11,7 +11,7 @@ private val SOON: Duration = Duration.ofMinutes(30)
 private val STARTS = setOf("start_step", "start_bulk")
 private val STOPS = setOf("stop_step", "stop_bulk")
 
-val Tap.startsOrStops get() = action in STARTS || action in STOPS
+val Tap.startsOrStops get() = action in STARTS || action in STOPS || action == "done_step"
 
 /** On its way: the laptop can still do it. */
 fun Tap.onItsWay(now: OffsetDateTime) = waiting && Duration.between(madeAt, now) < SOON
@@ -125,7 +125,8 @@ fun noBulkText(project: Project, group: Group): String? {
 /** The step's own start button, on its page and in its chat. */
 fun canStart(project: Project, group: Group, step: Step, taps: List<Tap>, link: Link, now: OffsetDateTime): Boolean =
     link == Link.READY && group.starts && toStart(step) && whyNotStart(group, step) == null &&
-        step.step !in inLine(project, group) && startTap(step, group, taps, now) == null
+        step.step !in inLine(project, group) && startTap(step, group, taps, now) == null &&
+        taps.none { it.action == "done_step" && it.project == step.project && it.step == step.step && it.onItsWay(now) }
 
 /** A start of this step, or of one of its sprint, that is on its way. */
 private fun startTap(step: Step, group: Group, taps: List<Tap>, now: OffsetDateTime): Tap? {
@@ -140,6 +141,15 @@ fun canStop(step: Step, group: Group, taps: List<Tap>, link: Link, now: OffsetDa
     link == Link.READY && group.starts && (step.run == "running" || step.run == "asks") &&
         taps.none { it.project == step.project && it.step == step.step && it.action == "stop_step" && it.onItsWay(now) }
 
+/** Also a step whose chat is only still open, or that was done without hubd. Not while Claude asks: that comes first. */
+fun canMarkDone(project: Project, group: Group, step: Step, taps: List<Tap>, link: Link, now: OffsetDateTime): Boolean =
+    link == Link.READY && group.starts && step.by != "me" && step.state in setOf("todo", "changes", "doing") &&
+        step.run != "asks" && step.step !in inLine(project, group) && startTap(step, group, taps, now) == null &&
+        taps.none { it.project == step.project && it.step == step.step && it.startsOrStops && it.onItsWay(now) }
+
+/** With the state he saw: hubd refuses it when the step went on meanwhile. */
+fun stepDoneFields(step: Step): Map<String, Any?> = stepStartFields(step) + ("state" to step.state)
+
 /** What the row of a step says about a tap or a run, in place of its own mark and line. */
 class RowNow(val mark: Mark, val under: String?)
 
@@ -151,7 +161,9 @@ fun rowNow(project: Project, group: Group, step: Step, taps: List<Tap>, now: Off
         step.run != null && step.run != "gone" &&
             (it.action == "stop_step" && about(it) || it.action == "stop_bulk" && it.sprint == group.sprint)
     }
+    val done = step.state != "done" && own.any { it.action == "done_step" && about(it) }
     return when {
+        done -> RowNow(markOf(step), "done $NOT_SEEN")
         start != null -> RowNow(Mark.SENT, if (start.onItsWay(now)) NOT_SEEN else TOO_LATE)
         stop -> RowNow(markOf(step), "stop $NOT_SEEN")
         step.step in inLine(project, group) -> RowNow(Mark.IN_LINE, Mark.IN_LINE.words)

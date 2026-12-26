@@ -22,7 +22,7 @@ test('options: models in order, projects with none first, steps and sprints of t
   const ctx = { projects: [{ id: 'hub', name: 'sprint-hub v2' }], steps: [{ step: '605', title: 'Pills', sprint: 6 }, { step: '606', title: 'Ctx', sprint: 6 }, { step: '1', title: 'x', sprint: null }] }
   assert.deepEqual(options('model', ctx).map((o) => o.value), ['opus', 'sonnet', 'haiku'])
   assert.deepEqual(options('effort', ctx).map((o) => o.value), ['low', 'medium', 'high'])
-  assert.deepEqual(options('project', ctx).map((o) => o.label), ['none', 'sprint-hub v2'])
+  assert.deepEqual(options('project', ctx).map((o) => o.label), ['none', 'sprint-hub v2', 'folder…'])
   assert.deepEqual(options('sprint', ctx).map((o) => o.value), ['', '6'])
   assert.deepEqual(options('step', ctx).map((o) => o.value), ['', '605', '606', '1'])
   assert.deepEqual(options('clear', ctx), [])

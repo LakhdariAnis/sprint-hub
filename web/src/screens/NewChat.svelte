@@ -1,16 +1,19 @@
 <script lang="ts">
+  import { appear } from '../motion'
   import { inView } from '../scroll'
   import { setContext, tick, untrack } from 'svelte'
+  import Files from '../Files.svelte'
+  import FolderPick from '../FolderPick.svelte'
   import Header from '../Header.svelte'
   import Markdown from '../Markdown.svelte'
   import Pictures from '../Pictures.svelte'
   import { answer, answerOf, prefill, asksOf, toolsOf, change, chats, edit, saved, chip, contextOf, loadChat, pills, send, stop, type Ask, type Context } from '../chat.svelte'
   import { costLine } from '../cost'
-  import { ask as popup, keys, useKeys } from '../keys.svelte'
+  import { ask as popup, escAgain, escArm, escOff, keys, useKeys } from '../keys.svelte'
   import { closeRow } from '../open.svelte'
   import { loadProject } from '../nav.svelte'
   import { loadProjects } from '../projects'
-  import { filter, options, slashQuery, split, type Opt } from '../slash'
+  import { filter, folderName, options, slashQuery, split, FOLDER, type Opt } from '../slash'
   import { graphOf, graphStatusOf, key, lists, steps } from '../store.svelte'
   import { specsWritten } from '../newstep'
   import GraphPane from '../graph/GraphPane.svelte'
@@ -39,7 +42,7 @@
     failed = ''
     await answer(cid, a.request, choice).catch((e: Error) => (failed = e.message))
   }
-  // A turn is running: Stop, or Esc Esc.
+  // A turn is running: Stop, or Esc twice.
   const busy = $derived(turns.some((t) => !t.done))
   async function halt() {
     if (!cid || !busy) return
@@ -97,18 +100,23 @@
     failed = ''
     await edit(cid, { title: t }).catch((e: Error) => (failed = e.message))
   }
-  let lastEsc = 0
+  // The first Esc on a waiting card is the card's and does not count.
+  let cardTook: string | undefined
+  const again = () => (busy ? (halt(), true) : false)
   function esc() {
-    const now = Date.now()
-    if (now - lastEsc < 1000) {
-      lastEsc = 0
-      halt()
-    } else lastEsc = now
+    if (!busy) return
+    if (waiting && waiting.request !== cardTook) return void (cardTook = waiting.request)
+    escArm('Esc again to stop', again)
   }
+  // The line goes with the turn and with the chat.
+  $effect(() => {
+    void [cid, busy]
+    return () => escOff(again)
+  })
   // Send, Stop and the card's buttons: a click leaves the focus where it was, in the box or not.
   const stay = (e: MouseEvent) => e.preventDefault()
   const choices: Record<string, 'allow' | 'deny' | 'chat'> = { a: 'allow', d: 'deny', A: 'chat' }
-  useKeys({ get g() { return graphOn ? () => (open = !open) : undefined }, x: close, close: leave, R: rename, c: focusBox, i: focusBox, Escape: esc, j: () => pick(1), k: () => pick(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
+  useKeys({ get g() { return graphOn ? () => (open = !open) : undefined }, x: close, close: leave, R: rename, c: focusBox, i: focusBox, Escape: esc, ArrowLeft: () => {}, j: () => pick(1), k: () => pick(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
   const verb = (a: Ask) => (a.tool === 'Bash' || a.tool === 'PowerShell' ? 'run' : a.diff !== null || /Edit|Write/.test(a.tool) ? 'change' : 'use')
   const outcome: Record<string, string> = {
     allow: 'Allowed',
@@ -125,6 +133,7 @@
     cid = id
     sel = null
     failed = ''
+    picking = false
     if (!id && prefill.text) {
       ;((text = prefill.text), (prefill.text = ''))
       tick().then(() => (focusBox(), box?.setSelectionRange(text.length, text.length)))
@@ -154,7 +163,7 @@
   }
 
   // What the chat on show runs with: its own once it has started, else the pills.
-  const view = $derived((cid && chats[cid]?.model ? chats[cid] : pills) as { model: string; effort: string; project: string | null; place?: string | null })
+  const view = $derived((cid && chats[cid]?.model ? chats[cid] : pills) as { model: string; effort: string; project: string | null; place?: string | null; folder?: string | null })
   // The chip above the box: what hubd will tell Claude (the pills, before the first send), or what it told this chat.
   let preview = $state<Context | string | null>(null)
   $effect(() => {
@@ -259,7 +268,7 @@
     if (p && !lists.steps[p]) loadProject(p).catch(() => {})
   })
 
-  const current = (name: string) => (name === 'model' ? view.model : name === 'effort' ? view.effort : name === 'project' ? (view.project ?? '') : name === 'sprint' ? (pills.sprint ?? '') : (pills.step ?? ''))
+  const current = (name: string) => (name === 'model' ? view.model : name === 'effort' ? view.effort : name === 'project' ? (view.folder ? FOLDER : (view.project ?? '')) : name === 'sprint' ? (pills.sprint ?? '') : (pills.step ?? ''))
   function toOptions() {
     if (!opts.length) return
     col = 1
@@ -274,13 +283,22 @@
       if ((name === 'model' || name === 'effort') && cid && chats[cid]?.model) await change(cid, { [name]: o.value })
       if (name === 'model' || name === 'effort') pills[name] = o.value
       else if (cid) throw new Error(`A chat keeps its ${name}: hubd told Claude when it started. Type /clear for a new chat.`)
-      else if (name === 'project') Object.assign(pills, { project: o.value || null, sprint: null, step: null })
+      else if (name === 'project' && o.value === FOLDER) picking = true
+      else if (name === 'project') Object.assign(pills, { project: o.value || null, sprint: null, step: null, folder: null })
       else pills[name] = o.value || null
       text = ''
       typed()
     } catch (e) {
       failed = (e as Error).message // the menu stays open
     }
+  }
+
+  // The folder picker takes the menu's place; a project's repo sets the project, as hubd opens it.
+  let picking = $state(false)
+  function picked(folder: string, project: string | null) {
+    Object.assign(pills, { project, folder: project ? null : folder, sprint: null, step: null })
+    picking = false
+    focusBox()
   }
 
   function clear() {
@@ -316,7 +334,14 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') esc()
+    if (e.key === 'Escape') {
+      // Held, or ending an input method's text: not a press of Anis's to count.
+      if (e.repeat || e.isComposing) return
+      // The open menu takes it for itself.
+      if (cmds.length) escOff()
+      else if (escAgain()) return void box?.blur()
+      else esc()
+    } else if (e.key !== 'Shift') escOff()
     if (cmds.length && onmenu(e)) e.preventDefault()
     // A card waits and the box is empty: a / d / A answer it from the box too.
     else if (waiting && !text && choices[e.key] && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -333,6 +358,20 @@
   const made = $derived.by(() => {
     const seen = new Set<string>()
     return turns.map((t) => specsWritten(toolsOf(t)).filter((s) => !seen.has(s) && seen.add(s)).flatMap((s) => (view.project && steps[key(view.project, s)]) || []))
+  })
+
+  // A new message slides in (1606). Not the ones a chat opens with: they count from the frame after it is on show.
+  let settled = false
+  const arrive = (el: Element) => appear(el, settled ? 14 : 0)
+  $effect.pre(() => {
+    void id
+    settled = false
+  })
+  $effect(() => {
+    void id
+    if (cid && !chats[cid]) return
+    const f = requestAnimationFrame(() => (settled = true))
+    return () => cancelAnimationFrame(f)
   })
 
   // Follow the answer down, unless Anis scrolled up to read.
@@ -376,12 +415,12 @@
         {#if cid && chats[cid]?.earlier_hidden}<div class="dim xs" role="status">earlier turns not shown</div>{/if}
         {#each turns as t, i}
           <div class="turn" class:foc={i === sel} aria-current={i === sel ? 'true' : undefined}>
-            <div class="me">{t.me}{#if t.pictures}<Pictures urls={t.pictures} />{/if}</div>
+            <div class="me" use:arrive>{t.me}{#if t.pictures}<Pictures urls={t.pictures} />{/if}</div>
             {#each t.blocks as b}
               {#if b.kind === 'text'}
-                <div class="ai"><Markdown text={b.text} /></div>
+                <div class="ai" use:arrive><Markdown text={b.text} /></div>
               {:else if b.kind === 'tool'}
-                <div class="tool" class:open={b.open}>
+                <div class="tool" class:open={b.open} use:arrive>
                   {#if b.nodes?.length && graphOn}
                     <!-- A graph read: the line shows its nodes on the map, the arrow opens its input and result. -->
                     <div class="tl">
@@ -393,13 +432,13 @@
                   </button>
                   {/if}
                   {#if b.open}
-                    <pre class="tin" aria-label="Input">{b.input}</pre>
-                    {#if b.result === undefined}<div class="dim xs">{t.done ? 'No result' : 'Running…'}</div>{:else}<pre class="tres" class:bad={b.error} aria-label="Result">{b.result || '(empty)'}</pre>{/if}
+                    <pre class="tin" aria-label="Input" use:appear={-6}>{b.input}</pre>
+                    {#if b.result === undefined}<div class="dim xs">{t.done ? 'No result' : 'Running…'}</div>{:else}<pre class="tres" class:bad={b.error} aria-label="Result" use:appear={-6}>{b.result || '(empty)'}</pre>{/if}
                   {/if}
                 </div>
               {:else}
                 {@const a = b}
-                <div class="ask" class:open={a === waiting} role="group" aria-label="Permission: {a.tool}">
+                <div class="ask" use:arrive class:open={a === waiting} role="group" aria-label="Permission: {a.tool}">
                   <div class="at"><span class="tname">{a.tool}</span> <span class="dim">wants to {verb(a)}</span></div>
                   <code class="tgt">{a.target}</code>
                   {#if a.diff}<pre class="diff">{#each a.diff.split('\n') as line}<span class:add={line.startsWith('+')} class:del={line.startsWith('-')}>{line}</span>{'\n'}{/each}</pre>{/if}
@@ -421,16 +460,19 @@
             {/each}
             {#if !t.blocks.length && !t.done}<div class="think">thinking…</div>{/if}
             {#if t.error}<div class="err" role="alert">{t.error}</div>{/if}
-            {#if t.stopped}<div class="stopped" role="status">stopped</div>{/if}
+            {#if t.stopped}<div class="stopped" role="status">stopped by you</div>{/if}
             {#if t.end && costLine(t.end)}<div class="cost">{costLine(t.end)}</div>{/if}
           </div>
         {/each}
+        {#if cid && turns.length}<Files base="/chats/{encodeURIComponent(cid)}" n={turns.filter((t) => t.done).length} />{/if}
         {#if failed}<div class="err" role="alert">{failed}</div>{/if}
       </div>
     </div>
     <form class="cmp" onsubmit={(e) => (e.preventDefault(), submit())}>
       <div class="col rel">
-        {#if cmds.length}
+        {#if picking}
+          <FolderPick onpick={picked} onback={() => ((picking = false), ask('project'))} />
+        {:else if cmds.length}
           <div class="menu" aria-label="Commands">
             <div class="cmds" role="listbox" aria-label="Commands">
               {#each cmds as c, i}
@@ -458,9 +500,9 @@
           <div class="in">
           <label class="sr" for="msg">Message</label>
           <textarea id="msg" rows="1" placeholder={typing ? 'Message Claude…' : 'i to type'} onfocus={() => (typing = true)} onblur={() => (typing = false)} bind:this={box} bind:value={text} {onkeydown} oninput={typed}></textarea>
-          {#if cid}<span class="meta" title="This chat's model and where it runs">{view.model} · {view.place ?? projectName(view.project)}</span>{/if}
-          {#if busy}
-            <button type="button" class="go" aria-label="Stop (Esc Esc)" title="Stop (Esc Esc)" onmousedown={stay} onclick={halt}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
+          {#if cid}<span class="meta" title={view.folder ?? "This chat's model and where it runs"}>{view.model} · {view.folder ? folderName(view.folder) : (view.place ?? projectName(view.project))}</span>{/if}
+          {#if busy && !text.trim()}
+            <button type="button" class="go stop" aria-label="Stop (Esc Esc)" title="Stop (Esc Esc)" onmousedown={stay} onclick={halt}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
           {:else}
             <button type="submit" onmousedown={stay} class="go" aria-label="Send" title="Send (↵)" disabled={!text.trim() || sending}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
           {/if}
@@ -468,7 +510,7 @@
         </div>
         <div class="pills">
           <div class="pg">
-            <button type="button" class="pill" disabled={!!cid} onclick={() => ask('project')}><span class="dim">{view.place ? 'place' : 'project'}</span> {view.place ?? projectName(view.project)}</button>
+            <button type="button" class="pill" disabled={!!cid} title={view.folder ?? undefined} onclick={() => ask('project')}><span class="dim">{view.folder ? 'folder' : view.place ? 'place' : 'project'}</span> {view.folder ? folderName(view.folder) : (view.place ?? projectName(view.project))}</button>
             {#if pills.sprint}<button type="button" class="pill" disabled={!!cid} onclick={() => ask('sprint')}><span class="dim">sprint</span> {pills.sprint}</button>{/if}
             {#if pills.step}<button type="button" class="pill" disabled={!!cid} onclick={() => ask('step')}><span class="dim">step</span> {pills.step}</button>{/if}
           </div>
@@ -571,7 +613,7 @@
   .b.ok .k { color: inherit; opacity: 0.7; }
   .err { padding: 8px 12px; border: 1px solid var(--r); border-radius: 6px; color: var(--r); overflow-wrap: anywhere; }
   .cmp { flex: none; padding: 0 28px 16px; }
-  /* A raised box, as in the Claude app; the round button sits bottom right and turns into Stop while a turn runs. */
+  /* A raised box, as in the Claude app; the round button sits bottom right and is a red Stop while a turn runs and the box is empty. */
   .box { display: flex; flex-direction: column; gap: 6px; background: var(--lt); border: 1px solid var(--mu); border-radius: 16px; padding: 12px 12px 12px 18px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.18); }
   .in { display: flex; align-items: flex-end; gap: 10px; }
   .meta { flex: none; align-self: center; max-width: 40%; font-size: 12px; color: var(--fgm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -581,6 +623,7 @@
   textarea::placeholder { color: var(--fgm); }
   .go { flex: none; width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--ac); color: var(--bg); cursor: pointer; }
   .go svg { width: 18px; height: 18px; }
+  .go.stop { background: var(--r); }
   .go:disabled { background: var(--sel); color: var(--fgm); cursor: default; }
   .go:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   .hint { text-align: center; font-size: 11px; color: var(--fgd); }

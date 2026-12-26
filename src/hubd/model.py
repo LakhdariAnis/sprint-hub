@@ -19,6 +19,10 @@ from pydantic import (
 from hubd.icons import ICONS, suggest
 
 
+class NotFound(Exception):
+    pass
+
+
 class State(StrEnum):
     todo = "todo"
     doing = "doing"

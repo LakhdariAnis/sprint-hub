@@ -11,7 +11,7 @@ import httpx2
 from fastapi.testclient import TestClient
 from test_sse import serve
 
-from hubd import chatlog
+from hubd import chatlog, files
 from hubd.api import create_app
 from hubd.chats import IDLE
 from hubd.daemon import Hub
@@ -121,24 +121,62 @@ def test_chat_events_stream_on_events(hub: Hub) -> None:
     assert kinds[0] == "text" and kinds[-1] == "turn_end" and "tool" in kinds
 
 
-def test_cap_of_three_live_chats(hub: Hub) -> None:
+def test_a_fourth_chat_takes_the_place_of_the_longest_idle_one(hub: Hub) -> None:
     c, events = client(hub)
     with c:
+        chats = c.app.state.chats
         ids = [c.post("/chats", json=NEW).json()["id"] for _ in range(3)]
-        for chat_id in ids:
+        for n, chat_id in enumerate(ids, 1):
             c.post(f"/chats/{chat_id}/message", json={"text": "hi"})
-        until(lambda: [e["kind"] for e in events].count("turn_end") == 3)
-        response = c.post("/chats", json=NEW)
-        assert response.status_code == 409
-        assert response.json()["detail"].startswith("3 chats are open already (")
-        assert response.json()["detail"].endswith("): stop one first")
+            until(lambda n=n: [e["kind"] for e in events].count("turn_end") == n)
+        assert c.post("/chats", json=NEW).status_code == 200
+        assert [chats.live(i) for i in ids] == [False, True, True]
+        # It comes back with its next message, and the next one in line makes room.
+        assert c.post(f"/chats/{ids[0]}/message", json={"text": "back"}).status_code == 200
+        assert chats.live(ids[0]) and len(chats.runner.chats) == 3
+
+
+def test_working_chats_keep_their_place_up_to_six(hub: Hub) -> None:
+    c, _ = client(hub)
+    with c:
+        chats = c.app.state.chats
+        chats.runner.delay = 1  # "stall": 40 s each, all six are at work
+        ids = []
+        for _ in range(6):
+            opened = c.post("/chats", json=NEW)
+            assert opened.status_code == 200
+            ids.append(opened.json()["id"])
+            c.post(f"/chats/{ids[-1]}/message", json={"text": "stall"})
+        assert all(chats.live(i) for i in ids)
+        seventh = c.post("/chats", json=NEW)
+        assert seventh.status_code == 409
+        assert seventh.json()["detail"].startswith("6 chats are working already (")
+        assert seventh.json()["detail"].endswith("): stop one first")
         c.post(f"/chats/{ids[0]}/stop")
-        fourth = c.post("/chats", json=NEW)
-        assert fourth.status_code == 200
-        # The stopped chat can't come back while 3 others are live.
-        again = c.post(f"/chats/{ids[0]}/message", json={"text": "back"})
-        assert again.status_code == 409
-        assert c.get(f"/chats/{ids[0]}").json()["turns"][-1]["text"] == "hi"  # nothing kept
+        assert c.post("/chats", json=NEW).status_code == 200
+
+
+def test_a_chat_that_gets_a_message_while_room_is_made_stays(hub: Hub) -> None:
+    async def go() -> None:
+        chats = create_app(hub, chat=lambda on: FakeChat(on, delay=1)).state.chats
+        ids = []
+        for _ in range(4):  # all four work, then three are done
+            ids.append((await chats.open(None, hub.vault, "haiku", "low", None)).id)
+            chats.chats[ids[-1]].turns.append({"text": "x", "events": [], "done": False})
+        for chat_id in ids[:3]:
+            chats.chats[chat_id].turns[-1]["done"] = True
+        stop = chats.runner.stop
+
+        async def slow(chat_id: str, now: bool = False) -> None:
+            if chat_id == ids[0]:
+                chats.chats[ids[1]].turns.append({"text": "go on", "events": [], "done": False})
+            await stop(chat_id, now)
+
+        chats.runner.stop = slow
+        await chats.open(None, hub.vault, "haiku", "low", None)
+        assert [chats.live(i) for i in ids] == [False, True, False, True]
+
+    asyncio.run(go())
 
 
 def test_idle_close_then_resume(hub: Hub) -> None:
@@ -174,6 +212,17 @@ def test_shutdown_closes_every_process(hub: Hub) -> None:
         c.post(f"/chats/{ids[0]}/message", json={"text": "a long one"})
         assert runners[0].chats == set(ids)
     assert runners[0].chats == set() and runners[0].turns == {}
+
+
+def test_a_screen_share_that_does_not_stop_does_not_keep_the_chats_open(hub: Hub) -> None:
+    async def stuck(why: str) -> None:
+        raise TimeoutError
+
+    with client(hub)[0] as c:
+        chats = c.app.state.chats
+        c.post("/chats", json=NEW)
+        c.app.state.screen.turn_off = stuck
+    assert chats.runner.chats == set()
 
 
 def test_patch_resumes_with_the_new_model(hub: Hub) -> None:
@@ -241,7 +290,7 @@ def test_context_preview_and_plain_chats(hub: Hub) -> None:
         assert c.get("/projects/nope/context").status_code == 404
         assert c.get("/projects/demo/context", params={"step": "999"}).status_code == 404
         chat_id = c.post("/chats", json=NEW).json()["id"]
-        assert c.app.state.chats.runner.systems == [None]
+        assert c.app.state.chats.runner.systems == [files.rules(files.of_chat(hub.vault, chat_id))]
         assert c.get(f"/chats/{chat_id}").json()["context"] is None
 
 
@@ -519,3 +568,21 @@ def test_a_chat_in_a_general_folder_asks_and_survives_a_restart(vault: Path, hub
                 got = c.get(f"/chats/{chat.id}").json()
                 assert (got["cwd"], got["place"]) == (str(folder), "personal")
                 assert not c.app.state.chats.get(chat.id).scratch  # type: ignore[attr-defined]
+
+
+def test_two_messages_at_once_start_claude_once(hub: Hub) -> None:
+    class Slow(FakeChat):
+        async def open(self, chat_id: str, *args: object) -> None:
+            if chat_id in self.chats:
+                return
+            await asyncio.sleep(0.01)
+            await super().open(chat_id, *args)
+
+    async def go() -> int:
+        chats = create_app(hub, chat=lambda on: Slow(on, delay=0)).state.chats
+        chat = await chats.open(None, hub.vault, "haiku", "low", None)
+        await chats.stop(chat.id)
+        await asyncio.gather(chats.send(chat.id, "one"), chats.send(chat.id, "two"))
+        return len(chats.runner.opened)
+
+    assert asyncio.run(go()) == 2  # the first open, and one for both messages

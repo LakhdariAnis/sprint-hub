@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
@@ -29,6 +31,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -68,6 +71,7 @@ class MainActivity : ComponentActivity() {
     /** The page of an open app stood on the window last. */
     private var opened = false
     private var taps by mutableStateOf(emptyList<Tap>())
+    private var tailnet by mutableStateOf(true)
     private var sendProblem by mutableStateOf<String?>(null)
     private var bells by mutableStateOf(Bells())
     private var mayRing by mutableStateOf(true)
@@ -86,6 +90,7 @@ class MainActivity : ComponentActivity() {
     private val clock = object : Runnable {
         override fun run() {
             now = OffsetDateTime.now()
+            tailnet = onTailnet()
             main.postDelayed(this, 30_000)
         }
     }
@@ -154,7 +159,7 @@ class MainActivity : ComponentActivity() {
             // Where he was stays, for after the finger.
             val kept = rememberSaveableStateHolder()
             if (why != null) {
-                LockPage(why, ::ask, ::fingerSettings, ::pair)
+                CompositionLocalProvider(LocalIndication provides GiveWay) { LockPage(why, ::ask, ::fingerSettings, ::pair) }
                 return@setContent
             }
             // On, but Android was told no since: it shows as off.
@@ -171,7 +176,8 @@ class MainActivity : ComponentActivity() {
                 clear = attached::clear,
                 sent = { attached.sent[it].orEmpty() },
             )
-            kept.SaveableStateProvider("app") { CompositionLocalProvider(LocalBells provides shown, LocalPics provides pics) { App(
+            val locals = arrayOf(LocalBells provides shown, LocalPics provides pics, LocalIndication provides GiveWay)
+            kept.SaveableStateProvider("app") { CompositionLocalProvider(*locals) { App(
                 open = toOpen,
                 onOpened = { toOpen = null },
                 allowed = allowed,
@@ -197,6 +203,9 @@ class MainActivity : ComponentActivity() {
                     takeOut = ::takeOut,
                     check = ::check,
                     post = ::send,
+                    look = ::sayLooking,
+                    tailnet = tailnet,
+                    vnc = lock.key?.let { key -> seen.state?.screen?.let { vncLink(key, it.secret, now) } },
                 ),
                 tabs = tabs,
                 onTabs = ::keep,
@@ -261,6 +270,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (Build.VERSION.SDK_INT < 33) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        tailnet = onTailnet() // back from the Tailscale app
         if (lock.why != null) ask()
     }
 
@@ -367,7 +377,7 @@ class MainActivity : ComponentActivity() {
         observer?.stopWatching()
         observer = null
         if (!started || !mayRead()) return@execute
-        observer = watchPhone(vault.phone) {
+        observer = watchPhone(vault.phone, setOf("state.json", "resources.json", "files.json")) {
             // The event comes about 2 ms before the renamed file can be read: at once would give the old one.
             main.removeCallbacks(again)
             main.postDelayed(again, 200)
@@ -401,6 +411,7 @@ class MainActivity : ComponentActivity() {
             if (bells.on && sent != taps) BellService.look(this)
             taps = sent
             now = OffsetDateTime.now()
+            tailnet = onTailnet()
         }
     }
 
@@ -482,6 +493,7 @@ class MainActivity : ComponentActivity() {
     ) {
         val code = lock.key ?: return
         val to = vault.folder
+        endTest(action, fields)
         sendProblem = null
         // On the disk thread one after the other: the second of two quick taps finds the first one waiting.
         disk.execute {
@@ -503,6 +515,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** The usage page is open: the laptop sends new numbers for 2 minutes more. */
+    private fun sayLooking() {
+        val code = lock.key ?: return
+        val to = vault.folder
+        disk.execute { outbox.look(to, code, OffsetDateTime.now()) }
+    }
+
     /** Sent only after a few seconds, longer for someone who needs longer to reach Undo. */
     private fun tick(deadline: Deadline) =
         held.hold(deadlineKey(deadline), undoMillis()) { send("deadline", deadlineFields(deadline)) }
@@ -513,9 +532,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun check(action: String, fields: Map<String, Any?>) {
+        endTest(action, fields) // at the tap, not after its Undo time
         val tap = heldCheck(action, fields, OffsetDateTime.now())
         checks[tap.id] = tap
         held.hold(tap.id, undoMillis()) { send(action, fields) }
+    }
+
+    private fun endTest(action: String, fields: Map<String, Any?>) {
+        if (endsTest(action, fields, seen.state?.screen, taps, OffsetDateTime.now())) send("screen_off", emptyMap())
+    }
+
+    /** The VPN this app goes through has a Tailscale address. A mobile network can use the same range: only a VPN counts. */
+    private fun onTailnet(): Boolean {
+        val networks = getSystemService(ConnectivityManager::class.java)
+        val active = networks.activeNetwork ?: return false
+        if (networks.getNetworkCapabilities(active)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) return false
+        return networks.getLinkProperties(active)?.linkAddresses.orEmpty().any { isTailscale(it.address.address) }
     }
 
     private fun undoMillis(): Long = getSystemService(AccessibilityManager::class.java)

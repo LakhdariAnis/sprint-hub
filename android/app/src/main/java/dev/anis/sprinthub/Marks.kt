@@ -1,5 +1,11 @@
 package dev.anis.sprinthub
 
+import android.animation.ValueAnimator
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -7,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -14,6 +21,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -65,12 +74,29 @@ fun markOf(step: Step): Mark = when {
 @Composable
 fun MarkText(mark: Mark, modifier: Modifier = Modifier) = Words(
     mark.text,
-    modifier.clearAndSetSemantics { contentDescription = mark.words },
+    modifier.breathing(mark == Mark.RUNS && ValueAnimator.areAnimatorsEnabled())
+        .clearAndSetSemantics { contentDescription = mark.words },
     mark.color,
     14.sp,
     bold = mark != Mark.WAITS,
     mono = true,
 )
+
+@Composable
+private fun Modifier.breathing(on: Boolean): Modifier {
+    if (!on) return this
+    val alpha = rememberInfiniteTransition("breath").animateFloat(
+        1f,
+        0.35f,
+        infiniteRepeatable(Motion.move(Motion.BREATH), RepeatMode.Reverse),
+        "breath",
+    )
+    // Read in the layer: a breath draws, it composes nothing.
+    return graphicsLayer {
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+        this.alpha = alpha.value
+    }
+}
 
 /** One step of the bar: [full] of its [cells] blocks are filled. */
 data class Piece(val mark: Mark, val full: Int, val cells: Int)
@@ -95,11 +121,21 @@ fun pieces(group: Group): List<Piece> {
     }
 }
 
-/** The sprint in blocks. The text beside it says the same in words, so a screen reader skips it. */
+/**
+ * The sprint in blocks. The text beside it says the same in words, so a screen reader skips it. [key] names the bar:
+ * a piece that changed since it was last seen fills anew.
+ */
 @Composable
-fun SprintBar(group: Group) {
+fun SprintBar(group: Group, key: String) {
     val pieces = remember(group) { pieces(group) }
-    Blocks(pieces.map { Triple(it.mark.color, it.full, it.cells) }, gaps = pieces.size <= CELLS / 2)
+    val anew = remember(key, pieces) { filling(lastSeen.swap("bar:$key", pieces), pieces) }
+    val filled = remember(key, pieces) { Animatable(if (anew.isEmpty()) 1f else 0f) }
+    LaunchedEffect(filled) { filled.animateTo(1f, Motion.move(Motion.CHANGE, Motion.AFTER)) }
+    val part = filled.value
+    Blocks(
+        pieces.mapIndexed { at, it -> Triple(it.mark.color, if (at in anew) (it.full * part).toInt() else it.full, it.cells) },
+        gaps = pieces.size <= CELLS / 2,
+    )
 }
 
 /** One part of a whole, 0 to 1. */

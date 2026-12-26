@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from hubd import permits
+from hubd.screen import unseal
 
 ROOT = Path(__file__).parent
 PHONE = ROOT / "fixtures" / "phone"
@@ -23,17 +24,19 @@ FREE = "free-chats/7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10.json"
 STATES = ["state.json", "state-empty.json"]
 
 FIELDS = {
-    "projects": "id name short color icon lane sprint hours_left state mails new_chat all_sprints",
+    "usage": "account five_hour week at why",
+    "projects": "id name short color icon lane sprint account hours_left state mails new_chat "
+    "all_sprints",
     "sprints": "project sprint parallel review total done checked branch base why_not busy bulk_no "
     "needs with_me models",
     "steps": "project step title sprint state by run started_at done_at minutes checked tasks "
-    "about blocked report chat",
+    "about blocked report test chat",
     "bulk": "project sprint state steps step why waiting",
     "needs": "kind project step sprint text since",
     "questions": "project step text options recommended",
     "deadlines": "date text tags link tick",
     "plan": "date started lanes goals",
-    "chats": "chat project place title model effort used_at open run error file action",
+    "chats": "chat project place folder title model effort used_at open run error file action",
 }
 ACTIONS = {
     "checked": "project step done_at",
@@ -57,12 +60,30 @@ ACTIONS = {
     "chat_model": "chat model effort",
     "new_project": "name kind text pictures",
     "permission": "chat request hash answer",
+    # 0.11.0
+    "usage_open": "",
+    "screen_on": "project step show",
+    "screen_off": "",
+    "done_step": "project step state",
 }
+RESOURCES = {
+    "": "at pc line projects other",
+    "pc": "cpu cores ram ram_total heat fan disk battery plugged",
+    "line": "cpu ram heat fan",
+    "projects": "project ram cpu items",
+    "items": "kind id title ram cpu programs",
+    "programs": "name ram cpu",
+    "other": "ram cpu",
+}
+SCREEN = "project step show until secret"
+SECRET = "host port user password until"
 PICTURE = "name size sha256"
+FILE = "project step chat name size at path why"
 ASK = "chat request call hash wide why laptop"
 COLORS = "bg dk dkr lt sel mu fg fg2 fg3 ac r y o g c b m"
 ICON = re.compile(r"[1.]{9}(\|[1.]{9}){8}")
 WORDS = {
+    ("usage", "account"): {"claude", "personal", "backup"},
     ("projects", "color"): {"ac", "r", "y", "o", "g", "m", "b", "c"},
     ("projects", "state"): {"needs you", "running", "quiet"},
     ("sprints", "review"): {"sprint", "step"},
@@ -101,7 +122,14 @@ def test_every_example_file_is_known() -> None:
     taps = {str(p.relative_to(PHONE)) for p in INBOX + BAD}
     old = {n for n in names if n.startswith("reports/") and n.endswith(".json")}
     assert old == {"reports/robot-arm.json"}
-    assert names - old == {*STATES, "key.json", "ask.json", "ask-long.json", *CHATS, FREE} | taps
+    assert names - old == {
+        *STATES,
+        "key.json",
+        "ask.json",
+        "ask-long.json",
+        *CHATS,
+        FREE,
+    } | taps | {"resources.json", "files.json", "files/1f0c5a7e9b2d4c68", "files/8e41b7d2c09a35f6"}
     assert len(BAD) == 1
 
 
@@ -193,7 +221,9 @@ def test_state_has_every_field(name: str) -> None:
 def has_every_field(state: dict) -> None:
     """Also for the file hubd writes: `test_phone.py`."""
     assert set(state) == {
-        *("version", "written_at", "key_check", "theme", "profile", "places", "acks"),
+        *("version", "written_at", "key_check", "theme", "profile", "places", "folders", "acks"),
+        "resources",
+        "screen",
         *FIELDS,
     }
     assert state["version"] == 1
@@ -211,12 +241,74 @@ def has_every_field(state: dict) -> None:
     assert set(state["profile"]) == {"choice", "now"}
     assert state["profile"]["choice"] in ("auto", "away", "laptop")
     assert state["profile"]["now"] in ("away", "laptop")
+    for account in state["usage"]:
+        limits = [account["five_hour"], account["week"]]
+        assert account["why"] or None not in limits  # no number: it says why
+        assert is_moment(account["at"]) if account["at"] else limits == [None, None]
+        for limit in filter(None, limits):
+            assert set(limit) == {"percent", "level", "resets_at"}
+            assert limit["level"] in ("ok", "warn", "full")
+            assert limit["resets_at"] is None or is_moment(limit["resets_at"])
+    if state["resources"]:
+        are_resources(state["resources"])
+    if screen := state["screen"]:
+        assert set(screen) == set(SCREEN.split())
+        assert screen["show"] in ("apart", "whole") and is_moment(screen["until"])
     assert len(state["plan"]) == 2
     for ack in state["acks"].values():
         assert set(ack) == {"result", "reason", "at"}
         assert ack["result"] in ("waiting", "done", "refused")
         assert ack["reason"] or ack["result"] != "refused"
         assert is_moment(ack["at"])
+
+
+def are_resources(view: dict) -> None:
+    """Also for the files hubd writes: `test_phone_resources.py`."""
+
+    def has(item: dict, name: str) -> None:
+        assert set(item) == set(RESOURCES[name].split()), name
+
+    has(view, "")
+    assert is_moment(view["at"])
+    for name in ("pc", "line", "other"):
+        has(view[name], name)
+    assert len({len(points) for points in view["line"].values()}) == 1
+    for project in view["projects"]:
+        has(project, "projects")
+        for item in project["items"]:
+            has(item, "items")
+            assert item["kind"] in ("step", "chat", "job") and item["title"]
+            assert len(item["programs"]) <= 5
+            for program in item["programs"]:
+                has(program, "programs")
+    for what in ("ram", "cpu"):  # the sum is the PC
+        mine = sum(p[what] or 0 for p in view["projects"])
+        assert mine + view["other"][what] == pytest.approx(view["pc"][what], abs=0.01)
+        for p in view["projects"]:
+            if p["items"]:
+                assert sum(i[what] or 0 for i in p["items"]) == pytest.approx(p[what] or 0)
+
+
+def test_the_live_numbers_are_newer_than_those_in_the_state() -> None:
+    live, state = load("resources.json"), load("state.json")
+    assert set(live) == {"version", "resources"} and live["version"] == 1
+    are_resources(live["resources"])
+    old, new = (datetime.fromisoformat(x["resources"]["at"]) for x in (state, live))
+    assert old < new
+    runs = {(s["project"], s["step"]) for s in state["steps"] if s["run"]}
+    chats = {c["chat"] for c in state["chats"] if c["run"]}
+    for p in state["resources"]["projects"]:
+        assert (p["project"], bool(p["items"])) != ("internship", True)
+        for i in p["items"]:
+            assert i["id"] in chats or (p["project"], i["id"]) in runs
+
+
+def test_the_password_of_the_screen() -> None:
+    """The app's tests read the same one."""
+    screen = load("state.json")["screen"]
+    what = unseal(KEY["key"], screen["secret"])
+    assert set(what) == set(SECRET.split()) and what["until"] == screen["until"]
+    assert what["password"] not in (PHONE / "state.json").read_text()
 
 
 def test_state_fits_together() -> None:
@@ -251,6 +343,8 @@ def fits_together(state: dict) -> None:
         if s["report"]:
             assert set(s["report"]) == {"path", "pictures", "videos"}
             assert s["report"]["path"] == f"projects/{s['project']}/reports/{s['step']}/report.md"
+        if test := s["test"]:
+            assert s["report"] and set(test) == {"text", "opens"} and test["text"]
         if s["chat"]:
             assert s["chat"] == f"phone/chats/{s['project']}/{s['step']}.json"
     for s in state["sprints"]:
@@ -285,9 +379,10 @@ def fits_together(state: dict) -> None:
     assert all(re.fullmatch(r"\w[\w -]{0,29}", name) for name in state["places"])
     for c in state["chats"]:
         assert c["project"] is None or c["project"] in projects
-        assert c["project"] is None or c["place"] is None
+        assert sum(c[k] is not None for k in ("project", "place", "folder")) <= 1
         assert is_moment(c["used_at"]) and c["title"]
         assert c["file"] in (None, f"phone/free-chats/{c['chat']}.json")
+    assert len(state["folders"]) <= 8 and all(f.startswith("~/") for f in state["folders"])
     used = [datetime.fromisoformat(c["used_at"]) for c in state["chats"]]
     assert used == sorted(used, reverse=True) and len(used) <= 20
     for d in state["deadlines"]:
@@ -325,6 +420,11 @@ def test_taps_match_the_state() -> None:
             step = steps[tap["project"], tap["step"]]
             assert (step["run"] is None) == (tap["action"] == "start_step")
             assert step["blocked"] is None
+        if tap["action"] == "done_step":
+            step = steps[tap["project"], tap["step"]]
+            assert (step["state"], step["by"]) == (tap["state"], "claude")
+        if tap["action"] == "screen_on":
+            assert steps[tap["project"], tap["step"]]["test"]
         if tap["action"] in ("start_bulk", "stop_bulk"):
             of = (tap["project"], tap["sprint"])
             ticked = tap.get("steps", [])
@@ -426,6 +526,26 @@ def test_the_document_names_every_field_and_action() -> None:
     words = set(re.findall(r"[a-z_][a-z_0-9]*", " ".join(re.findall(r"`[^`\n]+`", DOC))))
     named = " ".join(
         [*FIELDS, *FIELDS.values(), *ACTIONS, *ACTIONS.values(), COLORS, "theme profile places"]
-        + [PICTURE, ASK]
+        + [PICTURE, ASK, SCREEN, SECRET, "test opens", *RESOURCES.values()]
     ).split()
     assert not {n for n in named if n not in words}
+
+
+def is_files(data: dict) -> None:
+    assert set(data) == {"version", "files"} and data["version"] == 1
+    for f in data["files"]:
+        assert set(f) == set(FILE.split())
+        assert (f["step"] is None) != (f["chat"] is None) and (f["project"] or f["chat"])
+        assert (f["path"] is None) != (f["why"] is None)
+        assert f["path"] is None or re.fullmatch(r"phone/files/[0-9a-f]{16}", f["path"])
+        assert f["size"] > 0 and is_moment(f["at"])
+
+
+def test_files() -> None:
+    data = load("files.json")
+    is_files(data)
+    ats = [datetime.fromisoformat(f["at"]) for f in data["files"]]
+    assert ats == sorted(ats, reverse=True)
+    for f in data["files"]:
+        copy = PHONE.parent / (f["path"] or "none")
+        assert not copy.is_file() or copy.stat().st_size == f["size"]

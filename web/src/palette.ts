@@ -29,6 +29,7 @@ const SCREENS: [string, string, string][] = [
   ['Questions', '#/questions', 'g q'],
   ['Review', '#/review', '0'],
   ['Settings', '#/settings', 'g s'],
+  ['Usage', '#/usage', 'U'],
 ]
 
 // The moves valid on this step right now, by the keys of the screen they run on.

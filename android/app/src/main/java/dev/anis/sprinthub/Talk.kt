@@ -21,6 +21,8 @@ class Talk(
     val file: String?,
     /** The `new_chat` or `new_project` tap that opened it. */
     val action: String?,
+    /** Any other folder of the PC it runs in, `~/…`. */
+    val folder: String? = null,
 )
 
 /** A chat is named by its id, or by the tap that opened it: that one is known before the laptop has the chat. */
@@ -30,6 +32,14 @@ fun talkOf(talks: List<Talk>, key: String): Talk? = talks.find { it.chat == key 
 fun newChats(talks: List<Talk>, taps: List<Tap>): List<Tap> {
     val there = talks.mapNotNull { it.action }.toSet()
     return taps.filter { it.action == "new_chat" && it.id !in there }.sortedByDescending { it.id }
+}
+
+/** A chat page with no chat behind it: what to say. [opening]: the tap that started it, null: none is left. */
+fun missingTalk(opening: Tap?): String? = when {
+    opening == null -> "This chat is not on this phone any more. It is on the laptop."
+    // The laptop made it, but its list does not have it: without this the page shows only his message and no field.
+    opening.result == "done" -> "The laptop has not sent this chat yet."
+    else -> null
 }
 
 /** The messages of this phone in this chat that its file does not show yet, in the order they were written. */
@@ -73,15 +83,19 @@ val EFFORTS = listOf("low", "medium", "high")
 const val MODEL = "sonnet"
 const val EFFORT = "medium"
 
-/** [model] and [effort] go only when Anis changed them. */
-fun newChatFields(project: String?, place: String?, model: String, effort: String, text: String) = linkedMapOf(
-    "project" to project,
-    "place" to place,
-    "model" to model.takeIf { it != MODEL },
-    "effort" to effort.takeIf { it != EFFORT },
-    "text" to text.trim(),
-    "pictures" to emptyList<String>(),
-)
+/**
+ * [model] and [effort] go only when Anis changed them, [folder] only when there is one: an older laptop does not know
+ * that field.
+ */
+fun newChatFields(project: String?, place: String?, model: String, effort: String, text: String, folder: String? = null) =
+    linkedMapOf(
+        "project" to project,
+        "place" to place,
+        "model" to model.takeIf { it != MODEL },
+        "effort" to effort.takeIf { it != EFFORT },
+        "text" to text.trim(),
+        "pictures" to emptyList<String>(),
+    ).apply<LinkedHashMap<String, Any?>> { if (folder != null) put("folder", folder) }
 
 /** To the chat of a step. `pictures` is added by the outbox: an older laptop does not know the field. */
 fun messageFields(project: String, step: String, text: String) =
@@ -99,13 +113,28 @@ fun talkModel(talk: Talk, taps: List<Tap>): Pair<String, String> {
 fun talkFile(vault: File, chat: String): File? =
     if (chat in setOf("", ".", "..") || '/' in chat) null else File(vault, "phone/free-chats/$chat.json")
 
-/** Where a chat can start: a general folder, or a project. */
-class Where(val project: String?, val place: String?, val name: String) {
-    val key = if (project != null) "project:$project" else "place:$place"
+/** The name a folder is shown with: its last part. */
+fun lastName(folder: String): String = folder.trimEnd('/').substringAfterLast('/')
+
+/** The path for [typed], what stands after `~/` in the field; null: it names no folder under the home. */
+fun typedFolder(typed: String): String? {
+    val rest = typed.trim().removePrefix("~/").trimEnd('/')
+    return if (rest.isEmpty() || rest.startsWith("/") || rest.startsWith("~")) null else "~/$rest"
 }
 
-fun wheres(state: State): List<Where> = state.places.map { Where(null, it, it) } +
-    state.projects.filter { it.newChat }.map { Where(it.id, null, it.name) }
+/** Where a chat can start: a general folder, a project, or any folder of the PC. */
+class Where(val project: String?, val place: String?, val name: String, val folder: String? = null) {
+    val key = when {
+        project != null -> "project:$project"
+        folder != null -> "folder:$folder"
+        else -> "place:$place"
+    }
+}
+
+/** [folder] is the one chosen last, empty: none. A laptop that knows no folders gets none. */
+fun wheres(state: State, folder: String = ""): List<Where> = state.places.map { Where(null, it, it) } +
+    state.projects.filter { it.newChat }.map { Where(it.id, null, it.name) } +
+    listOfNotNull(folder.takeIf { it.isNotEmpty() && state.folders != null }?.let { Where(null, null, lastName(it), it) })
 
 /** The place of last time, else the first. */
 fun whereOf(all: List<Where>, last: String): Where? = all.find { it.key == last } ?: all.firstOrNull()

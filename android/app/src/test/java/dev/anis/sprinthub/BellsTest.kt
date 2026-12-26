@@ -51,8 +51,57 @@ private class Shade(var bells: Bells = Bells(on = true), var told: Set<String>? 
     }
 }
 
+private fun JSONObject.chat(id: String, run: String?, usedAt: String, error: String? = null) = getJSONArray("chats").put(
+    JSONObject().put("chat", id).put("project", "demo").put("place", JSONObject.NULL).put("title", "secret words")
+        .put("model", "sonnet").put("effort", "medium").put("used_at", usedAt).put("open", true)
+        .put("run", run ?: JSONObject.NULL).put("error", error ?: JSONObject.NULL)
+        .put("file", JSONObject.NULL).put("action", JSONObject.NULL),
+)
+
+private const val OLD = "2026-12-20T10:00:00+01:00"
+private const val JUST = "2026-12-22T11:59:00+01:00"
+private const val ANSWERED = "demo chat: Claude answered > talk:a"
+
 class BellsTest {
     private val everything = Bells(on = true, off = emptySet())
+
+    @Test
+    fun `an answer in a chat rings once, when Claude is done`() {
+        val shade = Shade()
+        assertEquals(emptyList<String>(), shade.look(state { chat("a", "running", OLD) }))
+        assertEquals(listOf(ANSWERED), shade.look(state { chat("a", null, OLD) }))
+        assertEquals(emptyList<String>(), shade.look(state { chat("a", null, OLD) }))
+        assertEquals(setOf("ANSWER/demo/null/talk:a"), shade.shown.keys)
+        // Written again and answered before the phone saw it work.
+        assertEquals(listOf(ANSWERED), shade.look(state { chat("a", null, JUST) }))
+    }
+
+    @Test
+    fun `a new chat answered at once rings, an old one that only now is listed does not`() {
+        val shade = Shade()
+        assertEquals(listOf(ANSWERED), shade.look(state { chat("a", null, JUST); chat("b", null, OLD) }))
+        assertEquals(emptyList<String>(), shade.look(state { chat("a", null, JUST); chat("b", null, OLD) }))
+    }
+
+    @Test
+    fun `the chat on the screen does not ring, and a failed answer is none`() {
+        val bells = Bells(on = true)
+        val done = ring(state { chat("a", null, JUST) }, emptyList(), bells, emptySet(), noon, open = "a")
+        assertTrue(done.post.isEmpty() && done.stay.isEmpty())
+        // Nor later, when he has left it.
+        assertTrue(ring(state { chat("a", null, JUST) }, emptyList(), bells, done.told, noon).post.isEmpty())
+        assertEquals(emptyList<String>(), Shade().look(state { chat("a", null, JUST, "Claude did not start") }))
+        assertEquals(listOf("demo chat: Claude waits for a permission > talk:a"), Shade().look(state { chat("a", "asks", JUST) }))
+    }
+
+    @Test
+    fun `a chat in a folder is named after it`() {
+        val state = state {
+            chat("a", null, JUST)
+            getJSONArray("chats").getJSONObject(0).put("project", JSONObject.NULL).put("folder", "~/Work/site")
+        }
+        assertEquals(listOf("site chat: Claude answered > talk:a"), Shade().look(state))
+    }
 
     @Test
     fun `each kind says what it is and where it opens`() {

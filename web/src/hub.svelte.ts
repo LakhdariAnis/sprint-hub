@@ -10,7 +10,10 @@ import { loadNow, now } from './now.svelte'
 import { loadStep, loadSteps, type OpenQuestion, type Step } from './steps'
 import { bulks, etas, explainingOf, internship, keepOnly, key, lists, mark, pushes, put, setExplaining, steps } from './store.svelte'
 import { applyTheme, loadTheme } from './theme'
+import type { Account } from './usage'
+import type { Resources } from './takes'
 import { loadEta } from './sprints'
+import { loadScreen, type Shared } from './screen'
 
 // Live numbers for the frame: hubd health, the fake demo data (`--demo` only), the counts shown in the bar and the tabs, and broken vault files.
 export type Deadline = { date: string; text: string; tags: string[]; link: string | null; overdue: boolean }
@@ -23,6 +26,12 @@ export const reportSeen = $state({ n: 0, failed: '' })
 export const hub = $state({ live: null as boolean | null, ready: false, vault: '', vaultFound: true, version: '', demo: null as typeof demo | null, running: 0, review: 0, next: 0, projects: 0, errors: [] as FileError[], conflicts: [] as string[], deadlines: [] as Deadline[],
   // Open questions of every step (GET /questions), in hubd's order.
   questions: [] as OpenQuestion[],
+  // How much of each Claude account is used (GET /usage, 1601).
+  usage: [] as Account[],
+  // What runs and chats take of the PC (1602): `resources` events, and the Usage screen's own GET.
+  resources: null as Resources | null,
+  // The PC's screen is on the phone (GET /screen, 1610).
+  screen: null as Shared,
   // Every project's name by id (GET /projects): what project.ts gives colours and short names from.
   names: {} as Record<string, string>,
   looks: {} as Record<string, Look>,
@@ -129,6 +138,14 @@ export async function loadPush() {
   } catch {}
 }
 
+// A failed read keeps the last numbers: they carry their age.
+async function loadUsage() {
+  try {
+    const r = await fetch('/usage')
+    if (r.ok) hub.usage = await r.json()
+  } catch {}
+}
+
 // The queue of every `review: sprint` project: events missed while hubd was away are gone.
 // A `bulk` event that came in while a read was on its way is newer: the read does not overwrite it.
 const bulkEvents: Record<string, number> = {}
@@ -215,6 +232,9 @@ function connect() {
   })
   events.addEventListener('sprint', () => (sprintSeen.n++, loadPush()))
   events.addEventListener('push', loadPush)
+  events.addEventListener('usage', (e) => (hub.usage = JSON.parse(e.data).accounts))
+  events.addEventListener('resources', (e) => (hub.resources = JSON.parse(e.data)))
+  events.addEventListener('screen', (e) => (hub.screen = JSON.parse(e.data).screen))
   events.addEventListener('step_report', () => reportsSeen.n++)
   for (const type of ['report_started', 'report_done', 'report_failed'])
     events.addEventListener(type, (e) => {
@@ -228,6 +248,8 @@ function connect() {
     loadTheme()
     loadBulks()
     loadPush()
+    loadUsage()
+    loadScreen().then((s) => (hub.screen = s))
     reportsSeen.n++
     if (now.view) loadNow().catch(() => {})
     loadSaved().catch(() => {})

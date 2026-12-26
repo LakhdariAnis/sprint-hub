@@ -44,6 +44,7 @@ const val TALK = "talk"
 const val NEW_CHAT = "newchat"
 const val NEW_PROJECT = "newproject"
 const val SETTINGS = "settings"
+const val USAGE = "usage"
 
 /** Where Anis has been and still can be: the place he is on last, a project always first. [tabs] are the shown ones. */
 fun places(been: List<String>, tabs: Tabs): List<String> {

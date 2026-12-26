@@ -14,11 +14,11 @@ export type Ask = { request?: string; tool: string; target: string; diff: string
 
 // What hubd told Claude about the project, sprint or step (606): the chip above the box.
 export type Context = { label: string; size: number; notes: string[] }
-export type Meta = { model: string; effort: string; project: string | null; place?: string | null; context: Context | null; earlier_hidden?: boolean }
+export type Meta = { model: string; effort: string; project: string | null; place?: string | null; folder?: string | null; context: Context | null; earlier_hidden?: boolean }
 export const chats = $state<Record<string, { turns: Turn[] } & Partial<Meta>>>({})
 
 // What the next new chat opens with (the pills). Kept when the page starts another chat (/clear, n). With a project, `sprint` and `step` add their context.
-export const pills = $state({ project: null as string | null, model: 'sonnet', effort: 'medium', sprint: null as string | null, step: null as string | null })
+export const pills = $state({ project: null as string | null, model: 'sonnet', effort: 'medium', sprint: null as string | null, step: null as string | null, folder: null as string | null })
 
 // What hubd sends on `/events` for a chat (`chat` events) and in GET /chats/<id> turns, less the fields 608 uses.
 type Ev = { kind: string; text?: string; pictures?: string[]; message?: string; answer?: string; tool_id?: string; name?: string; line?: string; input?: string; error?: boolean; nodes?: string[] } & Partial<Ask> & End
@@ -70,12 +70,13 @@ const reason = async (r: Response) => {
 export async function loadChat(id: string) {
   const r = await fetch(`/chats/${id}`)
   if (!r.ok) throw r.status === 404 ? new Error('This chat is gone: hubd was restarted.') : await reason(r)
-  const { turns, model, effort, project, place, context, earlier_hidden } = (await r.json()) as Meta & { turns: { text: string; pictures?: string[]; events: Ev[]; done: boolean }[] }
+  const { turns, model, effort, project, place, folder, context, earlier_hidden } = (await r.json()) as Meta & { turns: { text: string; pictures?: string[]; events: Ev[]; done: boolean }[] }
   chats[id] = {
     model,
     effort,
     project,
     place,
+    folder,
     context,
     earlier_hidden,
     turns: turns.map((t) => {
@@ -87,7 +88,7 @@ export async function loadChat(id: string) {
   }
 }
 
-async function post(path: string, body: object, method = 'POST'): Promise<{ id?: string; context?: Context | null }> {
+async function post(path: string, body: object, method = 'POST'): Promise<{ id?: string; context?: Context | null; project?: string | null; folder?: string | null }> {
   const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   if (!r.ok) throw await reason(r)
   return r.json()
@@ -97,10 +98,10 @@ async function post(path: string, body: object, method = 'POST'): Promise<{ id?:
 export async function send(id: string | undefined, text: string): Promise<string> {
   try {
     if (!id) {
-      const { project, model, effort, sprint, step } = pills
-      const opened = await post('/chats', { project, model, effort, ...(project && { sprint, step }) })
+      const { project, folder, model, effort, sprint, step } = pills
+      const opened = await post('/chats', folder ? { folder, model, effort } : { project, model, effort, ...(project && { sprint, step }) })
       id = opened.id!
-      chats[id] = { turns: [], project, model, effort, context: opened.context ?? null }
+      chats[id] = { turns: [], project: opened.project ?? project, folder: opened.folder, model, effort, context: opened.context ?? null }
     }
     const turns = (chats[id] ??= { turns: [] }).turns
     turns.push({ me: text, blocks: [], done: false })
@@ -125,7 +126,7 @@ export async function stop(id: string) {
 
 // `c` on a Step or Project screen: New chat with that project (and step) set.
 export function chatAbout(project: string, step: string | null = null, sprint: string | null = null) {
-  Object.assign(pills, { project, sprint, step })
+  Object.assign(pills, { project, sprint, step, folder: null })
   location.hash = '#/chat'
 }
 
@@ -164,7 +165,7 @@ export async function change(id: string, patch: Partial<Pick<Meta, 'model' | 'ef
 }
 
 // The chats hubd keeps in the vault (609), last used first. `open`: in the sidebar; `x` sets it off and the entry stays. `used` is in ms, like Date.now().
-export type Saved = { id: string; project: string | null; title: string; model: string; effort: string; used: number; open: boolean }
+export type Saved = { id: string; project: string | null; folder: string | null; title: string; model: string; effort: string; used: number; open: boolean }
 export const saved = $state<{ list: Saved[] | null }>({ list: null })
 
 export async function loadSaved() {

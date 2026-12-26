@@ -1,6 +1,7 @@
 import { tick } from 'svelte'
 import { release } from './keys.svelte'
 import { loadDay } from './day.svelte'
+import { pageIn } from './motion'
 import { loadNow } from './now.svelte'
 import { loadProjects } from './projects'
 import { loadSettings, sx } from './settings.svelte'
@@ -33,6 +34,7 @@ function data(r: Route): Promise<unknown> {
   if (r.name === 'projects' || r.name === 'archived' || r.name === 'graph') return projects()
   if (r.name === 'tomorrow') return loadDay(r.date)
   if (r.name === 'now') return loadNow()
+  if (r.name === 'usage') return Promise.all([loadNow().catch(() => {}), projectRow()]) // the runs' room is Now's
   // The workspace chip of a project and of its steps comes from the project rows.
   if (r.name === 'project' || r.name === 'sprintreview') return Promise.all([cached(lists.steps[r.project], () => loadProject(r.project)), projectRow()])
   if (r.name === 'step') {
@@ -51,8 +53,9 @@ function go(r: Route) {
   const show = (failed: unknown) => {
     if (me !== n) return
     clearTimeout(slow)
+    const from = nav.route
     Object.assign(nav, { route: r, failed, slow: false })
-    tick().then(() => release(hash))
+    tick().then(() => (pageIn(from, r), release(hash)))
   }
   data(r).then(() => show(null), show)
 }

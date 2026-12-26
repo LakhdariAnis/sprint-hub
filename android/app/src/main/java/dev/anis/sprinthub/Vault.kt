@@ -6,7 +6,7 @@ import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** What the screens draw: the last good state, and what is wrong now, if anything. */
-class Seen(val state: State?, val trouble: Trouble?)
+class Seen(val state: State?, val trouble: Trouble?, /** `resources.json`, when it can be read. */ val live: Resources? = null, /** `files.json`. */ val files: List<Made> = emptyList())
 
 /**
  * Reads the vault that Syncthing writes. [copy] is the app's own copy of the last good state file, so the app has
@@ -33,11 +33,23 @@ class Vault(val folder: File, private val copy: File) {
         val text = file.readText()
         val state = parseState(text)
         keep(text)
-        Seen(state, null)
+        Seen(state, null, live(), files())
     } catch (e: TroubleException) {
         Seen(last().state, e.trouble)
     } catch (_: IOException) {
         Seen(last().state, if (folder.isDirectory) Trouble.NO_FILE else Trouble.NO_FOLDER)
+    }
+
+    private fun live(): Resources? = try {
+        parseResources(File(phone, "resources.json").readText())
+    } catch (_: IOException) {
+        null
+    }
+
+    private fun files(): List<Made> = try {
+        parseFiles(File(phone, "files.json").readText())
+    } catch (_: IOException) {
+        emptyList() // an older laptop has none
     }
 
     /** Another folder is another vault: its projects are not the ones of the copy. */
@@ -57,10 +69,10 @@ class Vault(val folder: File, private val copy: File) {
 }
 
 /** Calls [tell] when something is written in `phone/`, not on the main thread. The watch on a folder that is gone is over: start it anew. */
-fun watchPhone(phone: File, tell: () -> Unit): Watching {
+fun watchPhone(phone: File, names: Set<String> = setOf("state.json"), tell: () -> Unit): Watching {
     // Before the first sync there is no phone/ yet: wait for it in the nearest folder that is there.
     val there = generateSequence(phone) { it.parentFile }.first { it.isDirectory }
-    return watchFolder(there) { path -> if (there != phone || path == null || path == "state.json") tell() }
+    return watchFolder(there) { path -> if (there != phone || path == null || path in names) tell() }
 }
 
 /**

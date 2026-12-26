@@ -142,7 +142,8 @@ def test_internship_chats_stay_off_the_phone(app: App) -> None:
     file(app, chat.id)
     project.write_text(project.read_text().replace("---\n", "---\ntype: internship\n", 1))
     until(lambda: files(app) == [] and listed(app, chat.id) is None)
-    assert not by(written(app.hub)["projects"], id="demo")["new_chat"]
+    # `projects` can be from just before the change: the next write has it.
+    until(lambda: not by(written(app.hub)["projects"], id="demo")["new_chat"])
 
 
 def test_30_chats_stay_under_the_limits(app: App) -> None:
@@ -161,19 +162,17 @@ def test_30_chats_stay_under_the_limits(app: App) -> None:
     assert share < 12_000
 
 
-def test_a_full_state_file_leaves_out_the_oldest_chats(app: App, monkeypatch) -> None:
+def test_a_full_state_file_keeps_every_chat(app: App, monkeypatch) -> None:
     for n in range(10):
         saved(app, n)
     app.hub.emit({"type": "chats"})
     until(lambda: sum(bool(c["file"]) for c in written(app.hub)["chats"]) == 10)
     path = app.vault / "phone" / "state.json"
-    monkeypatch.setattr(phone, "LIMIT", path.stat().st_size - 1000)
+    monkeypatch.setattr(phone, "LIMIT", 1000)
     app.hub.entry("demo", "104").step.title = "Changed"
     app.hub.emit({"type": "reload"})
-    until(lambda: path.stat().st_size < phone.LIMIT)
-    left = written(app.hub)["chats"]
-    assert [int(c["chat"][:8], 16) for c in left] == list(range(len(left)))
-    assert 4 <= len(left) < 10
+    until(lambda: "Changed" in path.read_text())
+    assert len(written(app.hub)["chats"]) == 10
 
 
 def test_a_link_in_its_place_is_not_followed(app: App, tmp_path: Path) -> None:

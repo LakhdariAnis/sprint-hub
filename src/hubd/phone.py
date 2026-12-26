@@ -13,10 +13,22 @@ from contextlib import suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from hubd import bulk, close, days, phone_chats, phone_inbox, review, sprint_table, step_report
+from hubd import (
+    bulk,
+    close,
+    days,
+    phone_chats,
+    phone_files,
+    phone_inbox,
+    resources,
+    review,
+    sprint_table,
+    step_report,
+)
 from hubd.chats import Chats
 from hubd.daemon import Hub, gone
 from hubd.model import Run, State, TaskState, looks, pixels
+from hubd.screen import Screen
 from hubd.sprint_table import Sprint
 from hubd.states import InvalidTransition
 from hubd.theme import ThemeSource, for_phone
@@ -31,9 +43,7 @@ EVERY = 5.0  # seconds between two writes, at least
 REFRESH = 300.0  # with no change `written_at` is written again: "laptop seen"
 LOOK = 10  # seconds between two looks for the pictures of a tap that waits
 TICK = 1.0
-LIMIT = (
-    100 * 1024
-)  # bytes of the file; over it, `about` goes where it matters least, then old chats
+LIMIT = 250 * 1024  # bytes of the file; over it, `_fit` leaves out what matters least, never a chat
 ABOUT, GOAL, LINE = 600, 240, 120  # characters of an `about`, its goal, one of its tasks
 ROW = 80  # characters of the goal of a row of `all_sprints`
 
@@ -47,7 +57,7 @@ _YES_NO = re.compile(
 
 def state(hub: Hub) -> dict:
     """The whole file but `written_at`; `Writer` fills in the parts that are `None` or
-    empty here: `key_check`, `theme`, `chats` and `acks`."""
+    empty here: `key_check`, `theme`, `resources`, `screen`, `folders`, `chats` and `acks`."""
     now = hub.now_view()
     index = hub.index
     # The internship project shows counts only: its steps and questions can name companies.
@@ -85,6 +95,9 @@ def state(hub: Hub) -> dict:
         "key_check": None,
         "theme": None,
         "profile": {k: v for k, v in hub.profile_view().items() if k in ("choice", "now")},
+        "usage": hub.usage_view(),
+        "resources": None,
+        "screen": None,
         "projects": _projects(hub, now, sorted(shown), tables),
         "sprints": [s for s in sprints if (s["project"], s["sprint"]) in left],
         "steps": [_step(hub, e) for e in open_],
@@ -99,6 +112,7 @@ def state(hub: Hub) -> dict:
         "deadlines": _deadlines(hub, counts),
         "plan": plan,
         "places": [n for n, p in hub.limits.places.items() if Path(p).expanduser().is_dir()],
+        "folders": [],
         "chats": [],
         "acks": {},
     }
@@ -180,6 +194,7 @@ def _projects(hub: Hub, now: dict, shown: list[str], tables: dict[str, list[Spri
                 "icon": pixels(p, settings),
                 "lane": "@" if internship else lanes.get(p),
                 "sprint": None if internship else days.current_sprint(hub.index, p),
+                "account": settings.account,
                 "hours_left": eta["hours"] if eta["data"] else None,
                 "state": "needs you" if p in waiting else "running" if p in running else "quiet",
                 "mails": {k: mail.get(k, 0) for k in ("check", "send", "reply")}
@@ -200,6 +215,7 @@ def free_chats(hub: Hub, chats: Chats, opened: dict[str, str]) -> list[dict]:
             "chat": c.id,
             "project": c.project,
             "place": c.place,
+            "folder": hub.tilde(c.cwd) if c.folder else None,
             "title": _short(c.title, ROW),
             "model": c.model,
             "effort": c.effort,
@@ -213,6 +229,23 @@ def free_chats(hub: Hub, chats: Chats, opened: dict[str, str]) -> list[dict]:
         for c in phone_chats.recent(hub, chats)
         for path in [f"{FOLDER}/{phone_chats.FREE}/{c.id}.json"]
     ]
+
+
+def _resources(hub: Hub, view: dict | None) -> dict | None:
+    """The numbers of `Monitor`, less the names of what runs in the internship project."""
+    if view is None:
+        return None
+    shown = {None, *phone_chats.visible(hub)}
+    projects = [
+        p
+        | {
+            "items": [i | {"title": _short(i["title"], ROW)} for i in p["items"]]
+            if p["project"] in shown
+            else []
+        }
+        for p in view["projects"]
+    ]
+    return view | {"projects": projects}
 
 
 def _rows(table: list[Sprint]) -> list[dict]:
@@ -346,6 +379,7 @@ def _step(hub: Hub, entry: StepEntry) -> dict:
         "about": _about(entry),
         "blocked": hub.blocked_why(entry),
         "report": _report(hub, entry),
+        "test": step_report.test(step_report.folder(hub.vault, entry.project, step.step)),
         "chat": chat if (hub.vault / chat).is_file() else None,
     }
 
@@ -513,8 +547,9 @@ def _dump(data: object) -> bytes:
 
 
 def _fit(steps: list[dict], over: int) -> list[dict]:
-    """`steps` at least `over` bytes smaller, if their `about` can do it: a project's last ones go
-    first, what comes next stays longest."""
+    """`steps` at least `over` bytes smaller, if they can be. `about` goes first: a project's last
+    ones, what comes next stays longest. Then the checklist, the report and the start of finished
+    steps, those done longest ago first."""
     place, ranked, out = Counter(), [], list(steps)
     for i, step in enumerate(steps):
         if step["about"]:
@@ -525,7 +560,23 @@ def _fit(steps: list[dict], over: int) -> list[dict]:
             break
         out[i] = steps[i] | {"about": None}
         over -= len(_dump(steps[i]["about"])) - len("null")
+    done = [i for i, step in enumerate(out) if step["state"] == "done"]
+    for i in sorted(done, key=lambda i: _when(out[i])):
+        if over <= 0:
+            break
+        less = out[i] | {"tasks": [], "report": None, "started_at": None}
+        over -= len(_dump(out[i])) - len(_dump(less))
+        out[i] = less
     return out
+
+
+def _left_out(steps: list[dict], kept: list[dict], size: int) -> str:
+    """What `_fit` took, for the log."""
+    about = sum(a["about"] != b["about"] for a, b in zip(steps, kept, strict=True))
+    fields = ("tasks", "report", "started_at")
+    done = sum(any(a[f] != b[f] for f in fields) for a, b in zip(steps, kept, strict=True))
+    text = f"left out `about` of {about} steps, checklist and report of {done} finished ones"
+    return text + (", and it is still too big" if size >= LIMIT else "")
 
 
 class Writer:
@@ -541,23 +592,34 @@ class Writer:
         sessions: Path | None = None,
         theme: ThemeSource | None = None,
         chats: Chats | None = None,
+        monitor: resources.Monitor | None = None,
+        screen: Screen | None = None,
     ):
         """`key`: the file `hubd phone pair` writes (None, demo and tests: never paired).
         `done`: where the ids of the taps are kept (None: memory only).
         `sessions`: where Claude keeps its session files (None, demo and tests: no chats).
         `theme`: the PC's colours (None: the file has none).
-        `chats`: the chats without a step (None: the phone sees and opens none)."""
+        `chats`: the chats without a step (None: the phone sees and opens none).
+        `monitor`: what takes the PC (None: not known).
+        `screen`: the share of the PC's screen (None: it cannot be shared)."""
         self.hub, self.on, self.key, self.theme, self.free = hub, on, key, theme, chats
-        self.inbox = phone_inbox.Inbox(hub, done, lambda entry: done_at(hub, entry), chats)
+        self.monitor, self.screen = monitor, screen
+        looks = {"looks": lambda: monitor.look(resources.PHONE)} if monitor else {}
+        self.inbox = phone_inbox.Inbox(
+            hub, done, lambda entry: done_at(hub, entry), chats, screen=screen, **looks
+        )
         self.chats = phone_chats.ChatFiles(hub, sessions, chats, self.inbox.said)
+        self.files = phone_files.PhoneFiles(hub, chats)
         self.path = hub.vault / FOLDER / "state.json"
         self.last: dict | None = None  # what the file says; None: not written since the start
         self.reports: dict[str, list[dict]] | None = None  # what `phone/reports/` says
         self.at = -REFRESH  # `hub.clock` of the last build, and of the last write
         self.wrote = -REFRESH
+        self.live = -REFRESH  # `hub.clock` when `resources.json` was written last
         self.seen: int | None = None  # `hub.changes` of the last build
         self.pending = False
         self.error = ""
+        self.left = ""  # what the last write left out: each change goes to the log once
         self.retry = -REFRESH  # `hub.clock`: the inbox is not read before this
         self.looked = -REFRESH  # and when it was read last
 
@@ -568,10 +630,12 @@ class Writer:
             return
         if await self.chats.tick():
             self.seen = None  # a step's `chat` changed
+        await self.files.tick()
         key = phone_inbox.load_key(self.key)
         if self.inbox.waiting() and self.hub.clock() - self.looked >= LOOK:
             self.hub.tapped = True  # their 30 minutes can be over, and the watcher can miss one
         acked = await self._taps(key)
+        await self._live()
         now, check = self.hub.clock(), phone_inbox.key_check(key)
         refresh = self.last is None or now - self.wrote >= REFRESH
         if refresh:
@@ -595,9 +659,16 @@ class Writer:
             new |= {"key_check": check, "acks": self.inbox.acks()}
             if self.free:
                 new["chats"] = free_chats(self.hub, self.free, self.inbox.opened())
+                new["folders"] = phone_chats.recent_folders(self.hub, self.free)
             if self.theme:
                 new["theme"] = await asyncio.to_thread(for_phone, self.theme)
-            if refresh or acked or new != self.last:
+            if self.monitor:
+                new["resources"] = _resources(self.hub, self.monitor.view)
+            if self.screen:
+                new["screen"] = self.screen.for_phone()
+            # New numbers alone are no reason: they are never the same.
+            same = self.last and new == self.last | {"resources": new["resources"]}
+            if refresh or acked or not same:
                 await asyncio.to_thread(self._write, new)
                 self.last, self.wrote = new, now
             await asyncio.to_thread(self._write_reports)
@@ -607,6 +678,25 @@ class Writer:
         self.seen, self.pending, self.error = seen, False, ""
         for path in acked:  # their acks are in the file now
             phone_inbox.remove(path)
+
+    async def _live(self) -> None:
+        """`phone/resources.json`, about every 10 seconds while the phone's usage page is open."""
+        now, m = self.hub.clock(), self.monitor
+        if (
+            not (m and m.view and m.open(resources.PHONE))
+            or now - self.live < resources.PHONE - TICK
+        ):
+            return
+        if now - m.sample[0] >= resources.PHONE + TICK:  # the last ones are old: new ones come
+            return
+        self.live = now
+        data = {"version": VERSION, "resources": _resources(self.hub, m.view)}
+        try:
+            await asyncio.to_thread(
+                _write_atomic, self.path.with_name("resources.json"), _dump(data)
+            )
+        except OSError as exc:
+            self._failed(exc, "resources.json not written", again=False)
 
     async def _taps(self, key: str | None) -> list[Path]:
         """Act on the inbox if something came; the files to remove after the next write."""
@@ -632,13 +722,16 @@ class Writer:
         data = {"version": VERSION, "written_at": _moment(self.hub.now())} | new
         self.path.parent.mkdir(exist_ok=True)
         text = _dump(data)
+        left = ""
         if len(text) >= LIMIT:
-            data["steps"] = _fit(data["steps"], len(text) - LIMIT + 1)
+            steps = data["steps"]
+            data["steps"] = _fit(steps, len(text) - LIMIT + 1)
             text = _dump(data)
-        while len(text) >= LIMIT and data["chats"]:  # then the chats used longest ago
-            data["chats"] = data["chats"][:-1]
-            text = _dump(data)
+            left = _left_out(steps, data["steps"], len(text))
         _write_atomic(self.path, text)
+        if left and left != self.left:
+            log.warning("phone: %s over %d KB: %s", self.path.name, LIMIT // 1024, left)
+        self.left = left
 
     def _write_reports(self) -> None:
         """`phone/reports/<project>.json`, each only when it changed."""

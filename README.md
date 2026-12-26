@@ -14,7 +14,7 @@ Needs `uv` and Node 24. No Claude, Omarchy or your own projects needed: the demo
     cd web && npm ci && npm run build && cd ..   # once: builds the UI that hubd serves
     uv run hubd --demo
 
-Open http://127.0.0.1:8765/. Keys: `1` Chat, `2` Now, `3` Tomorrow, `4` Projects, `5` Questions, `6` Settings, `0` Review; `j`/`k` (or arrows)
+Open http://127.0.0.1:8765/. Keys: `1` Chat, `2` Now, `3` Tomorrow, `4` Projects, `5` Questions, `6` Settings, `0` Review, `U` Usage; `j`/`k` (or arrows)
 walk a list, `h`/`l` move between columns, `Enter` opens, `Esc` goes back, `b` hides the sidebar, `Ctrl+K` or `/` opens
 the command palette, `e` shows the errors; on a Project page `Ctrl+K` → "Close sprint" closes the sprint under the cursor. On the Step screen `s` starts a step and `f` finishes a run whose end never
 arrived; on a done step `y` marks it checked, and `a` approves a `review: step` step; `B` queues a bulk run, `P` opens Push, `E` edits a client report. `?` shows all keys. A project opens on the step that needs
@@ -24,8 +24,13 @@ The app opens on Now (`n` opens New chat). In the demo it talks to a fake Claude
 real one in the page (`claude -p`, stream-json). Chat keys: `n` opens New chat from anywhere, `c` or `i` puts the cursor
 in the message box, `Enter` sends, and `/` in the box opens the menu (`/model`, `/effort`, `/project`, `/sprint`, `/step`, `/clear`). When
 Claude wants to edit a file or run a command, `a` allows it, `d` denies it, `A` allows it for the rest of the chat. `Esc Esc`
-stops a running answer, `x` closes the chat, `R` renames it. Open chats stay in the sidebar under OPEN, also after a hubd
-restart.
+stops a running answer (on the page of a running step it stops the run, after one question), `x` closes the chat, `R` renames it. Open chats stay in the sidebar under OPEN, also after a hubd
+restart. Three Claude processes stay open; for one more the chat that was idle longest steps back until its next message, and up to six
+can work at once.
+
+`/project` › `folder…` starts a chat in any folder of your home: type the path (`Tab` completes) or pick one. Not in the home folder
+itself, `~/.ssh`, `~/.gnupg`, `~/.config`, `~/.local`, `~/.claude*` or the vault. A folder with Claude settings of its own is refused until you ran
+`claude` in it once.
 
 ### Set it up on your own projects
 
@@ -90,6 +95,20 @@ For a project you choose, hubd can draw how its code is connected and write a on
   the graph only when you ask for it in a chat, and that costs tokens too. The weak-spots block of the explainer is
   rebuilt from the graph for free.
 
+### Usage
+
+`U`: how much of each Claude account is used (the 5 hour and the weekly limit, also in the top bar), and what every project, run and chat
+takes of this PC, the biggest first. `Space` unfolds a row, `Enter` opens the run or chat, `x` stops it after one question.
+
+The limits come from Claude Code itself (`claude -p /usage`, every 5 minutes, no tokens); hubd never sees a login. What a run or chat takes
+is counted in its systemd scope; without a systemd user session those numbers are missing. A number that is not known says so, it is never 0.
+
+### Files Claude made
+
+Claude puts a finished file you asked for (a PDF, a picture, a report for a client) in the `files/` folder of its step or chat. It stands
+under the report and in the chat, on the PC and on the phone. Up to 20 MB each and 200 MB together go to the phone, the rest says "only on the
+laptop". Nothing of the internship project goes.
+
 ### The phone app
 
 A native Android app (Kotlin, Compose) in `android/`. There is no server: Syncthing copies the vault, hubd writes one
@@ -103,14 +122,20 @@ minutes: [docs/phone.md](docs/phone.md); `uv run hubd doctor` checks it. The fil
   There you tap *Checked*, *Ask changes* or one of the designs it lets you pick from. After a bulk run the last report checks all of its steps.
 - **It opens only with your fingerprint**, and so does the key that signs your taps: without your finger nothing is shown or sent.
 - **Start and stop**: a step from its page, a bulk run from its sprint. A tap that starts or stops something counts for 30 minutes.
-- **Chats and projects**: a new chat in a project or in a general folder, and a new project from one message. Speak a message with the
+- **Mark done**: a step whose chat is still open or stopped, or one you did without sprint-hub. It then waits for your check.
+- **Chats and projects**: a new chat in a project, a general folder or any other folder of the PC, and a new project from one message. Speak a message with the
   microphone, or add pictures from the gallery or the camera.
 - **Permission questions**: the card shows the whole command and its folder. *allow once*, *no*, or in a chat without a step *allow every …
   in this whole chat*. The answer counts only for exactly what you saw. Step chats need the hook of 0.10.0 (`uv run hubd install-hook`).
+- **Usage**: the first line of the `+` page shows the Claude limits and the PC. A tap opens who takes it, new about every 10 seconds.
+- **Files to send**: a tap opens a file Claude made, the arrow gives it to WhatsApp, Gmail or any other app.
+- **Test on the laptop**: a report with a `Test:` line has a `test` button. It shows a screen of the laptop in AVNC, over Tailscale, for at
+  most 30 minutes. `done`, *Checked* and *Ask changes* turn it off, and so does `S` or the popup on the laptop.
+  What to install: [docs/phone.md](docs/phone.md#10-try-a-step-on-the-laptops-screen).
 - **Tomorrow**: the goal and the mode of each project for today and tomorrow, and the deadlines.
 - **Step chats**: read what Claude wrote and write back. Claude gets a message while it works, when it waits, or in a chat
   that is opened again for it, so a message can make a finished step run again.
-- **Notifications**, off until you turn them on: Claude asks, a run ended or stopped. A tap opens that chat or report. The app makes them
+- **Notifications**, off until you turn them on: Claude asks, a run ended or stopped, Claude answered in a chat. A tap opens that chat or report. The app makes them
   itself from the synced files; it has no internet permission.
 - **Limits**: a tap arrives with the next sync, and the laptop must be awake. Starting the day, pushing, mails and applications
   stay on the laptop. The app says "waiting for the laptop" until hubd answered, and refuses to act on a result you have not seen.
@@ -246,6 +271,16 @@ For two sprints of one project that have nothing to do with each other. The proj
 If both changed the same lines, the second approve is refused: it names the files, merges nothing, and shows the commands that
 fix it (merge the base branch into that sprint, by hand). Then approve again.
 
+#### Talk to a finished step while another one runs
+
+`o` on a finished step, a message to it, or changes you asked for: when another step or a bulk run holds the folder, the chat
+opens in its own git worktree, `~/.local/share/sprint-hub/worktrees/<project>/step-<id>`, on the step's branch. The step that
+runs and its queue go on as if nothing happened. The Step page shows the folder.
+
+When the chat ends, its commits are merged into the sprint branch and the folder is removed. It stays when something is not
+committed or not merged (a conflict), and the Step page says why. Fix it there, in the chat or by hand, and commit: hubd looks
+again every minute. `sprint/setup.sh` runs in it first, as below. A step that stopped halfway keeps waiting for its folder.
+
 #### The folder of a parallel sprint
 
 `parallel: [16]` in `project.md` (with `review: sprint`) is for a sprint that has nothing to do with the current one. Its
@@ -339,6 +374,7 @@ outside hubd still goes through review.
     uv run ruff check              # lint
     uv run python scripts/night.py # three bulk runs at once, 1 to 30: real RAM limits, 300 MB, half a minute (needs systemd)
     HUBD_REAL=1 uv run pytest tests/test_fence_real.py   # one run over its RAM limit; both show an `Out of memory` popup, on purpose
+    HUBD_REAL=1 uv run pytest tests/test_resources_real.py   # what a chat and a run take of the PC, for real: 7 seconds, one busy core
     cd web && npm run build && npm run e2e   # browser tests on the demo (Playwright), about 6 minutes
     cd android && ./gradlew testDebugUnitTest lintDebug assembleRelease   # the phone app; needs an Android SDK
     uv run python scripts/phone-walk.py      # laptop and app together, on the emulator (android/emulator.sh start, app, finger)
@@ -351,4 +387,5 @@ CI (`.github/workflows/ci.yml`) runs the first three on every push and pull requ
 
 Versions and scope: [docs/ROADMAP.md](docs/ROADMAP.md). Long-term design: [docs/HUB-DESIGN.md](docs/HUB-DESIGN.md).
 Built, waiting for approve: 0.7.0 (reports and review), 0.8.0 (two sprints at once, the phone app), 0.9.0 (the phone app in its
-new design), 0.9.1 (bulk runs that never fill the PC) and 0.10.0 (the phone starts and stops runs, chats and answers permission questions). Released: 0.6.0 (focus: the sprint review, the day flow and the internship project). Next: 0.11.0 (usage and resources). The v1 Textual app is on `main` (tag `v0.1.0`).
+new design), 0.9.1 (bulk runs that never fill the PC), 0.10.0 (the phone starts and stops runs, chats and answers permission questions) and 0.11.0 (usage
+and resources, files to share, a test on the laptop's screen). Released: 0.6.0 (focus: the sprint review, the day flow and the internship project). Next: 1.0.0 (insight). The v1 Textual app is on `main` (tag `v0.1.0`).

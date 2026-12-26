@@ -626,12 +626,50 @@ def test_under_100_kb_with_15_projects_and_40_open_steps(
 
 def test_a_file_that_is_too_big_loses_the_last_abouts_first() -> None:
     def step(project: str) -> dict:
-        return {"project": project, "about": {"goal": "x" * 100, "tasks": []}}
+        about = {"goal": "x" * 100, "tasks": []}
+        return {"project": project, "state": "todo", "about": about}
 
-    steps = [step("a"), step("a"), step("a"), step("b"), {"project": "b", "about": None}]
+    none = {"project": "b", "state": "todo", "about": None}
+    steps = [step("a"), step("a"), step("a"), step("b"), none]
     kept = [bool(s["about"]) for s in phone._fit(steps, 150)]
     assert kept == [True, False, False, True, False]
     assert not any(s["about"] for s in phone._fit(steps, 10_000))
+
+
+def finished(day: int) -> dict:
+    return {
+        "project": "a",
+        "state": "done",
+        "about": None,
+        "tasks": [{"text": "x" * 100, "state": "todo"}],
+        "report": {"path": "r" * 50, "pictures": 1, "videos": 0},
+        "started_at": None,
+        "done_at": f"2026-12-{day:02}T10:00:00+01:00",
+    }
+
+
+def test_then_the_finished_steps_done_longest_ago_lose_their_checklist() -> None:
+    steps = [finished(9), finished(3), finished(5)]
+    kept = phone._fit(steps, 250)
+    assert [bool(s["tasks"]) for s in kept] == [True, False, False]
+    assert [bool(s["report"]) for s in kept] == [True, False, False]
+    assert all(s["tasks"] for s in steps)
+
+
+def test_what_is_left_out_is_logged_once_and_no_chat_goes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    hub = Hub(tmp_path, lambda ended: FakeRunner(ended, delay=0), None)
+    writer, path = Writer(hub, lambda: True), tmp_path / "phone" / "state.json"
+    monkeypatch.setattr(phone, "LIMIT", 300)
+    new = {"steps": [finished(1)], "chats": [{"chat": "c" * 400}]}
+    writer._write(new)
+    writer._write(new)
+    assert [r.message for r in caplog.records] == [
+        "phone: state.json over 0 KB: left out `about` of 0 steps, checklist and report of 1 "
+        "finished ones, and it is still too big"
+    ]
+    assert json.loads(path.read_text())["chats"] == new["chats"]
 
 
 @pytest.fixture
