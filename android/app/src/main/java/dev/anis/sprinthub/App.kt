@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -107,12 +108,12 @@ fun App(
     // "<project>/<step>" of a chat, a report or a plan.
     val key = place.substringAfter(':', "").takeIf { '/' in it }
     // The chat without a step on screen, and the tap that started it while the laptop does not list it.
-    val talkKey = place.substringAfter(':').takeIf { page == TALK }
+    val talkKey = place.substringAfter(':').takeIf { page == TALK || page == TALK_REPORT }
     val talk = talkKey?.let { talkOf(state?.chats.orEmpty(), it) }
     val opening = phone.taps.find { it.id == talkKey && it.opensChat }
     var talkMore by rememberSaveable(talkKey) { mutableStateOf(false) }
     val of = when {
-        page == TALK -> talk?.project ?: opening?.project?.ifEmpty { null }
+        page == TALK || page == TALK_REPORT -> talk?.project ?: opening?.project?.ifEmpty { null }
         ':' in place -> place.substringAfter(':').substringBefore('/')
         else -> null
     }
@@ -150,7 +151,7 @@ fun App(
     val tint = if (page == LIST) projects.find { it.id == tabs.current } else project
     val color = tint?.let { projectColor(it.color) } ?: Color.Unspecified
     val needing = if (page == LIST) projects.count { needsHim(it, phone.taps, phone.link) } else 0
-    val trouble = troubleLine(seen.trouble).takeIf { page == CHAT || page == TALK || page == REPORT }
+    val trouble = troubleLine(seen.trouble).takeIf { page == CHAT || page == TALK || page == REPORT || page == TALK_REPORT }
     val top = @Composable { Column {
         if (page == PROJECT) {
             TabBar(projects, shown, phone) { go(it) }
@@ -165,7 +166,7 @@ fun App(
                     page == SETTINGS -> "Settings"
                     page == NEW_CHAT -> "New chat"
                     page == NEW_PROJECT -> "New project"
-                    page == TALK -> talk?.title ?: opening?.text?.let(::chatTitle) ?: "Chat"
+                    page == TALK || page == TALK_REPORT -> talk?.title ?: opening?.text?.let(::chatTitle) ?: "Chat"
                     page == CHAT -> step?.title ?: "${project?.name ?: of} ${key?.substringAfter('/')}"
                     page == PLAN_OF_STEP -> step?.title ?: "${project?.name ?: of} ${key?.substringAfter('/')}"
                     step != null -> "${step.step} ${step.title}"
@@ -182,6 +183,7 @@ fun App(
                             ?: opening?.name,
                         if (talk == null) "waits for the laptop".takeIf { opening?.waiting == true } else talkState(talk),
                     ).joinToString(", ")
+                    page == TALK_REPORT -> talk?.reportAt?.let { reportText(it, now, ZoneId.systemDefault()) } ?: "report"
                     page == PLAN_OF_STEP -> step?.let(::planLine).orEmpty()
                     step != null -> reportLine(step, project?.name)
                     unsent -> "Saved here, waiting for the laptop"
@@ -300,7 +302,11 @@ fun App(
                     now,
                     seen.files.filter { it.of == key },
                 )
-                TALK -> TalkPage(File(folder), talkKey.orEmpty(), state, now, seen.files)
+                TALK -> TalkPage(File(folder), talkKey.orEmpty(), state, now, seen.files) {
+                    talk?.let { go("$TALK_REPORT:${it.chat}") }
+                }
+                // Nothing to check or approve there.
+                TALK_REPORT -> ReportPage(talkReportFolder(File(folder), talkKey.orEmpty()))
                 // The new chat takes the place of this page: back goes to where he came from.
                 NEW_CHAT -> NewChatPage(state, now, go = ::go, onSent = { show(places.dropLast(1).goTo("$TALK:${it.id}")) })
                 // Back goes to the page of the new project, once the laptop has made it.
@@ -321,6 +327,7 @@ fun App(
                     },
                 ) {
                     bulk?.let { BulkPart(it, ::go) }
+                    earlyText(step)?.let { Words(it, color = Ink.yellow, bold = true) }
                     if (step?.chat != null) ChatButton(step.key)
                 }
                 PLAN_OF_STEP -> StepPage(seen, step, folder)

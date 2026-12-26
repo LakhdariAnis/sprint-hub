@@ -137,5 +137,39 @@ class TalkTest {
     fun `a chat stays in the way back`() {
         val tabs = Tabs(listOf("notes"), "notes")
         assertEquals(listOf("project:notes", "talk:abc"), places(listOf("project:notes", "talk:abc"), tabs))
+        val report = listOf("project:notes", "talk:abc", "$TALK_REPORT:abc")
+        assertEquals(report, places(report, tabs))
+    }
+
+    @Test
+    fun `a chat can have a report`() {
+        assertEquals(listOf(true, false, false), state.chats.map { it.reportAt != null })
+        assertEquals("report, 14:32", reportText(state.chats.first().reportAt!!, now, zone))
+        assertEquals("report, 22 Dec, 14:32", reportText(state.chats.first().reportAt!!, now.plusDays(1), zone))
+        // A laptop from before 1.0.0 does not have the field.
+        val json = JSONObject(File(fixtures, "state.json").readText())
+        json.getJSONArray("chats").let { all -> for (n in 0 until all.length()) all.getJSONObject(n).remove("report") }
+        assertTrue(parseState(json.toString()).chats.all { it.reportAt == null })
+    }
+
+    @Test
+    fun `the report of a chat has a folder of its own`() {
+        val folder = talkReportFolder(vault, "abc")!!
+        assertEquals(File(vault, "phone/chat-reports/abc"), folder)
+        assertNull(loadReport(folder))
+        folder.mkdirs()
+        File(folder, "report.md").writeText("# Lists\n\n![One](1.png)\n")
+        assertEquals(2, loadReport(folder)!!.size)
+        for (bad in listOf("", ".", "..", "a/b")) assertNull(bad, talkReportFolder(vault, bad))
+    }
+
+    @Test
+    fun `only the report of a running step is not finished`() {
+        fun step(state: String, report: Report?) =
+            Step("demo", "1", "t", 1, state, null, null, false, 0, 0, null, report, null, null, emptyList(), null)
+        assertEquals("not finished", earlyText(step("doing", Report(0, 0))))
+        assertNull(earlyText(step("doing", null)))
+        assertNull(earlyText(step("done", Report(0, 0))))
+        assertNull(earlyText(null))
     }
 }
