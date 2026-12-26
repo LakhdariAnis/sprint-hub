@@ -4,7 +4,7 @@ and the vault. Also what the page lists while he types a path."""
 from contextlib import suppress
 from pathlib import Path
 
-from hubd import accounts
+from hubd import accounts, session
 from hubd.model import NotFound
 
 # Folders of the home that no chat runs in, and `.claude*`.
@@ -95,7 +95,7 @@ def suggest(offered: list[Path], home: Path, vault: Path, most: int = 8) -> list
     return list(dict.fromkeys(out))[:most]
 
 
-def untrusted(folder: Path, home: Path) -> str | None:
+def untrusted(folder: Path, home: Path, account: str = "claude") -> str | None:
     """Why a chat must not start in `folder` yet. `claude -p` asks nobody to trust a folder, and
     runs its hooks all the same: with Claude settings of its own, a folder is trusted first."""
     home = home.resolve()
@@ -103,9 +103,11 @@ def untrusted(folder: Path, home: Path) -> str | None:
     names = ("settings.json", "settings.local.json")
     if not any((r / ".claude" / n).exists() for r in roots for n in names):
         return None
-    if accounts.trusts(folder, home):
+    if accounts.trusts(folder, home, account):
         return None
+    own = session.config_dir(account)
+    command = f"CLAUDE_CONFIG_DIR={own} claude" if own else "claude"
     return (
         f"{tilde(folder, home)} has Claude settings of its own, and Claude does not trust it yet. "
-        "Run `claude` in that folder, answer its question, then try again"
+        f"Run `{command}` in that folder, answer its question, then try again"
     )

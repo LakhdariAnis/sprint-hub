@@ -13,7 +13,7 @@ from hubd.client_report import HEAD as REPORT_HEAD
 from hubd.explainer import HEAD
 from hubd.files import report_folder_in
 from hubd.model import Step
-from hubd.runners.base import RunEnded
+from hubd.runners.base import RATE_LIMIT, RunEnded
 from hubd.runners.chat import ChatEvent, no_one, tool_line
 from hubd.vault import split_sections
 
@@ -32,6 +32,7 @@ class FakeRunner:
         self.lacks: dict[str, str] = {}  # what `missing` says of every account
         self.ram: dict[str, tuple[float, float]] = {}  # session -> the limits of its last launch
         self.closed: list[str] = []  # sessions whose terminal hubd closed
+        self.accounts: dict[str, str] = {}  # session -> the account of its last launch
         self.errors: dict[str, str] = {}  # session -> the API error its last answer was
 
     def refusal(
@@ -81,6 +82,7 @@ class FakeRunner:
     ) -> None:
         self.started.append((session_id, prompt))
         self.rules[session_id] = rules
+        self.accounts[session_id] = account
         self.ram[session_id] = ram
         if bulk:
             self.bulk.add(session_id)
@@ -104,6 +106,7 @@ class FakeRunner:
         self.resumed.append((session_id, prompt))
         (self.bulk.add if bulk else self.bulk.discard)(session_id)
         self.rules[session_id] = rules
+        self.accounts[session_id] = account
         self.ram[session_id] = ram
         self.ended.discard(session_id)
         self.tasks[session_id] = asyncio.create_task(self._run(session_id, step, cwd))
@@ -297,6 +300,7 @@ class FakeChat:
     explainer prompt asks the graph and gets EXPLAINER; the client report prompt gets REPORT.
     A "new-sprint-step" message writes a step's spec and command, a card for each (1114); ending
     in "(command first)", in the other order. "report <title>" writes the chat's report (1705).
+    One that starts with "limit" finds the account full (1706).
 
     `sessions`: it writes each chat down there, in the lines of Claude's own session files.
     """
@@ -314,6 +318,7 @@ class FakeChat:
         self.opened: list[tuple[str, str, str | None]] = []  # (chat id, model, effort) per open
         self.systems: list[str | None] = []  # `system` per open
         self.workspaces: list[int | None] = []  # `workspace` per open
+        self.accounts: list[str] = []  # `account` per open
 
     async def open(
         self,
@@ -332,6 +337,7 @@ class FakeChat:
         self.told[chat_id] = system or ""
         self.systems.append(system)
         self.workspaces.append(workspace)
+        self.accounts.append(account)
         self.chats.add(chat_id)
 
     async def send(self, chat_id: str, text: str) -> None:
@@ -359,6 +365,10 @@ class FakeChat:
         delay = self.delay * 40 if text.startswith("stall") else self.delay  # time to press Stop
         if text.startswith("md "):
             reply = MARKDOWN
+        if text.startswith("limit"):
+            reply = []
+            said = "You've hit your session limit"
+            await self.on_event(chat_id, {"type": "error", "message": said, "code": RATE_LIMIT})
         if text.startswith("graph"):
             reply = GRAPH_REPLY
         if text.startswith(HEAD):  # hubd's explainer prompt (660): the page, a paragraph a delta

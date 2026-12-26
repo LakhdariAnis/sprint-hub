@@ -1,23 +1,27 @@
 """Chats the page opened: meta and turns in memory, the meta also in the vault (`chatlog`)."""
 
 import asyncio
+import logging
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Mapping, Sequence
-from contextlib import suppress
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from hubd import chatlog, focus, messages, permits, pictures
+from hubd import chatlog, files, focus, messages, permits, pictures
 from hubd.context import Context
 from hubd.daemon import NotFound
 from hubd.graph import GraphError, ids_in, read
 from hubd.model import one_line
 from hubd.notify import Click
+from hubd.runners.base import RATE_LIMIT
 from hubd.runners.chat import GRAPH_LINE, ChatEvent, ChatRunner
 from hubd.transcript import Transcript, no_transcript
+
+log = logging.getLogger(__name__)
 
 KEEP_LIVE = 3  # claude processes at once; with more, idle ones give their place up
 MAX_LIVE = 6  # and never more than these, when all of them work
@@ -54,6 +58,12 @@ class Chat:
     restored: bool = False
     # With no project: any other folder of the PC, its full path (1611c). `cwd` is the same.
     folder: str | None = None
+    account: str | None = None  # its Claude login; None: not started yet
+    was: list[str] = field(default_factory=list)  # its ids before each move to another account
+    # It moves now: set when that is over, and what was sent meanwhile goes on.
+    moving: asyncio.Event | None = None
+    limited: bool = False  # its last answer was that the account is full
+    held: int = 0  # sends and restarts under way: it is not idle, though no turn is open yet
     hidden: bool = False  # the session file gave no turns: the page says "earlier turns not shown"
     used: float = field(default_factory=time.monotonic)  # last message or event
     # One turn = the message sent and the events it got (as `chat` events, text deltas joined).
@@ -87,7 +97,7 @@ class Chat:
 
     @property
     def busy(self) -> bool:
-        return any(not t["done"] for t in self.turns)
+        return self.held > 0 or any(not t["done"] for t in self.turns)
 
 
 class Chats:
@@ -103,7 +113,7 @@ class Chats:
         account: Callable[[str], str] = lambda _: "claude",
         graph: Callable[[str], Path | None] = lambda _: None,
         rules: Callable[[Chat], str] = lambda _: "",
-        check: Callable[[Path], None] = lambda _: None,
+        check: Callable[[Path, str], None] = lambda *_: None,
     ):
         self.runner = runner(self.on_event)
         self.runner.ask = self.ask
@@ -119,7 +129,13 @@ class Chats:
         self.account = account  # and its Claude login
         self.graph = graph  # its graph.json when `graph: on`: graphify reads of it need no card
         self.rules = rules  # told after the context: where files for Anis go (1608)
-        self.check = check  # raises why no chat runs in a `folder` chat's folder now
+        # Raises why no chat of an account runs in a `folder` chat's folder now.
+        self.check = check
+        self.move: Callable[[str], dict | None] = lambda _: None  # to another account (`moves`)
+        # When its account is full: which others it can go on with (`Hub.when_full`).
+        self.full: Callable[[str, bool], dict | None] = lambda *_: None
+        self.ran_out: Callable[[str], None] = lambda _: None  # an account said that it is full
+        self.answered: Callable[[], None] = lambda: None  # an answer ended: `moves` may go on
         self.clock = time.monotonic  # tests move it
         # Each page window's last report: window id -> (focused, chat it shows, when).
         self.windows: dict[str, tuple[bool, str | None, float]] = {}
@@ -127,6 +143,8 @@ class Chats:
 
     def present(self, window: str, focused: bool, chat: str | None) -> None:
         """A page says whether its window has focus and which chat it shows."""
+        if chat and self.knows(chat):  # a page can still have the id from before a move
+            chat = self.get(chat).id
         now = self.clock()
         kept = {w: r for w, r in self.windows.items() if now - r[2] < HEARD}
         self.windows = {**kept, window: (focused, chat, now)}
@@ -153,15 +171,25 @@ class Chats:
     def _goto(self, chat_id: str) -> None:
         """Tell the window Anis used last to show the chat."""
         if self.last:
+            chat_id = self.get(chat_id).id  # it can have moved since the popup
             self.emit({"type": "goto", "window": self.last, "hash": f"#/chat/{chat_id}"})
 
     def _label(self, chat: Chat) -> str:
         return chat.title or chat.project or "New chat"
 
+    def _find(self, chat_id: str | None) -> Chat | None:
+        """Also by an id it had before a move to another account: a tap can come late."""
+        if chat_id in self.chats:
+            return self.chats[chat_id]
+        return next((c for c in self.chats.values() if chat_id in c.was), None)
+
+    def knows(self, chat_id: str | None) -> bool:
+        return self._find(chat_id) is not None
+
     def get(self, chat_id: str) -> Chat:
-        if chat_id not in self.chats:
+        if (chat := self._find(chat_id)) is None:
             raise NotFound(f"no chat {chat_id}")
-        return self.chats[chat_id]
+        return chat
 
     def restore(self, repos: Mapping[str, Path | None], places: Mapping[str, str]) -> None:
         """Read the saved chats of the vault: `repos` is each project's repo, `places` the general
@@ -181,6 +209,7 @@ class Chats:
                 self.chats[e.id] = Chat(
                     e.id, project, e.model, e.effort, folder, None, e.sprint, e.step, e.place,
                     e.title, e.created, e.used, True, e.open, True, folder=e.folder,
+                    account=e.account, was=(e.was or "").split(),
                 )  # fmt: skip
 
     async def load(self, chat_id: str) -> Chat:
@@ -239,15 +268,79 @@ class Chats:
         await self._start(chat)
         return chat
 
-    def _check(self, chat: Chat) -> None:
+    def check_folder(self, chat: Chat, account: str) -> None:
         """A folder can go, or turn into a link to another one, between two messages."""
         if chat.folder:
-            self.check(chat.cwd)
+            self.check(chat.cwd, account)
+
+    @asynccontextmanager
+    async def _held(self, chat: Chat) -> AsyncIterator[None]:
+        """It does not move meanwhile; what comes during a move waits for its end."""
+        while chat.moving:
+            await chat.moving.wait()
+        chat.held += 1
+        try:
+            yield
+        finally:
+            chat.held -= 1
+
+    @asynccontextmanager
+    async def moving(self, chat: Chat) -> AsyncIterator[None]:
+        """The chat goes to another account: its process ends, and none starts until it is over.
+        Only for a chat that is not `busy`."""
+        chat.moving = asyncio.Event()
+        try:
+            if self.live(chat.id):
+                await self.runner.stop(chat.id)
+                self.emit({"type": "chat", "id": chat.id, "kind": "closed"})
+            yield
+        finally:
+            chat.moving.set()
+            chat.moving = None
+
+    def moved(self, chat: Chat, new: str, account: str) -> None:
+        """The chat goes on as `new` in `account`: the same one to Anis, with all it has."""
+        old, before = chat.id, (chat.id, chat.account, chat.was)
+        chat.account, limited = account, chat.limited
+        chat.limited = False
+        if new != old:
+            chat.id, chat.was = new, [*chat.was, old]
+        if chat.saved:
+            try:
+                self._save(chat)
+            except BaseException:
+                chat.id, chat.account, chat.was = before
+                chat.limited = limited
+                raise
+        if new == old:
+            return
+        del self.chats[old]
+        self.chats[new] = chat
+        self.take_files(old, new)
+        self.emit({"type": "chat", "id": old, "kind": "moved", "to": new})
+
+    def take_files(self, old: str, new: str) -> None:
+        """Its report and the files for Anis stay with it."""
+        there, to = files.of_chat(self.vault, old), files.of_chat(self.vault, new)
+        try:
+            if there.is_dir() and not there.is_symlink() and not to.exists():
+                there.rename(to)
+        except OSError:  # they stay where they are: the chat itself has moved
+            log.exception("the files of chat %s", new)
+
+    def adopt(self, chat: Chat, old: str, account: str) -> None:
+        """A chat of a terminal goes on here."""
+        chat.account, chat.was = account, [old]
+        self._save(chat)
+        self.chats[chat.id] = chat
+
+    def account_of(self, chat: Chat) -> str:
+        return chat.account or (self.account(chat.project) if chat.project else "claude")
 
     async def _start(self, chat: Chat) -> None:
-        self._check(chat)
+        self.check_folder(chat, self.account_of(chat))
         workspace = self.workspace(chat.project) if chat.project else None
-        account = self.account(chat.project) if chat.project else "claude"
+        chat.account = self.account_of(chat)  # kept: the project can get another one
         system = "\n".join(filter(None, [chat.system, self.rules(chat)])) or None
         async with self.starting:  # two messages at once: the second finds the first one's process
             await self.runner.open(
@@ -258,7 +351,7 @@ class Chats:
                 system,
                 chat.scratch,
                 workspace,
-                account,
+                chat.account,
             )
 
     async def send(
@@ -267,8 +360,12 @@ class Chats:
         """`shown` False: no page wrote it (1507), so an open page of the chat is told of it.
         `images`: the paths of its pictures (1513)."""
         chat = await self.load(chat_id)
-        self._check(chat)
-        chat.used = time.monotonic()
+        async with self._held(chat):
+            await self._send(chat, text, shown, images)
+
+    async def _send(self, chat: Chat, text: str, shown: bool, images: Sequence[str]) -> None:
+        self.check_folder(chat, self.account_of(chat))
+        chat_id, chat.used = chat.id, time.monotonic()
         if not self.live(chat_id):
             await self._room(chat_id)
             await self._start(chat)
@@ -286,6 +383,7 @@ class Chats:
         entry = chatlog.ChatEntry(
             chat.id, chat.title, chat.model, chat.effort, chat.kind, chat.created, chat.stamp,
             chat.sprint, chat.step, chat.place, chat.open, chat.folder,
+            chat.account, " ".join(chat.was) or None,
         )  # fmt: skip
         chatlog.save(chatlog.path_of(self.vault, chat.project), entry)
         chat.saved = True
@@ -305,6 +403,7 @@ class Chats:
                 "project": c.project,
                 "place": c.place,
                 "folder": c.folder,
+                "account": self.account_of(c),
                 "title": c.title,
                 "model": c.model,
                 "effort": c.effort,
@@ -317,16 +416,19 @@ class Chats:
     async def update(self, chat_id: str, model: str | None, effort: str | None) -> Chat:
         """New model or effort: a live process is closed and resumed with the new flag."""
         chat = await self.load(chat_id)
+        while chat.moving:
+            await chat.moving.wait()
         if chat.busy:  # closing now would cut the answer
             raise Full("Claude is answering: change model or effort when it is done")
-        if self.live(chat_id):
-            self._check(chat)  # before the process goes
-        chat.model, chat.effort = model or chat.model, effort or chat.effort
-        if chat.saved:
-            self._save(chat)
-        if self.live(chat_id):
-            await self.runner.stop(chat_id)
-            await self._start(chat)
+        async with self._held(chat):
+            if self.live(chat.id):
+                self.check_folder(chat, self.account_of(chat))  # before the process goes
+            chat.model, chat.effort = model or chat.model, effort or chat.effort
+            if chat.saved:
+                self._save(chat)
+            if self.live(chat.id):
+                await self.runner.stop(chat.id)
+                await self._start(chat)
         return chat
 
     async def edit(self, chat_id: str, title: str | None, open: bool | None) -> Chat:
@@ -334,8 +436,8 @@ class Chats:
         chat = await self.load(chat_id)
         if title is not None:
             chat.title = one_line(title)
-        if open is False and self.live(chat_id):  # a closed chat holds no process
-            await self.stop(chat_id)
+        if open is False and self.live(chat.id):  # a closed chat holds no process
+            await self.stop(chat.id)
         if open is not None:
             chat.open = open
         if chat.saved:
@@ -348,9 +450,9 @@ class Chats:
         for future, *_ in chat.asking.values():  # Claude gets a deny before it goes
             if not future.done():
                 future.set_result("stopped")
-        await self.runner.stop(chat_id, now=True)
+        await self.runner.stop(chat.id, now=True)
         if chat.busy:  # the turn got no `turn_end`
-            await self.on_event(chat_id, {"type": "stopped"})
+            await self.on_event(chat.id, {"type": "stopped"})
 
     async def ask(self, chat_id: str, tool: str, tool_input: dict[str, Any]) -> dict[str, str]:
         """Claude wants to run `tool`: a card in the chat, and Anis's answer for Claude."""
@@ -401,7 +503,7 @@ class Chats:
 
     def asked(self, chat_id: str, request: str) -> str | None:
         """The exact call that card `request` of this chat asks for; None: it does not wait."""
-        chat = self.chats.get(chat_id)
+        chat = self._find(chat_id)
         future, _, call = chat.asking.get(request, (None, False, "")) if chat else (None, False, "")
         return None if future is None or future.done() else call
 
@@ -423,9 +525,15 @@ class Chats:
             else:
                 events.append(event)
             waiting[0]["done"] = kind == "turn_end"
+            if kind == "turn_end":
+                chat.limited = any(e.get("code") == RATE_LIMIT for e in events)
+                if chat.limited:
+                    self.ran_out(self.account_of(chat))
         if kind == "stopped" or (kind == "error" and not self.live(chat_id)):
             for turn in waiting:  # the process is gone: no `turn_end` comes
                 turn["done"] = True
+        if chat and not chat.busy:
+            self.answered()
         self.emit({"type": "chat", "id": chat_id, **event})
         if chat and kind == "turn_end":
             self._tell(chat, "turn", "Claude answered", self._label(chat))
@@ -468,6 +576,9 @@ class Chats:
             "project": chat.project,
             "place": chat.place,
             "folder": chat.folder,
+            "account": self.account_of(chat),
+            "move": self.move(chat.id),
+            "full": self.full(self.account_of(chat), chat.limited),
             "model": chat.model,
             "effort": chat.effort,
             "cwd": str(chat.cwd),

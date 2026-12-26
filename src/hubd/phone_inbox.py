@@ -31,6 +31,7 @@ from hubd.context import Context
 from hubd.daemon import Hub, NotFound, gone
 from hubd.messages import LONGEST
 from hubd.model import DayProject, State, one_line
+from hubd.moves import Moves
 from hubd.states import InvalidTransition
 from hubd.vault import StepEntry, _write_atomic, synced
 
@@ -214,6 +215,23 @@ class ChatModel(Tap):
     effort: Literal["low", "medium", "high", "xhigh", "max"]
 
 
+class MoveChat(Tap):
+    """A chat without a step, or the chat of a step, goes on in another Claude account (1706)."""
+
+    action: Literal["move_chat"]
+    chat: str | None = None
+    project: str | None = None
+    step: str | None = None
+    account: str
+
+    @model_validator(mode="after")
+    def _one_chat(self) -> "MoveChat":
+        step = self.project is not None and self.step is not None
+        if step == (self.chat is not None) or (self.project is None) != (self.step is None):
+            raise ValueError("`move_chat` names a chat or a step, one of the two")
+        return self
+
+
 class Written(Tap):
     """What Anis wrote in a message field, with its pictures."""
 
@@ -298,6 +316,8 @@ class UsageOpen(Tap):
     action: Literal["usage_open"]
 
 
+# Done later than the tap: the ack says `waiting` until then (`Inbox._follow`).
+LATER = Message | MoveChat
 # Done soon or not at all: the laptop may have slept since.
 SOON = StartStep | StartBulk | StopStep | StopBulk | StopChat | NewChat | NewProject
 ACTIONS: dict[str, type[Tap]] = {
@@ -319,6 +339,7 @@ ACTIONS: dict[str, type[Tap]] = {
     "chat_message": ChatMessage,
     "new_chat": NewChat,
     "chat_model": ChatModel,
+    "move_chat": MoveChat,
     "new_project": NewProject,
     "permission": Permission,
     "usage_open": UsageOpen,
@@ -430,12 +451,14 @@ class Inbox:
         chats: Chats | None = None,
         looks: Callable[[], None] = lambda: None,
         screen: screen.Screen | None = None,
+        moves: Moves | None = None,
     ):
         """`shown`: a step's `done_at` as `state.json` has it. `chats`: those without a step.
         `looks`: called when the phone says that its usage page is open.
-        `screen`: the share of the PC's screen; None: it cannot be shared."""
+        `screen`: the share of the PC's screen; None: it cannot be shared.
+        `moves`: takes a chat to another Claude account; None: none can."""
         self.hub, self.path, self.shown, self.chats = hub, path, shown, chats
-        self.looks, self.screen = looks, screen
+        self.looks, self.screen, self.moves = looks, screen, moves
         self.key = ""  # of the phone whose taps are read now
         self.folder = hub.vault / "phone" / "inbox"
         self.pictures = hub.vault / "phone" / "pictures"
@@ -460,13 +483,19 @@ class Inbox:
             if said := ack.get("said"):
                 message = {"from": "me", "at": said["at"], "text": said["text"], "action": tap_id}
                 message["pictures"] = said.get("pictures", 0)
-                out.setdefault(said["chat"], []).append(message)
+                out.setdefault(self._now_of(said["chat"]), []).append(message)
         return out
 
     def opened(self) -> dict[str, str]:
         """Chat -> the `new_chat` tap that opened it."""
         chats = {k: a["said"]["chat"] for k, a in (self.done or {}).items() if a.get("said")}
-        return {chat: tap_id for tap_id, chat in chats.items() if chat == chat_id(tap_id)}
+        return {
+            self._now_of(chat): tap_id for tap_id, chat in chats.items() if chat == chat_id(tap_id)
+        }
+
+    def _now_of(self, chat: str) -> str:
+        """Its id now: a move to another account gave it a new one."""
+        return self.chats.get(chat).id if self.chats and self.chats.knows(chat) else chat
 
     def waiting(self) -> dict[str, str]:
         """The taps whose pictures are not all there, id -> payload, in the order he made them."""
@@ -537,7 +566,7 @@ class Inbox:
                     return
                 self._keep(tap_id, None)
                 await self._act(tap, found)
-            result, why = "waiting" if isinstance(tap, Message) else "done", None
+            result, why = "waiting" if isinstance(tap, LATER) else "done", None
         except (Refused, InvalidTransition, NotFound, Full, pictures.Bad) as exc:
             result, why = "refused", str(exc)
         except Exception as exc:  # one tap never stops the others
@@ -545,7 +574,7 @@ class Inbox:
             # A chat can be saved and its message still not sent: then he writes it again.
             sure = tap is not None and not isinstance(tap, Written)
             happened = sure and self._happened(tap)
-            there = "waiting" if isinstance(tap, Message) else "done"
+            there = "waiting" if isinstance(tap, LATER) else "done"
             result, why = (there, None) if happened else ("refused", f"hubd failed: {exc!r}")
         more = {}
         if result == "done" and isinstance(tap, PlanLane):
@@ -600,7 +629,7 @@ class Inbox:
         for tap_id, payload in self.waiting().items():
             match stop, parse(tap_id, payload):
                 case StopChat(), ChatMessage() as tap:
-                    hit = tap.chat == stop.chat
+                    hit = self._now_of(tap.chat) == self._now_of(stop.chat)
                 case StopStep(), Message() as tap:
                     hit = (tap.project, tap.step) == (stop.project, stop.step)
                 case StopBulk(), Message() as tap:
@@ -663,6 +692,12 @@ class Inbox:
                 await self._say(self._chat(tap.chat), tap, found)
             case ChatModel():  # refused while Claude answers: a restart would cut it
                 await self.chats.update(self._chat(tap.chat).id, tap.model, tap.effort)
+            case MoveChat():  # only asked for: `_follow` says how it ended
+                if self.moves is None:
+                    raise Refused("this hubd cannot move a chat")
+                if tap.chat is not None:
+                    self._chat(tap.chat)
+                await self.moves.ask(tap.account, tap.chat, tap.project, tap.step, tap.id)
             case StopChat():
                 chat = self._chat(tap.chat)
                 if not self.chats.live(chat.id):
@@ -682,7 +717,7 @@ class Inbox:
                 if self.screen:
                     await self.screen.turn_off("a tap on the phone")
             case Permission():  # `_as_shown` compared its hash just now
-                if self.chats and tap.chat in self.chats.chats:
+                if self.chats and self.chats.knows(tap.chat):
                     self.chats.answer(tap.chat, tap.request, tap.answer)
                 else:
                     await self.hub.answer_permission(tap.chat, tap.request, tap.answer)
@@ -769,6 +804,11 @@ class Inbox:
         for tap_id, ack in list((self.done or {}).items()):
             if ack["result"] != "waiting" or "payload" in ack:  # waits for its pictures, not Claude
                 continue
+            if move := self.hub.moves.get(tap_id):
+                result = move["state"] if move["ended"] else "waiting"
+                if (result, move["reason"]) != (ack["result"], ack["reason"]):
+                    self._keep(tap_id, result, move["reason"])
+                continue
             message = self.hub.messages.get(tap_id)
             if message is None:
                 self._keep(tap_id, "refused", "hubd lost this message: send it again")
@@ -779,7 +819,7 @@ class Inbox:
 
     def _asked(self, tap: Permission) -> str | None:
         """The exact call Claude waits with, in a chat without a step or in a step's."""
-        if self.chats and tap.chat in self.chats.chats:
+        if self.chats and self.chats.knows(tap.chat):
             return self.chats.asked(tap.chat, tap.request)
         asked = self.hub.permits.waiting(tap.chat).get(tap.request)
         return asked.call if asked else None
@@ -831,15 +871,18 @@ class Inbox:
         """hubd stopped after the tap was begun: is what it asks for there?"""
         if isinstance(tap, Message):
             return tap.id in self.hub.messages
+        if isinstance(tap, MoveChat):
+            return tap.id in self.hub.moves
         if isinstance(tap, Permission):
             return False  # a question that was answered does not wait any more
         if isinstance(tap, ScreenOn | ScreenOff):
             return False  # it went off with hubd; doing it again changes nothing
         if isinstance(tap, StopChat):
-            return bool(self.chats) and not self.chats.live(tap.chat)
+            return bool(self.chats) and not self.chats.live(self._now_of(tap.chat))
         if isinstance(tap, Written):  # a `Message` is not one
             # hubd saves the chat with this moment, and sends the message right after it.
-            chat = self.chats.chats.get(_chat_of(tap)) if self.chats else None
+            known = self.chats and self.chats.knows(_chat_of(tap))
+            chat = self.chats.get(_chat_of(tap)) if known else None
             begun = _at(self.done[tap.id])
             return bool(chat and chat.saved) and chat.stamp.astimezone() >= begun
         if isinstance(tap, SetProfile):

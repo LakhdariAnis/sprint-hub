@@ -28,6 +28,7 @@ from hubd import (
 from hubd.chats import Chats
 from hubd.daemon import Hub, gone
 from hubd.model import Run, State, TaskState, looks, pixels
+from hubd.moves import Moves
 from hubd.screen import Screen
 from hubd.sprint_table import Sprint
 from hubd.states import InvalidTransition
@@ -224,6 +225,10 @@ def free_chats(
             "title": _short(c.title, ROW),
             "model": c.model,
             "effort": c.effort,
+            "account": chats.account_of(c),
+            "was": c.was,
+            "full": chats.full(chats.account_of(c), c.limited),
+            "move": chats.move(c.id),
             "used_at": _moment(c.stamp),
             "open": c.open,
             "run": "asks" if c.asking else "running" if c.busy else None,
@@ -386,6 +391,9 @@ def _step(hub: Hub, entry: StepEntry) -> dict:
         "blocked": hub.blocked_why(entry),
         "report": _report(hub, entry),
         "test": step_report.test(step_report.folder(hub.vault, entry.project, step.step)),
+        "account": hub.account(entry),
+        "full": hub.step_full(entry),
+        "move": hub.move_of(project=entry.project, step=step.step),
         "chat": chat if (hub.vault / chat).is_file() else None,
     }
 
@@ -600,6 +608,7 @@ class Writer:
         chats: Chats | None = None,
         monitor: resources.Monitor | None = None,
         screen: Screen | None = None,
+        moves: Moves | None = None,
     ):
         """`key`: the file `hubd phone pair` writes (None, demo and tests: never paired).
         `done`: where the ids of the taps are kept (None: memory only).
@@ -607,12 +616,13 @@ class Writer:
         `theme`: the PC's colours (None: the file has none).
         `chats`: the chats without a step (None: the phone sees and opens none).
         `monitor`: what takes the PC (None: not known).
-        `screen`: the share of the PC's screen (None: it cannot be shared)."""
+        `screen`: the share of the PC's screen (None: it cannot be shared).
+        `moves`: takes a chat to another Claude account (None: none can)."""
         self.hub, self.on, self.key, self.theme, self.free = hub, on, key, theme, chats
         self.monitor, self.screen = monitor, screen
         looks = {"looks": lambda: monitor.look(resources.PHONE)} if monitor else {}
         self.inbox = phone_inbox.Inbox(
-            hub, done, lambda entry: done_at(hub, entry), chats, screen=screen, **looks
+            hub, done, lambda entry: done_at(hub, entry), chats, screen=screen, moves=moves, **looks
         )
         self.chats = phone_chats.ChatFiles(hub, sessions, chats, self.inbox.said)
         self.files = phone_files.PhoneFiles(hub, chats)

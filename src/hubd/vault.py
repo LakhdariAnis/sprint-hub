@@ -434,6 +434,18 @@ def save_step(path: Path, step: Step) -> None:
     _write_atomic(path, "\n".join(lines).encode())
 
 
+def move_chat(path: Path, old: str, new: str, account: str) -> None:
+    """The step's chat `old` goes on as `new` in another account: in its run and RAM lines."""
+    lines = path.read_bytes().decode().split("\n")
+    end = next(i for i, line in enumerate(lines[1:], 1) if line.rstrip() == "---")
+    eol = "\r" if lines[0].endswith("\r") else ""
+    for i in range(end, len(lines)):
+        if lines[i].startswith("- "):
+            lines[i] = re.sub(rf" session {re.escape(old)}(?=\s|$)", f" session {new}", lines[i])
+    _set_fields(lines, 1, end, {"account": account}, eol)
+    _write_atomic(path, "\n".join(lines).encode())
+
+
 def _run_lines(runs: list[Run]) -> list[Run]:
     """The runs with only what their lines under `## Runs` say."""
     return [r.model_copy(update={"peak": None, "stopped": None}) for r in runs]

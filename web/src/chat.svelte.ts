@@ -21,7 +21,7 @@ export const chats = $state<Record<string, { turns: Turn[] } & Partial<Meta>>>({
 export const pills = $state({ project: null as string | null, model: 'sonnet', effort: 'medium', sprint: null as string | null, step: null as string | null, folder: null as string | null })
 
 // What hubd sends on `/events` for a chat (`chat` events) and in GET /chats/<id> turns, less the fields 608 uses.
-type Ev = { kind: string; text?: string; pictures?: string[]; message?: string; answer?: string; tool_id?: string; name?: string; line?: string; input?: string; error?: boolean; nodes?: string[] } & Partial<Ask> & End
+type Ev = { kind: string; text?: string; pictures?: string[]; message?: string; answer?: string; tool_id?: string; name?: string; line?: string; input?: string; error?: boolean; nodes?: string[]; to?: string } & Partial<Ask> & End
 
 // Events of a message sent mid-turn wait for the turn before it, as in hubd.
 function take(turn: Turn, e: Ev) {
@@ -53,9 +53,18 @@ export async function answer(id: string, request: string, choice: 'allow' | 'den
   })
 }
 
+// The chat has a new id since it moved: the store and an open page of it follow.
+function rename(id: string, now: string) {
+  if (chats[id]) chats[now] = chats[id]
+  if (location.hash === `#/chat/${id}`) location.replace(`#/chat/${now}`)
+  setTimeout(() => delete chats[id]) // after the page has followed: it never shows an empty chat
+}
+
 export function onChat(e: Ev & { id: string }) {
   // A message from the phone (1507): the page did not write it, so it adds the turn now.
   if (e.kind === 'sent') return void chats[e.id]?.turns.push({ me: e.text ?? '', pictures: e.pictures, blocks: [], done: false })
+  // It goes on in another Claude account (1706): the same chat with a new id. An open page of it follows.
+  if (e.kind === 'moved') return rename(e.id, e.to!)
   const turns = chats[e.id]?.turns.filter((t) => !t.done) ?? []
   // A stop ends every turn waiting, as in hubd; any other event belongs to the oldest.
   for (const turn of e.kind === 'stopped' ? turns : turns.slice(0, 1)) take(turn, e)
@@ -70,8 +79,9 @@ const reason = async (r: Response) => {
 export async function loadChat(id: string) {
   const r = await fetch(`/chats/${id}`)
   if (!r.ok) throw r.status === 404 ? new Error('This chat is gone: hubd was restarted.') : await reason(r)
-  const { turns, model, effort, project, place, folder, context, earlier_hidden } = (await r.json()) as Meta & { turns: { text: string; pictures?: string[]; events: Ev[]; done: boolean }[] }
-  chats[id] = {
+  const { id: now, turns, model, effort, project, place, folder, context, earlier_hidden } = (await r.json()) as Meta & { id: string; turns: { text: string; pictures?: string[]; events: Ev[]; done: boolean }[] }
+  if (now !== id) rename(id, now)
+  chats[now] = {
     model,
     effort,
     project,

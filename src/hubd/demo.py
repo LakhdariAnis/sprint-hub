@@ -13,6 +13,7 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from hubd.api import create_app
+from hubd.carry import FakeFiles
 from hubd.daemon import Hub, MergeConflict, _into_sprint
 from hubd.explainer import page, refresh_weakspots, weakspots, write
 from hubd.graph import FAKE_REPORT, FakeGraph
@@ -382,7 +383,13 @@ def demo_app() -> FastAPI:
         runs = [e.step.runs[-1].session for e in hub._on() if e.step.runs]
         return [*runs, *app.state.chats.runner.chats]
 
-    app = create_app(hub, demo=True, current=Current(demo_settings(vault)), pc=FakePc(running))
+    app = create_app(
+        hub,
+        demo=True,
+        current=Current(demo_settings(vault)),
+        pc=FakePc(running),
+        carrier=FakeFiles(delay=2),  # seconds, as Claude takes for a short chat
+    )
     serve = app.router.lifespan_context
 
     @asynccontextmanager

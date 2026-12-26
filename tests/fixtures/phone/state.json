@@ -407,6 +407,9 @@
         "videos": 0
       },
       "test": null,
+      "account": "claude",
+      "full": null,
+      "move": null,
       "chat": "phone/chats/demo/101.json"
     },
     {
@@ -430,6 +433,9 @@
         "videos": 0
       },
       "test": null,
+      "account": "claude",
+      "full": null,
+      "move": null,
       "chat": "phone/chats/demo/102.json"
     },
     {
@@ -456,6 +462,9 @@
         "text": "http://127.0.0.1:5173/",
         "opens": true
       },
+      "account": "claude",
+      "full": null,
+      "move": null,
       "chat": "phone/chats/demo/103.json"
     },
     {
@@ -484,6 +493,9 @@
       "blocked": null,
       "report": null,
       "test": null,
+      "account": "claude",
+      "full": null,
+      "move": null,
       "chat": "phone/chats/demo/104.json"
     },
     {
@@ -503,6 +515,9 @@
       "blocked": null,
       "report": null,
       "test": null,
+      "account": "personal",
+      "full": null,
+      "move": null,
       "chat": null
     },
     {
@@ -535,6 +550,15 @@
       "blocked": null,
       "report": null,
       "test": null,
+      "account": "personal",
+      "full": {
+        "account": "personal",
+        "go_on": [
+          "claude",
+          "backup"
+        ]
+      },
+      "move": null,
       "chat": "phone/chats/notes/301.json"
     },
     {
@@ -563,6 +587,15 @@
       "blocked": null,
       "report": null,
       "test": null,
+      "account": "personal",
+      "full": {
+        "account": "personal",
+        "go_on": [
+          "claude",
+          "backup"
+        ]
+      },
+      "move": null,
       "chat": "phone/chats/notes/302.json"
     },
     {
@@ -589,6 +622,9 @@
       "blocked": "needs 302",
       "report": null,
       "test": null,
+      "account": "personal",
+      "full": null,
+      "move": null,
       "chat": null
     },
     {
@@ -621,6 +657,15 @@
         "videos": 0
       },
       "test": null,
+      "account": "personal",
+      "full": {
+        "account": "personal",
+        "go_on": [
+          "claude",
+          "backup"
+        ]
+      },
+      "move": null,
       "chat": "phone/chats/notes/401.json"
     },
     {
@@ -645,6 +690,9 @@
       "blocked": "needs 401",
       "report": null,
       "test": null,
+      "account": "personal",
+      "full": null,
+      "move": null,
       "chat": null
     },
     {
@@ -664,6 +712,9 @@
       "blocked": null,
       "report": null,
       "test": null,
+      "account": "claude",
+      "full": null,
+      "move": null,
       "chat": null
     },
     {
@@ -687,6 +738,9 @@
         "videos": 1
       },
       "test": null,
+      "account": "claude",
+      "full": null,
+      "move": null,
       "chat": "phone/chats/robot-arm/12.json"
     },
     {
@@ -713,6 +767,9 @@
         "text": "uv run arm --read",
         "opens": false
       },
+      "account": "claude",
+      "full": null,
+      "move": null,
       "chat": "phone/chats/robot-arm/21.json"
     },
     {
@@ -732,6 +789,9 @@
       "blocked": null,
       "report": null,
       "test": null,
+      "account": "claude",
+      "full": null,
+      "move": null,
       "chat": null
     }
   ],
@@ -946,12 +1006,27 @@
       }
     }
   ],
-  "places": ["personal", "work"],
-  "folders": ["~/Work/website", "~/Projects/demo"],
+  "places": [
+    "personal",
+    "work"
+  ],
+  "folders": [
+    "~/Work/website",
+    "~/Projects/demo"
+  ],
   "apps": [
-    {"id": "org.gnome.Calculator.desktop", "name": "Calculator"},
-    {"id": "org.gnome.Papers.desktop", "name": "Document Viewer"},
-    {"id": "obsidian.desktop", "name": "Obsidian"}
+    {
+      "id": "org.gnome.Calculator.desktop",
+      "name": "Calculator"
+    },
+    {
+      "id": "org.gnome.Papers.desktop",
+      "name": "Document Viewer"
+    },
+    {
+      "id": "obsidian.desktop",
+      "name": "Obsidian"
+    }
   ],
   "chats": [
     {
@@ -962,6 +1037,14 @@
       "title": "What is in the export file?",
       "model": "sonnet",
       "effort": "medium",
+      "account": "claude",
+      "was": [],
+      "full": null,
+      "move": {
+        "to": "backup",
+        "state": "waiting",
+        "reason": "Claude is answering: it moves right after that"
+      },
       "used_at": "2026-12-22T14:33:40+01:00",
       "open": true,
       "run": "running",
@@ -983,6 +1066,10 @@
       "title": "Clean the build folder",
       "model": "opus",
       "effort": "high",
+      "account": "claude",
+      "was": [],
+      "full": null,
+      "move": null,
       "used_at": "2026-12-22T14:20:00+01:00",
       "open": true,
       "run": "asks",
@@ -999,6 +1086,16 @@
       "title": "Compare the two CV versions…",
       "model": "sonnet",
       "effort": "medium",
+      "account": "claude",
+      "was": [
+        "5a90c7e2-1f3d-4b68-a7c4-e2d1b0f98a37"
+      ],
+      "full": null,
+      "move": {
+        "to": "backup",
+        "state": "refused",
+        "reason": "backup account: not logged in. On the laptop run CLAUDE_CONFIG_DIR=~/.claude-backup claude, then /login"
+      },
       "used_at": "2026-12-19T09:12:30+01:00",
       "open": false,
       "run": null,

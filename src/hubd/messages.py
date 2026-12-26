@@ -12,6 +12,10 @@ KEEP_DAYS = 30  # messages Claude got, for the chat file on the phone
 # message from hubd's own list, so it is there once, whichever way it went.
 MARK = "Message from Anis, sent through sprint-hub:\n"
 
+# What a chat is told when it goes on in another account (1706), word for word as `claude-move` says
+# it. `transcript` leaves it and its answer out: to Anis it is the same chat.
+MOVED = "This chat moved to another account. Do nothing now, only answer: ok"
+
 # In every run's system prompt: else Claude can take a message for stray hook output and skip it.
 # Claude Code says that a hook's text is no approval by the user, and that stays so.
 RULES = f"""\
