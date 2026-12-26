@@ -70,6 +70,9 @@ def test_all_good(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> No
     ffmpeg = tmp_path / "bin" / "ffmpeg"
     ffmpeg.write_text("#!/bin/sh\n")
     ffmpeg.chmod(0o755)
+    pandoc = tmp_path / "bin" / "pandoc"
+    pandoc.write_text("#!/bin/sh\n")
+    pandoc.chmod(0o755)
     monkeypatch.setattr(fence, "problem", lambda: None)
     path = settings(tmp_path, install.with_hook({}))
     assert doctor.main(path, THEME) == 0
@@ -80,8 +83,9 @@ def test_all_good(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> No
     assert "✔ version 9.9.9 (Claude Code)" in out
     assert f"✔ graphify 0.9.120 at {graphify}" in out
     assert f"✔ ffmpeg at {ffmpeg}" in out
+    assert f"✔ pandoc at {pandoc}" in out
     assert "✔ runs have a RAM limit: 2.25, 4.5 or 9 GB by the step's size, 9 GB together" in out
-    assert len(out) == 18  # path, version, 4 flags, 7 hooks, theme, graphify, ffmpeg, terminal, RAM
+    assert len(out) == 19  # path, version, 4 flags, 7 hooks, theme, 3 programs, terminal, RAM
 
 
 def test_no_fence_is_a_warning_with_the_reason(
@@ -117,6 +121,7 @@ def test_no_claude_and_no_hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
         f"✘ theme {tmp_path / 'colors.toml'} not found: the app uses its default colours",
         "⚠ warning: graphify not on PATH: project graphs cannot be built",
         "⚠ warning: ffmpeg not on PATH: videos in step reports are not made smaller",
+        "⚠ warning: pandoc not on PATH: reports cannot be opened in the browser",
         "✘ terminal claude not on PATH",
         "⚠ warning: runs have no RAM limit: off in tests",
         "⚠ warning: syncthing not on PATH: the vault is not synced (docs/phone.md)",

@@ -74,6 +74,13 @@ def _ffmpeg() -> tuple[bool, str]:
     return True, f"{WARNING} ffmpeg not on PATH: videos in step reports are not made smaller"
 
 
+def _pandoc() -> tuple[bool, str]:
+    """Not a failure when missing: only `open in browser` on a report needs it (1704)."""
+    if exe := shutil.which("pandoc"):
+        return True, f"pandoc at {exe}"
+    return True, f"{WARNING} pandoc not on PATH: reports cannot be opened in the browser"
+
+
 def _fence(vault: Path) -> tuple[bool, str]:
     """Not a failure when missing: runs start without it too (1401)."""
     if why := fence.problem():
@@ -240,6 +247,7 @@ def report(
         _theme(theme_file),
         _graphify(),
         _ffmpeg(),
+        _pandoc(),
         _terminal(vault),
         _fence(vault),
         *_commands(vault),
