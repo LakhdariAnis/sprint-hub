@@ -129,6 +129,8 @@ HALT = (
 )
 BY_YOU = "stopped by you"  # why a queue stopped, when Anis did it
 CHOICES = ("auto", "away", "laptop")  # who sets how much RAM the runs may take (1405)
+MOVES = "its chat is moving to another account"
+REFUSED = timedelta(hours=1)  # a move that was refused shows this long
 HEARD = 10.0  # seconds since the listening hook of an open chat asked: longer ago, it is not there
 
 
@@ -290,6 +292,11 @@ class Hub:
         self.working: set[str] = set()
         # Sessions Anis stopped, until their chat is resumed: what their hooks still say is no end.
         self.halted: set[str] = set()
+        # The moves to another account (1706), as `Moves` keeps them; the sessions of the steps that
+        # move right now, which nothing starts; those whose last answer was that it is full.
+        self.moves: dict[str, dict] = {}
+        self.moving: set[str] = set()
+        self.limited: set[str] = set()
         self.closed: dict[str, float] = {}  # session -> `clock` when its process was first missed
         self.now = datetime.now  # tests move it: the day's shifts (902)
         self.idle, self.weigh = idle, weigh
@@ -1851,6 +1858,7 @@ class Hub:
         return {
             **step_json(entry),
             "account": self.account(entry),
+            "move": self.move_of(project=entry.project, step=entry.step.step),
             "ram_notes": room.notes(
                 entry.step.step,
                 spec,
@@ -2033,6 +2041,7 @@ class Hub:
                 raise InvalidTransition(f"step {step_id}: manual step, tick its tasks")
             settings = self.index.projects[project]
             repo = self._run_repo(project)
+            self._not_moving(entry)
             goes_on = gone(entry)
             if goes_on:
                 new = entry.step.model_copy()
@@ -2316,6 +2325,8 @@ class Hub:
         waited = holder.get("waiting") or {}
         if waited and entry.step.state == State.doing and not gone(entry):
             return "folder", f"{step_id} was started by hand and is not done yet"
+        if entry.step.runs and entry.step.runs[-1].session in self.moving:
+            return "move", MOVES
         if waited and (busy := self._running_in(entry)):
             return "folder", f"waiting for step {busy}: it runs in the same folder"
         if why := self._disk_low(entry, waited):
@@ -3040,23 +3051,41 @@ class Hub:
         return entry.step.account or self.index.projects[entry.project].account
 
     def usage_view(self) -> list[dict]:
-        now = self.now().astimezone()
-        return [self.usage.get(a, usage.Account()).view(a, now) for a in self._accounts()]
+        return [self._usage_of(a) for a in self._accounts()]
 
     async def read_usage(self) -> None:
         """Ask for the limits of each account that is due, one after the other."""
-        assert self.limits_of
         for name in self._accounts():
-            account = self.usage.setdefault(name, usage.Account())
-            if not account.due(now := self.now().astimezone()):
-                continue
-            try:
-                account.limits, account.why = await self.limits_of(name), None
-                account.at = self.now().astimezone()
-            except usage.Unknown as exc:
-                account.why = str(exc)
-            account.looked = now
-            self.emit({"type": "usage", "accounts": self.usage_view()})
+            await self.read_limits(name)
+
+    async def read_limits(self, name: str) -> None:
+        """Ask for the limits of this account, if it is due."""
+        account = self.usage.setdefault(name, usage.Account())
+        if self.limits_of is None or not account.due(now := self.now().astimezone()):
+            return
+        try:
+            account.limits, account.why = await self.limits_of(name), None
+            account.at = self.now().astimezone()
+        except usage.Unknown as exc:
+            account.why = str(exc)
+        account.looked = now
+        self.emit({"type": "usage", "accounts": self.usage_view()})
+
+    def cannot_take(self, account: str, folder: Path) -> str | None:
+        """Why no chat can go on in this account now: no login, or a limit is full."""
+        if login := self.runner.missing(folder, account, None).get("login"):
+            return login
+        view = self._usage_of(account)
+        for key, what in (("five_hour", "5 hour"), ("week", "weekly")):
+            if (limit := view[key]) and limit["level"] == "full":
+                at = limit["resets_at"]
+                until = f" until {datetime.fromisoformat(at):%a %H:%M}" if at else ""
+                return f"{account} is full: its {what} limit is used up{until}"
+        return None
+
+    def _usage_of(self, account: str) -> dict:
+        known = self.usage.get(account, usage.Account())
+        return known.view(account, self.now().astimezone())
 
     async def usage_loop(self, stop: asyncio.Event) -> None:
         async def look() -> None:
@@ -3081,6 +3110,7 @@ class Hub:
                 raise InvalidTransition(f"step {step_id}: manual step, tick its tasks")
             if not entry.step.runs:
                 raise InvalidTransition(f"step {step_id}: no run yet, nothing to reopen")
+            self._not_moving(entry)
             last = entry.step.runs[-1]
             if self.runner.running(last.session):
                 raise InvalidTransition(f"step {step_id}: the chat is still open")
@@ -3127,6 +3157,29 @@ class Hub:
             if not give:  # Anis is not at the laptop
                 self.look(project)
             return new
+
+    def _not_moving(self, entry: StepEntry) -> None:
+        if entry.step.runs and entry.step.runs[-1].session in self.moving:
+            raise InvalidTransition(f"step {entry.step.step}: {MOVES}, try again after that")
+
+    def move_of(self, chat: str | None = None, project: str = "", step: str = "") -> dict | None:
+        """The move of a chat or a step that goes on, or was refused a moment ago."""
+        mine = [
+            m
+            for m in self.moves.values()
+            if (
+                chat in (m["chat"], m["new"])
+                if chat
+                else (m["project"], m["step"]) == (project, step)
+            )
+        ]
+        if not mine or (last := mine[-1])["state"] == "done":
+            return None
+        if last["state"] == "refused" and (
+            self.now() - datetime.fromisoformat(last["ended"]) > REFUSED
+        ):
+            return None
+        return {k: last[k] for k in ("to", "state", "reason")}
 
     def _rules(self, entry: StepEntry) -> str:
         """What every run is told: its report, the files for Anis, and what a message is."""
@@ -3207,6 +3260,8 @@ class Hub:
         step = entry.step
         if step.state == State.todo or not step.runs:
             return "the step has no chat now: its next one gets it"
+        if step.runs[-1].session in self.moving:
+            return MOVES
         if step.state != State.doing or entry.run_gone:
             if busy := self._busy(entry):
                 if not self._beside_busy(entry):

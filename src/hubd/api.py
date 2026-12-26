@@ -46,6 +46,7 @@ from hubd import (
     windows,
     worktree,
 )
+from hubd.carry import Carrier, ClaudeFiles, FakeFiles
 from hubd.chats import Chat, Chats, Full
 from hubd.daemon import Hub, MergeConflict, NotFound, spec_text
 from hubd.explainer import FILE as EXPLAINER_FILE
@@ -56,6 +57,7 @@ from hubd.importer import git
 from hubd.init import PROJECTS
 from hubd.internship import FakeInternship, FolderInternship, InternshipSource, Mail
 from hubd.model import COLORS, DayPlan, Project, looks, one_line, pixels
+from hubd.moves import Moves
 from hubd.notify import Click, NotifySend
 from hubd.runners.base import Unavailable
 from hubd.runners.chat import PROJECTS as SESSIONS
@@ -241,6 +243,7 @@ def create_app(
     pc: resources.Read | None = None,
     share: Share | None = None,
     show_report: Callable[[str, Path, str], None] | None = None,
+    carrier: Carrier | None = None,
 ) -> FastAPI:
     """`reminder_hour` set: send deadline reminders (only `hubd serve`, never tests or demo).
 
@@ -250,7 +253,8 @@ def create_app(
     chats on the phone; None writes none. `pc` reads what the PC and its runs take
     (`resources.read`); None: not measured. `share` shows the PC's screen on the phone; None: a
     fake that shows nothing. `show_report` opens a report in the browser (`browser.open_report`);
-    None: a stand-in that opens nothing and keeps what it was asked.
+    None: a stand-in that opens nothing and keeps what it was asked. `carrier` makes a chat go on in
+    another Claude account (`carry.ClaudeFiles`); None: a fake that touches no file of Claude.
     """
     theme = theme or FakeTheme()
     opened: list[str] = []  # the titles the stand-in was asked to show
@@ -277,10 +281,10 @@ def create_app(
     def told(chat: Chat) -> str:
         return phone_files.chat_rules(hub, chat)
 
-    def check_folder(folder: Path) -> None:
+    def check_folder(folder: Path, account: str) -> None:
         if folders.check(str(folder), hub.home, hub.vault) != folder:
             raise NotFound(f"{hub.tilde(folder)} is a link to another folder now")
-        if why := folders.untrusted(folder, hub.home):
+        if why := folders.untrusted(folder, hub.home, account):
             raise NotFound(why)
 
     chats = (
@@ -302,6 +306,7 @@ def create_app(
     )
     if hub:
         hub.chat_accounts = lambda: {chats.account_of(c) for c in chats.chats.values() if c.open}
+    moves = Moves(hub, chats, carrier or FakeFiles(sessions=sessions)) if hub else None
     explainers = Explainers(chat, hub.emit, hub.weakspots) if hub else None
     reports = client_report.Reports(chat, hub.emit) if hub else None
 
@@ -328,6 +333,7 @@ def create_app(
         tasks.append(asyncio.create_task(hub.message_loop(stop)))
         tasks.append(asyncio.create_task(hub.account_loop(stop)))
         tasks.append(asyncio.create_task(hub.usage_loop(stop)))
+        tasks.append(asyncio.create_task(moves.loop(stop)))
         tasks.append(asyncio.create_task(monitor.loop(stop)))
         done = hub.bulk_path.with_name("phone.json") if hub.bulk_path else None
         writer = phone.Writer(
@@ -366,6 +372,7 @@ def create_app(
     app.state.chats = chats  # tests reach the idle check through it
     app.state.explainers = explainers
     app.state.reports = reports
+    app.state.moves = moves
     app.state.monitor = monitor
     app.state.screen = screen
 
@@ -1369,4 +1376,5 @@ def serve_app() -> FastAPI:
         pc=lambda: resources.read(vault),
         share=WayvncShare(),
         show_report=browser.open_report,
+        carrier=ClaudeFiles(),
     )
