@@ -38,3 +38,14 @@ export function wordsOf(a: Account, now: number): string {
   const read = s.five || s.week ? [`read ${s.age} ago`] : []
   return [`Claude account ${a.account}: ${part('5 hours', s.five)}`, part('week', s.week), ...read, ...(s.why ? [s.why] : [])].join(' · ')
 }
+
+// What an account has left, for a list: "5 h 38 % left · week 62 % left".
+export function leftOf(a: Account, now: number): string {
+  const s = shownOf(a, now)
+  const part = (name: string, l: Limit | null) => {
+    if (!l) return `${name} not known`
+    if (l.level !== 'full') return `${name} ${Math.max(0, 100 - l.percent)} % left`
+    return `${name} full${l.resets_at ? ` until ${startsOf(l, now)}` : ''}`
+  }
+  return `${part('5 h', s.five)} · ${part('week', s.week)}`
+}

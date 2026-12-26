@@ -26,7 +26,7 @@ const row = (page: Page, text: string | RegExp) => list(page).getByRole('treeite
 async function moveTo(page: Page, text: string | RegExp) {
   const n = await list(page).getByRole('treeitem').count()
   for (let i = 0; i < n; i++) await page.keyboard.press('k')
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < n + 8; i++) { // from the account cards too
     if (await sel(page).filter({ hasText: text }).count()) return
     await page.keyboard.press('j')
   }
