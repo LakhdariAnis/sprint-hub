@@ -25,10 +25,22 @@ class Talk(
     val folder: String? = null,
     /** When Claude wrote its report (docs/phone-format.md, Reports of chats). Null: none, or an older laptop. */
     val reportAt: OffsetDateTime? = null,
-)
+    /** The Claude account it is in. Null: a laptop before 1.0.0. */
+    val account: String? = null,
+    val full: Full? = null,
+    val move: Move? = null,
+    /** The ids it had before: a move to another account gives it a new one. */
+    val was: List<String> = emptyList(),
+) {
+    /** All the ids it is known by: a tap or a page can still have an old one. */
+    val ids get() = was + chat
+
+    /** The one that never changes: for what the phone keeps about it. */
+    val firstId get() = was.firstOrNull() ?: chat
+}
 
 /** A chat is named by its id, or by the tap that opened it: that one is known before the laptop has the chat. */
-fun talkOf(talks: List<Talk>, key: String): Talk? = talks.find { it.chat == key || it.action == key }
+fun talkOf(talks: List<Talk>, key: String): Talk? = talks.find { key in it.ids || it.action == key }
 
 /** The new chats of this phone that the laptop's list does not have (yet, or ever: refused). Newest first. */
 fun newChats(talks: List<Talk>, taps: List<Tap>): List<Tap> {
@@ -48,7 +60,7 @@ fun missingTalk(opening: Tap?): String? = when {
 fun talkMessages(talk: Talk?, key: String, chat: Chat?, taps: List<Tap>): List<Tap> {
     val shown = chat?.messages?.mapNotNull { it.action }?.toSet().orEmpty()
     val opened = talk?.action ?: key
-    return taps.filter { it.isMessage && (it.id == opened || (talk != null && it.chat == talk.chat)) && it.id !in shown }
+    return taps.filter { it.isMessage && (it.id == opened || (talk != null && it.chat in talk.ids)) && it.id !in shown }
         .sortedBy { it.id }
 }
 
@@ -86,10 +98,18 @@ const val MODEL = "sonnet"
 const val EFFORT = "medium"
 
 /**
- * [model] and [effort] go only when Anis changed them, [folder] only when there is one: an older laptop does not know
- * that field.
+ * [model] and [effort] go only when Anis changed them, [folder] and [account] only when there is one: an older laptop
+ * does not know those fields.
  */
-fun newChatFields(project: String?, place: String?, model: String, effort: String, text: String, folder: String? = null) =
+fun newChatFields(
+    project: String?,
+    place: String?,
+    model: String,
+    effort: String,
+    text: String,
+    folder: String? = null,
+    account: String? = null,
+) =
     linkedMapOf(
         "project" to project,
         "place" to place,
@@ -97,7 +117,10 @@ fun newChatFields(project: String?, place: String?, model: String, effort: Strin
         "effort" to effort.takeIf { it != EFFORT },
         "text" to text.trim(),
         "pictures" to emptyList<String>(),
-    ).apply<LinkedHashMap<String, Any?>> { if (folder != null) put("folder", folder) }
+    ).apply<LinkedHashMap<String, Any?>> {
+        if (folder != null) put("folder", folder)
+        if (account != null) put("account", account)
+    }
 
 /** To the chat of a step. `pictures` is added by the outbox: an older laptop does not know the field. */
 fun messageFields(project: String, step: String, text: String) =
@@ -108,7 +131,7 @@ fun chatMessageFields(chat: String, text: String) =
 
 /** Model and effort as the chat will have them: a change that is on its way counts. */
 fun talkModel(talk: Talk, taps: List<Tap>): Pair<String, String> {
-    val change = taps.lastOrNull { it.action == "chat_model" && it.chat == talk.chat && it.waiting }
+    val change = taps.lastOrNull { it.action == "chat_model" && it.chat in talk.ids && it.waiting }
     return (change?.model ?: talk.model) to (change?.effort ?: talk.effort)
 }
 

@@ -66,6 +66,20 @@ private fun Place(name: String, project: Project?, on: Boolean?, modifier: Modif
     Words(name, Modifier.weight(1f), lines = if (on == null) 2 else 1)
 }
 
+/** `model  sonnet, normal  [+]`: a tap unfolds what is under it. */
+@Composable
+private fun FoldRow(name: String, value: String, open: Boolean, flip: () -> Unit) = Row(
+    Modifier
+        .fillMaxWidth()
+        .clickable(role = Role.Button, onClick = flip)
+        .semantics(mergeDescendants = true) { stateDescription = if (open) "open" else "closed" }
+        .heightIn(min = 48.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Words(name, Modifier.weight(1f), Ink.soft)
+    Words("$value  ${if (open) "[-]" else "[+]"}", size = 13.sp, mono = true)
+}
+
 /** The last folders of the laptop, and a field for another one. */
 @Composable
 private fun FolderSheet(folders: List<String>, onClose: () -> Unit, onPick: (String) -> Unit) = Sheet("Other folder", onClose) {
@@ -112,6 +126,12 @@ fun NewChatPage(state: State?, now: OffsetDateTime, modifier: Modifier = Modifie
     var model by rememberSaveable { mutableStateOf(MODEL) }
     var effort by rememberSaveable { mutableStateOf(EFFORT) }
     var open by rememberSaveable { mutableStateOf(false) }
+    var accounts by rememberSaveable { mutableStateOf(false) }
+    // The one of the project, `claude` without one; what he chose goes with this place only.
+    val own = state?.projects?.find { it.id == where?.project }?.account ?: DEFAULT_ACCOUNT
+    var picked by rememberSaveable(where?.key) { mutableStateOf<String?>(null) }
+    val usage = state?.usage.orEmpty()
+    val account = picked?.takeIf { name -> usage.any { it.name == name } } ?: own
     val rows = remember(state, phone.taps, now) {
         talkRows(state?.chats.orEmpty(), phone.taps, now, ZoneId.systemDefault()) { project, _ -> project == null }
     }
@@ -150,20 +170,20 @@ fun NewChatPage(state: State?, now: OffsetDateTime, modifier: Modifier = Modifie
             }
             item(key = "model") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable(role = Role.Button) { open = !open }
-                            .semantics(mergeDescendants = true) { stateDescription = if (open) "open" else "closed" }
-                            .heightIn(min = 48.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Words("model", Modifier.weight(1f), Ink.soft)
-                        Words("$model, ${effortWord(effort)}  ${if (open) "[-]" else "[+]"}", size = 13.sp, mono = true)
-                    }
+                    FoldRow("model", "$model, ${effortWord(effort)}", open) { open = !open }
                     if (open) {
                         Picks(MODELS, model, { it }) { model = it }
                         Picks(EFFORTS, effort, ::effortWord) { effort = it }
+                    }
+                }
+            }
+            if (where != null && knowsAccounts(usage)) {
+                item(key = "account") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FoldRow("account", accountName(usage, account), accounts) { accounts = !accounts }
+                        if (accounts) {
+                            AccountRows(usage, account, now, moving = true) { picked = it; accounts = false }
+                        }
                     }
                 }
             }
@@ -180,7 +200,9 @@ fun NewChatPage(state: State?, now: OffsetDateTime, modifier: Modifier = Modifie
             if (where != null) {
                 // One text for every place: he can change the place after writing.
                 SendField("newchat", "Message in ${where.name}", onSent = onSent) { text, pictures, sent ->
-                    phone.post("new_chat", newChatFields(where.project, where.place, model, effort, text, where.folder), pictures, sent)
+                    val other = account.takeIf { it != own }
+                    val fields = newChatFields(where.project, where.place, model, effort, text, where.folder, other)
+                    phone.post("new_chat", fields, pictures, sent)
                 }
             }
         }

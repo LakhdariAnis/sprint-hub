@@ -106,6 +106,7 @@ fun ProjectPage(
                 if (ring.bells.on && project.mails == null) {
                     ItemRow("Notifications", on = project.id !in ring.bells.muted) { ring.change(ring.bells.turned(project.id)) }
                 }
+                AccountRow(project)
                 ItemRow("Close this tab", end = "work goes on", last = true, onClick = onClose)
             }
         }

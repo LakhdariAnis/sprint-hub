@@ -429,7 +429,7 @@ New in 0.10.0. An older hubd refuses them: "hubd does not know the action …".
 | `stop_step` | `project`, `step` | stops the step's Claude. What it wrote stays, the step can go on later |
 | `stop_bulk` | `project`, `sprint`, `running` | stops the sprint's bulk run. `running` is what happens to the step that runs now: `finish` or `stop` |
 | `stop_chat` | `chat` | stops Claude in a chat without a step |
-| `new_chat` | `project`, `place`, `folder`, `model`, `effort`, `text`, `pictures` | opens a chat with its first message. One of `project`, `place` and `folder` is not `null`: `place` is the name of a general folder (`personal`), never a path. `folder` (new in 0.11.0, can be left out) is a folder of the PC, `~/…`. `model` (`opus`, `sonnet`, `haiku`) and `effort` (`low`, `medium`, `high`, `xhigh`, `max`) are `null` unless Anis changed them |
+| `new_chat` | `project`, `place`, `folder`, `model`, `effort`, `account`, `text`, `pictures` | opens a chat with its first message. One of `project`, `place` and `folder` is not `null`: `place` is the name of a general folder (`personal`), never a path. `folder` (new in 0.11.0, can be left out) is a folder of the PC, `~/…`. `model` (`opus`, `sonnet`, `haiku`) and `effort` (`low`, `medium`, `high`, `xhigh`, `max`) are `null` unless Anis changed them. `account` (new in 1.0.0, can be left out, the app sends it only when Anis chose another one) is the Claude account of the chat; else that of its project, `claude` without one |
 | `chat_message` | `chat`, `text`, `pictures` | writes to a chat without a step |
 | `chat_model` | `chat`, `model`, `effort` | the model of a chat without a step, from its next message on |
 | `permission` | `chat`, `request`, `hash`, `answer` | answers a permission question of Claude (→ Permission questions). `answer`: `allow` once, `chat` (allow for this whole chat) or `deny` |
@@ -451,6 +451,7 @@ New in 1.0.0. An older hubd refuses it.
 |---|---|---|
 | `move_chat` | `chat`, `account` | the chat goes on in another Claude account, with all that was said |
 | `move_chat` | `project`, `step`, `account` | the same for the chat of a step |
+| `project_account` | `project`, `account` | the Claude account that the project's runs and chats use from now on |
 
 - `move_chat`: to Anis it is the same chat, with its title, files and report. The old account keeps the old one. Its project
   keeps its account, and the step's next runs use the new one. The ack is `waiting` until the laptop has done it, some 10
@@ -458,6 +459,9 @@ New in 1.0.0. An older hubd refuses it.
   nothing changed. Refused: the account is full or has no login, the chat is in it already, the step runs or its chat is
   open in a terminal, it was approved or never ran. A second `move_chat` while the first one waits takes its place.
   A message that comes meanwhile reaches the chat after the move.
+- `project_account`: chats and steps that have an account of their own keep it. Not done later than 30 minutes after the tap.
+  Refused: no such project, or no such account. An account with `login` `false` can be chosen; nothing starts in it until he
+  logs in on the laptop.
 - Every tap that names a `chat` also counts with an id from its `was`.
 - `chat` is the id of a chat without a step. A step's chat is named by `project` and `step`, but in `permission`, where
   `chat` is Claude's own id of any chat, copied from the question.

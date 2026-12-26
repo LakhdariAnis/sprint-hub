@@ -68,6 +68,7 @@ ACTIONS = {
     "screen_off": "",
     # 1.0.0
     "move_chat": "account",
+    "project_account": "project account",
 }
 RESOURCES = {
     "": "at pc line projects other",

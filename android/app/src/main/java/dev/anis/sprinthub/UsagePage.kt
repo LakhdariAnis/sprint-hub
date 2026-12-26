@@ -115,10 +115,16 @@ private fun LimitRow(name: String, limit: Limit?, old: Boolean, now: OffsetDateT
 @Composable
 private fun AccountCard(account: Account, now: OffsetDateTime) = Card {
     val old = accountOld(account.at, now)
-    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-        Words(account.name, bold = true)
-        Words(agoText(account.at, now), color = if (old) Ink.orange else Ink.soft, size = 13.sp, mono = true)
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+        Words(account.title ?: account.name, Modifier.weight(1f), account.color?.let(::projectColor) ?: Ink.text, bold = true)
+        // Its numbers, if there are any left, are of before: the card says only what matters.
+        if (account.login == false) {
+            Words("no login", color = Ink.orange, size = 14.sp, bold = true, mono = true)
+        } else {
+            Words(agoText(account.at, now), color = if (old) Ink.orange else Ink.soft, size = 13.sp, mono = true)
+        }
     }
+    if (account.login == false) return@Card
     LimitRow("5 h ", account.fiveHour, old, now)
     LimitRow("week", account.week, old, now)
     account.why?.let { Words(it, color = Ink.orange, size = 14.sp) }
@@ -259,8 +265,9 @@ fun UsagePage(seen: Seen, now: OffsetDateTime, folder: String, open: (String) ->
             item(key = "none") { Nothing("No numbers yet", "The laptop has not sent any. It does from hubd 0.11.0 on.") }
             return@Screen
         }
-        heading("claude")
+        heading("accounts")
         for (account in state.usage) item(key = "account:${account.name}") { AccountCard(account, time) }
+        if (knowsAccounts(state.usage)) item(key = "add") { Words(ADD_ON_PC, color = Ink.soft, size = 14.sp) }
         if (resources == null) return@Screen
         val old = pcOld(resources.at, time)
         heading("the pc", "measured ${agoText(resources.at, time)}" + if (old) ", old" else "")

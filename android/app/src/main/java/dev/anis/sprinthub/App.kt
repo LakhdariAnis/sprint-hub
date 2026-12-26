@@ -112,6 +112,7 @@ fun App(
     val talk = talkKey?.let { talkOf(state?.chats.orEmpty(), it) }
     val opening = phone.taps.find { it.id == talkKey && it.opensChat }
     var talkMore by rememberSaveable(talkKey) { mutableStateOf(false) }
+    var stepMore by rememberSaveable(key) { mutableStateOf(false) }
     val of = when {
         page == TALK || page == TALK_REPORT -> talk?.project ?: opening?.project?.ifEmpty { null }
         ':' in place -> place.substringAfter(':').substringBefore('/')
@@ -209,13 +210,24 @@ fun App(
                     ) { ring.change(ring.bells.turned(step.key)) }
                 }
                 if (page == TALK && talk != null) SignButton(Sign.MORE, "More") { talkMore = true }
+                // Only a step whose chat can move: it ran, and a laptop that says in which account.
+                if (page == CHAT && step?.account != null && (step.state != "todo" || step.chat != null)) {
+                    SignButton(Sign.MORE, "More") { stepMore = true }
+                }
                 if (page == LIST) SignButton(Sign.SETTINGS, "Settings") { go(SETTINGS) }
             }
         }
         ScreenStrip(state?.screen, now)
     } }
     if (talkMore && talk != null) {
-        CompositionLocalProvider(LocalPhone provides phone, LocalTint provides color) { TalkSheet(talk) { talkMore = false } }
+        CompositionLocalProvider(LocalPhone provides phone, LocalTint provides color, LocalUsage provides state?.usage.orEmpty()) {
+            TalkSheet(talk) { talkMore = false }
+        }
+    }
+    if (stepMore && step != null) {
+        CompositionLocalProvider(LocalPhone provides phone, LocalTint provides color, LocalUsage provides state?.usage.orEmpty()) {
+            Sheet("${step.step} ${step.title}", { stepMore = false }) { AccountPick(mover(step)) { stepMore = false } }
+        }
     }
     val screen = remember(phone, places) { phone.with { go(PAIR) } }
     val bottom = @Composable {

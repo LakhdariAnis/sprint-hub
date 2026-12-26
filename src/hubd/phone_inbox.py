@@ -25,7 +25,7 @@ from pydantic import (
     model_validator,
 )
 
-from hubd import bulk, permits, pictures, screen
+from hubd import bulk, permits, pictures, screen, session
 from hubd.chats import Chat, Chats, Full
 from hubd.context import Context
 from hubd.daemon import Hub, NotFound, gone
@@ -232,6 +232,14 @@ class MoveChat(Tap):
         return self
 
 
+class ProjectAccount(Tap):
+    """The Claude account of a project's runs and chats (1709)."""
+
+    action: Literal["project_account"]
+    project: str
+    account: str
+
+
 class Written(Tap):
     """What Anis wrote in a message field, with its pictures."""
 
@@ -257,6 +265,7 @@ class NewChat(Written):
     folder: str | None = None  # or any folder of the PC, `~/…` (1611c)
     model: Literal["opus", "sonnet", "haiku"] | None  # None: `MODEL`, and `EFFORT`
     effort: Literal["low", "medium", "high", "xhigh", "max"] | None
+    account: str | None = None  # None: that of its project, `claude` without one (1709)
 
     @model_validator(mode="after")
     def _one_place(self) -> "NewChat":
@@ -319,7 +328,9 @@ class UsageOpen(Tap):
 # Done later than the tap: the ack says `waiting` until then (`Inbox._follow`).
 LATER = Message | MoveChat
 # Done soon or not at all: the laptop may have slept since.
-SOON = StartStep | StartBulk | StopStep | StopBulk | StopChat | NewChat | NewProject
+SOON = (
+    StartStep | StartBulk | StopStep | StopBulk | StopChat | NewChat | NewProject | ProjectAccount
+)
 ACTIONS: dict[str, type[Tap]] = {
     "checked": Checked,
     "checked_steps": CheckedSteps,
@@ -340,6 +351,7 @@ ACTIONS: dict[str, type[Tap]] = {
     "new_chat": NewChat,
     "chat_model": ChatModel,
     "move_chat": MoveChat,
+    "project_account": ProjectAccount,
     "new_project": NewProject,
     "permission": Permission,
     "usage_open": UsageOpen,
@@ -680,12 +692,15 @@ class Inbox:
             case StopBulk():
                 await self.hub.bulk_stop(tap.project, tap.sprint, now=tap.running == "stop")
                 self._stopped(tap)
+            case ProjectAccount():
+                await self.hub.set_account(tap.project, tap.account)
             case NewChat():
+                if tap.account and (why := session.unknown(tap.account)):
+                    raise Refused(why)
                 folder, project, own = self._where(tap)
                 context = await self.hub.context(project, None, None) if project else None
-                await self._open(
-                    tap, found, folder, context, project, tap.place, tap.model, tap.effort, own
-                )
+                how = (tap.place, tap.model, tap.effort, own, tap.account)
+                await self._open(tap, found, folder, context, project, *how)
             case NewProject():
                 await self._new_project(tap, found)
             case ChatMessage():
@@ -744,11 +759,20 @@ class Inbox:
         model: str | None = None,
         effort: str | None = None,
         own: str | None = None,
+        account: str | None = None,
     ) -> None:
         """A new chat with the text of the tap as its first message."""
         model, effort, new = model or MODEL, effort or EFFORT, chat_id(tap.id)
         chat = await self.chats.open(
-            project, folder, model, effort, context, place=place, chat_id=new, folder=own
+            project,
+            folder,
+            model,
+            effort,
+            context,
+            place=place,
+            chat_id=new,
+            folder=own,
+            account=account,
         )
         await self._say(chat, tap, found)
 
@@ -885,6 +909,9 @@ class Inbox:
             chat = self.chats.get(_chat_of(tap)) if known else None
             begun = _at(self.done[tap.id])
             return bool(chat and chat.saved) and chat.stamp.astimezone() >= begun
+        if isinstance(tap, ProjectAccount):
+            settings = self.hub.index.projects.get(tap.project)
+            return bool(settings) and settings.account == tap.account
         if isinstance(tap, SetProfile):
             return False  # doing it again changes nothing, and a later choice stands
         if isinstance(tap, TickDeadline):

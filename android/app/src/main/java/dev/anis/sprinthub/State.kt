@@ -107,6 +107,10 @@ class Step(
     val by: String = "claude",
     /** Null: the report names nothing to try. */
     val test: ToTry? = null,
+    /** The Claude account its chat is in. Null: a laptop before 1.0.0, as [full] and [move] then. */
+    val account: String? = null,
+    val full: Full? = null,
+    val move: Move? = null,
 ) {
     val key = "$project/$step"
 }
@@ -362,7 +366,17 @@ private fun talk(it: JSONObject) = Talk(
     action = it.orNull("action") { key -> getString(key) },
     // Not in a file from before 1.0.0.
     reportAt = it.optJSONObject("report")?.let { report -> OffsetDateTime.parse(report.getString("at")) },
+    account = it.opt("account") as? String,
+    full = fullOf(it),
+    move = moveOf(it),
+    was = if (it.has("was")) it.strings("was") else emptyList(),
 )
+
+private fun fullOf(it: JSONObject): Full? = it.optJSONObject("full")?.let { f -> Full(f.getString("account"), f.strings("go_on")) }
+
+private fun moveOf(it: JSONObject): Move? = it.optJSONObject("move")?.let { m ->
+    Move(m.getString("to"), m.getString("state"), m.orNull("reason") { key -> getString(key) })
+}
 
 private fun step(it: JSONObject): Step {
     val tasks = it.objects("tasks")
@@ -387,6 +401,9 @@ private fun step(it: JSONObject): Step {
         about = it.optJSONObject("about")?.let { a -> About(a.orNull("goal") { key -> getString(key) }, a.strings("tasks")) },
         by = it.getString("by"),
         test = it.optJSONObject("test")?.let { t -> ToTry(t.getString("text"), t.getBoolean("opens")) },
+        account = it.opt("account") as? String,
+        full = fullOf(it),
+        move = moveOf(it),
     )
 }
 
