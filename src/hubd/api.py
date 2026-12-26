@@ -221,6 +221,10 @@ class TrackerEdit(BaseModel):
     notes: Annotated[str, BeforeValidator(one_line)] | None = None
 
 
+class MoveTo(BaseModel):
+    account: str  # one of `session.homes`, `Moves.ask` says it when not
+
+
 class Message(BaseModel):
     text: Annotated[str, StringConstraints(pattern=r"\S")]  # not empty, not only spaces
 
@@ -999,6 +1003,21 @@ def create_app(
     async def reopen(project: str, step_id: str) -> dict:
         return (await hub.reopen(project, step_id)).model_dump(mode="json")
 
+    @app.post("/steps/{project}/{step_id}/move", status_code=202)
+    async def move_step(project: str, step_id: str, body: MoveTo) -> dict:
+        """As that of a chat; a `step` event says how it ends."""
+        return moved(await moves.ask(body.account, project=project, step=step_id))
+
+    @app.get("/moves/{move_id}")
+    async def get_move(move_id: str) -> dict:
+        """How a move goes; `command`: a chat from a terminal goes on there with it."""
+        if (move := moves.all.get(move_id)) is None:
+            raise NotFound(f"no move {move_id}")
+        return moved(move)
+
+    def moved(move: dict) -> dict:
+        return {k: v for k, v in move.items() if k != "undo"}
+
     @app.post("/steps/{project}/{step_id}/message")
     async def step_message(project: str, step_id: str, body: Message) -> dict:
         return await hub.message(project, step_id, body.text)
@@ -1255,6 +1274,12 @@ def create_app(
     async def answer_permission(chat_id: str, request: str, body: PermissionAnswer) -> dict:
         chats.answer(chat_id, request, body.answer)
         return {"ok": True}
+
+    @app.post("/chats/{chat_id}/move", status_code=202)
+    async def move_chat(chat_id: str, body: MoveTo) -> dict:
+        """The chat goes on in another account (1706), also one that was started in a terminal.
+        `move` of the chat, and a `chat` event, say how it ends."""
+        return moved(await moves.ask(body.account, chat=chat_id))
 
     @app.post("/chats/{chat_id}/stop")
     async def stop_chat(chat_id: str) -> dict:

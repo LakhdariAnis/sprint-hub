@@ -418,3 +418,26 @@ def test_old_refusals_go_and_moves_stay(app: App) -> None:
     app.hub.now = lambda: datetime.now() + 3 * moves.KEEP
     app.moved("claude", chat=chat)
     assert [m["state"] for m in app.moves.all.values()] == ["done", "done"]
+
+
+def test_the_routes(app: App) -> None:
+    old = app.chat()
+    app.idle(old)
+    answer = app.c.post(f"/chats/{old}/move", json={"account": "personal"})
+    assert answer.status_code == 202 and "undo" not in answer.json()
+    move = app.over(answer.json())
+    assert app.c.get(f"/moves/{move['id']}").json()["new"] == app.idle(old)["id"]
+    again = app.c.post(f"/chats/{old}/move", json={"account": "personal"})
+    assert (again.status_code, again.json()["detail"]) == (409, "it is in personal already")
+    assert app.c.post(f"/chats/{TERMINAL}/move", json={"account": "personal"}).status_code == 404
+    assert app.c.post(f"/chats/{old}/move", json={}).status_code == 422
+    assert app.c.get("/moves/none").status_code == 404
+
+    move = app.over(app.c.post("/steps/demo/103/move", json={"account": "backup"}).json())
+    step = app.step("103")
+    assert (step["account"], step["runs"][-1]["session"], step["move"]) == (
+        "backup",
+        move["new"],
+        None,
+    )
+    assert app.c.post("/steps/demo/999/move", json={"account": "backup"}).status_code == 404
