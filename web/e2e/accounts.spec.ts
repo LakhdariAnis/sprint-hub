@@ -16,6 +16,10 @@ test('an account that was added can be picked with A, and is not taken out while
   await page.keyboard.press('A')
   const asks = page.getByRole('alertdialog')
   await expect(asks.getByRole('button')).toContainText(['claude', 'personal', 'backup', 'work'])
+  await page.keyboard.press('Escape') // keeps the one it has
+  await expect(asks).toHaveCount(0)
+  await page.keyboard.press('A')
+  await expect(asks).toBeVisible()
   const before = (await (await request.get('/projects')).json()).find((p: { id: string }) => p.id === 'notes').account
   await page.keyboard.press('4')
   await expect(page.locator('.chip').filter({ hasText: 'work' })).toBeVisible()
