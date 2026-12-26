@@ -134,7 +134,7 @@ def test_a_run_cut_off_by_an_api_error_stays_doing(hub: Hub, notifier: Recorder)
     asyncio.run(main())
     assert notifier.sent[0] == (
         "Run cut off",
-        "demo 102: claude claude hit its usage limit: wait, or A picks another login; "
+        "demo 102: claude claude hit its usage limit: wait, or go on with personal; "
         "then o reopens the chat, or R resets the step",
     )
 

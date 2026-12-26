@@ -41,6 +41,7 @@ class Moves:
         self.all = hub.moves = bulk.load(self.path)
         self.wake = asyncio.Event()
         chats.answered, chats.move = self.wake.set, hub.move_of
+        chats.full, chats.ran_out = hub.when_full, hub.ran_out
 
     async def ask(
         self,

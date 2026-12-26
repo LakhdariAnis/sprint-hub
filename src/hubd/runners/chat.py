@@ -209,6 +209,7 @@ class Parser:
         self.cwd = cwd  # paths inside it are shown relative
         self.unknown: set[str] = set()  # types logged once already
         self.spent = 0.0  # `total_cost_usd` so far: it adds up over the process's turns
+        self.error: str | None = None  # of this turn's answer: `rate_limit`, …
         self.model: str | None = None  # from `system` `init`: the model this process runs
 
     def events(self, line: str) -> list[dict[str, Any]]:
@@ -242,6 +243,7 @@ class Parser:
         return []
 
     def _assistant(self, message: dict) -> list[dict[str, Any]]:
+        self.error = message.get("error") or self.error
         return [
             {
                 "type": "tool",
@@ -286,10 +288,11 @@ class Parser:
             "output_tokens": usage.get("output_tokens"),
             "duration_ms": message.get("duration_ms"),
         }
+        code, self.error = self.error, None
         if not message.get("is_error"):
             return [end]
         why = "; ".join(message.get("errors") or []) or message.get("result") or message["subtype"]
-        return [{"type": "error", "message": str(why)}, end]
+        return [{"type": "error", "message": str(why)} | ({"code": code} if code else {}), end]
 
 
 @dataclass

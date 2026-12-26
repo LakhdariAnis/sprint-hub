@@ -13,7 +13,7 @@ from hubd.client_report import HEAD as REPORT_HEAD
 from hubd.explainer import HEAD
 from hubd.files import report_folder_in
 from hubd.model import Step
-from hubd.runners.base import RunEnded
+from hubd.runners.base import RATE_LIMIT, RunEnded
 from hubd.runners.chat import ChatEvent, no_one, tool_line
 from hubd.vault import split_sections
 
@@ -300,6 +300,7 @@ class FakeChat:
     explainer prompt asks the graph and gets EXPLAINER; the client report prompt gets REPORT.
     A "new-sprint-step" message writes a step's spec and command, a card for each (1114); ending
     in "(command first)", in the other order. "report <title>" writes the chat's report (1705).
+    One that starts with "limit" finds the account full (1706).
 
     `sessions`: it writes each chat down there, in the lines of Claude's own session files.
     """
@@ -364,6 +365,10 @@ class FakeChat:
         delay = self.delay * 40 if text.startswith("stall") else self.delay  # time to press Stop
         if text.startswith("md "):
             reply = MARKDOWN
+        if text.startswith("limit"):
+            reply = []
+            said = "You've hit your session limit"
+            await self.on_event(chat_id, {"type": "error", "message": said, "code": RATE_LIMIT})
         if text.startswith("graph"):
             reply = GRAPH_REPLY
         if text.startswith(HEAD):  # hubd's explainer prompt (660): the page, a paragraph a delta

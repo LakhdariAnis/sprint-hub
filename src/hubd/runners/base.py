@@ -20,6 +20,9 @@ GO_ON = (
 )
 
 
+RATE_LIMIT = "rate_limit"  # Claude's error when its account is full
+
+
 class Unavailable(Exception):
     """The desktop cannot do it right now (no `hyprctl`, or it refused): the API says 503."""
 

@@ -17,6 +17,7 @@ from hubd.daemon import NotFound
 from hubd.graph import GraphError, ids_in, read
 from hubd.model import one_line
 from hubd.notify import Click
+from hubd.runners.base import RATE_LIMIT
 from hubd.runners.chat import GRAPH_LINE, ChatEvent, ChatRunner
 from hubd.transcript import Transcript, no_transcript
 
@@ -61,6 +62,7 @@ class Chat:
     was: list[str] = field(default_factory=list)  # its ids before each move to another account
     # It moves now: set when that is over, and what was sent meanwhile goes on.
     moving: asyncio.Event | None = None
+    limited: bool = False  # its last answer was that the account is full
     held: int = 0  # sends and restarts under way: it is not idle, though no turn is open yet
     hidden: bool = False  # the session file gave no turns: the page says "earlier turns not shown"
     used: float = field(default_factory=time.monotonic)  # last message or event
@@ -130,6 +132,9 @@ class Chats:
         # Raises why no chat of an account runs in a `folder` chat's folder now.
         self.check = check
         self.move: Callable[[str], dict | None] = lambda _: None  # to another account (`moves`)
+        # When its account is full: which others it can go on with (`Hub.when_full`).
+        self.full: Callable[[str, bool], dict | None] = lambda *_: None
+        self.ran_out: Callable[[str], None] = lambda _: None  # an account said that it is full
         self.answered: Callable[[], None] = lambda: None  # an answer ended: `moves` may go on
         self.clock = time.monotonic  # tests move it
         # Each page window's last report: window id -> (focused, chat it shows, when).
@@ -296,7 +301,8 @@ class Chats:
     def moved(self, chat: Chat, new: str, account: str) -> None:
         """The chat goes on as `new` in `account`: the same one to Anis, with all it has."""
         old, before = chat.id, (chat.id, chat.account, chat.was)
-        chat.account = account
+        chat.account, limited = account, chat.limited
+        chat.limited = False
         if new != old:
             chat.id, chat.was = new, [*chat.was, old]
         if chat.saved:
@@ -304,6 +310,7 @@ class Chats:
                 self._save(chat)
             except BaseException:
                 chat.id, chat.account, chat.was = before
+                chat.limited = limited
                 raise
         if new == old:
             return
@@ -518,6 +525,10 @@ class Chats:
             else:
                 events.append(event)
             waiting[0]["done"] = kind == "turn_end"
+            if kind == "turn_end":
+                chat.limited = any(e.get("code") == RATE_LIMIT for e in events)
+                if chat.limited:
+                    self.ran_out(self.account_of(chat))
         if kind == "stopped" or (kind == "error" and not self.live(chat_id)):
             for turn in waiting:  # the process is gone: no `turn_end` comes
                 turn["done"] = True
@@ -567,6 +578,7 @@ class Chats:
             "folder": chat.folder,
             "account": self.account_of(chat),
             "move": self.move(chat.id),
+            "full": self.full(self.account_of(chat), chat.limited),
             "model": chat.model,
             "effort": chat.effort,
             "cwd": str(chat.cwd),

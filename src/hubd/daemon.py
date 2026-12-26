@@ -60,7 +60,7 @@ from hubd.model import (
     one_line,
 )
 from hubd.notify import Click, Notifier
-from hubd.runners.base import CHANGES, GO_ON, AgentRunner, RunEnded
+from hubd.runners.base import CHANGES, GO_ON, RATE_LIMIT, AgentRunner, RunEnded
 from hubd.settings import Settings
 from hubd.sprint_table import Sprint, parse_sprints
 from hubd.states import Actor, Event, InvalidTransition, transition
@@ -297,6 +297,10 @@ class Hub:
         self.moves: dict[str, dict] = {}
         self.moving: set[str] = set()
         self.limited: set[str] = set()
+        self.short = asyncio.Event()  # an account ran out: `usage_loop` looks at all of them
+        self.logins: dict[
+            str, tuple[float, bool]
+        ] = {}  # account -> `clock` of the look, has it one
         self.closed: dict[str, float] = {}  # session -> `clock` when its process was first missed
         self.now = datetime.now  # tests move it: the day's shifts (902)
         self.idle, self.weigh = idle, weigh
@@ -318,6 +322,12 @@ class Hub:
             if entry.step.state == State.doing and entry.step.by == "claude":
                 runs = entry.step.runs
                 entry.run_gone = not (runs and self.runner.running(runs[-1].session))
+                if (
+                    entry.run_gone
+                    and runs
+                    and self.runner.api_error(runs[-1].session) == RATE_LIMIT
+                ):
+                    self.limited.add(runs[-1].session)
         for m in self.messages.values():  # hubd stopped while it resumed a chat with them
             if m["state"] == "sending":
                 m["state"] = "got" if self.runner.running(m["session"]) else "waiting"
@@ -1858,6 +1868,9 @@ class Hub:
         return {
             **step_json(entry),
             "account": self.account(entry),
+            "full": self.when_full(self.account(entry), entry.step.runs[-1].session in self.limited)
+            if _no_chat(entry.step) is None
+            else None,
             "move": self.move_of(project=entry.project, step=entry.step.step),
             "ram_notes": room.notes(
                 entry.step.step,
@@ -2111,6 +2124,7 @@ class Hub:
             old, entry.step = entry.step, new
             entry.run_gone = False
             self.halted.discard(session)
+            self.limited.discard(session)
             workspace = self.index.projects[project].workspace
             if workspace is None and in_bulk and (key := self._queue_of(entry)):
                 q = self.bulks[key]
@@ -3057,6 +3071,11 @@ class Hub:
         """Ask for the limits of each account that is due, one after the other."""
         for name in self._accounts():
             await self.read_limits(name)
+        # The others only when one is full: then hubd says which has room.
+        if self.short.is_set() or self.limited or any(self.when_full(a) for a in self._accounts()):
+            self.short.clear()
+            for name in session.homes():
+                await self.read_limits(name)
 
     async def read_limits(self, name: str) -> None:
         """Ask for the limits of this account, if it is due."""
@@ -3083,6 +3102,34 @@ class Hub:
                 return f"{account} is full: its {what} limit is used up{until}"
         return None
 
+    def ran_out(self, account: str) -> None:
+        """Claude says it is full, before the next look at its numbers: `usage_loop` looks now, also
+        at the other accounts."""
+        self.usage.setdefault(account, usage.Account()).looked = None
+        self.short.set()
+
+    def when_full(self, account: str, said: bool = False) -> dict | None:
+        """When the account is full, or Claude `said` so in its last answer: which others can go on
+        with it, those with the most room first and those hubd knows no number of last."""
+        view = self._usage_of(account)
+        if not said and all(x["level"] != "full" for x in _limits(view)):
+            return None
+        room = {}
+        for other in session.homes():
+            limits = _limits(self._usage_of(other))
+            full = any(x["level"] == "full" for x in limits)
+            if other != account and not full and self._logged_in(other):
+                room[other] = max((x["percent"] for x in limits), default=101)
+        return {"account": account, "go_on": sorted(room, key=room.get)}
+
+    def _logged_in(self, account: str) -> bool:
+        """Read from Claude's files, at most every `ACCOUNT_EVERY`: each step on a list asks."""
+        at, known = self.logins.get(account, (-ACCOUNT_EVERY, False))
+        if self.clock() - at >= ACCOUNT_EVERY:
+            known = "login" not in self.runner.missing(self.home, account, None)
+            self.logins[account] = self.clock(), known
+        return known
+
     def _usage_of(self, account: str) -> dict:
         known = self.usage.get(account, usage.Account())
         return known.view(account, self.now().astimezone())
@@ -3091,7 +3138,8 @@ class Hub:
         async def look() -> None:
             while True:
                 await self.read_usage()
-                await asyncio.sleep(MINUTE)
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(self.short.wait(), MINUTE)
 
         if self.limits_of:
             looks = asyncio.create_task(look())
@@ -3131,6 +3179,7 @@ class Hub:
             old, entry.step = entry.step, new
             entry.run_gone = False
             self.halted.discard(last.session)
+            self.limited.discard(last.session)
             self._mark(given, "sending", entry, reply)
             try:
                 await self.runner.resume(
@@ -3889,13 +3938,18 @@ class Hub:
         save_step(entry.path, new)
         entry.step, entry.run_gone = new, True
         self.freed.set()
+        account, others = self.account(entry), []
+        if error == RATE_LIMIT:
+            self.limited.add(new.runs[-1].session)
+            self.ran_out(account)
+            others = self.when_full(account, True)["go_on"]
         self.emit({"type": "step", **self.step_json(entry)})
-        account = self.account(entry)
         where = f"{entry.project} {entry.step.step}"
         login = f"CLAUDE_CONFIG_DIR={d} claude" if (d := session.config_dir(account)) else "claude"
         why = {
             "authentication_failed": f"claude {account} not logged in: `{login}`, /login",
-            "rate_limit": f"claude {account} hit its usage limit: wait, or A picks another login",
+            RATE_LIMIT: f"claude {account} hit its usage limit: wait"
+            + (f", or go on with {others[0]}" if others else ""),
         }.get(error, f"Claude answered {error}")
         why += "; then o reopens the chat, or R resets the step"
         if key := self._queue_of(entry):
@@ -4312,6 +4366,11 @@ def _circle(steps: dict[str, StepEntry], step_id: str, need: str) -> list[str] |
                 seen.add(n)
                 paths.append([*path, n])
     return None
+
+
+def _limits(view: dict) -> list[dict]:
+    """The limits hubd has a number of, of an account as `usage.Account.view` gives it."""
+    return [x for x in (view["five_hour"], view["week"]) if x]
 
 
 def _ended(runs: list[Run]) -> list[Run]:
