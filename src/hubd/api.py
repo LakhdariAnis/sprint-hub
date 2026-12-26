@@ -300,6 +300,8 @@ def create_app(
         if hub
         else None
     )
+    if hub:
+        hub.chat_accounts = lambda: {chats.account_of(c) for c in chats.chats.values() if c.open}
     explainers = Explainers(chat, hub.emit, hub.weakspots) if hub else None
     reports = client_report.Reports(chat, hub.emit) if hub else None
 

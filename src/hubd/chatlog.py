@@ -33,6 +33,8 @@ class ChatEntry:
     place: str | None = None  # with no project: the general folder it runs in, by its name
     open: bool = True  # in the sidebar; `x` sets it off, the entry stays
     folder: str | None = None  # with no project: any other folder, its full path (1611c)
+    account: str | None = None  # its Claude login; None: from before 1706, that of its project
+    was: str | None = None  # the ids it had before each move to another account, with spaces
 
 
 def title_of(text: str) -> str:
@@ -71,6 +73,8 @@ def _parse(id: str, block: list[str]) -> ChatEntry:
         place=given.get("place"),
         open=given.get("open", "yes") != "no",
         folder=given.get("folder"),
+        account=given.get("account"),
+        was=given.get("was"),
     )
 
 
@@ -97,9 +101,10 @@ def load(path: Path) -> list[ChatEntry]:
 
 
 def save(path: Path, entry: ChatEntry) -> None:
-    """Add the entry, or replace the one with its id. The other entries stay as they are."""
-    entries = load(path)
-    entries = [entry if e.id == entry.id else e for e in entries]
+    """Add the entry, or replace the one with its id, also one it had before a move. The other
+    entries stay as they are."""
+    entries, ids = load(path), {entry.id, *(entry.was or "").split()}
+    entries = [entry if e.id in ids else e for e in entries]
     if entry.id not in [e.id for e in entries]:
         entries.append(entry)
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -41,6 +41,11 @@ def config_dir(account: str) -> Path | None:
     return CONFIG_DIRS.get(account)
 
 
+def homes() -> dict[str, Path]:
+    """Where each account keeps its files."""
+    return {"claude": Path.home() / ".claude", **CONFIG_DIRS}
+
+
 def account_env(account: str) -> dict[str, str]:
     """What a Claude process of this project's account needs on top of its environment."""
     return {"CLAUDE_CONFIG_DIR": str(d)} if (d := config_dir(account)) else {}

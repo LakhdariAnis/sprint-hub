@@ -49,6 +49,10 @@ COLORS = ("ac", "y", "o", "g", "m", "r")
 TINTS = ("b", "g", "m", "y", "o", "c")
 
 
+# claude: `~/.claude`, personal: `CLAUDE_CONFIG_DIR=~/.claude-personal`, backup: `~/.claude-backup`
+Account = Literal["claude", "personal", "backup"]
+
+
 class Project(BaseModel):
     """`projects/<project>/project.md` frontmatter."""
 
@@ -60,9 +64,7 @@ class Project(BaseModel):
     path: Path | None = None
     base: str = "main"  # the branch approve merges into
     workspace: int | None = Field(None, ge=2, le=9)  # Hyprland workspace of its runs
-    account: Literal["claude", "personal", "backup"] = (
-        "claude"  # personal: `CLAUDE_CONFIG_DIR=~/.claude-personal`, backup: `~/.claude-backup`
-    )
+    account: Account = "claude"  # of its runs and new chats
     model: str
     merge: Merge
     archived: bool = False  # hidden from the Projects list until "show archived"
@@ -203,6 +205,7 @@ class Step(BaseModel):
     state: State
     by: Literal["claude", "me"] = "claude"
     model: str | None = None
+    account: Account | None = None  # its chat was moved to it (1706); None: the project's
     branch: str | None = None
     needs: list[str] = []
     sprint: int | None = None

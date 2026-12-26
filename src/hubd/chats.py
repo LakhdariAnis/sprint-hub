@@ -54,6 +54,8 @@ class Chat:
     restored: bool = False
     # With no project: any other folder of the PC, its full path (1611c). `cwd` is the same.
     folder: str | None = None
+    account: str | None = None  # its Claude login; None: not started yet
+    was: list[str] = field(default_factory=list)  # its ids before each move to another account
     hidden: bool = False  # the session file gave no turns: the page says "earlier turns not shown"
     used: float = field(default_factory=time.monotonic)  # last message or event
     # One turn = the message sent and the events it got (as `chat` events, text deltas joined).
@@ -181,6 +183,7 @@ class Chats:
                 self.chats[e.id] = Chat(
                     e.id, project, e.model, e.effort, folder, None, e.sprint, e.step, e.place,
                     e.title, e.created, e.used, True, e.open, True, folder=e.folder,
+                    account=e.account, was=(e.was or "").split(),
                 )  # fmt: skip
 
     async def load(self, chat_id: str) -> Chat:
@@ -244,10 +247,13 @@ class Chats:
         if chat.folder:
             self.check(chat.cwd)
 
+    def account_of(self, chat: Chat) -> str:
+        return chat.account or (self.account(chat.project) if chat.project else "claude")
+
     async def _start(self, chat: Chat) -> None:
         self._check(chat)
         workspace = self.workspace(chat.project) if chat.project else None
-        account = self.account(chat.project) if chat.project else "claude"
+        chat.account = self.account_of(chat)  # kept: the project can get another one
         system = "\n".join(filter(None, [chat.system, self.rules(chat)])) or None
         async with self.starting:  # two messages at once: the second finds the first one's process
             await self.runner.open(
@@ -258,7 +264,7 @@ class Chats:
                 system,
                 chat.scratch,
                 workspace,
-                account,
+                chat.account,
             )
 
     async def send(
@@ -286,6 +292,7 @@ class Chats:
         entry = chatlog.ChatEntry(
             chat.id, chat.title, chat.model, chat.effort, chat.kind, chat.created, chat.stamp,
             chat.sprint, chat.step, chat.place, chat.open, chat.folder,
+            chat.account, " ".join(chat.was) or None,
         )  # fmt: skip
         chatlog.save(chatlog.path_of(self.vault, chat.project), entry)
         chat.saved = True
@@ -305,6 +312,7 @@ class Chats:
                 "project": c.project,
                 "place": c.place,
                 "folder": c.folder,
+                "account": self.account_of(c),
                 "title": c.title,
                 "model": c.model,
                 "effort": c.effort,
@@ -468,6 +476,7 @@ class Chats:
             "project": chat.project,
             "place": chat.place,
             "folder": chat.folder,
+            "account": self.account_of(chat),
             "model": chat.model,
             "effort": chat.effort,
             "cwd": str(chat.cwd),

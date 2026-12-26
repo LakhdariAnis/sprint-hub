@@ -252,6 +252,7 @@ class Hub:
         self.asked: set[tuple[str, str]] = set()  # to start, also when that was refused
         self.account_error = ""  # logged once
         self.limits_of = limits_of
+        self.chat_accounts: Callable[[], set[str]] = set  # those of the app's chats (`create_app`)
         self.usage: dict[str, usage.Account] = {}  # Claude account -> how much of it is used (1601)
         self.rc_warned = False  # the "no --remote-control" popup is sent once
         # Now's needs (906): when each was first seen, so the list is oldest first.
@@ -1849,6 +1850,7 @@ class Hub:
         spec = spec_text(entry)
         return {
             **step_json(entry),
+            "account": self.account(entry),
             "ram_notes": room.notes(
                 entry.step.step,
                 spec,
@@ -2057,7 +2059,7 @@ class Hub:
             beside = not in_bulk and self._beside_busy(entry)
             running = None if beside else self._running_in(entry)
             if reason := self.runner.refusal(
-                step_id, repo, resume is None, running, self.index.projects[project].account
+                step_id, repo, resume is None, running, self.account(entry)
             ):
                 raise InvalidTransition(f"step {step_id}: {reason}")
             if not new.branch and entry.spec:
@@ -2086,7 +2088,7 @@ class Hub:
             cwd = await self._run_folder(entry, repo, new.branch, beside)
             if cwd != repo and (
                 reason := self.runner.refusal(  # commands the project commits: on this branch?
-                    step_id, cwd, resume is None, running, settings.account
+                    step_id, cwd, resume is None, running, self.account(entry)
                 )
             ):
                 raise InvalidTransition(f"step {step_id}: {reason}")
@@ -2107,7 +2109,7 @@ class Hub:
                 if "workspace" not in q:
                     q["workspace"] = await asyncio.to_thread(bulk.free_workspace)
                 workspace = q["workspace"]
-            account = self.index.projects[project].account
+            account = self.account(entry)
             remote = await self._remote(project, new)
             rules = self._rules(entry)
             if in_bulk:  # one argument: a second flag would replace the first
@@ -2550,7 +2552,7 @@ class Hub:
                 self._bulk_changed(key)
                 return {"queued": queued, "ended_by": ended, "sprint": sprint}
             if steps is not None:  # else the queue would stop at its first step
-                first, account = todo[0], settings.account
+                first, account = todo[0], self.account(todo[0])
                 new_chat, busy = first.step.state == State.todo, self._running_in(first)
                 if why := self.runner.refusal(first.step.step, repo, new_chat, busy, account):
                     raise InvalidTransition(f"step {first.step.step}: {why}")
@@ -3002,12 +3004,13 @@ class Hub:
         for entry, chat in self._to_look_at():
             where, settings = self._tree(entry), self.index.projects.get(entry.project)
             if settings and where and where.is_dir():
-                look = (self.runner.missing, where, settings.account, chat)
+                account = self.account(entry)
+                look = (self.runner.missing, where, account, chat)
                 try:
                     lacks = await asyncio.to_thread(*look)
                 except Exception as exc:  # an odd file of Claude never stops hubd, or a start
                     if repr(exc) != self.account_error:
-                        log.exception("the account %s was not looked at", settings.account)
+                        log.exception("the account %s was not looked at", account)
                     self.account_error = repr(exc)
                     continue
                 if lacks:
@@ -3025,9 +3028,16 @@ class Hub:
                 await asyncio.wait_for(stop.wait(), ACCOUNT_EVERY)
 
     def _accounts(self) -> list[str]:
-        """`claude`, which chats without a project use, and those of the projects."""
+        """`claude`, which chats without a project use, and those of the projects, of the steps
+        that are not approved, and of the chats."""
         used = {s.account for s in self.index.projects.values() if not s.archived}
+        used |= {e.step.account for e in self.index.steps if e.step.state != State.approved}
+        used |= self.chat_accounts()
         return ["claude", *(a for a in session.CONFIG_DIRS if a in used)]
+
+    def account(self, entry: StepEntry) -> str:
+        """The Claude login of the step's runs: that of its chat when it was moved (1706)."""
+        return entry.step.account or self.index.projects[entry.project].account
 
     def usage_view(self) -> list[dict]:
         now = self.now().astimezone()
@@ -3079,9 +3089,7 @@ class Hub:
             repo = self._run_repo(project)
             beside = self._beside_busy(entry)
             running = None if beside else self._running_in(entry)
-            if reason := self.runner.refusal(
-                step_id, repo, False, running, self.index.projects[project].account
-            ):
+            if reason := self.runner.refusal(step_id, repo, False, running, self.account(entry)):
                 raise InvalidTransition(f"step {step_id}: {reason}")
             cwd = await self._run_folder(entry, repo, new.branch, beside)
             started = datetime.now().replace(second=0, microsecond=0)
@@ -3101,7 +3109,7 @@ class Hub:
                     cwd,
                     prompt,
                     self.index.projects[project].workspace,
-                    self.index.projects[project].account,
+                    self.account(entry),
                     await self._remote(project, new),
                     self._rules(entry),
                     False,  # Anis is there, or wrote from the phone: not a bulk run
@@ -3827,7 +3835,7 @@ class Hub:
         entry.step, entry.run_gone = new, True
         self.freed.set()
         self.emit({"type": "step", **self.step_json(entry)})
-        account = self.index.projects[entry.project].account
+        account = self.account(entry)
         where = f"{entry.project} {entry.step.step}"
         login = f"CLAUDE_CONFIG_DIR={d} claude" if (d := session.config_dir(account)) else "claude"
         why = {
