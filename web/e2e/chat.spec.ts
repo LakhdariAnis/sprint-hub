@@ -65,7 +65,7 @@ test('/mo ↵ 1 sets opus; the menu filters, Esc keeps the text', async ({ page 
   await expect(pill('project')).toContainText('none')
 
   await box.press('/')
-  await expect(page.getByRole('listbox', { name: 'Commands' }).getByRole('option')).toHaveCount(6)
+  await expect(page.getByRole('listbox', { name: 'Commands' }).getByRole('option')).toHaveCount(7)
   await box.pressSequentially('mo')
   await expect(page.getByRole('listbox', { name: 'Commands' }).getByRole('option')).toHaveCount(1)
   await expect(page.locator('.menu u')).toHaveText('mo')

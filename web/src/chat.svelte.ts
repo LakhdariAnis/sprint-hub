@@ -22,7 +22,7 @@ export type Meta = { model: string; effort: string; project: string | null; plac
 export const chats = $state<Record<string, { turns: Turn[] } & Partial<Meta>>>({})
 
 // What the next new chat opens with (the pills). Kept when the page starts another chat (/clear, n). With a project, `sprint` and `step` add their context.
-export const pills = $state({ project: null as string | null, model: 'sonnet', effort: 'medium', sprint: null as string | null, step: null as string | null, folder: null as string | null })
+export const pills = $state({ project: null as string | null, model: 'sonnet', effort: 'medium', sprint: null as string | null, step: null as string | null, folder: null as string | null, account: null as string | null }) // no account: that of the project
 
 // What hubd sends on `/events` for a chat (`chat` events) and in GET /chats/<id> turns, less the fields 608 uses.
 type Ev = { kind: string; text?: string; pictures?: string[]; message?: string; answer?: string; tool_id?: string; name?: string; line?: string; input?: string; error?: boolean; nodes?: string[]; to?: string; move?: Move } & Partial<Ask> & End
@@ -129,10 +129,10 @@ async function post(path: string, body: object, method = 'POST'): Promise<{ id?:
 export async function send(id: string | undefined, text: string): Promise<string> {
   try {
     if (!id) {
-      const { project, folder, model, effort, sprint, step } = pills
-      const opened = await post('/chats', folder ? { folder, model, effort } : { project, model, effort, ...(project && { sprint, step }) })
+      const { project, folder, model, effort, sprint, step, account } = pills
+      const opened = await post('/chats', { ...(folder ? { folder, model, effort } : { project, model, effort, ...(project && { sprint, step }) }), ...(account && { account }) })
       id = opened.id!
-      chats[id] = { turns: [], account: undefined, project: opened.project ?? project, folder: opened.folder, model, effort, context: opened.context ?? null }
+      chats[id] = { turns: [], account: account ?? undefined, project: opened.project ?? project, folder: opened.folder, model, effort, context: opened.context ?? null }
     }
     const turns = (chats[id] ??= { turns: [] }).turns
     turns.push({ me: text, blocks: [], done: false })
@@ -158,7 +158,7 @@ export async function stop(id: string) {
 
 // `c` on a Step or Project screen: New chat with that project (and step) set.
 export function chatAbout(project: string, step: string | null = null, sprint: string | null = null) {
-  Object.assign(pills, { project, sprint, step, folder: null })
+  Object.assign(pills, { project, sprint, step, folder: null, account: null })
   location.hash = '#/chat'
 }
 

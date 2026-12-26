@@ -171,6 +171,7 @@ class NewChat(BaseModel):
     folder: str | None = None  # or any folder of the PC, `~/…` or from `/` (1611c)
     model: Literal["opus", "sonnet", "haiku"]
     effort: Literal["low", "medium", "high", "xhigh", "max"]  # `claude --effort`
+    account: str | None = None  # none: that of its project, `claude` without one (1708)
 
 
 class ChatChange(BaseModel):
@@ -1156,6 +1157,8 @@ def create_app(
     @app.post("/chats", response_model=None)
     async def new_chat(body: NewChat) -> JSONResponse | dict:
         project, folder = body.project, None
+        if body.account is not None and (why := session.unknown(body.account)):
+            return JSONResponse({"detail": why}, status_code=422)
         sprint, step = body.sprint, body.step
         if body.folder is not None:
             if project is not None:
@@ -1172,7 +1175,15 @@ def create_app(
             return JSONResponse({"detail": f"project {project} has no repo"}, status_code=422)
         context = await hub.context(project, sprint, step) if project else None
         chat = await chats.open(
-            project, cwd, body.model, body.effort, context, sprint, step, folder=folder
+            project,
+            cwd,
+            body.model,
+            body.effort,
+            context,
+            sprint,
+            step,
+            folder=folder,
+            account=body.account,
         )
         return {
             "id": chat.id,

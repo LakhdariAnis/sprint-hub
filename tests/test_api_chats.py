@@ -70,6 +70,17 @@ def test_project_chat_runs_in_its_repo(vault: Path, hub: Hub) -> None:
     assert c.get(f"/chats/{chat_id}").json()["cwd"] == str(hub.repo("demo"))
 
 
+def test_a_chat_can_open_in_another_account_than_its_project(hub: Hub) -> None:
+    c, _ = client(hub)
+    body = NEW | {"project": "demo"}
+    chat_id = c.post("/chats", json=body | {"account": "backup"}).json()["id"]
+    assert c.get(f"/chats/{chat_id}").json()["account"] == "backup"
+    other = c.post("/chats", json=body).json()["id"]
+    assert c.get(f"/chats/{other}").json()["account"] == "claude"
+    no = c.post("/chats", json=body | {"account": "nope"})
+    assert no.status_code == 422 and "no account nope" in no.json()["detail"]
+
+
 def test_stop_mid_turn(hub: Hub) -> None:
     c, events = client(hub, delay=0.2)
     with c:
