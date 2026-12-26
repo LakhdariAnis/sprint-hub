@@ -84,12 +84,15 @@ changes on the PC, hubd writes the file again.
 | `choice` | what Anis set: `auto`, `away` or `laptop` |
 | `now` | what holds now: `away`, the runs may use the PC fully, or `laptop`, they leave room for him. With `auto` it is `away` after 10 minutes without keyboard or mouse, or while the screen is locked |
 
-**`usage[]`**: `claude` first, then each other account that a project uses, or a step or an open chat that was moved to it. hubd asks Claude Code every 5 minutes, and at
-once when a limit started again.
+**`usage[]`**: every Claude account of the laptop, `claude` first. Before 1.0.0 only those in use. hubd asks Claude Code every 5 minutes, and at
+once when a limit started again or Anis logged in. The mail address of an account is never in a file of the phone.
 
 | Field | What |
 |---|---|
-| `account` | `claude`, `personal` or `backup` |
+| `account` | its name, short: `claude`, `personal`, `work`. It never changes |
+| `title`, `color` | what Anis calls it, and a name in `theme`: `colors`, each `null` when he set none. New in 1.0.0 |
+| `login` | `false`: not logged in, so nothing can run in it. New in 1.0.0 |
+| `used` | a project, a step that is not approved or an open chat uses it. New in 1.0.0 |
 | `five_hour`, `week` | the 5 hour and the weekly limit: `{"percent", "level", "resets_at"}`. `null`: not known, never shown as 0 |
 | `percent`, `level` | how much is used, a whole number; `ok`, `warn` from 80 or `full` from 95 |
 | `resets_at` | when the limit starts again, `null`: Claude did not say. Once it is past, `percent` says nothing any more: show "not known" |
@@ -136,7 +139,7 @@ once when a limit started again.
 | `icon` | the pixels of its icon: 9 rows of 9 with `\|` between them, `1` is a filled square, `.` an empty one. Never `null` |
 | `lane` | the letter in today's plan (`"A"`), `"@"` for the internship project, else `null` |
 | `sprint` | the current sprint, or `null` |
-| `account` | the Claude account its runs use, one of `usage`: `claude`, `personal` or `backup`. New in 0.11.0 |
+| `account` | the Claude account its runs use, one of `usage`. New in 0.11.0 |
 | `hours_left` | hours still to do, the same number as on the Project screen, or `null` when the project has no sprint table |
 | `state` | `needs you`, `running` or `quiet` |
 | `mails` | only the internship project: `{"check": 3, "send": 2, "reply": 2}`, else `null` |

@@ -13,7 +13,11 @@
       "five_hour": null,
       "week": null,
       "at": null,
-      "why": "not read yet"
+      "why": "not read yet",
+      "title": null,
+      "color": null,
+      "login": true,
+      "used": true
     }
   ],
   "resources": null,

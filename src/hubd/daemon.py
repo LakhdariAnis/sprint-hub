@@ -297,7 +297,8 @@ class Hub:
         self.moves: dict[str, dict] = {}
         self.moving: set[str] = set()
         self.limited: set[str] = set()
-        self.short = asyncio.Event()  # an account ran out: `usage_loop` looks at all of them
+        self.short = asyncio.Event()  # an account needs a look now: it wakes `usage_loop`
+        self.signed: dict[str, bool] = {}  # account -> logged in at the last `check_logins`
         self.logins: dict[
             str, tuple[float, bool]
         ] = {}  # account -> `clock` of the look, has it one
@@ -3049,46 +3050,83 @@ class Hub:
         """Anis logs in or trusts a folder outside hubd: look again and again, until `stop`."""
         while not stop.is_set():
             await self.check_accounts()
+            await self.check_logins()
             with suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), ACCOUNT_EVERY)
 
-    def _accounts(self) -> list[str]:
+    async def check_logins(self) -> None:
+        """Look which accounts are logged in. A new login's usage is read now, and the pages hear
+        of each change."""
+        changed = False
+        for name in session.homes():
+            try:
+                look = (self.runner.missing, self.home, name, None)
+                known = "login" not in await asyncio.to_thread(*look)
+            except Exception as exc:  # as in `check_accounts`
+                if repr(exc) != self.account_error:
+                    log.exception("the account %s was not looked at", name)
+                self.account_error = repr(exc)
+                continue
+            self.logins[name] = self.clock(), known
+            if self.signed.get(name) != known:
+                self.signed[name], changed = known, True
+                if known:
+                    self.ran_out(name)
+        if changed:
+            self.usage_changed()
+
+    def usage_changed(self) -> None:
+        self.emit({"type": "usage", "accounts": self.usage_view()})
+
+    def _in_use(self) -> set[str]:
         """`claude`, which chats without a project use, and those of the projects, of the steps
         that are not approved, and of the chats."""
         used = {s.account for s in self.index.projects.values() if not s.archived}
         used |= {e.step.account for e in self.index.steps if e.step.state != State.approved}
         used |= self.chat_accounts()
-        return ["claude", *(a for a in session.CONFIG_DIRS if a in used)]
+        return {"claude"} | used
 
     def account(self, entry: StepEntry) -> str:
         """The Claude login of the step's runs: that of its chat when it was moved (1706)."""
         return entry.step.account or self.index.projects[entry.project].account
 
     def usage_view(self) -> list[dict]:
-        return [self._usage_of(a) for a in self._accounts()]
+        """Every account, `claude` first. It goes to the phone too: never the mail address."""
+        used, shown = self._in_use(), self.limits.accounts
+        return [
+            {
+                **self._usage_of(name),
+                "title": shown[name].title if name in shown else None,
+                "color": shown[name].color if name in shown else None,
+                "login": self._logged_in(name),
+                "used": name in used,
+            }
+            for name in session.homes()
+        ]
 
     async def read_usage(self) -> None:
         """Ask for the limits of each account that is due, one after the other."""
-        for name in self._accounts():
+        self.short.clear()
+        for name in session.homes():
             await self.read_limits(name)
-        # The others only when one is full: then hubd says which has room.
-        if self.short.is_set() or self.limited or any(self.when_full(a) for a in self._accounts()):
-            self.short.clear()
-            for name in session.homes():
-                await self.read_limits(name)
 
-    async def read_limits(self, name: str) -> None:
-        """Ask for the limits of this account, if it is due."""
-        account = self.usage.setdefault(name, usage.Account())
-        if self.limits_of is None or not account.due(now := self.now().astimezone()):
+    async def read_limits(self, name: str, now: bool = False) -> None:
+        """Ask for the limits of this account, if it is due, or `now`."""
+        account, at = self.usage.setdefault(name, usage.Account()), self.now().astimezone()
+        if self.limits_of is None or not (now or account.due(at)):
+            return
+        if not self._logged_in(name):  # Claude has no number of it, and would make its folder
+            if account.why != usage.NO_LOGIN:
+                account.why = usage.NO_LOGIN
+                self.usage_changed()
             return
         try:
             account.limits, account.why = await self.limits_of(name), None
             account.at = self.now().astimezone()
         except usage.Unknown as exc:
             account.why = str(exc)
-        account.looked = now
-        self.emit({"type": "usage", "accounts": self.usage_view()})
+        account.looked = at
+        self.usage_changed()
 
     def cannot_take(self, account: str, folder: Path) -> str | None:
         """Why no chat can go on in this account now: no login, or a limit is full."""
@@ -3103,8 +3141,8 @@ class Hub:
         return None
 
     def ran_out(self, account: str) -> None:
-        """Claude says it is full, before the next look at its numbers: `usage_loop` looks now, also
-        at the other accounts."""
+        """Its numbers are old: Claude says it is full, or Anis just logged in. `usage_loop` looks
+        now."""
         self.usage.setdefault(account, usage.Account()).looked = None
         self.short.set()
 

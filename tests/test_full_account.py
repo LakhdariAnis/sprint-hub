@@ -47,20 +47,12 @@ def test_not_one_without_a_login(app: App, monkeypatch: pytest.MonkeyPatch) -> N
     assert app.hub.when_full("claude", said=True)["go_on"] == ["backup"]
 
 
-def test_the_others_are_asked_only_when_one_is_full(app: App) -> None:
-    look(app, claude=50, personal=60, backup=20)
-    assert "backup" not in app.hub.usage
-    look(app, claude=95, personal=60, backup=20)
-    assert {"claude", "personal", "backup"} <= app.hub.usage.keys()
-
-
 def test_a_chat_that_hears_it_says_so_until_it_goes_on(app: App) -> None:
-    app.limits.update(claude=used(80), personal=used(60), backup=used(10))
+    look(app, claude=80, personal=60, backup=10)
     chat = app.chat("hello")
     assert app.idle(chat)["full"] is None
     app.say(chat, "limit")
     until(lambda: app.c.get(f"/chats/{chat}").json()["full"] is not None)
-    until(lambda: "backup" in app.hub.usage)  # looked at right away, not in a minute
     assert app.idle(chat)["full"] == {"account": "claude", "go_on": ["backup", "personal"]}
     assert app.idle(chat)["account"] == "claude"  # hubd never switches by itself
     app.moved("backup", chat=chat)
@@ -72,7 +64,7 @@ def test_a_chat_that_hears_it_says_so_until_it_goes_on(app: App) -> None:
 
 
 def test_a_step_that_was_cut_off(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
-    app.limits.update(claude=used(80), personal=used(60), backup=used(10))
+    look(app, claude=80, personal=60, backup=10)
     app.hub.runner.ended.discard(GONE)
     app.hub.entry("demo", "102").run_gone = False
     app.hub.runner.errors[GONE] = "rate_limit"

@@ -144,6 +144,7 @@ def hub(vault: Path, notifier: Recorder) -> Hub:
     path = vault / "projects" / "demo" / "project.md"
     path.write_text(path.read_text().replace("---\n", "---\naccount: personal\n", 1))
     fake = FakeUsage({"claude": limits(), "personal": limits(84, 96)})
+    session.use({"personal": "~/.claude-personal"}, vault)
     hub = Hub(vault, lambda ended: FakeRunner(ended, delay=0), notifier, limits_of=fake)
     hub.now = lambda: NOW.replace(tzinfo=None)
     return hub
@@ -224,9 +225,46 @@ def test_hubd_ends_in_the_middle_of_a_look(hub: Hub) -> None:
 
 
 def test_the_accounts_are_those_of_the_projects(hub: Hub, vault: Path) -> None:
-    assert list(shown(hub)) == ["claude", "personal"]  # not `backup`: no project uses it
+    def used() -> list[str]:
+        return [a["account"] for a in hub.usage_view() if a["used"]]
+
+    session.use({"personal": "~/p", "backup": "~/b"}, vault)
+    assert used() == ["claude", "personal"]  # not `backup`: no project uses it
+    assert list(shown(hub)) == ["claude", "personal", "backup"]
     other = next(p for name, p in hub.index.projects.items() if name != "demo")
     other.account = "backup"
-    assert list(shown(hub)) == ["claude", "personal", "backup"]
+    assert used() == ["claude", "personal", "backup"]
     other.archived = True
-    assert list(shown(hub)) == ["claude", "personal"]
+    assert used() == ["claude", "personal"]
+
+
+def test_a_login_is_seen_and_its_usage_read(hub: Hub) -> None:
+    hub.runner.lacks = {"login": "personal account: not logged in"}
+    asked = []
+
+    async def ask(account: str) -> usage.Limits:
+        asked.append(account)
+        return limits()
+
+    hub.limits_of = ask
+
+    async def look() -> None:
+        hub.logins.clear()
+        await hub.check_logins()
+        await hub.read_usage()
+
+    with hub.subscribe() as events:
+        asyncio.run(look())
+        assert asked == []  # Claude is not started for an account with no login
+        assert shown(hub)["personal"] == (None, None, "not logged in")
+        assert [a["login"] for a in hub.usage_view()] == [False, False]
+        before = events.qsize()
+        asyncio.run(look())
+        assert events.qsize() == before  # nothing changed, nothing is said
+        hub.runner.lacks = {}
+        asyncio.run(hub.check_logins())
+        assert hub.short.is_set()  # it wakes `usage_loop`
+        assert events.qsize() == before + 1
+    asyncio.run(look())
+    assert asked == ["claude", "personal"]
+    assert [a["login"] for a in hub.usage_view()] == [True, True]

@@ -22,6 +22,7 @@ KINDS = {"session": "five_hour", "weekly_all": "week"}  # the report's names -> 
 TIMEOUT = 60.0
 EVERY = timedelta(minutes=5)  # between two looks at an account
 WARN, FULL = 80, 95  # percent
+NO_LOGIN = "not logged in"
 LAST_KNOWN = "last-known usage"  # Claude's note on numbers it saved up to an hour ago
 
 
