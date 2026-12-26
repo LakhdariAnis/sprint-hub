@@ -1,11 +1,14 @@
 import argparse
 import socket
 import sys
+from pathlib import Path
 
 import uvicorn
 
-from hubd import doctor, importer, init, install, phone_inbox, service
+from hubd import doctor, importer, init, install, phone_inbox, service, session
 from hubd.api import HOST, PORT
+from hubd.settings import load_current
+from hubd.vault import vault_path
 
 
 def port_busy() -> bool:
@@ -31,6 +34,11 @@ def main() -> None:
         parser.error(f"{command} takes no project")
     if command == "init":
         sys.exit(init.main())
+    if command in ("install-hook", "uninstall-hook"):  # in each account of hub.toml
+        current = load_current(vault_path() / "hub.toml")
+        if current.error:
+            sys.exit(f"hubd: {current.error}")
+        session.use(current.settings.folders(), Path.home())
     if command == "import":
         sys.exit(importer.main(args.project))
     if command == "install-hook":

@@ -31,9 +31,19 @@ def env() -> dict[str, str]:
     return merged
 
 
-PERSONAL = Path.home() / ".claude-personal"
-BACKUP = Path.home() / ".claude-backup"
-CONFIG_DIRS = {"personal": PERSONAL, "backup": BACKUP}  # `claude`: the default ~/.claude
+# Each account's own `CLAUDE_CONFIG_DIR`, from `accounts` in hub.toml (`use`). `claude`, the default
+# login in ~/.claude, needs none and is not in it.
+CONFIG_DIRS = {name: Path.home() / f".claude-{name}" for name in ("personal", "backup")}
+
+
+def use(folders: dict[str, str], home: Path) -> None:
+    """The accounts are these from now on: name -> folder, `~/` is in `home`."""
+    global CONFIG_DIRS
+    CONFIG_DIRS = {
+        name: home / folder[2:] if folder.startswith("~/") else Path(folder)
+        for name, folder in folders.items()
+        if name != "claude"
+    }
 
 
 def config_dir(account: str) -> Path | None:
@@ -41,11 +51,20 @@ def config_dir(account: str) -> Path | None:
     return CONFIG_DIRS.get(account)
 
 
-def homes() -> dict[str, Path]:
+def homes(home: Path | None = None) -> dict[str, Path]:
     """Where each account keeps its files."""
-    return {"claude": Path.home() / ".claude", **CONFIG_DIRS}
+    return {"claude": (home or Path.home()) / ".claude", **CONFIG_DIRS}
+
+
+def unknown(account: str) -> str | None:
+    """Why nothing can run in this account: it is not in the list. None: it is."""
+    if account in homes():
+        return None
+    return f"there is no account {account} in hub.toml: pick another one, or add it again"
 
 
 def account_env(account: str) -> dict[str, str]:
     """What a Claude process of this project's account needs on top of its environment."""
+    if why := unknown(account):
+        raise LookupError(why)  # never the default login instead
     return {"CLAUDE_CONFIG_DIR": str(d)} if (d := config_dir(account)) else {}

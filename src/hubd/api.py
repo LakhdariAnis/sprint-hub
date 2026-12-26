@@ -41,6 +41,7 @@ from hubd import (
     resources,
     room,
     service,
+    session,
     syncthing,
     usage,
     windows,
@@ -188,9 +189,7 @@ class ParallelSprint(BaseModel):
 
 class ProjectChange(BaseModel):
     workspace: int | None = Field(None, ge=2, le=9)  # None: its runs open anywhere
-    account: Literal["claude", "personal", "backup"] | None = (
-        None  # only the fields sent are changed
-    )
+    account: str | None = None  # one of `accounts` in hub.toml; only the fields sent are changed
     archived: bool | None = None
     graph: bool | None = None
     type: Literal["ml", "app", "robotics", "report"] | None = None
@@ -906,7 +905,7 @@ def create_app(
         path = hub.vault / "hub.toml"
         return {
             "path": str(path),
-            **current.settings.model_dump(),
+            **current.settings.model_dump(exclude={"accounts"}),  # `GET /accounts` has them
             "error": current.error,
             "comments": has_comments(path),
             "restart": [],  # all apply at once, see put_settings
@@ -921,6 +920,8 @@ def create_app(
         try:
             # What a page does not send stays: the Settings screen has no `phone`, and an older
             # page does not know the newest settings.
+            # `accounts` has routes of its own: one that is in use must not go here.
+            body.pop("accounts", None)
             new = Settings.model_validate(current.settings.model_dump() | body)
         except ValidationError as exc:  # nothing written
             return JSONResponse({"detail": reason(exc)}, status_code=422)
@@ -1372,6 +1373,7 @@ def serve_app() -> FastAPI:
     current = load_current(
         vault / "hub.toml"
     )  # a broken file: defaults, the Settings screen says why
+    session.use(current.settings.folders(), Path.home())
     url = f"http://{HOST}:{PORT}"
     state = reminders.state_path().with_name("bulk.json")
     images = state.with_name("pictures")

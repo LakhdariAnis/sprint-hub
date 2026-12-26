@@ -90,7 +90,9 @@ class ClaudeCodeRunner:
             return f"no {command}: without it, /sprint-{step_id} is not a command"
         if shutil.which("claude") is None:
             return "claude not on PATH of hubd: install it, then restart hubd"
-        # The personal and backup logins keep their own settings.json: the hook must be there too.
+        if why := session.unknown(account):
+            return why
+        # Each other login keeps its own settings.json: the hook must be there too.
         own = session.config_dir(account)
         settings = own / "settings.json" if own else self.settings
         return install.hook_problem(settings)

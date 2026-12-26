@@ -141,5 +141,5 @@ def change(
 
 def change_all(edit: Callable[[dict], dict], ask: Callable[[str], str] = input) -> int:
     """`change` for each login that is there: every one has its own settings.json."""
-    own = [d for a in ("personal", "backup") if (d := session.config_dir(a)) and d.is_dir()]
+    own = [d for d in session.CONFIG_DIRS.values() if d.is_dir()]
     return max(change(edit, path, ask) for path in [SETTINGS, *(d / "settings.json" for d in own)])

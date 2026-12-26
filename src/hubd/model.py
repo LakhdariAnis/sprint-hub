@@ -49,8 +49,9 @@ COLORS = ("ac", "y", "o", "g", "m", "r")
 TINTS = ("b", "g", "m", "y", "o", "c")
 
 
-# claude: `~/.claude`, personal: `CLAUDE_CONFIG_DIR=~/.claude-personal`, backup: `~/.claude-backup`
-Account = Literal["claude", "personal", "backup"]
+# The name of a Claude account, one of `accounts` in hub.toml. One that is not in it still loads:
+# its project stays on the screens, and its runs are refused with the reason.
+Account = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]{0,19}$")]
 
 
 class Project(BaseModel):

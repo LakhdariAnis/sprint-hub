@@ -1,15 +1,31 @@
 """`~/Hub/hub.toml`: hubd settings. A missing file means all defaults."""
 
 import json
+import os
 import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ValidationError, field_validator
+from pydantic import BaseModel, StringConstraints, ValidationError, field_validator
 
+from hubd.model import COLORS, Account
 from hubd.room import SIZES
 from hubd.vault import _write_atomic
+
+
+class ClaudeAccount(BaseModel):
+    """One of `accounts`: where Claude keeps this login, and how the screens show it."""
+
+    folder: str
+    title: Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f\x7f]{1,30}$")] | None = None
+    color: Literal[COLORS] | None = None
+
+
+CLAUDE = "~/.claude"  # the folder of the default login, `claude`
+THREE = {"claude": CLAUDE, "personal": "~/.claude-personal", "backup": "~/.claude-backup"}
+YAML_WORDS = ("on", "off", "yes", "no", "true", "false", "null")  # `account: no` reads as False
 
 
 class Settings(BaseModel):
@@ -35,6 +51,10 @@ class Settings(BaseModel):
     places: dict[str, str] = {
         "personal": "~/Projects/personal",
         "benwhispers": "~/Work/benwhispers",
+    }
+    # The Claude accounts: name -> folder, title and colour. hubd changes it (`hubd.logins`).
+    accounts: dict[Account, ClaudeAccount] = {
+        name: ClaudeAccount(folder=folder) for name, folder in THREE.items()
     }
 
     @field_validator("terminal")
@@ -74,6 +94,27 @@ class Settings(BaseModel):
             if not folder.startswith(("/", "~/")):
                 raise ValueError(f"the folder of {name} must start with / or ~/")
         return places
+
+    @field_validator("accounts")
+    @classmethod
+    def _accounts(cls, accounts: dict[str, ClaudeAccount]) -> dict[str, ClaudeAccount]:
+        # `claude` is always there: chats without a project use it.
+        found = {"claude": ClaudeAccount(folder=CLAUDE), **accounts}
+        if found["claude"].folder != CLAUDE:
+            raise ValueError(f"the folder of claude is {CLAUDE}")
+        for name, account in found.items():
+            if name in YAML_WORDS:
+                raise ValueError(f"{name} cannot be a name")
+            if not account.folder.startswith(("/", "~/")):
+                raise ValueError(f"the folder of {name} must start with / or ~/")
+        folders = [os.path.normpath(os.path.expanduser(a.folder)) for a in found.values()]
+        if len(set(folders)) < len(folders):
+            raise ValueError("two accounts have the same folder")
+        return found
+
+    def folders(self) -> dict[str, str]:
+        """Each account's folder, as `session.use` takes them."""
+        return {name: account.folder for name, account in self.accounts.items()}
 
 
 @dataclass
@@ -116,9 +157,17 @@ def has_comments(path: Path) -> bool:
         return False
 
 
+def _toml(text: str) -> str:
+    return json.dumps(text, ensure_ascii=False)  # TOML does not know JSON's `\ud83d\ude80`
+
+
 def save_settings(path: Path, settings: Settings) -> None:
     # JSON strings are TOML strings for what a terminal argv or a folder holds.
     places = ", ".join(f"{json.dumps(k)} = {json.dumps(v)}" for k, v in settings.places.items())
+    accounts = ", ".join(
+        f"{name} = {{ {', '.join(f'{k} = {_toml(v)}' for k, v in a if v is not None)} }}"
+        for name, a in settings.accounts.items()
+    )
     text = (
         f"terminal = {json.dumps(settings.terminal)}\n"
         f"reminder_hour = {settings.reminder_hour}\n"
@@ -129,6 +178,7 @@ def save_settings(path: Path, settings: Settings) -> None:
         f"free_ram_gb = {settings.free_ram_gb}\n"
         f"free_disk_gb = {settings.free_disk_gb}\n"
         f"places = {{ {places} }}\n"
+        f"accounts = {{ {accounts} }}\n"
     )
     if path.exists():
         _write_atomic(path, text.encode())

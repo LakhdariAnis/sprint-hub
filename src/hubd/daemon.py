@@ -356,6 +356,8 @@ class Hub:
             raise NotFound(f"no project {project}")
         path = self.vault / "projects" / project / "project.md"
         async with self.lock:
+            if why := session.unknown(account):
+                raise InvalidTransition(why)
             await asyncio.to_thread(save_account, path, account)
             self._reload_all()
 

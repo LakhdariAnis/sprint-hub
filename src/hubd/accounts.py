@@ -21,6 +21,8 @@ KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
 
 def missing(account: str, folder: Path, home: Path | None = None) -> dict[str, str]:
     """`login`, `trust` and `hooks`, each only when it is missing: what is wrong and what to do."""
+    if why := session.unknown(account):
+        return {"login": why}
     home = home or Path.home()
     own = session.config_dir(account)
     config = own or home / ".claude"
