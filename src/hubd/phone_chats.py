@@ -59,18 +59,21 @@ def visible(hub: Hub) -> set[str]:
     return {p for p, s in projects if not s.archived and s.type != "internship"}
 
 
-def recent(hub: Hub, chats: Chats) -> list[Chat]:
-    """The chats without a step that the phone gets, the last used first."""
+def recent(hub: Hub, chats: Chats, internship: bool = False) -> list[Chat]:
+    """The chats without a step that the phone gets, the last used first. `internship`: those of
+    that project instead, of which only the reports go (1705)."""
     shown, since = visible(hub), hub.now() - DAYS
+    if internship:
+        projects = hub.index.projects.items()
+        shown = {p for p, s in projects if not s.archived and s.type == "internship"}
+
+    def ours(c: Chat) -> bool:
+        if c.project is not None:
+            return c.project in shown
+        return internship == bool(c.folder and hub.of_internship(c.cwd))
+
     return sorted(
-        (
-            c
-            for c in chats.chats.values()
-            if c.saved
-            and (c.project is None or c.project in shown)
-            and not (c.folder and hub.of_internship(c.cwd))
-            and (c.open or c.stamp >= since)
-        ),
+        (c for c in chats.chats.values() if c.saved and ours(c) and (c.open or c.stamp >= since)),
         key=lambda c: c.stamp,
         reverse=True,
     )[:MOST]

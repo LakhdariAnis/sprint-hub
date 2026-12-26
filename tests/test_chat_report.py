@@ -1,12 +1,15 @@
 """The report of a chat (1705): `report.md` in its folder of files."""
 
+import json
 import os
 from pathlib import Path
 
 import pytest
 from test_api_chats import until
+from test_phone import written
 from test_phone_chat_taps import App
 from test_phone_chat_taps import app as app  # the fixture
+from test_phone_format import fits_together, has_every_field
 
 from hubd import files, phone_files
 from hubd.chats import Chat
@@ -88,6 +91,76 @@ def test_claude_is_told_also_in_an_internship_chat(app: App) -> None:
     assert files.RULES[:40] in rules
     app.hub.index.projects["demo"].type = "internship"
     assert phone_files.chat_rules(app.hub, chat) == files.report_rules(where)
+
+
+def on_phone(app: App, chat: Chat) -> dict[str, bytes]:
+    folder = app.vault / "phone/chat-reports" / chat.id
+    return {p.name: p.read_bytes() for p in folder.glob("*")}
+
+
+def row(app: App, chat: Chat) -> dict | None:
+    return next((c["report"] for c in written(app.hub)["chats"] if c["chat"] == chat.id), None)
+
+
+@pytest.fixture
+def quick(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(phone_files, "EVERY", 0.05)
+
+
+def test_it_goes_to_the_phone_and_follows(app: App, quick: None) -> None:
+    chat = app.new("Hi", project="demo")
+    assert row(app, chat) is None
+    where = a_report(app, chat)
+    put(where / "list.pdf"), put(where / "notes.txt.tmp")
+    (where / "key.png").symlink_to(put(app.vault / "secret.png", b"secret"))
+    put(where / "report.md", b"![One](1.png)\n![Key](key.png)\n![Old](old.webm)\n")
+    until(lambda: row(app, chat))
+    until(lambda: set(on_phone(app, chat)) == {"report.md", "1.png"})
+    got = row(app, chat)
+    assert got["path"] == f"phone/chat-reports/{chat.id}/report.md"
+    assert (got["pictures"], got["videos"]) == (1, 0)
+    state = written(app.hub)
+    has_every_field(state), fits_together(state)
+    listing = app.vault / "phone/files.json"
+    until(lambda: [f["name"] for f in json.loads(listing.read_text())["files"]] == ["list.pdf"])
+    # a new version, without the picture
+    put(where / "report.md", b"# Two\n", at=2_000)
+    until(lambda: on_phone(app, chat) == {"report.md": b"# Two\n"})
+    until(lambda: row(app, chat)["at"] > got["at"])
+    assert row(app, chat)["pictures"] == 0
+    (where / "report.md").unlink()
+    until(lambda: row(app, chat) is None and on_phone(app, chat) == {})
+
+
+def test_the_limits_of_the_phone(app: App, quick: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(files, "EACH", 1_000)
+    monkeypatch.setattr(phone_files, "ALL", 1_500)
+    chat = app.new("Hi", project="demo")
+    where = files.of_chat(app.vault, chat.id)
+    long = "x" * 210 + ".png"
+    put(where / "big.png", b"x" * 1_001), put(where / "ok.png", b"x" * 600), put(where / long)
+    put(where / "more.txt", b"x" * 800)
+    put(where / "report.md", f"![](big.png)\n![](ok.png)\n![]({long})".encode())
+    until(lambda: set(on_phone(app, chat)) == {"report.md", "ok.png"})
+    listing = app.vault / "phone/files.json"
+    until(lambda: json.loads(listing.read_text())["files"])
+    whys = {f["name"]: f["why"] for f in json.loads(listing.read_text())["files"]}
+    assert whys["more.txt"] == phone_files.NO_ROOM  # the report took its room
+
+
+def test_an_internship_chat_sends_its_report_and_nothing_else(app: App, quick: None) -> None:
+    project = app.vault / "projects/demo/project.md"
+    project.write_text(project.read_text().replace("---\n", "---\ntype: internship\n", 1))
+    until(lambda: app.hub.index.projects["demo"].type == "internship")
+    body = {"project": "demo", "model": "sonnet", "effort": "medium"}
+    chat = app.chats.get(app.client.post("/chats", json=body).json()["id"])
+    app.client.post(f"/chats/{chat.id}/message", json={"text": "Hi"})
+    put(a_report(app, chat) / "letter.pdf")
+    until(lambda: set(on_phone(app, chat)) == {"report.md", "1.png"})
+    assert json.loads((app.vault / "phone/files.json").read_text())["files"] == []
+    assert chat.id not in [c["chat"] for c in written(app.hub)["chats"]]
+    project.write_text(project.read_text().replace("---\n", "---\narchived: true\n", 1))
+    until(lambda: on_phone(app, chat) == {})
 
 
 def test_the_page_hears_of_it(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
