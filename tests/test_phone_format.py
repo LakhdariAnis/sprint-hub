@@ -24,7 +24,7 @@ FREE = "free-chats/7d3f1c52-0b1e-4a57-9c1d-2f6f0e6a9b10.json"
 STATES = ["state.json", "state-empty.json"]
 
 FIELDS = {
-    "usage": "account five_hour week at why",
+    "usage": "account five_hour week at why title color login used",
     "projects": "id name short color icon lane sprint account hours_left state mails new_chat "
     "all_sprints",
     "sprints": "project sprint parallel review total done checked branch base why_not busy bulk_no "
@@ -86,7 +86,6 @@ ASK = "chat request call hash wide why laptop"
 COLORS = "bg dk dkr lt sel mu fg fg2 fg3 ac r y o g c b m"
 ICON = re.compile(r"[1.]{9}(\|[1.]{9}){8}")
 WORDS = {
-    ("usage", "account"): {"claude", "personal", "backup"},
     ("projects", "color"): {"ac", "r", "y", "o", "g", "m", "b", "c"},
     ("projects", "state"): {"needs you", "running", "quiet"},
     ("sprints", "review"): {"sprint", "step"},

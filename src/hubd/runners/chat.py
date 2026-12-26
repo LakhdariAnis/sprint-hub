@@ -17,6 +17,7 @@ from typing import Any, Protocol
 
 from hubd import fence, permits, pictures, session
 from hubd.runners import permit
+from hubd.runners.base import Unavailable
 from hubd.runners.claude import MODEL, RESUME, SESSION_ID
 
 log = logging.getLogger(__name__)
@@ -371,6 +372,8 @@ class ClaudeChat:
         chat_id = str(uuid.UUID(chat_id))  # ValueError: not a session id
         if chat_id in self.chats:
             return
+        if why := session.unknown(account):
+            raise Unavailable(why)
         folder = Path(tempfile.mkdtemp(prefix="hubd-chat-"))  # 0700: only Anis reaches it
         socket = folder / "permit.sock"
         server = await asyncio.start_unix_server(

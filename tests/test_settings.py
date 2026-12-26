@@ -4,7 +4,9 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from hubd.api import serve_app
+from hubd import accounts, session
+from hubd.api import create_app, serve_app
+from hubd.daemon import Hub
 from hubd.settings import (
     Current,
     Settings,
@@ -97,3 +99,59 @@ def test_hubd_starts_on_a_broken_hub_toml(tmp_path: Path, monkeypatch: pytest.Mo
     monkeypatch.setenv("HUB_VAULT", str(tmp_path))
     client = TestClient(serve_app())
     assert client.get("/health").json()["ok"] is True
+
+
+def test_accounts_without_the_list_are_the_three_of_before(tmp_path: Path) -> None:
+    path = tmp_path / "hub.toml"
+    path.write_text("reminder_hour = 8\n")
+    assert load_settings(path).folders() == {
+        "claude": "~/.claude",
+        "personal": "~/.claude-personal",
+        "backup": "~/.claude-backup",
+    }
+
+
+def test_accounts_are_saved_and_read(tmp_path: Path) -> None:
+    path = tmp_path / "hub.toml"
+    path.write_text('[accounts.work]\nfolder = "~/.claude-work"\ntitle = "Wörk 🚀 \\"a\\""\n')
+    found = load_settings(path)
+    assert list(found.accounts) == ["claude", "work"]  # `claude` is always there, and first
+    assert found.accounts["work"].title == 'Wörk 🚀 "a"'
+    found.accounts["work"].color = "g"
+    save_settings(path, found)
+    assert load_current(path) == Current(found)
+
+
+@pytest.mark.parametrize(
+    ("line", "why"),
+    [
+        ('Work = { folder = "~/w" }', "pattern"),
+        ('"../x" = { folder = "~/w" }', "pattern"),
+        ('no = { folder = "~/w" }', "no cannot be a name"),
+        ('work = { folder = "w" }', "must start with / or ~/"),
+        ('work = { folder = "~/.claude/" }', "two accounts have the same folder"),
+        ('claude = { folder = "~/w" }', "the folder of claude is ~/.claude"),
+        ('work = { folder = "~/w", color = "pink" }', "Input should be"),
+    ],
+)
+def test_bad_accounts(tmp_path: Path, line: str, why: str) -> None:
+    path = tmp_path / "hub.toml"
+    path.write_text(f"[accounts]\n{line}\n")
+    assert why in load_current(path).error
+    assert load_current(path).settings == Settings()
+
+
+def test_nothing_runs_in_an_account_that_is_not_in_the_list(tmp_path: Path) -> None:
+    session.use({"claude": "~/.claude", "work": "~/.claude-work"}, tmp_path)
+    assert session.account_env("work") == {"CLAUDE_CONFIG_DIR": str(tmp_path / ".claude-work")}
+    why = "there is no account backup in hub.toml"
+    with pytest.raises(LookupError, match=why):
+        session.account_env("backup")  # never the default login instead
+    assert why in accounts.missing("backup", tmp_path, tmp_path)["login"]
+
+
+def test_the_settings_page_cannot_change_the_accounts(hub: Hub) -> None:
+    c = TestClient(create_app(hub))
+    assert "accounts" not in c.get("/settings").json()
+    assert c.put("/settings", json={"reminder_hour": 7, "accounts": {}}).status_code == 200
+    assert load_settings(hub.vault / "hub.toml").accounts == Settings().accounts

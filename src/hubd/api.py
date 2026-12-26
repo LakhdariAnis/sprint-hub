@@ -41,6 +41,7 @@ from hubd import (
     resources,
     room,
     service,
+    session,
     syncthing,
     usage,
     windows,
@@ -56,6 +57,7 @@ from hubd.idle import HyprlandIdle
 from hubd.importer import git
 from hubd.init import PROJECTS
 from hubd.internship import FakeInternship, FolderInternship, InternshipSource, Mail
+from hubd.logins import Logins
 from hubd.model import COLORS, DayPlan, Project, looks, one_line, pixels
 from hubd.moves import Moves
 from hubd.notify import Click, NotifySend
@@ -188,9 +190,7 @@ class ParallelSprint(BaseModel):
 
 class ProjectChange(BaseModel):
     workspace: int | None = Field(None, ge=2, le=9)  # None: its runs open anywhere
-    account: Literal["claude", "personal", "backup"] | None = (
-        None  # only the fields sent are changed
-    )
+    account: str | None = None  # one of `accounts` in hub.toml; only the fields sent are changed
     archived: bool | None = None
     graph: bool | None = None
     type: Literal["ml", "app", "robotics", "report"] | None = None
@@ -219,6 +219,19 @@ class TrackerEdit(BaseModel):
         None  # "" clears it
     )
     notes: Annotated[str, BeforeValidator(one_line)] | None = None
+
+
+class NewAccount(BaseModel):
+    name: str
+    folder: str | None = None  # one that is there already; None: hubd makes `~/.claude-<name>`
+    like: str | None = None  # whose skills and settings it gets; null: none, else `Logins.like`
+
+
+class AccountLook(BaseModel):
+    """Only the fields sent change; null takes one away."""
+
+    title: str | None = None
+    color: str | None = None
 
 
 class MoveTo(BaseModel):
@@ -311,6 +324,7 @@ def create_app(
     if hub:
         hub.chat_accounts = lambda: {chats.account_of(c) for c in chats.chats.values() if c.open}
     moves = Moves(hub, chats, carrier or FakeFiles(sessions=sessions)) if hub else None
+    logins = Logins(hub, chats, current) if hub else None
     explainers = Explainers(chat, hub.emit, hub.weakspots) if hub else None
     reports = client_report.Reports(chat, hub.emit) if hub else None
 
@@ -906,7 +920,7 @@ def create_app(
         path = hub.vault / "hub.toml"
         return {
             "path": str(path),
-            **current.settings.model_dump(),
+            **current.settings.model_dump(exclude={"accounts"}),  # `GET /accounts` has them
             "error": current.error,
             "comments": has_comments(path),
             "restart": [],  # all apply at once, see put_settings
@@ -921,6 +935,8 @@ def create_app(
         try:
             # What a page does not send stays: the Settings screen has no `phone`, and an older
             # page does not know the newest settings.
+            # `accounts` has routes of its own: one that is in use must not go here.
+            body.pop("accounts", None)
             new = Settings.model_validate(current.settings.model_dump() | body)
         except ValidationError as exc:  # nothing written
             return JSONResponse({"detail": reason(exc)}, status_code=422)
@@ -937,6 +953,32 @@ def create_app(
     @app.get("/usage")
     async def get_usage() -> list[dict]:
         return hub.usage_view()
+
+    @app.get("/accounts")
+    async def get_accounts() -> dict:
+        """`like`: whose skills and settings a new one gets when `POST /accounts` names none.
+        `comments`: hub.toml has some, and a change of the list loses them."""
+        comments = has_comments(hub.vault / "hub.toml")
+        return {"accounts": await logins.view(), "like": logins.like(), "comments": comments}
+
+    @app.post("/accounts", status_code=201)
+    async def add_account(body: NewAccount) -> dict:
+        like = body.like if "like" in body.model_fields_set else logins.like()
+        return await logins.add(body.name, body.folder, like)
+
+    @app.patch("/accounts/{name}")
+    async def change_account(name: str, body: AccountLook) -> dict:
+        return await logins.change(name, body.model_dump(exclude_unset=True))
+
+    @app.post("/accounts/{name}/login")
+    async def login_account(name: str) -> dict:
+        await logins.login(name)
+        return {"ok": True}
+
+    @app.delete("/accounts/{name}")
+    async def remove_account(name: str) -> dict:
+        """Out of the list only; `text` says where its folder stays. 409: who uses it."""
+        return await logins.remove(name)
 
     @app.get("/resources")
     async def get_resources() -> dict | None:
@@ -1372,6 +1414,7 @@ def serve_app() -> FastAPI:
     current = load_current(
         vault / "hub.toml"
     )  # a broken file: defaults, the Settings screen says why
+    session.use(current.settings.folders(), Path.home())
     url = f"http://{HOST}:{PORT}"
     state = reminders.state_path().with_name("bulk.json")
     images = state.with_name("pictures")

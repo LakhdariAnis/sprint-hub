@@ -1,12 +1,13 @@
 import asyncio
 import json
+import os
 import shlex
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from hubd import fence
+from hubd import fence, session
 from hubd.model import Step
 from hubd.runners import claude
 from hubd.runners.base import Unavailable
@@ -254,3 +255,29 @@ def test_api_error_reads_the_last_answer(tmp_path: Path) -> None:
     assert runner.api_error("s1", tmp_path) == "authentication_failed"
     assert runner.api_error("s2", tmp_path) is None  # it answered after a /login
     assert runner.api_error("none", tmp_path) is None
+
+
+def test_a_login_opens_claude_in_the_account(tmp_path: Path, monkeypatch) -> None:
+    home, log = tmp_path / "home", tmp_path / "log"
+    own = home / ".claude-work"
+    own.mkdir(parents=True)
+    session.use({"work": "~/.claude-work"}, home)
+    monkeypatch.setattr(Path, "home", lambda: home)
+    claude = tmp_path / "bin" / "claude"
+    claude.parent.mkdir()
+    claude.write_text(f'#!/bin/sh\necho "[$CLAUDE_CONFIG_DIR] [$HUB_RUN] [$PWD] [$*]" >> {log}\n')
+    claude.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{claude.parent}:{os.environ['PATH']}")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/of/another/account")
+    monkeypatch.setenv("HUB_RUN", "1707")
+    runner = ClaudeCodeRunner(["env", "--chdir={cwd}"], "http://hub")
+    asyncio.run(runner.login("work", own))
+    (own / ".claude.json").write_text('{"hasCompletedOnboarding": true}')
+    asyncio.run(runner.login("work", own))  # Claude asked its first questions already
+    (home / ".claude").mkdir()
+    asyncio.run(runner.login("claude", home / ".claude"))
+    assert log.read_text().splitlines() == [
+        f"[{own}] [] [{own}] []",
+        f"[{own}] [] [{own}] [/login]",
+        f"[] [] [{home / '.claude'}] []",
+    ]

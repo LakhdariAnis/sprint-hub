@@ -23,7 +23,7 @@
   import { chatAbout, chatNewStep } from '../chat.svelte'
   import { ask, jump, say, useKeys } from '../keys.svelte'
   import { tick, untrack } from 'svelte'
-  import { ACCOUNTS, ACTUAL_MAX, PLANNED_MAX, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, sprintReviewHash, waitingSprints, needsWork, noEnd, setAccount, setArchived, setGraph, setParallel, setWorkspace, type Step } from '../steps'
+  import { ACTUAL_MAX, PLANNED_MAX, accountNames, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, sprintReviewHash, waitingSprints, needsWork, noEnd, setAccount, setArchived, setGraph, setParallel, setWorkspace, type Step } from '../steps'
   import { accountOf, archivedOf, etas, graphOf, graphStatusOf, internship as seen, key, lists, put, bulks, steps as store, typeOf, workspaceOf } from '../store.svelte'
   import { watchEta } from '../hub.svelte'
   import { etaLine, factorNote } from '../sprints'
@@ -133,8 +133,10 @@
     say(why ?? (n ? `Runs of ${project} open on workspace ${n}` : `Runs of ${project} open anywhere`), !!why)
   }
   // `yes` marks the account in use; Esc keeps it.
-  function toggleAccount() {
-    ask({ title: 'Claude account', text: `Runs and chats of ${project} use:`, yes: accountOf(project), choices: ACCOUNTS, run: async (next) => {
+  async function toggleAccount() {
+    const choices = await accountNames()
+    if (!choices.length) return say('Cannot reach hubd', true)
+    ask({ title: 'Claude account', text: `Runs and chats of ${project} use:`, yes: accountOf(project), choices, run: async (next) => {
       if (!next || next === accountOf(project)) return
       const why = await setAccount(project, next)
       say(why ?? `Runs and chats of ${project} use ${next === 'claude' ? 'claude' : `claude-${next}`}`, !!why)

@@ -8,7 +8,7 @@ from asyncio import sleep
 from datetime import UTC, datetime
 from pathlib import Path
 
-from hubd import fence, step_report
+from hubd import accounts, fence, session, step_report
 from hubd.client_report import HEAD as REPORT_HEAD
 from hubd.explainer import HEAD
 from hubd.files import report_folder_in
@@ -18,9 +18,19 @@ from hubd.runners.chat import ChatEvent, no_one, tool_line
 from hubd.vault import split_sections
 
 
+def fake_login(account: str, folder: Path, state: Path) -> None:
+    """The files of a login with nothing real in them. `state`: where `.claude.json` goes."""
+    if folder.is_dir():
+        login = {"claudeAiOauth": {"accessToken": "demo"}}
+        (folder / ".credentials.json").write_text(json.dumps(login))
+        about = {"emailAddress": f"{account}@example.org", "organizationType": "claude_pro"}
+        (state / ".claude.json").write_text(json.dumps({"oauthAccount": about}))
+
+
 class FakeRunner:
-    def __init__(self, run_ended: RunEnded, delay: float = 0.5):
-        self.run_ended = run_ended
+    def __init__(self, run_ended: RunEnded, delay: float = 0.5, home: Path | None = None):
+        """`home`: the demo's, where each account has a stand-in for its login."""
+        self.run_ended, self.home = run_ended, home
         self.delay = delay
         self.tasks: dict[str, asyncio.Task[None]] = {}  # keeps runs alive; tests await them
         self.resumed: list[tuple[str, str]] = []  # (session_id, prompt) of each resume
@@ -29,6 +39,7 @@ class FakeRunner:
         self.ended: set[str] = set()  # sessions whose fake run ended: their chat can reopen
         self.rules: dict[str, str | None] = {}  # session -> the rules its last launch got
         self.bulk: set[str] = set()  # sessions started as a bulk run (803)
+        self.asked: list[tuple[str, Path]] = []  # the logins asked for: account, folder
         self.lacks: dict[str, str] = {}  # what `missing` says of every account
         self.ram: dict[str, tuple[float, float]] = {}  # session -> the limits of its last launch
         self.closed: list[str] = []  # sessions whose terminal hubd closed
@@ -41,7 +52,16 @@ class FakeRunner:
         return None  # it only writes a progress file, so the demo can run steps side by side
 
     def missing(self, cwd: Path, account: str, session_id: str | None) -> dict[str, str]:
+        if self.home and "login" in (found := accounts.missing(account, cwd, self.home)):
+            return {"login": found["login"], **self.lacks}
         return dict(self.lacks)
+
+    async def login(self, account: str, folder: Path) -> None:
+        self.asked.append((account, folder))
+        if self.home:
+            state = folder if session.config_dir(account) else self.home
+            later = asyncio.get_running_loop().call_later
+            later(4 * self.delay, fake_login, account, folder, state)  # as if Anis did it
 
     def has_remote_control(self) -> bool:
         return True

@@ -116,6 +116,13 @@ def confirm_write(path: Path, old: str, new: str, ask: Callable[[str], str] = in
     return True
 
 
+def write(path: Path, settings: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.write_text("{}\n")  # _write_atomic copies the mode of an existing file
+    _write_atomic(path, (json.dumps(settings, indent=2) + "\n").encode())
+
+
 def change(
     edit: Callable[[dict], dict],
     path: Path = SETTINGS,
@@ -131,15 +138,12 @@ def change(
     new_text = json.dumps(new, indent=2) + "\n"
     if not confirm_write(path, text, new_text, ask):
         return 1
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if not path.exists():
-        path.write_text("{}\n")  # _write_atomic copies the mode of an existing file
-    _write_atomic(path, new_text.encode())
+    write(path, new)
     print(f"{path}: written")
     return 0
 
 
 def change_all(edit: Callable[[dict], dict], ask: Callable[[str], str] = input) -> int:
     """`change` for each login that is there: every one has its own settings.json."""
-    own = [d for a in ("personal", "backup") if (d := session.config_dir(a)) and d.is_dir()]
+    own = [d for d in session.CONFIG_DIRS.values() if d.is_dir()]
     return max(change(edit, path, ask) for path in [SETTINGS, *(d / "settings.json" for d in own)])

@@ -45,6 +45,11 @@ class AgentRunner(Protocol):
         what to do; {}: nothing. `session_id`: the chat of a run that was launched already."""
         ...
 
+    async def login(self, account: str, folder: Path) -> None:
+        """Open a terminal in `folder`, the account's own, where Anis logs in. InvalidTransition:
+        why it did not open."""
+        ...
+
     def has_remote_control(self) -> bool:
         """Does the agent's CLI offer Remote Control? Asked before each run."""
         ...

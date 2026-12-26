@@ -229,7 +229,7 @@ class Moves:
         if not ours and await asyncio.to_thread(self.files.is_open, move["chat"]):
             raise InvalidTransition("it is open in a terminal: close it there first")
         if now:
-            await hub.read_limits(to)
+            await hub.read_limits(to, now=True)
         if why := await asyncio.to_thread(hub.cannot_take, to, folder):
             raise InvalidTransition(why)
 

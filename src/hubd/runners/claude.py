@@ -90,7 +90,9 @@ class ClaudeCodeRunner:
             return f"no {command}: without it, /sprint-{step_id} is not a command"
         if shutil.which("claude") is None:
             return "claude not on PATH of hubd: install it, then restart hubd"
-        # The personal and backup logins keep their own settings.json: the hook must be there too.
+        if why := session.unknown(account):
+            return why
+        # Each other login keeps its own settings.json: the hook must be there too.
         own = session.config_dir(account)
         settings = own / "settings.json" if own else self.settings
         return install.hook_problem(settings)
@@ -100,6 +102,17 @@ class ClaudeCodeRunner:
         if "trust" in found and session_id and accounts.started(account, session_id):
             del found["trust"]
         return found
+
+    async def login(self, account: str, folder: Path) -> None:
+        if shutil.which("claude") is None:
+            raise InvalidTransition("claude not on PATH of hubd: install it, then restart hubd")
+        # On Claude's own argv: a terminal can hand the window to one that runs already, with
+        # another environment. In the account's folder: Claude asks to trust the one it is in.
+        own = [f"{k}={v}" for k, v in session.account_env(account).items()]
+        argv = [arg.replace("{cwd}", str(folder)) for arg in self.terminal]
+        argv += ["env", "-u", "HUB_RUN", "-u", "CLAUDE_CONFIG_DIR", *own, "claude"]
+        argv += [] if accounts.new(account, Path.home()) else ["/login"]
+        await self._spawn(argv, folder, await asyncio.to_thread(session.env))
 
     def has_remote_control(self) -> bool:
         """Does this `claude` list the flag? An older one would exit on it."""

@@ -93,7 +93,7 @@ def test_patch_sets_the_account_and_keeps_the_workspace(vault: Path, hub: Hub) -
     assert "account: personal" in path.read_text()
     assert client.patch("/projects/demo", json={"account": "claude"}).json()["account"] == "claude"
     assert "account" not in path.read_text()
-    assert client.patch("/projects/demo", json={"account": "x"}).status_code == 422
+    assert client.patch("/projects/demo", json={"account": "x"}).status_code == 409
 
 
 def test_patch_archives_and_unarchives(vault: Path, hub: Hub) -> None:

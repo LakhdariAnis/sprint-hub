@@ -21,6 +21,8 @@ KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
 
 def missing(account: str, folder: Path, home: Path | None = None) -> dict[str, str]:
     """`login`, `trust` and `hooks`, each only when it is missing: what is wrong and what to do."""
+    if why := session.unknown(account):
+        return {"login": why}
     home = home or Path.home()
     own = session.config_dir(account)
     config = own or home / ".claude"
@@ -43,6 +45,24 @@ def missing(account: str, folder: Path, home: Path | None = None) -> dict[str, s
             out["hooks"] = f"{account} account: {why}"
             break
     return out
+
+
+def who(account: str, home: Path) -> dict[str, str | None]:
+    """`mail` and `plan` of a login, as Claude Code keeps them beside it; None: it does not say."""
+    state = _read((session.config_dir(account) or home) / ".claude.json") or {}
+    login = state.get("oauthAccount")
+    login = login if isinstance(login, dict) else {}
+    mail, plan = login.get("emailAddress"), login.get("organizationType")
+    return {
+        "mail": mail if isinstance(mail, str) else None,
+        "plan": plan.removeprefix("claude_") if isinstance(plan, str) else None,
+    }
+
+
+def new(account: str, home: Path) -> bool:
+    """Did Claude never ask its first questions in this account? Then they end in the login."""
+    state = _read((session.config_dir(account) or home) / ".claude.json") or {}
+    return state.get("hasCompletedOnboarding") is not True
 
 
 def trusts(folder: Path, home: Path, account: str = "claude") -> bool:

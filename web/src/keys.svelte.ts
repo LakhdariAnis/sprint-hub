@@ -129,9 +129,9 @@ addEventListener('keydown', (e) => {
   if (keys.palette) return
   if (keys.confirm) {
     const choices = keys.confirm.choices
-    if (choices) { if (choices[Number(e.key) - 1]) answer(true, choices[Number(e.key) - 1]) }
+    if (e.key === 'n' || e.key === 'Escape') answer(false)
+    else if (choices) { if (choices[Number(e.key) - 1]) answer(true, choices[Number(e.key) - 1]) }
     else if (e.key === 'y' || e.key === 'Enter') answer(true)
-    else if (e.key === 'n' || e.key === 'Escape') answer(false)
     return e.preventDefault()
   }
   // Ctrl+K opens it, also from a box.

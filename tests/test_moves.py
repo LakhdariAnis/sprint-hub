@@ -214,7 +214,7 @@ def test_refused_before_anything_happens(app: App) -> None:
     chat = app.chat()
     app.idle(chat)
     app.limits["backup"] = {"week": Limit(96, datetime.now().astimezone() + timedelta(hours=1))}
-    app.c.portal.call(lambda: app.hub.read_limits("backup"))
+    app.c.portal.call(lambda: app.hub.read_limits("backup", now=True))
     assert "backup is full: its weekly limit is used up until" in app.no("backup", chat=chat)
     assert app.no("claude", chat=chat) == "it is in claude already"
     assert app.no("nobody", chat=chat) == "there is no account nobody"
@@ -230,7 +230,7 @@ def test_refused_before_anything_happens(app: App) -> None:
 
 
 def test_full_is_asked_again_right_before(app: App) -> None:
-    """The last numbers can be minutes old, and nobody reads those of an account not in use."""
+    """The last numbers can be minutes old."""
     chat = app.chat()
     app.idle(chat)
     app.limits["personal"] = {"five_hour": Limit(100, None)}

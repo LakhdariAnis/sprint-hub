@@ -1,5 +1,6 @@
 """`hubd --demo`: the whole loop on built-in data. Never touches the real vault or settings."""
 
+import json
 import os
 import re
 import shutil
@@ -12,6 +13,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
+from hubd import install, session
 from hubd.api import create_app
 from hubd.carry import FakeFiles
 from hubd.daemon import Hub, MergeConflict, _into_sprint
@@ -23,7 +25,7 @@ from hubd.model import DayPlan
 from hubd.notify import Click, NullNotifier
 from hubd.resources import FakePc
 from hubd.room import FakeRam
-from hubd.runners.fake import EXPLAINER, FakeRunner
+from hubd.runners.fake import EXPLAINER, FakeRunner, fake_login
 from hubd.settings import Current, Settings
 from hubd.usage import FakeUsage, Limit, Limits
 from hubd.vault import save_day, save_graph, save_type
@@ -348,6 +350,13 @@ def demo_home() -> Path:
     home = Path(tempfile.mkdtemp(prefix="hubd-demo-home-"))
     for name in ("Work/website", "Work/wordlist", "Projects/garden", "Downloads", ".ssh"):
         (home / name).mkdir(parents=True)
+    session.use(Settings().folders(), home)  # its accounts too, with a login that is not real
+    for account, folder in session.homes(home).items():
+        chat = folder / "projects" / "-demo" / "1.jsonl"
+        chat.parent.mkdir(parents=True)
+        chat.write_text("{}")
+        (folder / "settings.json").write_text(json.dumps(install.with_hook({})))
+        fake_login(account, folder, folder if account != "claude" else home)
     return home
 
 
@@ -368,7 +377,7 @@ def demo_app() -> FastAPI:
     home = demo_home()
     hub = Hub(
         vault,
-        lambda ended: FakeRunner(ended),
+        lambda ended: FakeRunner(ended, home=home),
         RecordingNotifier(),
         internship=internship,
         idle=FakeIdle(),

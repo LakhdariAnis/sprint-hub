@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from hubd import fence
+from hubd import fence, session
 from hubd.daemon import Hub
 from hubd.runners.fake import FakeRunner
 
@@ -35,6 +35,12 @@ def no_fence(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fence, "SLICE", "hubtest.slice")
     monkeypatch.setattr(fence, "CHATS", "hubtest.slice")
     monkeypatch.setattr(fence, "problem", lambda: "off in tests")
+
+
+@pytest.fixture(autouse=True)
+def same_accounts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A list of accounts that a test sets ends with it."""
+    monkeypatch.setattr(session, "CONFIG_DIRS", dict(session.CONFIG_DIRS))
 
 
 @pytest.fixture(autouse=True)

@@ -24,9 +24,9 @@ def test_a_moved_step_runs_in_its_own_account(vault: Path, hub: Hub) -> None:
     assert hub.runner.accounts == {SESSION: "backup"}
     assert hub.step_json(entry)["account"] == "backup"
     assert hub.index.projects["demo"].account == "claude"
-    assert [u["account"] for u in hub.usage_view()] == ["claude", "backup"]
+    assert [u["account"] for u in hub.usage_view() if u["used"]] == ["claude", "backup"]
     entry.step.state = State.approved
-    assert [u["account"] for u in hub.usage_view()] == ["claude"]
+    assert [u["account"] for u in hub.usage_view() if u["used"]] == ["claude"]
 
 
 def test_move_chat_changes_every_line_of_the_chat_and_nothing_else(tmp_path: Path) -> None:
@@ -68,11 +68,11 @@ def test_a_chat_stays_in_the_account_it_started_in(vault: Path, hub: Hub) -> Non
         assert c.app.state.chats.runner.accounts == ["claude"]  # type: ignore[attr-defined]
 
 
-def test_the_accounts_of_the_chats_are_read_too(vault: Path, hub: Hub) -> None:
+def test_the_accounts_of_the_chats_are_in_use_too(vault: Path, hub: Hub) -> None:
     c = TestClient(create_app(hub, chat=lambda on: FakeChat(on, delay=0)))
     chat = c.post("/chats", json={"model": "haiku", "effort": "low"}).json()["id"]
     c.app.state.chats.chats[chat].account = "personal"  # type: ignore[attr-defined]
-    assert [u["account"] for u in c.get("/usage").json()] == ["claude", "personal"]
+    assert [u["account"] for u in c.get("/usage").json() if u["used"]] == ["claude", "personal"]
 
 
 def test_an_entry_from_before_has_no_account_and_keeps_its_old_ids(tmp_path: Path) -> None:

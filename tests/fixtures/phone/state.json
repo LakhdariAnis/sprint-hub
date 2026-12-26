@@ -42,7 +42,11 @@
         "resets_at": "2026-12-25T16:00:00+01:00"
       },
       "at": "2026-12-22T14:32:08+01:00",
-      "why": null
+      "why": null,
+      "title": null,
+      "color": null,
+      "login": true,
+      "used": true
     },
     {
       "account": "personal",
@@ -53,7 +57,11 @@
         "resets_at": "2026-12-24T18:00:00+01:00"
       },
       "at": "2026-12-22T12:10:41+01:00",
-      "why": "Claude could not get it"
+      "why": "Claude could not get it",
+      "title": "My own",
+      "color": "g",
+      "login": true,
+      "used": true
     }
   ],
   "resources": {

@@ -151,7 +151,7 @@ todo ──start──▶ doing ──run ends──▶ done ──approve──
 ### Vault layout
 ```
 ~/Hub/
-  hub.toml                      # settings: projects root, reminder times, ntfy topic
+  hub.toml                      # settings: projects root, reminder times, ntfy topic, Claude accounts
   deadlines.md
   projects/<project>/project.md
   projects/<project>/steps/<id>.md   # state, runs, review, questions
