@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AccountTag from '../AccountTag.svelte'
   import { appear } from '../motion'
   import { inView } from '../scroll'
   import { setContext, tick, untrack } from 'svelte'
@@ -451,7 +452,7 @@
     {#if renaming}
       <input class="name" aria-label="Chat name" maxlength="100" bind:this={nameBox} bind:value={draft} onblur={() => (renaming = false)}
         onkeydown={(e) => (e.key === 'Enter' && !e.isComposing ? saveName() : e.key === 'Escape' && (renaming = false))} />
-    {:else}{title || 'New chat'}{/if}
+    {:else}{title || 'New chat'} {#if cid}<AccountTag {account} project={view.project} />{/if}{/if}
   </Header>
   <div class="split" class:on={shared} class:reading style:--left="{left}%" bind:this={grid}>
   <div class="body" class:home>

@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import AccountTag from '../AccountTag.svelte'
   import { flash } from '../motion'
   import { inView } from '../scroll'
   import Header from '../Header.svelte'
@@ -367,7 +368,7 @@
         <div class="lr grid row flash s-{s.state}" use:flash={[`${project}/${s.step}`, s.state]} class:blocked={s.blocked_by?.length} class:f={i === si} role="link" tabindex="0" onclick={() => ((col = 't'), place(gi, i))} ondblclick={() => open(s)} onfocus={() => ((col = 't'), place(gi, i))}>
           <span class="dot s-{s.state}"></span>
           <span class="id">{s.step}</span>
-          <span class="tt"><span class="t">{s.title}</span>{#if s.blocked_by?.length}<span class="wait" title={s.blocked_why}>needs {s.blocked_by.join(', ')}</span>{/if}{#if s.bulk_no}<span class="need" title={s.bulk_no}>needs you</span>{/if}</span>
+          <span class="tt"><span class="t">{s.title}</span>{#if s.blocked_by?.length}<span class="wait" title={s.blocked_why}>needs {s.blocked_by.join(', ')}</span>{/if}{#if s.bulk_no}<span class="need" title={s.bulk_no}>needs you</span>{/if}<AccountTag account={s.account} {project} /></span>
           {#if s.state === 'doing' && s.tasks.length}
             <span class="prog"><span class="pbar" style="--x: var(--b)"><i style="width: {(done / s.tasks.length) * 100}%"></i></span><span class="id">{done}/{s.tasks.length}</span></span>
           {:else}

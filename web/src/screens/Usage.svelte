@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AccountTag from '../AccountTag.svelte'
   import { appear } from '../motion'
   import { untrack } from 'svelte'
   import { stop as stopChat } from '../chat.svelte'
@@ -313,6 +314,7 @@
                 {#if r.kind === 'project'}
                   {#if r.group.project}<span class="ic" style="color:{tintOf(r.group.project)}"><ProjectIcon project={r.group.project} /></span>{/if}{projectName(r.group.project)}
                 {:else if r.kind === 'item'}{nameOf(r.item)}
+                  {#if r.item.kind === 'chat'}<AccountTag account={saved.list?.find((c) => c.id === r.item.id)?.account} project={r.project} />{:else if r.item.kind === 'step' && r.project}<AccountTag account={steps[stepKey(r.project, r.item.id)]?.account} project={r.project} />{/if}
                 {:else if r.kind === 'program'}<span class="mono">{r.name}</span>
                 {:else}everything else{/if}
                 <em>{what(r)}</em>

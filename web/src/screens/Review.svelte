@@ -9,6 +9,7 @@
 </script>
 
 <script lang="ts">
+  import AccountTag from '../AccountTag.svelte'
   import Approve from '../Approve.svelte'
   import DiffView from '../DiffView.svelte'
   import Header from '../Header.svelte'
@@ -237,7 +238,7 @@
         </article>
       {:else if cur}
       <article class="pn">
-        <h2><span class="id">{cur.step}</span> <span class="t">{cur.title}</span><a class="open" href={hashOf(cur.project, cur.step)}><span class="kb">↵</span> open step</a></h2>
+        <h2><span class="id">{cur.step}</span> <span class="t">{cur.title}</span><AccountTag account={cur.account} project={cur.project} /><a class="open" href={hashOf(cur.project, cur.step)}><span class="kb">↵</span> open step</a></h2>
         <!-- Another step: a new pane, so it starts at the top. -->
         {#key key(cur.project, cur.step)}
           <div class="rep" bind:this={pane}>

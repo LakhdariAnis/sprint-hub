@@ -187,3 +187,34 @@ test('A on a project: what each account has left, chats stay or move along', asy
   await request.post(`/chats/${chat}/stop`)
   await project.cleanup()
 })
+
+test('a chat and a step in another account than their project wear its name; half width fits', async ({ page, request }) => {
+  const project = await sprintProject(request, 'tags', [{ id: '9941', title: 'Tag it', tasks: 600 }])
+  expect((await request.post('/steps/tags/9941/start')).status()).toBe(200)
+  expect((await request.post('/steps/tags/9941/stop')).status()).toBe(200)
+  const chat = (await (await request.post('/chats', { data: { project: 'tags', model: 'haiku', effort: 'low', account: 'backup' } })).json()).id
+  await request.post(`/chats/${chat}/message`, { data: { text: 'tagged chat' } })
+  await page.setViewportSize({ width: 960, height: 900 })
+  await open(page, `#/chat/${chat}`)
+  const tag = page.locator('main .acct')
+  await expect(tag).toHaveText('backup')
+  await expect(page.locator('nav .acct').first()).toBeVisible()
+
+  await open(page, '#/projects/tags')
+  await expect(tag).toHaveCount(0)
+  await page.keyboard.press('A')
+  await page.keyboard.press('3') // the project goes to backup: the step stays where its chat ran
+  await page.keyboard.press('n')
+  await open(page, '#/steps/tags/9941')
+  await page.keyboard.press('M')
+  await page.keyboard.press('1')
+  await expect.poll(async () => ((await project.step(request, '9941')) as { account?: string }).account, { timeout: 15_000 }).toBe('claude')
+  await expect(tag.filter({ hasText: 'claude' })).toBeVisible()
+
+  for (const hash of ['#/usage', '#/steps/tags/9941', `#/chat/${chat}`, '#/chat']) {
+    await open(page, hash)
+    expect(await page.evaluate(() => [...document.querySelectorAll('main, .page, .accs')].filter((e) => e.scrollWidth > e.clientWidth + 1).length), hash).toBe(0)
+  }
+  await request.post(`/chats/${chat}/stop`)
+  await project.cleanup()
+})
