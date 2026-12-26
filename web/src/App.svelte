@@ -20,6 +20,7 @@
   import { chatAbout } from './chat.svelte'
   import Errors from './Errors.svelte'
   import Confirm from './Confirm.svelte'
+  import Form from './Form.svelte'
   import Help from './Help.svelte'
   import Palette from './Palette.svelte'
   import Push from './Push.svelte'
@@ -34,6 +35,7 @@
 <div class="app">
   <Help />
   <Confirm />
+  <Form />
   <Errors />
   {#if keys.push}<Push cancel={() => (keys.push = false)} />{/if}
   <Palette />

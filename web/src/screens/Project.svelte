@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import AccountTag from '../AccountTag.svelte'
   import { flash } from '../motion'
   import { inView } from '../scroll'
   import Header from '../Header.svelte'
@@ -21,9 +22,11 @@
   import { besideHint, going, lines, startable } from '../bulk'
   import { hub } from '../hub.svelte'
   import { chatAbout, chatNewStep } from '../chat.svelte'
+  import { accountName, moveTo, pickAccount } from '../accounts.svelte'
+  import { saved } from '../chat.svelte'
   import { ask, jump, say, useKeys } from '../keys.svelte'
   import { tick, untrack } from 'svelte'
-  import { ACTUAL_MAX, PLANNED_MAX, accountNames, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, sprintReviewHash, waitingSprints, needsWork, noEnd, setAccount, setArchived, setGraph, setParallel, setWorkspace, type Step } from '../steps'
+  import { ACTUAL_MAX, PLANNED_MAX, agentHours, ago, fmtHours, goal, groupBySprint, loadStep, sprintReviewHash, waitingSprints, needsWork, noEnd, setAccount, setArchived, setGraph, setParallel, setWorkspace, type Step } from '../steps'
   import { accountOf, archivedOf, etas, graphOf, graphStatusOf, internship as seen, key, lists, put, bulks, steps as store, typeOf, workspaceOf } from '../store.svelte'
   import { watchEta } from '../hub.svelte'
   import { etaLine, factorNote } from '../sprints'
@@ -132,15 +135,25 @@
     const why = await setWorkspace(project, n)
     say(why ?? (n ? `Runs of ${project} open on workspace ${n}` : `Runs of ${project} open anywhere`), !!why)
   }
-  // `yes` marks the account in use; Esc keeps it.
-  async function toggleAccount() {
-    const choices = await accountNames()
-    if (!choices.length) return say('Cannot reach hubd', true)
-    ask({ title: 'Claude account', text: `Runs and chats of ${project} use:`, yes: accountOf(project), choices, run: async (next) => {
-      if (!next || next === accountOf(project)) return
+  // `A`: the project's account; Esc keeps it. Its open chats stay where they are unless he says yes to the next question.
+  function toggleAccount() {
+    const now = accountOf(project)
+    pickAccount('Claude account', `New runs and chats of ${project} use it. Chats that are there stay where they are.`, now, async (next) => {
+      if (next === now) return
       const why = await setAccount(project, next)
-      say(why ?? `Runs and chats of ${project} use ${next === 'claude' ? 'claude' : `claude-${next}`}`, !!why)
-    } })
+      if (why) return say(why, true)
+      const row = lists.projects?.find((p) => p.id === project)
+      if (row) row.account = next // at once: the next A reads it
+      say(`Runs and chats of ${project} use ${accountName(next)}`)
+      const open = (saved.list ?? []).filter((c) => c.project === project && c.open && c.account !== next)
+      if (open.length)
+        ask({
+          title: `Move the ${open.length === 1 ? 'open chat' : `${open.length} open chats`} too?`,
+          text: `${open.map((c) => c.title || 'New chat').join(', ')}. Without it they stay where they are.`,
+          yes: 'Move',
+          run: () => open.forEach((c) => void moveTo({ chat: c.id }, next)),
+        })
+    })
   }
   // The list changes at once; hubd's answer only undoes it on a refusal.
   async function toggleArchived() {
@@ -355,7 +368,7 @@
         <div class="lr grid row flash s-{s.state}" use:flash={[`${project}/${s.step}`, s.state]} class:blocked={s.blocked_by?.length} class:f={i === si} role="link" tabindex="0" onclick={() => ((col = 't'), place(gi, i))} ondblclick={() => open(s)} onfocus={() => ((col = 't'), place(gi, i))}>
           <span class="dot s-{s.state}"></span>
           <span class="id">{s.step}</span>
-          <span class="tt"><span class="t">{s.title}</span>{#if s.blocked_by?.length}<span class="wait" title={s.blocked_why}>needs {s.blocked_by.join(', ')}</span>{/if}{#if s.bulk_no}<span class="need" title={s.bulk_no}>needs you</span>{/if}</span>
+          <span class="tt"><span class="t">{s.title}</span>{#if s.blocked_by?.length}<span class="wait" title={s.blocked_why}>needs {s.blocked_by.join(', ')}</span>{/if}{#if s.bulk_no}<span class="need" title={s.bulk_no}>needs you</span>{/if}<AccountTag account={s.account} {project} /></span>
           {#if s.state === 'doing' && s.tasks.length}
             <span class="prog"><span class="pbar" style="--x: var(--b)"><i style="width: {(done / s.tasks.length) * 100}%"></i></span><span class="id">{done}/{s.tasks.length}</span></span>
           {:else}

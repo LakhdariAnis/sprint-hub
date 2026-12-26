@@ -1,6 +1,10 @@
 <script lang="ts">
+  import AccountTag from '../AccountTag.svelte'
+  import { untrack } from 'svelte'
   import { flash } from '../motion'
   import { inView } from '../scroll'
+  import AccountLine from '../AccountLine.svelte'
+  import { pickMove } from '../accounts.svelte'
   import Approve from '../Approve.svelte'
   import Copy from '../Copy.svelte'
   import Inline from '../Inline.svelte'
@@ -14,10 +18,10 @@
   import { nav } from '../nav.svelte'
   import { loadNow, now as day } from '../now.svelte'
   import type { NowView } from '../now'
-  import { ago, approveWith, checkStep, finishStep, goal, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, stopStep, tickTask, whyParts, type Step } from '../steps'
+  import { ago, approveWith, checkStep, finishStep, goal, loadStep, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, stopStep, tickTask, whyParts, type Step } from '../steps'
   import { closeRow } from '../open.svelte'
   import { openReport, reportOf, reportsSeen, stepBase } from '../report.svelte'
-  import { key, put, remoteControlOf, steps, workspaceOf } from '../store.svelte'
+  import { accountOf, key, put, remoteControlOf, steps, workspaceOf } from '../store.svelte'
 
   let { project, id }: { project: string; id: string } = $props()
   let error = $state('')
@@ -227,7 +231,14 @@
       return true
     })
   }
-  useKeys({ close: leave, j: () => scroll(1) || walk(1), k: () => scroll(-1) || walk(-1), r: swap, V: view, x: () => manual && s?.tasks.length && tick(sel), p: () => (chosen = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (chosen = 't'), s: () => canStart && !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start()), n: () => (canFresh ? !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start(true)) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: esc, ArrowLeft: goBack })
+  // Only a step with a chat of Claude can go on elsewhere.
+  const moveAway = () => (s?.runs.length && !manual ? pickMove({ project, step: id }, s.account ?? accountOf(project)) : say(`${id} has no chat to move`, true))
+  // Full or room again: hubd sends no step event for it.
+  $effect(() => {
+    void hub.usage
+    untrack(() => s?.runs.length && loadStep(project, id).then((d) => put(project, d), () => {}))
+  })
+  useKeys({ close: leave, M: () => void moveAway(), j: () => scroll(1) || walk(1), k: () => scroll(-1) || walk(-1), r: swap, V: view, x: () => manual && s?.tasks.length && tick(sel), p: () => (chosen = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (chosen = 't'), s: () => canStart && !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start()), n: () => (canFresh ? !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start(true)) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: esc, ArrowLeft: goBack })
 
   // Ticked tasks show the clock time, the current one its minutes so far (re-read every 30 s).
   let now = $state(Date.now())
@@ -273,7 +284,7 @@
 <div class="page">
 <div class="hd">
   <div class="crumb"><a href="#/projects/{encodeURIComponent(project)}">{project}</a> › <span class="cur">{id}</span></div>
-  {#if s}<Workspace n={workspaceOf(project)} /><span class="chip flash s-{s.state}" use:flash={[`${project}/${id}`, s.state]}><span class:breathe={s.state === 'doing'}>●</span> {label}</span>{#if manual}<span class="chip">manual</span>{/if}{/if}
+  {#if s}<Workspace n={workspaceOf(project)} /><span class="chip flash s-{s.state}" use:flash={[`${project}/${id}`, s.state]}><span class:breathe={s.state === 'doing'}>●</span> {label}</span>{#if manual}<span class="chip">manual</span>{/if}<AccountTag account={s.account} {project} />{/if}
   <span class="acts">
     {#if canStart}
       <button class="btn pri" type="button" disabled={busy || !!blocked} title={blocked} onclick={() => start()}>{s?.state === 'changes' ? 'Continue chat' : 'Start'} <span class="kb">s</span></button>
@@ -311,6 +322,7 @@
 {#if blocked}
   <p class="note ask" role="note">{id} cannot start: {#each whyParts(blocked, s!.blocked_by!) as part}{#if part.id}<a href="#/steps/{encodeURIComponent(project)}/{encodeURIComponent(part.id)}">{part.text}</a>{:else}{part.text}{/if}{/each}</p>
 {/if}
+{#if s}<div class="acc-line"><AccountLine target={{ project, step: id }} full={s.full} move={s.move} /></div>{/if}
 <!-- 802: why the run's end did not merge the step into its sprint branch. -->
 {#if said}<p class="note" role="status">{said}</p>{/if}
 {#if bar}
@@ -465,6 +477,8 @@
   .dim { color: var(--fgd); }
   .pad { padding: 12px 16px; }
   .err { margin: 14px 20px 0; padding: 8px 12px; border: 1px solid var(--r); border-radius: 6px; color: var(--r); }
+  .acc-line { flex: none; margin: 14px 20px 0; }
+  .acc-line:empty { display: none; }
   .note { flex: none; margin: 14px 20px 0; padding: 8px 12px; border: 1px solid var(--g); border-radius: 6px; color: var(--g); }
   .note.ask { border-color: var(--y); color: var(--y); }
   /* Never taller than a few lines: the panes below keep their room. */

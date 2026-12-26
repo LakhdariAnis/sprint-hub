@@ -1,10 +1,15 @@
 <script lang="ts">
+  import AccountTag from '../AccountTag.svelte'
   import { appear } from '../motion'
   import { inView } from '../scroll'
   import { setContext, tick, untrack } from 'svelte'
   import Files from '../Files.svelte'
   import FolderPick from '../FolderPick.svelte'
   import Header from '../Header.svelte'
+  import AccountLine from '../AccountLine.svelte'
+  import { accountName, pickMove } from '../accounts.svelte'
+  import { hub } from '../hub.svelte'
+  import { leftOf } from '../usage'
   import Markdown from '../Markdown.svelte'
   import Pictures from '../Pictures.svelte'
   import Report from '../Report.svelte'
@@ -17,7 +22,7 @@
   import { loadProject } from '../nav.svelte'
   import { loadProjects } from '../projects'
   import { filter, folderName, options, slashQuery, split, FOLDER, type Opt } from '../slash'
-  import { graphOf, graphStatusOf, key, lists, steps } from '../store.svelte'
+  import { accountOf, graphOf, graphStatusOf, key, lists, steps } from '../store.svelte'
   import { specsWritten } from '../newstep'
   import GraphPane from '../graph/GraphPane.svelte'
   import { MAX, MIN, clamp, read as readSplit, write } from '../split'
@@ -146,7 +151,7 @@
   // Send, Stop and the card's buttons: a click leaves the focus where it was, in the box or not.
   const stay = (e: MouseEvent) => e.preventDefault()
   const choices: Record<string, 'allow' | 'deny' | 'chat'> = { a: 'allow', d: 'deny', A: 'chat' }
-  useKeys({ get g() { return graphOn ? () => graph(reading || !open) : undefined }, get r() { return written ? read : undefined }, get V() { return written ? browse : undefined }, x: close, close: leave, R: rename, c: focusBox, i: focusBox, Escape: () => (reading ? (reading = false) : esc()), ArrowLeft: () => {}, j: () => move(1), k: () => move(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
+  useKeys({ get g() { return graphOn ? () => graph(reading || !open) : undefined }, get r() { return written ? read : undefined }, get V() { return written ? browse : undefined }, x: close, close: leave, R: rename, c: focusBox, i: focusBox, Escape: () => (reading ? (reading = false) : esc()), ArrowLeft: () => {}, j: () => move(1), k: () => move(-1), Enter: fold, M: () => void moveAway(), a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
   const verb = (a: Ask) => (a.tool === 'Bash' || a.tool === 'PowerShell' ? 'run' : a.diff !== null || /Edit|Write/.test(a.tool) ? 'change' : 'use')
   const outcome: Record<string, string> = {
     allow: 'Allowed',
@@ -194,6 +199,12 @@
 
   // What the chat on show runs with: its own once it has started, else the pills.
   const view = $derived((cid && chats[cid]?.model ? chats[cid] : pills) as { model: string; effort: string; project: string | null; place?: string | null; folder?: string | null })
+  // The account of this chat: what hubd says of it, else its project's.
+  const usual = $derived(view.project ? accountOf(view.project) : 'claude')
+  const account = $derived((cid ? chats[cid]?.account || saved.list?.find((c) => c.id === cid)?.account : pills.account) || usual)
+  // A chat that was sent moves; before that it is only the pill.
+  const moveAway = () => (cid ? pickMove({ chat: cid }, account) : ask('account'))
+  const accounts = $derived(hub.usage.map((a) => ({ value: a.account, label: a.account, desc: [a.account === account && 'current', a.account === usual && 'the default', leftOf(a, Date.now())].filter(Boolean).join(' · ') })))
   // The chip above the box: what hubd will tell Claude (the pills, before the first send), or what it told this chat.
   let preview = $state<Context | string | null>(null)
   $effect(() => {
@@ -282,7 +293,7 @@
   const q = $derived(slashQuery(text))
   const cmds = $derived(q === null || shut ? [] : filter(q))
   const cmd = $derived(cmds[Math.min(at, cmds.length - 1)])
-  const ctx = $derived({ projects: lists.projects ?? [], steps: (view.project ? (lists.steps[view.project] ?? []) : []).map((k) => steps[k]) })
+  const ctx = $derived({ accounts, projects: lists.projects ?? [], steps: (view.project ? (lists.steps[view.project] ?? []) : []).map((k) => steps[k]) })
   const opts = $derived(cmd ? options(cmd.name, ctx) : [])
   const nothing = $derived(cmd && !opts.length && cmd.name !== 'clear')
 
@@ -299,7 +310,7 @@
     if (p && !lists.steps[p]) loadProject(p).catch(() => {})
   })
 
-  const current = (name: string) => (name === 'model' ? view.model : name === 'effort' ? view.effort : name === 'project' ? (view.folder ? FOLDER : (view.project ?? '')) : name === 'sprint' ? (pills.sprint ?? '') : (pills.step ?? ''))
+  const current = (name: string) => (name === 'model' ? view.model : name === 'effort' ? view.effort : name === 'project' ? (view.folder ? FOLDER : (view.project ?? '')) : name === 'sprint' ? (pills.sprint ?? '') : name === 'account' ? account : (pills.step ?? ''))
   function toOptions() {
     if (!opts.length) return
     col = 1
@@ -308,14 +319,18 @@
   const typed = () => ((at = 0), (col = 0), (opt = 0), (shut = false))
 
   async function choose(o: Opt) {
-    const name = cmd.name as 'model' | 'effort' | 'project' | 'sprint' | 'step'
+    const name = cmd.name as 'model' | 'effort' | 'project' | 'sprint' | 'step' | 'account'
     failed = ''
     try {
       if ((name === 'model' || name === 'effort') && cid && chats[cid]?.model) await change(cid, { [name]: o.value })
       if (name === 'model' || name === 'effort') pills[name] = o.value
+      else if (name === 'account') {
+        if (cid) pickMove({ chat: cid }, account)
+        else pills.account = o.value === usual ? null : o.value
+      }
       else if (cid) throw new Error(`A chat keeps its ${name}: hubd told Claude when it started. Type /clear for a new chat.`)
       else if (name === 'project' && o.value === FOLDER) picking = true
-      else if (name === 'project') Object.assign(pills, { project: o.value || null, sprint: null, step: null, folder: null })
+      else if (name === 'project') Object.assign(pills, { project: o.value || null, sprint: null, step: null, folder: null, account: null })
       else pills[name] = o.value || null
       text = ''
       typed()
@@ -327,7 +342,7 @@
   // The folder picker takes the menu's place; a project's repo sets the project, as hubd opens it.
   let picking = $state(false)
   function picked(folder: string, project: string | null) {
-    Object.assign(pills, { project, folder: project ? null : folder, sprint: null, step: null })
+    Object.assign(pills, { project, folder: project ? null : folder, sprint: null, step: null, account: null })
     picking = false
     focusBox()
   }
@@ -437,7 +452,7 @@
     {#if renaming}
       <input class="name" aria-label="Chat name" maxlength="100" bind:this={nameBox} bind:value={draft} onblur={() => (renaming = false)}
         onkeydown={(e) => (e.key === 'Enter' && !e.isComposing ? saveName() : e.key === 'Escape' && (renaming = false))} />
-    {:else}{title || 'New chat'}{/if}
+    {:else}{title || 'New chat'} {#if cid}<AccountTag {account} project={view.project} />{/if}{/if}
   </Header>
   <div class="split" class:on={shared} class:reading style:--left="{left}%" bind:this={grid}>
   <div class="body" class:home>
@@ -499,6 +514,7 @@
         {#if written}
           <div class="rep"><button type="button" class="ro" aria-expanded={reading} onclick={read}><span class="kb">r</span> {reportText(written)}</button><button type="button" class="ro dim" onclick={browse}><span class="kb">V</span> open in browser</button></div>
         {/if}
+        {#if cid}<AccountLine target={{ chat: cid }} full={chats[cid]?.full} move={chats[cid]?.move} />{/if}
         {#if cid && turns.length}<Files {base} n={answers + reportsSeen.n} />{/if}
         {#if failed}<div class="err" role="alert">{failed}</div>{/if}
       </div>
@@ -520,7 +536,7 @@
             <div class="cmds" role="listbox" aria-label="Options of /{cmd?.name}">
               {#each opts as o, i (o.value)}
                 <button type="button" tabindex="-1" role="option" aria-selected={col === 1 && i === opt} class:on={col === 1 && i === opt} class:foc={col === 1 && i === opt} onmousedown={(e) => e.preventDefault()} onclick={() => choose(o)}>
-                  <span class="cn">{#if i < 9}<span class="dim num">{i + 1}</span>{/if}{o.label}</span><span class="dim xs">{o.value === current(cmd.name) ? 'current' : (o.desc ?? '')}</span>
+                  <span class="cn">{#if i < 9}<span class="dim num">{i + 1}</span>{/if}{o.label}</span><span class="dim xs">{o.value === current(cmd.name) && cmd.name !== 'account' ? 'current' : (o.desc ?? '')}</span>
                 </button>
               {:else}
                 <div class="dim xs pad">{nothing ? (!view.project ? 'Pick a project first' : lists.steps[view.project] ? 'This project has no steps' : 'Loading steps…') : 'Enter clears the chat'}</div>
@@ -550,6 +566,7 @@
             {#if pills.step}<button type="button" class="pill" disabled={!!cid} onclick={() => ask('step')}><span class="dim">step</span> {pills.step}</button>{/if}
           </div>
           <div class="pg">
+            <button type="button" class="pill" disabled={!!cid} title={cid ? 'M moves it to another account' : undefined} onclick={() => ask('account')}><span class="dim">account</span> {accountName(account)}</button>
             <button type="button" class="pill" onclick={() => ask('model')}><span class="dim">model</span> {view.model}</button>
             <button type="button" class="pill" onclick={() => ask('effort')}><span class="dim">effort</span> {view.effort}</button>
           </div>

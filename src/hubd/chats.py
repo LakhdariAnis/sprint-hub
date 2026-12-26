@@ -258,12 +258,14 @@ class Chats:
         place: str | None = None,
         chat_id: str | None = None,
         folder: str | None = None,
+        account: str | None = None,  # None: that of its project
     ) -> Chat:
         await self._room()
         chat_id = chat_id or str(uuid.uuid4())
         chat = Chat(
             chat_id, project, model, effort, cwd, context, sprint, step, place, folder=folder
         )
+        chat.account = account
         self.chats[chat.id] = chat
         await self._start(chat)
         return chat

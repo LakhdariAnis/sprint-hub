@@ -46,6 +46,7 @@ export function actions(s: Step | undefined): Item[] {
     out.push(act('Request changes', stepHash(s.project, s.step), 'c'))
   }
   if (!claude && s.tasks.length) out.push(act('Tick task', stepHash(s.project, s.step), 'x'))
+  if (claude && s.runs.length) out.push(act('Move to another account', stepHash(s.project, s.step), 'M'))
   if (claude && s.state === 'doing') out.push(act('Finish run', stepHash(s.project, s.step), 'f'))
   return out
 }

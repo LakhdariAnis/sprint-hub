@@ -2,9 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { filter, options, slashQuery, split } from '../src/slash.ts'
 
-test('a lone / opens the menu with all 6 commands', () => {
+test('a lone / opens the menu with all 7 commands', () => {
   assert.equal(slashQuery('/'), '')
-  assert.deepEqual(filter('').map((c) => c.name), ['model', 'effort', 'project', 'sprint', 'step', 'clear'])
+  assert.deepEqual(filter('').map((c) => c.name), ['model', 'effort', 'project', 'sprint', 'step', 'account', 'clear'])
 })
 test('/mo keeps /model, the match is split for the underline', () => {
   assert.deepEqual(filter(slashQuery('/mo')!).map((c) => c.name), ['model'])
@@ -27,4 +27,9 @@ test('options: models in order, projects with none first, steps and sprints of t
   assert.deepEqual(options('step', ctx).map((o) => o.value), ['', '605', '606', '1'])
   assert.deepEqual(options('clear', ctx), [])
   assert.deepEqual(options('step', { projects: [], steps: [] }), []) // no project: nothing to list
+})
+
+test('/account offers what the screen feeds it', () => {
+  const accounts = [{ value: 'claude', label: 'claude' }]
+  assert.deepEqual(options('account', { projects: [], steps: [], accounts }), accounts)
 })

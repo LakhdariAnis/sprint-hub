@@ -8,6 +8,7 @@ export const COMMANDS: Cmd[] = [
   { name: 'project', desc: 'Chat inside a project' },
   { name: 'sprint', desc: 'Pick a sprint of the project' },
   { name: 'step', desc: 'Pick a step of the project' },
+  { name: 'account', desc: 'Which Claude account' },
   { name: 'clear', desc: 'New chat, same settings' },
 ]
 
@@ -31,7 +32,7 @@ export const filter = (q: string) => COMMANDS.filter((c) => c.name.startsWith(q)
 // `name` split around the typed part, for the underline.
 export const split = (name: string, q: string) => [name.slice(0, q.length), name.slice(q.length)] as const
 
-export type Ctx = { projects: { id: string; name: string }[]; steps: { step: string; title: string; sprint: number | null }[] }
+export type Ctx = { projects: { id: string; name: string }[]; steps: { step: string; title: string; sprint: number | null }[]; accounts?: Opt[] }
 
 // The last option of `/project`: any folder of the PC (1611c).
 export const FOLDER = 'folder…'
@@ -42,6 +43,7 @@ export const folderName = (path: string) => path.slice(path.lastIndexOf('/') + 1
 export function options(name: string, ctx: Ctx): Opt[] {
   if (name === 'model') return MODELS
   if (name === 'effort') return EFFORTS
+  if (name === 'account') return ctx.accounts ?? []
   if (name === 'project') return [{ value: '', label: 'none', desc: 'plain chat' }, ...ctx.projects.map((p) => ({ value: p.id, label: p.name })), { value: FOLDER, label: FOLDER, desc: 'any folder of this PC' }]
   if ((name === 'sprint' || name === 'step') && !ctx.steps.length) return []
   if (name === 'sprint') {

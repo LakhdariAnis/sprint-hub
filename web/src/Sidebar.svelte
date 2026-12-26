@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AccountTag from './AccountTag.svelte'
   import { flash } from './motion'
   import { hub, tintOf } from './hub.svelte'
   import { keys, toggleRail } from './keys.svelte'
@@ -77,12 +78,13 @@
         {@const n = sprintOf(row.project, row.key)}
         <a class="tb step flash s-{steps[row.key]?.state}" use:flash={[row.key, steps[row.key]?.state]} class:on={here === row.key} href={hashOf(row)} aria-label="{row.project}{n ? ` sprint ${n}` : ''} {row.id}" {...tipped([hub.names[row.project] ?? row.project, n && `sprint ${n}`, row.id, steps[row.key]?.title].filter(Boolean).join(' · '))}>
           <span class="dot s-{steps[row.key]?.state}"></span><span class="pj mono" style="color: {tintOf(row.project)}"><ProjectIcon project={row.project} /></span>{#if n}<span class="spr mono">s{n}</span>{/if}<b class="mono">{row.id}</b><span class="lbl">{steps[row.key]?.title ?? row.project}</span>
+          <AccountTag account={steps[row.key]?.account} project={row.project} />
           <Workspace n={workspaceOf(row.project)} />
           {#if i < 3}<span class="k">{i + 7}</span>{/if}
         </a>
       {:else}
         <a class="tb chat" class:on={here === row.id} href={hashOf(row)} aria-label="Chat: {row.title}" title={keys.rail ? undefined : row.title} {...tipped(row.folder ? `${row.title} · ${row.folder}` : row.title)}>
-          <span class="dot x-m"></span>{#if keys.rail}{@render icon(CHAT)}<span class="ini mono">{[...row.title].slice(0, 4).join('')}</span>{/if}<span class="lbl">{row.title}</span>{#if row.folder}<span class="fo lbl mono" title={row.folder}>{folderName(row.folder)}</span>{/if}
+          <span class="dot x-m"></span>{#if keys.rail}{@render icon(CHAT)}<span class="ini mono">{[...row.title].slice(0, 4).join('')}</span>{/if}<span class="lbl">{row.title}</span><AccountTag account={saved.list?.find((c) => c.id === row.id)?.account} project={saved.list?.find((c) => c.id === row.id)?.project} />{#if row.folder}<span class="fo lbl mono" title={row.folder}>{folderName(row.folder)}</span>{/if}
           {#if i < 3}<span class="k">{i + 7}</span>{/if}
         </a>
       {/if}
@@ -142,7 +144,7 @@
   .sb { white-space: nowrap; }
   .sb:not(.rail) .lbl { animation: fade var(--t-move) var(--ease); }
   .rail { width: 56px; }
-  .rail .lbl, .rail .k, .rail .spr, .rail :global(.ws) { display: none; }
+  .rail :global(.acct), .rail .lbl, .rail .k, .rail .spr, .rail :global(.ws) { display: none; }
   .rail .sl { margin: 0 -10px; }
   .rail .sg { font-size: 0; height: 1px; padding: 0; margin: 10px 8px; background: var(--sel); }
   .rail .brand { padding-left: 0; padding-right: 0; justify-content: center; }

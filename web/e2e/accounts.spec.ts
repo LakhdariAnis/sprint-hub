@@ -15,7 +15,7 @@ test('an account that was added can be picked with A, and is not taken out while
   await expect(page.locator('.ub .acc').filter({ hasText: 'work' })).toHaveCount(0) // the bar has only those in use
   await page.keyboard.press('A')
   const asks = page.getByRole('alertdialog')
-  await expect(asks.getByRole('button')).toContainText(['claude', 'personal', 'backup', 'work'])
+  await expect(asks.getByRole('option')).toContainText(['claude', 'personal', 'backup', 'work'])
   await page.keyboard.press('Escape') // keeps the one it has
   await expect(asks).toHaveCount(0)
   await page.keyboard.press('A')

@@ -4,6 +4,9 @@ export type Question = { text: string; answered: boolean; answer: string | null 
 // One row of GET /questions.
 export type OpenQuestion = { project: string; step: string; title: string; text: string }
 export type Step = {
+  account?: string // its Claude login: of its chat when it was moved (1706)
+  full?: import('./chat.svelte').Full
+  move?: import('./chat.svelte').Move
   project: string
   step: string
   title: string
@@ -215,11 +218,7 @@ export async function setWorkspace(project: string, workspace: number | null): P
   }
 }
 
-// `A`: pick the project's Claude login, one of `accountNames`; the reason when hubd refuses.
-export async function accountNames(): Promise<string[]> {
-  const r = await fetch('/usage').catch(() => null) // every account, also one that was added a moment ago
-  return r?.ok ? ((await r.json()) as { account: string }[]).map((a) => a.account) : []
-}
+// The project's Claude login; the reason when hubd refuses.
 export const setAccount = (project: string, account: string) => patchProject(project, { account })
 export const setArchived = (project: string, archived: boolean) => patchProject(project, { archived })
 // `G`: the project's code graph on (hubd builds it now) or off.

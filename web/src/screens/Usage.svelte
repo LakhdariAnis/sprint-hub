@@ -1,8 +1,12 @@
 <script lang="ts">
+  import AccountTag from '../AccountTag.svelte'
   import { appear } from '../motion'
   import { untrack } from 'svelte'
   import { stop as stopChat } from '../chat.svelte'
   import Header from '../Header.svelte'
+  import { COLORS, form, pickMove, send, type Card } from '../accounts.svelte'
+  import { saved } from '../chat.svelte'
+  import { accountOf } from '../store.svelte'
   import { hub, tintOf } from '../hub.svelte'
   import { ask, say, useKeys } from '../keys.svelte'
   import { loadNow, now as view } from '../now.svelte'
@@ -25,11 +29,94 @@
       const r = await fetch('/resources')
       missing = r.status === 404
       if (r.ok) hub.resources = (await r.json()) ?? hub.resources
-      await loadNow()
+      await Promise.all([loadNow(), loadCards()])
     } catch {
       // hubd down: the frame says so
     }
   }
+  // Every account with its projects and chats (GET /accounts, 1707); again when its numbers or the list change.
+  let cards = $state<Card[] | null>(null)
+  async function loadCards() {
+    const r = await fetch('/accounts')
+    if (r.ok) cards = (await r.json()).accounts
+  }
+  let comments = false
+  $effect(() => {
+    void hub.usage
+    untrack(() => loadCards().catch(() => {}))
+  })
+  // The card under the cursor, by name; null: the cursor is in the list below.
+  let on = $state<string | null>(null)
+  const card = $derived(cards?.find((c) => c.account === on))
+  const cardName = (c: Card) => c.title || c.account
+  function move(d: number) {
+    if (!cards?.length) return select(at + d)
+    if (card) {
+      const i = cards.indexOf(card) + d
+      on = cards[Math.max(0, i)]?.account ?? null
+    } else if (d < 0 && at === 0) on = cards[cards.length - 1].account
+    else select(at + d)
+  }
+  $effect(() => {
+    if (on) inView('.accs .acc.f')
+  })
+
+  const done = (line: string) => (say(line), loadCards().catch(() => {}))
+  const failed = (e: Error) => say(e.message, true)
+  const lost = () => (comments ? ' hub.toml has comments: this change loses them.' : '')
+  async function withComments(open: () => void) {
+    comments = (await send('/accounts', 'GET').catch((): Record<string, any> => ({}))).comments ?? false
+    open()
+  }
+  const add = () =>
+    withComments(() =>
+      form({
+        title: 'Add a Claude account',
+        text: `A terminal opens for its login. Leave the folder empty for a new one, or name one that is there.${lost()}`,
+        yes: 'Add',
+        fields: [{ name: 'name', label: 'Name (small letters)', value: '' }, { name: 'folder', label: 'Folder (optional)', value: '' }],
+        run: (v) =>
+          void send('/accounts', 'POST', { name: v.name.trim(), ...(v.folder.trim() && { folder: v.folder.trim() }) }).then((r) => {
+            on = r.account
+            r.problem ? say(`${r.account} is added, but no terminal opened: ${r.problem}`, true) : done(`${r.account} is added`)
+            loadCards()
+          }, failed),
+      }),
+    )
+  const login = (c: Card) => void send(`/accounts/${c.account}/login`, 'POST').then(() => done(`A terminal opens: log in to ${cardName(c)} there`), failed)
+  const edit = (c: Card) =>
+    withComments(() =>
+      form({
+        title: `Title and colour of ${c.account}`,
+        text: `The name stays.${lost()}`,
+        yes: 'Save',
+        fields: [
+          { name: 'title', label: 'Title (empty: its name)', value: c.title ?? '' },
+          { name: 'color', label: 'Colour', value: c.color ?? '', options: [['', 'none'], ...COLORS.map((v): [string, string] => [v, { ac: 'accent', y: 'yellow', o: 'orange', g: 'green', m: 'magenta', r: 'red' }[v]!])] },
+        ],
+        run: (v) => void send(`/accounts/${c.account}`, 'PATCH', { title: v.title.trim() || null, color: v.color || null }).then(() => done(`${c.account} is saved`), failed),
+      }),
+    )
+  const takeOut = (c: Card) =>
+    withComments(() =>
+      ask({
+        title: `Take ${c.account} out?`,
+        text: `It leaves the list. Its folder ${c.folder} and its chats stay.${lost()}`,
+        yes: 'Take out',
+        run: () => void send(`/accounts/${c.account}`, 'DELETE').then((r) => ((on = null), done(r.text)), failed),
+      }),
+    )
+  const chatTitle = (id: string) => saved.list?.find((c) => c.id === id)?.title || 'New chat'
+  // Its projects and chats, one to go to.
+  function inside(c: Card) {
+    const to: [string, string, string][] = [
+      ...c.projects.map((p): [string, string, string] => [hub.names[p] ?? p, 'project', `#/projects/${encodeURIComponent(p)}`]),
+      ...c.open.map((id): [string, string, string] => [`${chatTitle(id)} (${id.slice(0, 4)})`, 'chat', `#/chat/${id}`]),
+    ]
+    if (!to.length) return say(`${cardName(c)} has no project and no open chat`)
+    ask({ title: cardName(c), text: 'Its projects and open chats:', yes: to[0][0], choices: to.map((t) => t[0]), hints: to.map((t) => t[1]), run: (name) => (location.hash = to.find((t) => t[0] === name)![2]) })
+  }
+
   $effect(() => {
     untrack(look)
     const t = setInterval(look, 10_000)
@@ -60,6 +147,7 @@
     return i >= 0 ? i : sel.key === null ? 0 : Math.max(0, Math.min(sel.at, rows.length - 1))
   })
   function select(i: number) {
+    on = null
     hold()
     const n = Math.max(0, Math.min(rows.length - 1, i))
     if (rows[n]) sel = { key: rows[n].key, at: n }
@@ -110,7 +198,26 @@
     })
   }
 
-  useKeys({ j: () => select(at + 1), k: () => select(at - 1), ' ': () => fold(rows[at]), Enter: () => go(rows[at]), x: () => stop(rows[at]) })
+  // `M` on a run or a chat: on in another account.
+  function moveRow(r: Row | undefined) {
+    if (r?.kind !== 'item' || r.item.kind === 'job' || (r.item.kind === 'step' && !r.project)) return say('Only a step or a chat can move: move to its row', true)
+    const { item, project } = r
+    if (item.kind === 'step') pickMove({ project: project!, step: item.id }, steps[stepKey(project!, item.id)]?.account ?? accountOf(project!))
+    else pickMove({ chat: item.id }, saved.list?.find((c) => c.id === item.id)?.account ?? (project ? accountOf(project) : 'claude'))
+  }
+
+  // On a card: n add, l log in, e title and colour, x take out, ↵ its projects and chats. Elsewhere n stays New chat.
+  useKeys({
+    j: () => move(1),
+    k: () => move(-1),
+    ' ': () => !card && fold(rows[at]),
+    Enter: () => (card ? inside(card) : go(rows[at])),
+    x: () => (card ? takeOut(card) : stop(rows[at])),
+    M: () => !card && moveRow(rows[at]),
+    get n() { return card ? add : undefined },
+    get l() { return card ? () => login(card) : undefined },
+    get e() { return card ? () => edit(card) : undefined },
+  })
 
   const gb = (n: number | null) => (n === null ? '–' : `${n.toFixed(1)} GB`)
   const pct = (n: number | null) => (n === null ? '–' : `${Math.round(n)} %`)
@@ -153,18 +260,23 @@
   <div class="body">
     <div class="top">
       <section class="pn" aria-label="Claude accounts">
-        <div class="ph">Claude</div>
+        <div class="ph">Claude accounts <span class="r">k to the cards · n add</span></div>
         <div class="accs">
-          {#each hub.usage as a (a.account)}
-            {@const s = shownOf(a, now)}
-            <div class="acc" class:old={s.old}>
-              <b class="an">{a.account}{#if s.old}<em>{s.age} old</em>{/if}</b>
-              {@render limit('5 h', s.five)}
-              {@render limit('week', s.week)}
-              {#if s.why}<span class="why">{s.why}</span>{/if}
+          {#each cards ?? [] as a (a.account)}
+            {@const u = shownOf(a, now)}
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+            <div class="acc" class:old={u.old} class:f={a.account === on} aria-current={a.account === on ? 'true' : undefined} data-account={a.account} onclick={() => (on = a.account)} ondblclick={() => inside(a)}>
+              <b class="an" style:color={a.color ? `var(--${a.color})` : undefined}>{cardName(a)}{#if a.title}<em>{a.account}</em>{/if}{#if u.old}<em>{u.age} old</em>{/if}</b>
+              <span class="log" class:no={!a.login}>{a.login ? `logged in${a.plan ? ` · ${a.plan.replace('claude_', '')}` : ''}` : 'not logged in: l'}</span>
+              {@render limit('5 h', u.five)}
+              {@render limit('week', u.week)}
+              {#if u.why}<span class="why">{u.why}</span>{/if}
+              <span class="why">projects: {a.projects.map((p) => hub.names[p] ?? p).join(', ') || 'none'}</span>
+              <span class="why">open chats: {a.open.map(chatTitle).join(', ') || 'none'}</span>
+              {#if a.hooks}<span class="why no">{a.hooks}</span>{/if}
             </div>
           {:else}
-            <p class="dim">No account read yet.</p>
+            <p class="dim">{cards ? 'No account.' : 'Reading the accounts…'}</p>
           {/each}
         </div>
       </section>
@@ -195,13 +307,14 @@
         <div class="scroll tree" role="tree" aria-label="Who takes it">
           {#each rows as r, i (r.key)}
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
-            <div class="lr ur l{r.level}" use:appear={r.level ? -6 : 0} class:f={i === at} role="treeitem" aria-level={r.level + 1} aria-selected={i === at} aria-expanded={r.open ?? undefined} onclick={() => select(i)} ondblclick={() => go(r)}>
+            <div class="lr ur l{r.level}" use:appear={r.level ? -6 : 0} class:f={!card && i === at} role="treeitem" aria-level={r.level + 1} aria-selected={!card && i === at} aria-expanded={r.open ?? undefined} onclick={() => select(i)} ondblclick={() => go(r)}>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
               <span class="mk" onclick={() => fold(r)}>{r.open === null ? '' : r.open ? '▾' : '▸'}</span>
               <span class="nm">
                 {#if r.kind === 'project'}
                   {#if r.group.project}<span class="ic" style="color:{tintOf(r.group.project)}"><ProjectIcon project={r.group.project} /></span>{/if}{projectName(r.group.project)}
                 {:else if r.kind === 'item'}{nameOf(r.item)}
+                  {#if r.item.kind === 'chat'}<AccountTag account={saved.list?.find((c) => c.id === r.item.id)?.account} project={r.project} />{:else if r.item.kind === 'step' && r.project}<AccountTag account={steps[stepKey(r.project, r.item.id)]?.account} project={r.project} />{/if}
                 {:else if r.kind === 'program'}<span class="mono">{r.name}</span>
                 {:else}everything else{/if}
                 <em>{what(r)}</em>
@@ -222,16 +335,19 @@
   /* Fills the window: the list scrolls inside its pane. A low window scrolls the page instead. */
   .page { height: 100%; display: flex; flex-direction: column; container-type: size; overflow: auto; }
   .body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 8px 28px 22px; }
-  .top { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; }
-  .accs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .top { flex: none; max-height: 62%; overflow: auto; display: grid; grid-auto-rows: max-content; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .accs { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
   .acc { display: grid; grid-template-columns: auto minmax(40px, 1fr) auto auto; gap: 6px 10px; align-content: start; align-items: center; padding: 12px 16px; font: 12.5px var(--mono); color: var(--fg2); }
   .an { grid-column: 1 / -1; font: 600 14px var(--sans); color: var(--fg); }
   em { font: 12.5px var(--mono); font-style: normal; color: var(--fg2); margin-left: 10px; }
   .acc b:not(.an) { color: var(--fg); text-align: right; }
   .old b:not(.an), .old .um { opacity: .55; }
   .nk { grid-column: 2 / -1; }
-  .why { grid-column: 1 / -1; }
-  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 16px; padding: 12px 16px; font: 12.5px var(--mono); color: var(--fg2); }
+  .why, .log { grid-column: 1 / -1; overflow-wrap: anywhere; }
+  .acc { border: 1px solid transparent; border-radius: 8px; cursor: default; }
+  .acc.f { border-color: var(--ac); background: var(--lt); }
+  .no { color: var(--y); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px 16px; padding: 12px 16px; font: 12.5px var(--mono); color: var(--fg2); }
   .stats span { display: block; }
   .stats b { display: block; color: var(--fg); font-size: 16px; }
   .stats b.warn { color: var(--y); }

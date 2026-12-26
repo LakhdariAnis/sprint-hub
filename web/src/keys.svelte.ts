@@ -1,4 +1,5 @@
 import { onMount } from 'svelte'
+import type { Form } from './accounts.svelte'
 import { hashOf, rows } from './open.svelte'
 import { cycleProfile } from './profile'
 import { parse } from './route.svelte'
@@ -9,11 +10,12 @@ import { focusProject } from './steps'
 // `rail`: the sidebar is collapsed to its icon rail (^B). `shown`: the URL hash of the screen on show (nav.svelte.ts).
 const railKey = 'sprint-hub:rail'
 const saved = (() => { try { return localStorage.getItem(railKey) === '1' } catch { return false } })()
-export const keys = $state({ help: false, errors: false, palette: false, push: false, pending: false, rail: saved, shown: null as string | null, notice: null as { text: string; bad: boolean } | null, confirm: null as Ask | null, again: null as string | null })
+export const keys = $state({ help: false, errors: false, palette: false, push: false, pending: false, rail: saved, shown: null as string | null, notice: null as { text: string; bad: boolean } | null, confirm: null as Ask | null, again: null as string | null, form: null as Form | null })
 // A yes / no popup (Confirm.svelte): y or Enter runs `run`, n or Esc closes; every other key waits.
 // With `choices`: one button each, 1 to 9 runs `run` with that choice instead of y.
-export type Ask = { title: string; text: string; yes: string; run: (choice?: string) => void; choices?: string[] }
-export const ask = (a: Ask) => (keys.confirm = a)
+// With `hints` too: a list, one line each, `at` is its cursor (j k, ↵); it starts on `yes`.
+export type Ask = { title: string; text: string; yes: string; run: (choice?: string) => void; choices?: string[]; hints?: string[]; at?: number }
+export const ask = (a: Ask) => (keys.confirm = { ...a, at: Math.max(0, a.choices?.indexOf(a.yes) ?? 0) })
 export function answer(yes: boolean, choice?: string) {
   const a = keys.confirm
   keys.confirm = null
@@ -127,9 +129,13 @@ addEventListener('hashchange', () => {
 addEventListener('keydown', (e) => {
   // The palette's box has its own keys.
   if (keys.palette) return
+  if (keys.form) return void (e.key === 'Escape' && (keys.form = null))
   if (keys.confirm) {
-    const choices = keys.confirm.choices
-    if (e.key === 'n' || e.key === 'Escape') answer(false)
+    const { choices, hints, at = 0 } = keys.confirm
+    const step = e.key === 'j' || e.key === 'ArrowDown' ? 1 : e.key === 'k' || e.key === 'ArrowUp' ? -1 : 0
+    if (hints && step) keys.confirm.at = Math.max(0, Math.min(choices!.length - 1, at + step))
+    else if (hints && e.key === 'Enter') answer(true, choices![at])
+    else if (e.key === 'n' || e.key === 'Escape') answer(false)
     else if (choices) { if (choices[Number(e.key) - 1]) answer(true, choices[Number(e.key) - 1]) }
     else if (e.key === 'y' || e.key === 'Enter') answer(true)
     return e.preventDefault()

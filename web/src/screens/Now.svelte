@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AccountTag from '../AccountTag.svelte'
   import { tick } from 'svelte'
   import { inView } from '../scroll'
   import { onMount } from 'svelte'
@@ -12,7 +13,7 @@
   import Room from '../Room.svelte'
   import { hub, loadPush, tintOf } from '../hub.svelte'
   import { jump, keys, openPush, say, toggleRail, useKeys } from '../keys.svelte'
-  import { internship, pushes } from '../store.svelte'
+  import { internship, pushes, key, steps } from '../store.svelte'
   import { todayLine } from '../push'
   import { showOnReview } from './Review.svelte'
   import { actLabel, agoOf, cardKey, cardsOf, fmtMin, needName, ringOf, startWhy, stateOf, stepHash, stepOf, stripBars, waitsOnNeed, type Lane } from '../now'
@@ -307,7 +308,7 @@
               </div>
               <div class="cur">
                 {#if l.current}
-                  <div class="clamp" title="{l.current.step} {l.current.title}"><span class="mono id">{l.current.step}</span> {l.current.title}</div>
+                  <div class="clamp" title="{l.current.step} {l.current.title}"><span class="mono id">{l.current.step}</span> {l.current.title} <AccountTag account={steps[key(l.project, l.current.step)]?.account} project={l.project} /></div>
                   <div class="sub">checklist {l.current.tasks[0]}/{l.current.tasks[1]}</div>
                 {:else}<div class="sub">no step yet</div>{/if}
                 {#if l.waiting}<div class="sub room">{l.waiting}</div>{:else if waitsOnNeed(l)}<div class="sub wait">{l.current!.needs}</div>{:else if l.reason && l.state !== 'stopped'}<div class="sub">{l.reason}</div>{/if}
