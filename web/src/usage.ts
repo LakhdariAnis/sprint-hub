@@ -1,6 +1,6 @@
-// hubd's `GET /usage` (1601): how much of each Claude account is used. `null` is not known, and `why` says why: never 0.
+// hubd's `GET /usage` (1601): how much of each Claude account is used; `used`: something works in it. `null` is not known, and `why` says why: never 0.
 export type Limit = { percent: number; level: 'ok' | 'warn' | 'full'; resets_at: string | null }
-export type Account = { account: string; five_hour: Limit | null; week: Limit | null; at: string | null; why: string | null }
+export type Account = { account: string; five_hour: Limit | null; week: Limit | null; at: string | null; why: string | null; title?: string | null; color?: string | null; login?: boolean; used?: boolean }
 
 export const LEVEL = { ok: 'x-g', warn: 'x-y', full: 'x-r' }
 

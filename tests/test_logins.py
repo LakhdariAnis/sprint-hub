@@ -22,10 +22,10 @@ MAIL = "someone@example.org"
 class Runner(FakeRunner):
     """Its login is the real check, on the files in the temporary home."""
 
-    home: Path
+    at: Path
 
     def missing(self, cwd: Path, account: str, session_id: str | None) -> dict[str, str]:
-        found = accounts.missing(account, cwd, self.home)
+        found = accounts.missing(account, cwd, self.at)
         return {k: v for k, v in found.items() if k == "login"}
 
 
@@ -34,7 +34,7 @@ class Env:
         self.vault, self.home, self.toml = vault, home, vault / "hub.toml"
         session.use(load_current(self.toml).settings.folders(), home)
         self.hub = Hub(vault, lambda ended: Runner(ended, delay=0), notifier, home=home)
-        self.hub.runner.home = home
+        self.hub.runner.at = home
         self.app = create_app(self.hub, chat=lambda on: FakeChat(on, delay=0))
         self.c = TestClient(self.app)
 

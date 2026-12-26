@@ -361,6 +361,7 @@ class Hub:
                 raise InvalidTransition(why)
             await asyncio.to_thread(save_account, path, account)
             self._reload_all()
+        self.usage_changed()  # which accounts are in use
 
     async def set_archived(self, project: str, archived: bool) -> None:
         """Archive or unarchive the project in its project.md."""

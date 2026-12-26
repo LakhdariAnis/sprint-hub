@@ -24,7 +24,8 @@
   <span class:up={hub.live}>{hub.live === null ? 'checking hubd…' : hub.live ? 'hubd live' : 'hubd down'}{hub.demo ? ' · demo' : ''}</span>
   <!-- One group per account and per thing: a group that does not fit wraps to the hidden second line, so the last groups drop whole. -->
   <span class="slot">
-    {#each hub.usage as a (a.account)}
+    <!-- Only those in use: more do not fit. The Usage page has them all. -->
+    {#each hub.usage.filter((a) => a.used !== false) as a (a.account)}
       {@const s = shownOf(a, now)}
       <span class="g acc" class:old={s.old} title={wordsOf(a, now)}>
         <span class="cap">{a.account}</span>
