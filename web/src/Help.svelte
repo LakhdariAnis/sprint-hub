@@ -21,6 +21,7 @@
     ['0', 'Review: the finished steps to check, with their reports (on the Internship project and in Tomorrow’s strip, 0 keeps its own meaning)'],
     ['U', 'Usage, from any screen: the Claude accounts, this PC, and what every project, run and chat takes of it'],
     ['S', 'the phone shares this PC\'s screen (the orange bar on top): turn it off, from any screen; also a click on its popup'],
+    ['M', 'move the chat or step to another Claude account (Chat, Step, a row on Usage): a list with what each has left; it stays the same chat'],
     ['n l e x ↵', 'Usage, on an account card (k from the first row goes up to the cards): add an account, log in again, title and colour, take out (asks first), its projects and chats'],
     ['j k  ␣  ↵  x', 'Usage: move; Space unfolds or folds a row; Enter opens the run or chat (on a project: the project); x stops the run or chat after one question; `everything else` cannot be stopped'],
     ['7 … 9', 'the steps and chats under OPEN in the sidebar, newest first'],

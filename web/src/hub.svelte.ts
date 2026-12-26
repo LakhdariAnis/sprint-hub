@@ -1,5 +1,5 @@
 import { loadBulk } from './bulk'
-import { chats, loadChat, loadSaved, onChat } from './chat.svelte'
+import { chats, loadChat, loadSaved, onChat, refresh } from './chat.svelte'
 import { windowId } from './presence'
 import { demo } from './demo'
 import { loadProjects, type FileError } from './projects'
@@ -232,7 +232,10 @@ function connect() {
   })
   events.addEventListener('sprint', () => (sprintSeen.n++, loadPush()))
   events.addEventListener('push', loadPush)
-  events.addEventListener('usage', (e) => (hub.usage = JSON.parse(e.data).accounts))
+  events.addEventListener('usage', (e) => {
+    hub.usage = JSON.parse(e.data).accounts
+    for (const id of Object.keys(chats)) refresh(id) // full, or room again
+  })
   events.addEventListener('resources', (e) => (hub.resources = JSON.parse(e.data)))
   events.addEventListener('screen', (e) => (hub.screen = JSON.parse(e.data).screen))
   for (const type of ['step_report', 'chat_files']) events.addEventListener(type, () => reportsSeen.n++)

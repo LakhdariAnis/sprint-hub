@@ -3,8 +3,9 @@
   import { untrack } from 'svelte'
   import { stop as stopChat } from '../chat.svelte'
   import Header from '../Header.svelte'
-  import { COLORS, form, send, type Card } from '../accounts.svelte'
+  import { COLORS, form, pickMove, send, type Card } from '../accounts.svelte'
   import { saved } from '../chat.svelte'
+  import { accountOf } from '../store.svelte'
   import { hub, tintOf } from '../hub.svelte'
   import { ask, say, useKeys } from '../keys.svelte'
   import { loadNow, now as view } from '../now.svelte'
@@ -196,6 +197,14 @@
     })
   }
 
+  // `M` on a run or a chat: on in another account.
+  function moveRow(r: Row | undefined) {
+    if (r?.kind !== 'item' || r.item.kind === 'job' || (r.item.kind === 'step' && !r.project)) return say('Only a step or a chat can move: move to its row', true)
+    const { item, project } = r
+    if (item.kind === 'step') pickMove({ project: project!, step: item.id }, steps[stepKey(project!, item.id)]?.account ?? accountOf(project!))
+    else pickMove({ chat: item.id }, saved.list?.find((c) => c.id === item.id)?.account ?? (project ? accountOf(project) : 'claude'))
+  }
+
   // On a card: n add, l log in, e title and colour, x take out, ↵ its projects and chats. Elsewhere n stays New chat.
   useKeys({
     j: () => move(1),
@@ -203,6 +212,7 @@
     ' ': () => !card && fold(rows[at]),
     Enter: () => (card ? inside(card) : go(rows[at])),
     x: () => (card ? takeOut(card) : stop(rows[at])),
+    M: () => !card && moveRow(rows[at]),
     get n() { return card ? add : undefined },
     get l() { return card ? () => login(card) : undefined },
     get e() { return card ? () => edit(card) : undefined },

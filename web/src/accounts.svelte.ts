@@ -23,8 +23,9 @@ export async function send(path: string, method: string, body?: object): Promise
 export const accountName = (account: string) => hub.usage.find((a) => a.account === account)?.title || account
 
 // Every account with what it has left, also one that was added a moment ago; `run` gets the one picked.
-export async function pickAccount(title: string, text: string, current: string | null, run: (account: string) => void) {
-  const list: Account[] = await fetch('/usage').then((r) => (r.ok ? r.json() : []), () => [])
+// Without waiting: a digit typed right after the key goes to the list, not to a tab.
+export function pickAccount(title: string, text: string, current: string | null, run: (account: string) => void) {
+  const list = hub.usage // hubd sends a `usage` event when the list changes
   if (!list.length) return say('hubd is not running', true)
   const now = Date.now()
   ask({

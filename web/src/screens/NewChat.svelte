@@ -5,6 +5,8 @@
   import Files from '../Files.svelte'
   import FolderPick from '../FolderPick.svelte'
   import Header from '../Header.svelte'
+  import AccountLine from '../AccountLine.svelte'
+  import { pickMove } from '../accounts.svelte'
   import Markdown from '../Markdown.svelte'
   import Pictures from '../Pictures.svelte'
   import Report from '../Report.svelte'
@@ -17,7 +19,7 @@
   import { loadProject } from '../nav.svelte'
   import { loadProjects } from '../projects'
   import { filter, folderName, options, slashQuery, split, FOLDER, type Opt } from '../slash'
-  import { graphOf, graphStatusOf, key, lists, steps } from '../store.svelte'
+  import { accountOf, graphOf, graphStatusOf, key, lists, steps } from '../store.svelte'
   import { specsWritten } from '../newstep'
   import GraphPane from '../graph/GraphPane.svelte'
   import { MAX, MIN, clamp, read as readSplit, write } from '../split'
@@ -146,7 +148,7 @@
   // Send, Stop and the card's buttons: a click leaves the focus where it was, in the box or not.
   const stay = (e: MouseEvent) => e.preventDefault()
   const choices: Record<string, 'allow' | 'deny' | 'chat'> = { a: 'allow', d: 'deny', A: 'chat' }
-  useKeys({ get g() { return graphOn ? () => graph(reading || !open) : undefined }, get r() { return written ? read : undefined }, get V() { return written ? browse : undefined }, x: close, close: leave, R: rename, c: focusBox, i: focusBox, Escape: () => (reading ? (reading = false) : esc()), ArrowLeft: () => {}, j: () => move(1), k: () => move(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
+  useKeys({ get g() { return graphOn ? () => graph(reading || !open) : undefined }, get r() { return written ? read : undefined }, get V() { return written ? browse : undefined }, x: close, close: leave, R: rename, c: focusBox, i: focusBox, Escape: () => (reading ? (reading = false) : esc()), ArrowLeft: () => {}, j: () => move(1), k: () => move(-1), Enter: fold, M: () => void moveAway(), a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
   const verb = (a: Ask) => (a.tool === 'Bash' || a.tool === 'PowerShell' ? 'run' : a.diff !== null || /Edit|Write/.test(a.tool) ? 'change' : 'use')
   const outcome: Record<string, string> = {
     allow: 'Allowed',
@@ -194,6 +196,9 @@
 
   // What the chat on show runs with: its own once it has started, else the pills.
   const view = $derived((cid && chats[cid]?.model ? chats[cid] : pills) as { model: string; effort: string; project: string | null; place?: string | null; folder?: string | null })
+  // The account of this chat: what hubd says of it, else its project's.
+  const account = $derived((cid && (chats[cid]?.account || saved.list?.find((c) => c.id === cid)?.account)) || (view.project ? accountOf(view.project) : 'claude'))
+  const moveAway = () => cid && pickMove({ chat: cid }, account)
   // The chip above the box: what hubd will tell Claude (the pills, before the first send), or what it told this chat.
   let preview = $state<Context | string | null>(null)
   $effect(() => {
@@ -499,6 +504,7 @@
         {#if written}
           <div class="rep"><button type="button" class="ro" aria-expanded={reading} onclick={read}><span class="kb">r</span> {reportText(written)}</button><button type="button" class="ro dim" onclick={browse}><span class="kb">V</span> open in browser</button></div>
         {/if}
+        {#if cid}<AccountLine target={{ chat: cid }} full={chats[cid]?.full} move={chats[cid]?.move} />{/if}
         {#if cid && turns.length}<Files {base} n={answers + reportsSeen.n} />{/if}
         {#if failed}<div class="err" role="alert">{failed}</div>{/if}
       </div>

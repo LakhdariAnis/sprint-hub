@@ -4,6 +4,9 @@ export type Question = { text: string; answered: boolean; answer: string | null 
 // One row of GET /questions.
 export type OpenQuestion = { project: string; step: string; title: string; text: string }
 export type Step = {
+  account?: string // its Claude login: of its chat when it was moved (1706)
+  full?: import('./chat.svelte').Full
+  move?: import('./chat.svelte').Move
   project: string
   step: string
   title: string

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { sprintProject } from './sprint-project'
 
 // Step 1708: accounts on the PC, keyboard only. The demo's logins are stand-ins in a home of its own.
 test.describe.configure({ mode: 'serial' })
@@ -61,4 +62,51 @@ test('the cards: add, log in again, title and colour, take out refused and done'
   await expect(asks(page).getByRole('option').first()).toContainText('project')
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/#\/(projects|chat)\//)
+})
+
+test('M moves a chat, a step and a row of Usage to another account', async ({ page, request }) => {
+  const project = await sprintProject(request, 'mover', [{ id: '9911', title: 'Move me', tasks: 600 }])
+  expect((await request.post('/steps/mover/9911/start')).status()).toBe(200)
+  expect((await request.post('/steps/mover/9911/stop')).status()).toBe(200)
+  const chat = (await (await request.post('/chats', { data: { project: 'mover', model: 'haiku', effort: 'low' } })).json()).id
+  await request.post(`/chats/${chat}/message`, { data: { text: 'hello' } })
+
+  await open(page, `#/chat/${chat}`)
+  await expect(page.locator('.turn .cost')).toBeVisible()
+  await page.keyboard.press('M')
+  await expect(asks(page).getByRole('option')).toContainText([/claude.*5 h 38 % left/, /personal/, /backup/])
+  await page.keyboard.press('j') // from the one it has, claude, to personal, which is full in the demo
+  await page.keyboard.press('Enter')
+  await expect(page.locator('footer.keys')).toContainText('personal is full')
+  await page.keyboard.press('M')
+  await page.keyboard.press('j')
+  await page.keyboard.press('j')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('main')).toContainText('Moving to backup')
+  await expect.poll(() => page.url(), { timeout: 15_000 }).not.toContain(chat)
+  await expect(page.locator('.turn .cost')).toBeVisible()
+  const now = page.url().split('/').at(-1)!
+  await expect.poll(async () => (await (await request.get(`/chats/${now}`)).json()).account).toBe('backup')
+
+  await open(page, '#/steps/mover/9911')
+  await page.keyboard.press('M')
+  await page.keyboard.press('3') // backup
+  await expect.poll(async () => (await project.step(request, '9911') as { account?: string }).account, { timeout: 15_000 }).toBe('backup')
+
+  await request.post(`/chats/${now}/message`, { data: { text: 'again' } })
+  await open(page, '#/usage')
+  const rows = page.getByRole('tree', { name: 'Who takes it' }).getByRole('treeitem')
+  const sel = rows.and(page.locator('.f'))
+  await expect(rows.first()).toBeVisible()
+  const folded = rows.filter({ hasText: /mover/ }).first()
+  await expect(folded).toBeVisible()
+  for (let i = 0; i < 30 && !(await sel.filter({ hasText: /mover/ }).count()); i++) await page.keyboard.press('j')
+  if ((await folded.getAttribute('aria-expanded')) === 'false') await page.keyboard.press(' ')
+  await page.keyboard.press('j')
+  await page.keyboard.press('M')
+  await page.keyboard.press('1') // claude
+  await expect(page.locator('footer.keys')).toContainText(/Moving to claude|answering/)
+
+  await request.post(`/chats/${now}/stop`)
+  await project.cleanup()
 })

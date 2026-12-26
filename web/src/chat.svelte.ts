@@ -12,16 +12,20 @@ export const toolsOf = (t: Turn) => t.blocks.filter((b): b is { kind: 'tool' } &
 // A permission card (607): Claude wants to run `tool` on `target`. `answer` once Anis (or the 10 min wait) decided; `refused`: hubd said no without asking. `wide`: "Allow for this chat" can cover it.
 export type Ask = { request?: string; tool: string; target: string; diff: string | null; wide?: boolean; answer?: string; refused?: string }
 
+// Its Claude account (1706): `full` when a limit of it is used up, with who can go on; `move` while it goes to another one, or why not.
+export type Full = { account: string; go_on: string[] } | null
+export type Move = { to: string; state: 'waiting' | 'moving' | 'done' | 'refused'; reason: string | null } | null
+
 // What hubd told Claude about the project, sprint or step (606): the chip above the box.
 export type Context = { label: string; size: number; notes: string[] }
-export type Meta = { model: string; effort: string; project: string | null; place?: string | null; folder?: string | null; context: Context | null; earlier_hidden?: boolean }
+export type Meta = { model: string; effort: string; project: string | null; place?: string | null; folder?: string | null; context: Context | null; earlier_hidden?: boolean; account?: string; full?: Full; move?: Move }
 export const chats = $state<Record<string, { turns: Turn[] } & Partial<Meta>>>({})
 
 // What the next new chat opens with (the pills). Kept when the page starts another chat (/clear, n). With a project, `sprint` and `step` add their context.
 export const pills = $state({ project: null as string | null, model: 'sonnet', effort: 'medium', sprint: null as string | null, step: null as string | null, folder: null as string | null })
 
 // What hubd sends on `/events` for a chat (`chat` events) and in GET /chats/<id> turns, less the fields 608 uses.
-type Ev = { kind: string; text?: string; pictures?: string[]; message?: string; answer?: string; tool_id?: string; name?: string; line?: string; input?: string; error?: boolean; nodes?: string[]; to?: string } & Partial<Ask> & End
+type Ev = { kind: string; text?: string; pictures?: string[]; message?: string; answer?: string; tool_id?: string; name?: string; line?: string; input?: string; error?: boolean; nodes?: string[]; to?: string; move?: Move } & Partial<Ask> & End
 
 // Events of a message sent mid-turn wait for the turn before it, as in hubd.
 function take(turn: Turn, e: Ev) {
@@ -65,6 +69,9 @@ export function onChat(e: Ev & { id: string }) {
   if (e.kind === 'sent') return void chats[e.id]?.turns.push({ me: e.text ?? '', pictures: e.pictures, blocks: [], done: false })
   // It goes on in another Claude account (1706): the same chat with a new id. An open page of it follows.
   if (e.kind === 'moved') return rename(e.id, e.to!)
+  if (e.kind === 'move') return void (chats[e.id] && (chats[e.id].move = e.move))
+  // An answer can end with the account full.
+  if (e.kind === 'turn_end') refresh(e.id)
   const turns = chats[e.id]?.turns.filter((t) => !t.done) ?? []
   // A stop ends every turn waiting, as in hubd; any other event belongs to the oldest.
   for (const turn of e.kind === 'stopped' ? turns : turns.slice(0, 1)) take(turn, e)
@@ -75,11 +82,19 @@ const reason = async (r: Response) => {
   return new Error(typeof body?.detail === 'string' ? body.detail : `hubd answered ${r.status}`)
 }
 
+// Only what hubd says of its account.
+export async function refresh(id: string) {
+  const r = await fetch(`/chats/${id}`).catch(() => null)
+  if (!r?.ok || !chats[id]) return
+  const { account, full, move } = (await r.json()) as Meta
+  if (chats[id]) Object.assign(chats[id], { account, full, move })
+}
+
 // Re-reads a chat from hubd: after a dropped event stream, or when its page is opened by link.
 export async function loadChat(id: string) {
   const r = await fetch(`/chats/${id}`)
   if (!r.ok) throw r.status === 404 ? new Error('This chat is gone: hubd was restarted.') : await reason(r)
-  const { id: now, turns, model, effort, project, place, folder, context, earlier_hidden } = (await r.json()) as Meta & { id: string; turns: { text: string; pictures?: string[]; events: Ev[]; done: boolean }[] }
+  const { id: now, turns, model, effort, project, place, folder, context, earlier_hidden, account, full, move } = (await r.json()) as Meta & { id: string; turns: { text: string; pictures?: string[]; events: Ev[]; done: boolean }[] }
   if (now !== id) rename(id, now)
   chats[now] = {
     model,
@@ -89,6 +104,9 @@ export async function loadChat(id: string) {
     folder,
     context,
     earlier_hidden,
+    account,
+    full,
+    move,
     turns: turns.map((t) => {
       const turn: Turn = { me: t.text, pictures: t.pictures, blocks: [], done: false }
       t.events.forEach((e) => take(turn, e))
@@ -111,7 +129,7 @@ export async function send(id: string | undefined, text: string): Promise<string
       const { project, folder, model, effort, sprint, step } = pills
       const opened = await post('/chats', folder ? { folder, model, effort } : { project, model, effort, ...(project && { sprint, step }) })
       id = opened.id!
-      chats[id] = { turns: [], project: opened.project ?? project, folder: opened.folder, model, effort, context: opened.context ?? null }
+      chats[id] = { turns: [], account: undefined, project: opened.project ?? project, folder: opened.folder, model, effort, context: opened.context ?? null }
     }
     const turns = (chats[id] ??= { turns: [] }).turns
     turns.push({ me: text, blocks: [], done: false })
@@ -121,6 +139,7 @@ export async function send(id: string | undefined, text: string): Promise<string
       turns.pop()
       throw e
     }
+    refresh(id)
     return id
   } catch (e) {
     throw e instanceof TypeError ? new Error('hubd is not running. Start it with `uv run hubd`, then send again.') : e
@@ -175,7 +194,7 @@ export async function change(id: string, patch: Partial<Pick<Meta, 'model' | 'ef
 }
 
 // The chats hubd keeps in the vault (609), last used first. `open`: in the sidebar; `x` sets it off and the entry stays. `used` is in ms, like Date.now().
-export type Saved = { id: string; project: string | null; folder: string | null; title: string; model: string; effort: string; used: number; open: boolean }
+export type Saved = { id: string; account?: string; project: string | null; folder: string | null; title: string; model: string; effort: string; used: number; open: boolean }
 export const saved = $state<{ list: Saved[] | null }>({ list: null })
 
 export async function loadSaved() {
