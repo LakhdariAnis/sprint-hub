@@ -57,6 +57,7 @@ from hubd.idle import HyprlandIdle
 from hubd.importer import git
 from hubd.init import PROJECTS
 from hubd.internship import FakeInternship, FolderInternship, InternshipSource, Mail
+from hubd.logins import Logins
 from hubd.model import COLORS, DayPlan, Project, looks, one_line, pixels
 from hubd.moves import Moves
 from hubd.notify import Click, NotifySend
@@ -220,6 +221,19 @@ class TrackerEdit(BaseModel):
     notes: Annotated[str, BeforeValidator(one_line)] | None = None
 
 
+class NewAccount(BaseModel):
+    name: str
+    folder: str | None = None  # one that is there already; None: hubd makes `~/.claude-<name>`
+    like: str | None = None  # whose skills and settings it gets; null: none, else `Logins.like`
+
+
+class AccountLook(BaseModel):
+    """Only the fields sent change; null takes one away."""
+
+    title: str | None = None
+    color: str | None = None
+
+
 class MoveTo(BaseModel):
     account: str  # one of `session.homes`, `Moves.ask` says it when not
 
@@ -310,6 +324,7 @@ def create_app(
     if hub:
         hub.chat_accounts = lambda: {chats.account_of(c) for c in chats.chats.values() if c.open}
     moves = Moves(hub, chats, carrier or FakeFiles(sessions=sessions)) if hub else None
+    logins = Logins(hub, chats, current) if hub else None
     explainers = Explainers(chat, hub.emit, hub.weakspots) if hub else None
     reports = client_report.Reports(chat, hub.emit) if hub else None
 
@@ -938,6 +953,32 @@ def create_app(
     @app.get("/usage")
     async def get_usage() -> list[dict]:
         return hub.usage_view()
+
+    @app.get("/accounts")
+    async def get_accounts() -> dict:
+        """`like`: whose skills and settings a new one gets when `POST /accounts` names none.
+        `comments`: hub.toml has some, and a change of the list loses them."""
+        comments = has_comments(hub.vault / "hub.toml")
+        return {"accounts": await logins.view(), "like": logins.like(), "comments": comments}
+
+    @app.post("/accounts", status_code=201)
+    async def add_account(body: NewAccount) -> dict:
+        like = body.like if "like" in body.model_fields_set else logins.like()
+        return await logins.add(body.name, body.folder, like)
+
+    @app.patch("/accounts/{name}")
+    async def change_account(name: str, body: AccountLook) -> dict:
+        return await logins.change(name, body.model_dump(exclude_unset=True))
+
+    @app.post("/accounts/{name}/login")
+    async def login_account(name: str) -> dict:
+        await logins.login(name)
+        return {"ok": True}
+
+    @app.delete("/accounts/{name}")
+    async def remove_account(name: str) -> dict:
+        """Out of the list only; `text` says where its folder stays. 409: who uses it."""
+        return await logins.remove(name)
 
     @app.get("/resources")
     async def get_resources() -> dict | None:
