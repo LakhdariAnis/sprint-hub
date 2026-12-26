@@ -137,3 +137,29 @@ test('half screen: the report takes the width, p shows the checklist, t the repo
   await page.keyboard.press('t')
   await expect(title).toBeVisible()
 })
+
+// 1704: the demo's hubd opens nothing, it keeps what it was asked.
+test('V and the button open the report in the browser, from the Step page and from Review', async ({ page, request }) => {
+  const opened = async () => ((await (await request.get('/demo/opened')).json()) as string[]).filter((t) => t === 'rep 1 · report').length
+  const before = await opened()
+  await page.goto('/#/steps/rep/1')
+  await expect(page.getByText('You can walk the demo list row by row.')).toBeVisible()
+  await page.keyboard.press('V')
+  await expect(page.getByText('1: report opened in the browser')).toBeVisible()
+  await expect.poll(opened).toBe(before + 1)
+  await page.getByRole('button', { name: 'open in browser' }).click()
+  await expect.poll(opened).toBe(before + 2)
+  await expect(page).toHaveURL(/#\/steps\/rep\/1$/)
+
+  await page.goto('/#/review')
+  await page.getByRole('navigation', { name: 'Steps to check' }).getByTitle('Walk the list').first().click()
+  await page.keyboard.press('V')
+  await expect.poll(opened).toBe(before + 3)
+  await page.getByRole('button', { name: 'Open in browser' }).click()
+  await expect.poll(opened).toBe(before + 4)
+  await expect(page.locator('.row.f')).toContainText('Walk the list') // the same step stays selected
+
+  await page.route('**/report/open', (r) => r.fulfill({ status: 503, json: { detail: 'no default browser found' } }))
+  await page.keyboard.press('V')
+  await expect(page.getByText('Cannot open the report: no default browser found')).toBeVisible()
+})

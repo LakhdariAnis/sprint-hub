@@ -27,6 +27,7 @@ from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from hubd import (
+    browser,
     client_report,
     doctor,
     fence,
@@ -72,6 +73,7 @@ from hubd.settings import (
 )
 from hubd.states import InvalidTransition
 from hubd.step_report import MEDIA
+from hubd.step_report import folder as report_folder
 from hubd.theme import FakeTheme, OmarchyTheme, ThemeSource
 from hubd.theme import read as read_theme
 from hubd.theme import watch as watch_theme
@@ -237,6 +239,7 @@ def create_app(
     sessions: Path | None = None,
     pc: resources.Read | None = None,
     share: Share | None = None,
+    show_report: Callable[[str, Path, str], None] | None = None,
 ) -> FastAPI:
     """`reminder_hour` set: send deadline reminders (only `hubd serve`, never tests or demo).
 
@@ -245,9 +248,12 @@ def create_app(
     of `hubd phone pair`; None accepts no tap. `sessions`: Claude's session files, for the step
     chats on the phone; None writes none. `pc` reads what the PC and its runs take
     (`resources.read`); None: not measured. `share` shows the PC's screen on the phone; None: a
-    fake that shows nothing.
+    fake that shows nothing. `show_report` opens a report in the browser (`browser.open_report`);
+    None: a stand-in that opens nothing and keeps what it was asked.
     """
     theme = theme or FakeTheme()
+    opened: list[str] = []  # the titles the stand-in was asked to show
+    show_report = show_report or (lambda text, base, title: opened.append(title))
     # hub.toml as hubd runs with it; `hour` is the live reminder hour, read by the reminder loop.
     current = current or (load_current(hub.vault / "hub.toml") if hub else Current(Settings()))
     hour = [reminder_hour]
@@ -649,6 +655,14 @@ def create_app(
         """Its text, `source` (which file it is), `at`, and the media by name (1105)."""
         return await hub.report(project, step_id)
 
+    @app.post("/steps/{project}/{step_id}/report/open", status_code=204)
+    async def open_report(project: str, step_id: str) -> None:
+        """Show that report as a page in the browser (1704). Only one hubd lists: never a path."""
+        found = await hub.report(project, step_id)
+        where = report_folder(hub.vault, project, step_id)
+        title = f"{project} {step_id} · report"
+        await asyncio.to_thread(show_report, found["text"], where, title)
+
     @app.get("/steps/{project}/{step_id}/media/{name}")
     def step_media(project: str, step_id: str, name: str) -> FileResponse:
         """A picture or video of its report folder; FileResponse answers range requests (seek)."""
@@ -976,6 +990,10 @@ def create_app(
         return hub.step_json(await hub.tick(project, step_id, n))
 
     if demo:
+
+        @app.get("/demo/opened")
+        def demo_opened() -> list[str]:
+            return opened
 
         @app.get("/demo/notifications")
         def demo_notifications() -> list[dict[str, str]]:
@@ -1320,4 +1338,5 @@ def serve_app() -> FastAPI:
         sessions=SESSIONS,
         pc=lambda: resources.read(vault),
         share=WayvncShare(),
+        show_report=browser.open_report,
     )

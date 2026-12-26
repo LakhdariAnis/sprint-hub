@@ -16,6 +16,7 @@
   import type { NowView } from '../now'
   import { ago, approveWith, checkStep, finishStep, goal, markDone, reopenStep, requestChanges, resetStep, startedOn, startStep, stopStep, tickTask, whyParts, type Step } from '../steps'
   import { closeRow } from '../open.svelte'
+  import { openReport } from '../report.svelte'
   import { key, put, remoteControlOf, steps, workspaceOf } from '../store.svelte'
 
   let { project, id }: { project: string; id: string } = $props()
@@ -175,6 +176,7 @@
   let other = $state(false) // the spec (or chat) was asked for
   const reporting = $derived(finished && !other)
   const swap = () => finished && (other = !other)
+  const view = () => finished && openReport(project, id).then((r) => r && say(r.line, r.bad))
   let reportBody = $state<HTMLDivElement>()
   // The page takes j / k and the arrows from the browser: they scroll the report here.
   const scroll = (d: number) => reporting && (focus === 't' || !manual) && reportBody?.scrollBy({ top: d * 80 })
@@ -215,7 +217,7 @@
       return true
     })
   }
-  useKeys({ close: leave, j: () => scroll(1) || walk(1), k: () => scroll(-1) || walk(-1), r: swap, x: () => manual && s?.tasks.length && tick(sel), p: () => (chosen = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (chosen = 't'), s: () => canStart && !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start()), n: () => (canFresh ? !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start(true)) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: esc, ArrowLeft: goBack })
+  useKeys({ close: leave, j: () => scroll(1) || walk(1), k: () => scroll(-1) || walk(-1), r: swap, V: view, x: () => manual && s?.tasks.length && tick(sel), p: () => (chosen = 'p'), c: () => (bar ? box?.focus() : chatAbout(project, id)), t: () => (chosen = 't'), s: () => canStart && !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start()), n: () => (canFresh ? !busy && (blocked ? say(`${id} cannot start: ${blocked}`, true) : start(true)) : newChat()), f: finishKey, o: reopen, R: reset, D: mark, w: () => jump(project), a: () => canApprove && !busy && (approving ? approve() : (approving = true)), y: yes, Escape: esc, ArrowLeft: goBack })
 
   // Ticked tasks show the clock time, the current one its minutes so far (re-read every 30 s).
   let now = $state(Date.now())
@@ -395,7 +397,7 @@
 
     <section class="pn right" class:f={focus === 't'}>
       {#if reporting}
-        <div class="ph"><span class="hk">t</span>Report<span class="r"><button class="sw" type="button" onclick={swap}><span class="kb">r</span> spec</button></span></div>
+        <div class="ph"><span class="hk">t</span>Report<span class="r"><button class="sw" type="button" onclick={view}><span class="kb">V</span> open in browser</button><button class="sw" type="button" onclick={swap}><span class="kb">r</span> spec</button></span></div>
         <div class="spec" bind:this={reportBody}><Report {project} {id} /></div>
       {:else if chat}
         <div class="ph">
