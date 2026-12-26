@@ -30,15 +30,15 @@ FIELDS = {
     "sprints": "project sprint parallel review total done checked branch base why_not busy bulk_no "
     "needs with_me models",
     "steps": "project step title sprint state by run started_at done_at minutes checked tasks "
-    "about blocked report test chat",
+    "about blocked report test account full move chat",
     "bulk": "project sprint state steps step why waiting",
     "needs": "kind project step sprint text since",
     "questions": "project step text options recommended",
     "deadlines": "date text tags link tick",
     "plan": "date started lanes goals",
     "apps": "id name",
-    "chats": "chat project place folder title model effort used_at open run error file action "
-    "report",
+    "chats": "chat project place folder title model effort account was full move used_at open run "
+    "error file action report",
 }
 ACTIONS = {
     "checked": "project step done_at",
@@ -66,6 +66,8 @@ ACTIONS = {
     "usage_open": "",
     "screen_on": "project step show",
     "screen_off": "",
+    # 1.0.0
+    "move_chat": "account",
 }
 RESOURCES = {
     "": "at pc line projects other",
@@ -150,6 +152,8 @@ def test_tap(path: Path) -> None:
     fields = {"version", "id", "made_at", "action", *ACTIONS[tap["action"]].split()}
     if tap["action"] == "screen_on" and "step" not in tap:  # from 1.0.0 on
         fields = {"version", "id", "made_at", "action", "show" if "show" in tap else "app"}
+    if tap["action"] == "move_chat":
+        fields |= {"chat"} if "chat" in tap else {"project", "step"}
     if tap["action"] == "message":  # the app of 0.9.0 sends none
         fields |= tap.keys() & {"pictures"}
     assert set(tap) == fields
@@ -176,6 +180,11 @@ def test_the_screen_has_an_example_for_a_step_an_app_and_all_of_it() -> None:
     taps = [json.loads(json.loads(p.read_text())["payload"]) for p in INBOX]
     on = [{*t} & {"step", "app", "show"} for t in taps if t["action"] == "screen_on"]
     assert on == [{"step", "show"}, {"app"}, {"show"}]
+
+
+def test_a_move_has_an_example_for_a_chat_and_a_step() -> None:
+    taps = [json.loads(json.loads(p.read_text())["payload"]) for p in INBOX]
+    assert {"chat" in t for t in taps if t["action"] == "move_chat"} == {True, False}
 
 
 def test_a_permission_question() -> None:
@@ -394,6 +403,14 @@ def fits_together(state: dict) -> None:
         if (report := c["report"]) is not None:
             assert set(report) == {"path", "at", "pictures", "videos"} and is_moment(report["at"])
             assert report["path"] == f"phone/chat-reports/{c['chat']}/report.md"
+    for x in [*state["steps"], *state["chats"]]:
+        assert x["account"] in ("claude", "personal", "backup")
+        if x["full"]:
+            assert x["full"]["account"] == x["account"]
+            assert x["account"] not in x["full"]["go_on"]
+        if x["move"]:
+            assert set(x["move"]) == {"to", "state", "reason"}
+            assert x["move"]["state"] in ("waiting", "moving", "refused")
     assert len(state["folders"]) <= 8 and all(f.startswith("~/") for f in state["folders"])
     used = [datetime.fromisoformat(c["used_at"]) for c in state["chats"]]
     assert used == sorted(used, reverse=True) and len(used) <= 20
@@ -453,6 +470,11 @@ def test_taps_match_the_state() -> None:
         if tap["action"] in ("chat_message", "stop_chat", "permission"):
             [chat] = [c for c in state["chats"] if c["chat"] == tap["chat"]]
             assert chat["run"] == ("asks" if tap["action"] == "permission" else "running")
+        if tap["action"] == "move_chat":
+            of = steps.get((tap.get("project"), tap.get("step"))) or next(
+                c for c in state["chats"] if c["chat"] == tap.get("chat")
+            )
+            assert of["account"] != tap["account"]
         if tap["action"] == "chat_model":
             [chat] = [c for c in state["chats"] if c["chat"] == tap["chat"]]
             assert chat["run"] is None  # hubd refuses it while Claude answers

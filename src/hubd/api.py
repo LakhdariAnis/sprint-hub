@@ -350,6 +350,7 @@ def create_app(
             chats,
             monitor,
             screen,
+            moves,
         )
         tasks.append(asyncio.create_task(writer.loop(stop)))
         tasks.append(asyncio.create_task(screen.loop(stop)))

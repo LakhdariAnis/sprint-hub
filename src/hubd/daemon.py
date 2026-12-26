@@ -1868,9 +1868,7 @@ class Hub:
         return {
             **step_json(entry),
             "account": self.account(entry),
-            "full": self.when_full(self.account(entry), entry.step.runs[-1].session in self.limited)
-            if _no_chat(entry.step) is None
-            else None,
+            "full": self.step_full(entry),
             "move": self.move_of(project=entry.project, step=entry.step.step),
             "ram_notes": room.notes(
                 entry.step.step,
@@ -3121,6 +3119,13 @@ class Hub:
             if other != account and not full and self._logged_in(other):
                 room[other] = max((x["percent"] for x in limits), default=101)
         return {"account": account, "go_on": sorted(room, key=room.get)}
+
+    def step_full(self, entry: StepEntry) -> dict | None:
+        """`when_full` of the step's chat, while it can go on."""
+        if _no_chat(entry.step):
+            return None
+        said = entry.step.runs[-1].session in self.limited
+        return self.when_full(self.account(entry), said)
 
     def _logged_in(self, account: str) -> bool:
         """Read from Claude's files, at most every `ACCOUNT_EVERY`: each step on a list asks."""

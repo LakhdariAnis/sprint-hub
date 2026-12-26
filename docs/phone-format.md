@@ -84,7 +84,7 @@ changes on the PC, hubd writes the file again.
 | `choice` | what Anis set: `auto`, `away` or `laptop` |
 | `now` | what holds now: `away`, the runs may use the PC fully, or `laptop`, they leave room for him. With `auto` it is `away` after 10 minutes without keyboard or mouse, or while the screen is locked |
 
-**`usage[]`**: `claude` first, then each other account that a project uses. hubd asks Claude Code every 5 minutes, and at
+**`usage[]`**: `claude` first, then each other account that a project uses, or a step or an open chat that was moved to it. hubd asks Claude Code every 5 minutes, and at
 once when a limit started again.
 
 | Field | What |
@@ -176,6 +176,9 @@ once when a limit started again.
 | `blocked` | why it cannot start yet, or `null` |
 | `report` | `{"path", "pictures", "videos"}`: the path from the vault's root and how many of each, or `null`: no report in the vault |
 | `test` | what the `Test:` line of its report names to try on the PC: `{"text", "opens"}`, or `null`: nothing. `opens`: `true` when `text` is an address on the PC, which opens by itself after `screen_on`. Else it is a text to show, such as a command he types himself. New in 0.11.0: a file of an older hubd has none |
+| `account` | the Claude account its chat is in: that of its project, or the one it was moved to (→ `move_chat`). New in 1.0.0, as the next two |
+| `full` | `{"account", "go_on"}`: that account is full, or was when Claude last answered. `go_on`: the accounts that can go on with it, the one with the most room first, for `move_chat`; `[]`: none has room now. `null`: not full, or the step has no chat |
+| `move` | a move to another account: `{"to", "state", "reason"}`. `state`: `waiting` (with a `reason`: Claude is answering), `moving`, or `refused` with the reason, for an hour. `null`: none |
 | `chat` | the path of its chat file, or `null` |
 
 **What can be started and stopped** (0.10.0). hubd checks it again when the tap comes, and more than is in the file: the
@@ -206,7 +209,7 @@ screens stay as they are. `total`, `done` and `checked` of a sprint count its le
 | `steps` | the ids of its steps in the order of the run, those that did not start yet, or did not because it stopped, at the end. Each is in `steps`, where its state is |
 | `step` | the one that runs now, or the one it stopped at, else `null` |
 | `why` | why it stopped, else `null`. `stopped by you`: Anis did it, with a tap or on the laptop. Its `step` is then the one he stopped, or the first that did not start: the one before it can still finish |
-| `waiting` | `{"step", "reason", "since"}`: the run is `running`, but its next step waits for room: RAM, disk space, Away, a `Uses:` word or its folder. `reason` is what to show, `since` the moment it began to wait. `null`: it does not wait. Nothing for Anis to do, so it is not in `needs`. New in 0.9.1: a file of an older hubd has no `waiting` |
+| `waiting` | `{"step", "reason", "since"}`: the run is `running`, but its next step waits for room: RAM, disk space, Away, a `Uses:` word, its folder, or its chat moves to another account. `reason` is what to show, `since` the moment it began to wait. `null`: it does not wait. Nothing for Anis to do, so it is not in `needs`. New in 0.9.1: a file of an older hubd has no `waiting` |
 
 The report to read after a run is that of the last of its `steps` that is `done`. A step can be missing from a run that was
 going when hubd was updated to 0.9.0.
@@ -240,6 +243,8 @@ last 7 days, 20 at most. Never one of the internship project. None is ever left 
 | `folder` | any other folder of the PC, `~/…`: the app shows its name. `null` with a `project` or a `place`. New in 0.11.0 |
 | `title` | the start of its first message, or the name Anis gave it on the PC; at most 80 characters |
 | `model`, `effort` | as in `new_chat`, never `null` |
+| `account`, `full`, `move` | as those of a step. New in 1.0.0, as `was` |
+| `was` | the ids it had before, `[]`: none. A move to another account gives a chat a new id: the one with the old id is this one, and its page goes on here |
 | `used_at` | when Anis last wrote in it |
 | `open` | `false`: closed on the PC. A message opens it again |
 | `run` | `running`: Claude works. `asks`: a permission question is open. `null`: Claude waits for him |
@@ -262,8 +267,8 @@ the limit, and the log says so.
 
 | `result` | Means |
 |---|---|
-| `waiting` | the laptop has it, Claude has not. Only for `message`, and since 0.10.0 for any tap whose pictures are not all there (→ Pictures). `reason` can say what it waits for, and can change |
-| `done` | it happened. For `message`: Claude got it |
+| `waiting` | the laptop has it, Claude has not. Only for `message`, since 1.0.0 for `move_chat`, and since 0.10.0 for any tap whose pictures are not all there (→ Pictures). `reason` can say what it waits for, and can change |
+| `done` | it happened. For `message`: Claude got it. For `move_chat`: the chat has moved |
 | `refused` | nothing happened, `reason` says why in plain words. It is always there. Only a `new_project` can stop halfway: `reason` then says what is there |
 
 `waiting` becomes `done` or `refused`, with a new `at`. `done` and `refused` never change.
@@ -437,6 +442,20 @@ New in 0.11.0:
 | `screen_on` | `show` | new in 1.0.0. `whole`: the real screen as it is, for no step. Nothing opens |
 | `screen_off` | none | ends it. `done` also when it is off already |
 
+New in 1.0.0. An older hubd refuses it.
+
+| `action` | Its fields | What it does |
+|---|---|---|
+| `move_chat` | `chat`, `account` | the chat goes on in another Claude account, with all that was said |
+| `move_chat` | `project`, `step`, `account` | the same for the chat of a step |
+
+- `move_chat`: to Anis it is the same chat, with its title, files and report. The old account keeps the old one. Its project
+  keeps its account, and the step's next runs use the new one. The ack is `waiting` until the laptop has done it, some 10
+  seconds, or longer while Claude answers: then it moves right after that. Then `done`, or `refused` with the reason, and
+  nothing changed. Refused: the account is full or has no login, the chat is in it already, the step runs or its chat is
+  open in a terminal, it was approved or never ran. A second `move_chat` while the first one waits takes its place.
+  A message that comes meanwhile reaches the chat after the move.
+- Every tap that names a `chat` also counts with an id from its `was`.
 - `chat` is the id of a chat without a step. A step's chat is named by `project` and `step`, but in `permission`, where
   `chat` is Claude's own id of any chat, copied from the question.
 - `new_chat` runs in the repo of the project, or in the folder that `places` in the laptop's `hub.toml` gives the name. In
