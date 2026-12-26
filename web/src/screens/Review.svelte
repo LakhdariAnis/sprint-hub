@@ -15,7 +15,7 @@
   import Report from '../Report.svelte'
   import { say, useKeys } from '../keys.svelte'
   import { hub, tintOf } from '../hub.svelte'
-  import { reportOf, reportsSeen } from '../report.svelte'
+  import { openReport, reportOf, reportsSeen } from '../report.svelte'
   import { splitNeeds, toReview, type Group } from '../review'
   import { inView } from '../scroll'
   import { approveWith, checkStep, loadDiff, loadStep, requestChanges, uncheckStep, sprintReviewHash, type Step, type StepDiff } from '../steps'
@@ -166,7 +166,10 @@
   let view = $state<DiffView>()
   const file = (name: ']' | '[' | 'z') => () => view?.keymap[name]()
 
+  const browse = () => cur && openReport(cur.project, cur.step).then((r) => r && say(r.line, r.bad))
+
   useKeys({
+    V: browse,
     d: swap,
     ']': file(']'),
     '[': file('['),
@@ -263,6 +266,7 @@
             <button class="btn pri" type="button" disabled={busy} onmousedown={keepFocus} onclick={check}>Checked <span class="kb">y</span></button>
             <button class="btn" type="button" onmousedown={keepFocus} onclick={comment}>Changes <span class="kb">c</span></button>
             <button class="btn" type="button" onmousedown={keepFocus} onclick={swap}>{shown ? 'Report' : 'Code'} <span class="kb">d</span></button>
+            <button class="btn" type="button" onmousedown={keepFocus} onclick={browse}>Open in browser <span class="kb">V</span></button>
             {#if canApprove}<button class="btn" type="button" disabled={busy} onmousedown={keepFocus} onclick={approve}>Approve <span class="kb">a</span></button>{/if}
             {#if undo}<button class="btn" type="button" disabled={busy} onmousedown={keepFocus} onclick={uncheck}>Undo {undo.step} <span class="kb">u</span></button>{/if}
           {/if}
