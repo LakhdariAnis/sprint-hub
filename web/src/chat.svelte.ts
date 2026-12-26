@@ -59,7 +59,10 @@ export async function answer(id: string, request: string, choice: 'allow' | 'den
 
 // The chat has a new id since it moved: the store and an open page of it follow.
 function rename(id: string, now: string) {
-  if (chats[id]) chats[now] = chats[id]
+  if (chats[id]) {
+    chats[now] = chats[id]
+    refresh(now) // the new account has its own limits
+  }
   if (location.hash === `#/chat/${id}`) location.replace(`#/chat/${now}`)
   setTimeout(() => delete chats[id]) // after the page has followed: it never shows an empty chat
 }

@@ -110,3 +110,29 @@ test('M moves a chat, a step and a row of Usage to another account', async ({ pa
   await request.post(`/chats/${now}/stop`)
   await project.cleanup()
 })
+
+test('a full account: one line says so, and M goes on with another', async ({ page, request }) => {
+  const chat = (await (await request.post('/chats', { data: { project: 'notes', model: 'haiku', effort: 'low' } })).json()).id
+  await request.post(`/chats/${chat}/message`, { data: { text: 'limit' } })
+  await open(page, `#/chat/${chat}`)
+  const line = page.getByRole('status').filter({ hasText: 'is full' })
+  await expect(line).toContainText(/is full.*go on with claude|is full.*go on with backup/s)
+  const next = (await (await request.get(`/chats/${chat}`)).json()).full.go_on[0]
+  await page.keyboard.press('M')
+  await expect(asks(page)).toContainText('Move to another account')
+  const names = await asks(page).getByRole('option').locator('.c').allInnerTexts()
+  await page.keyboard.press(String(names.indexOf(next) + 1))
+  await expect.poll(() => page.url(), { timeout: 15_000 }).not.toContain(chat)
+  await expect(line).toHaveCount(0)
+  await request.post(`/chats/${page.url().split('/').at(-1)}/stop`)
+})
+
+test('a step under a full account says so too', async ({ page, request }) => {
+  const project = await sprintProject(request, 'brim', [{ id: '9921', title: 'Fill it', tasks: 600 }])
+  expect((await request.post('/steps/brim/9921/start')).status()).toBe(200)
+  expect((await request.post('/steps/brim/9921/stop')).status()).toBe(200)
+  expect((await request.patch('/projects/brim', { data: { account: 'personal' } })).status()).toBe(200)
+  await open(page, '#/steps/brim/9921')
+  await expect(page.getByRole('status').filter({ hasText: 'personal is full' })).toContainText('go on with claude')
+  await project.cleanup()
+})
