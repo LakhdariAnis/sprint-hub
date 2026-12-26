@@ -248,8 +248,8 @@ Start a bulk run in as many projects as you like: hubd starts what fits in the R
 
 - **Limits**: each run has a RAM limit that the kernel keeps. A run that takes too much loses the program that took it, the others
   and the desktop go on. This needs a systemd user session; `uv run hubd doctor` says whether runs have a limit.
-- **Size**: a line in the step file, under its title: `Size: small`, `Size: medium` or `Size: big` (1.5, 3 or 6 GB). Without it hubd
-  guesses from the project's last runs. `Uses: emulator` (or another word, like `gpu`): only one run at a time has it.
+- **Size**: a line in the step file, under its title: `Size: small`, `Size: medium` or `Size: big` (1.5, 3 or 6 GB). After 3 measured
+  steps of that kind in the project, hubd uses what they really took instead. `Uses: emulator` (or another word, like `gpu`): only one run at a time has it.
 - **Waiting**: Now says what waits and why. After 30 minutes without RAM a step is next (unless your browser holds
   the RAM: then the others go on, one at a time). With less than 10 GB free on the disk
   nothing starts by itself. A step you start with `s` never waits.

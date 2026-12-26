@@ -85,11 +85,10 @@ def _fence(vault: Path) -> tuple[bool, str]:
     """Not a failure when missing: runs start without it too (1401)."""
     if why := fence.problem():
         return True, f"{WARNING} runs have no RAM limit: {why}"
-    small, medium, big = (f"{room.limit(size):g}" for size in room.SIZES.values())
+    low, *_, high = (f"{room.limit(size):g}" for size in room.SIZES.values())
     together = room.together(load_current(vault / "hub.toml").settings.runs_ram_gb)
     return True, (
-        f"runs have a RAM limit: {small}, {medium} or {big} GB by the step's size, "
-        f"{together:g} GB together"
+        f"runs have a RAM limit: {low} to {high} GB by the step's size, {together:g} GB together"
     )
 
 

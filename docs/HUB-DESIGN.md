@@ -222,13 +222,13 @@ to use when: section 5, under "waits until there is room".
 - **Claude Code**:
   - Started by hubd in a new terminal (`xdg-terminal-exec`), with a session id chosen up front (`--session-id`), so the run is linked before it starts.
   - Every step run (start, resume, reopen) lives in a fence (0.9.1, `src/hubd/fence.py`): in the terminal, `claude` starts through `systemd-run --user --scope`, in a scope of its own, `hubrun-<project>-<step>-<session>-<random>.scope`. `systemd-run --scope` turns into `claude`, so its pid, folder and environment stay the same.
-    - The kernel keeps the limits: for a run its size plus half (2.25, 4.5 or 9 GB) and 1 GB swap, for all runs together `runs_ram_gb`, never under 9 GB, and 2 GB swap (`hubruns.slice`, set when a run starts). Swap has its own limit because it is zram: it lives in RAM and is not counted in the first one.
+    - The kernel keeps the limits: for a run its size plus half (2.25 to 9 GB; a learned size raises it, never lowers it) and 1 GB swap, for all runs together `runs_ram_gb`, never under 9 GB, and 2 GB swap (`hubruns.slice`, set when a run starts). Swap has its own limit because it is zram: it lives in RAM and is not counted in the first one.
     - Over the limit, the kernel stops the biggest program (a test, the emulator). `claude` normally goes on and sees that its command failed.
     - `CPUWeight` of the slice is 50, on Laptop 20 (Away and Laptop, below); the default is 100: when all cores are busy, the browser goes first.
     - No `systemd-run`, or it refuses: the run starts without a limit, hubd logs why, and `hubd doctor` says it.
     - Not in the fence: Docker containers a run starts (they belong to the Docker service), chats in the app (they have a scope, but no limit: below), and terminals I open myself.
   - A step that hubd starts by itself (a bulk queue, a lane of the day) waits until there is room (0.9.1, `src/hubd/room.py`). A step I start myself starts at once, and counts.
-    - A step file says `Size: small`, `Size: medium` or `Size: big`: 1.5, 3 or 6 GB. No line, or another word: a guess (below), and big when it uses the emulator. The line stands alone, at the start of a line, under the title:
+    - A step file says `Size: small`, `Size: medium` or `Size: big`: 1.5, 3 or 6 GB. No line, or another word: medium, and big when it uses the emulator. This counts until hubd has learned what such steps really take (below). The line stands alone, at the start of a line, under the title:
 
       | Line | When |
       |---|---|
@@ -238,7 +238,7 @@ to use when: section 5, under "waits until there is room".
       | `Uses: emulator` | The step starts the Android emulator (`android/emulator.sh`). |
       | `Uses: <word>` | Anything else this PC has only once: `gpu`, `robot-sim`. The same word in every step that needs it; several with commas: `Uses: emulator, gpu`. |
 
-    - It fits when the sizes of all step runs plus its own are at most the GB of the profile (`runs_ram_gb`, 9, or `laptop_ram_gb`, 4.5; 1000 means no limit, then no step waits for RAM), and `free_ram_gb` (2) stays free on the PC when every run has grown to its size. A run that uses more than its size counts with what it uses. These numbers, and `free_disk_gb`, are in `hub.toml` and on the Settings page. A profile with 1000 GB has no limit: its steps never wait for RAM.
+    - It fits when the sizes of all step runs plus its own are at most the GB of the profile (`runs_ram_gb`, 9, or `laptop_ram_gb`, 4.5; 1000 means no limit, then no step waits for RAM), and `free_ram_gb` (2) stays free on the PC when every run has grown to its size. A run that uses more than its size counts with what it uses. 10 minutes after its start, a run counts with what it uses now plus 1 GB, at most its size: two that grow at once can then reach the limit of all runs. These numbers, and `free_disk_gb`, are in `hub.toml` and on the Settings page. A profile with 1000 GB has no limit: its steps never wait for RAM.
     - It stays first in its queue, with `waiting: {step, reason, since, for, ram_since}` in `bulk.json` (a with-me lane: `day.json`). hubd tries again every minute and when a run ends.
     - Only one running step has a word of `Uses:`, in all projects together. The next one waits: "waiting for the emulator, 1312 has it". A word that gets free goes to the step that waited longest. A run whose terminal was closed has it no more, 2 minutes after its start at the earliest. A step I start myself does not wait for the word, but has it.
     - A step that had no RAM for 30 minutes is next: until it runs, hubd starts no step of another queue or lane, also one that would fit. Several wait that long: the oldest first. While no step runs and it still does not fit, other programs (the browser) hold the RAM: then another step may start, one at a time, until there is room. A step that waits for a word or for disk space holds nobody up.
@@ -256,7 +256,7 @@ to use when: section 5, under "waits until there is room".
     - A step over Laptop's GB waits with `for: away`: it holds nobody up, neither with its turn nor with a word of `Uses:`. When the profile changes, what waits is tried at once.
   - The real peak (0.9.1): every minute and when the run ends, hubd reads `memory.peak` and `memory.events` of the run's scope. The kernel forgets both with the scope's last program, so the value of the minute before stays. The peak counts file cache too, as the limit does. A run without a fence has none.
     - It is kept in the step file under `## RAM`, one line per run (`- <start> · session <id> · peak 1.23 GB · stopped at 4.5 GB`). Not in the run's line: an older hubd refuses a field it does not know.
-    - A step without `Size:` gets the smallest size that holds the highest peak of the last 5 measured runs of its project; none yet: medium.
+    - Sizes are learned (1.0.0): a step counts with the highest peak of the last 5 measured steps of its project with the same `Size:` and `Uses:` lines, from 1.5 to 6 GB. Under 3 such steps, and for the emulator, the `Size:` line counts.
     - When `oom_kill` goes up, hubd tells me once per run, and the Step page says it: "1402 went over 4.5 GB, a program in it was stopped" (or that all runs together took too much). The run goes on.
     - The Step page shows the peaks, and "said big, took 1.2 GB" when the highest is over the `Size:` line or, after the run, under half of it. hubd never edits the step file for it.
   - What each run and chat takes of the PC (0.11.0, `src/hubd/resources.py`): RAM, CPU and the 5 biggest programs, summed up per project, and the rest of the PC as one number, so the sum is the PC.
