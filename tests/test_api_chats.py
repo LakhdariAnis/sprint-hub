@@ -290,7 +290,9 @@ def test_context_preview_and_plain_chats(hub: Hub) -> None:
         assert c.get("/projects/nope/context").status_code == 404
         assert c.get("/projects/demo/context", params={"step": "999"}).status_code == 404
         chat_id = c.post("/chats", json=NEW).json()["id"]
-        assert c.app.state.chats.runner.systems == [files.rules(files.of_chat(hub.vault, chat_id))]
+        where = files.of_chat(hub.vault, chat_id)
+        told = f"{files.report_rules(where)}\n{files.rules(where)}"
+        assert c.app.state.chats.runner.systems == [told]
         assert c.get(f"/chats/{chat_id}").json()["context"] is None
 
 

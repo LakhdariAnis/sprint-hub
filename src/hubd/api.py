@@ -72,8 +72,9 @@ from hubd.settings import (
     save_settings,
 )
 from hubd.states import InvalidTransition
-from hubd.step_report import MEDIA
+from hubd.step_report import MEDIA, media_file
 from hubd.step_report import folder as report_folder
+from hubd.step_report import read as report_in
 from hubd.theme import FakeTheme, OmarchyTheme, ThemeSource
 from hubd.theme import read as read_theme
 from hubd.theme import watch as watch_theme
@@ -666,10 +667,12 @@ def create_app(
     @app.get("/steps/{project}/{step_id}/media/{name}")
     def step_media(project: str, step_id: str, name: str) -> FileResponse:
         """A picture or video of its report folder; FileResponse answers range requests (seek)."""
-        path = hub.report_media(project, step_id, name)
+        return media_of(hub.report_media(project, step_id, name))
+
+    def media_of(path: Path) -> FileResponse:
         # A rerun writes the same names again: the browser asks each time.
         headers = {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
-        return FileResponse(path, media_type=MEDIA[Path(name).suffix.lower()], headers=headers)
+        return FileResponse(path, media_type=MEDIA[path.suffix.lower()], headers=headers)
 
     def file_of(where: Path, name: str) -> FileResponse:
         """A file Claude made. Only a picture, a video and a PDF open in the page's own address:
@@ -688,19 +691,44 @@ def create_app(
     @app.get("/steps/{project}/{step_id}/files")
     def step_files(project: str, step_id: str) -> list[dict]:
         """The files Claude made for Anis (1608); `why`: this one is only on the laptop."""
-        return files.view(hub.vault, hub.step_files(project, step_id), hub.left_out)
+        made = files.made(hub.vault, hub.step_files(project, step_id))
+        return files.view(made, hub.left_out)
 
     @app.get("/steps/{project}/{step_id}/files/{name}")
     def step_file(project: str, step_id: str, name: str) -> FileResponse:
         return file_of(hub.step_files(project, step_id), name)
 
+    def chat_folder(chat_id: str) -> Path:
+        return files.of_chat(hub.vault, chats.get(chat_id).id)
+
     @app.get("/chats/{chat_id}/files")
     def chat_files(chat_id: str) -> list[dict]:
-        return files.view(hub.vault, files.of_chat(hub.vault, chats.get(chat_id).id), hub.left_out)
+        """Without its report, which has a place of its own (1705)."""
+        return files.view(files.to_send(files.made(hub.vault, chat_folder(chat_id))), hub.left_out)
 
     @app.get("/chats/{chat_id}/files/{name}")
     def chat_file(chat_id: str, name: str) -> FileResponse:
-        return file_of(files.of_chat(hub.vault, chats.get(chat_id).id), name)
+        return file_of(chat_folder(chat_id), name)
+
+    @app.get("/chats/{chat_id}/report")
+    async def chat_report(chat_id: str) -> dict:
+        """As that of a step; a chat has it as soon as Claude wrote one (1705)."""
+        found = await asyncio.to_thread(report_in, chat_folder(chat_id), None, chat_id)
+        if found is None:
+            raise NotFound("no report of this chat")
+        return found
+
+    @app.post("/chats/{chat_id}/report/open", status_code=204)
+    async def open_chat_report(chat_id: str) -> None:
+        found = await chat_report(chat_id)
+        title = f"{chats.get(chat_id).title or 'Chat'} · report"
+        await asyncio.to_thread(show_report, found["text"], chat_folder(chat_id), title)
+
+    @app.get("/chats/{chat_id}/media/{name}")
+    def chat_media(chat_id: str, name: str) -> FileResponse:
+        if (path := media_file(chat_folder(chat_id), name)) is None:
+            raise NotFound(f"no media {name} in the report of this chat")
+        return media_of(path)
 
     @app.get("/pictures/{folder}/{name}")
     def picture(folder: str, name: str) -> FileResponse:

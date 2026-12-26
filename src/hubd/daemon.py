@@ -599,6 +599,8 @@ class Hub:
             return tap or image or Path(path) in (inbox, images)
         if not synced(Path(path)):
             return ".sync-conflict-" in path  # never loaded, but Today counts them
+        if self._chat_of(Path(path)):  # its new folder too: a file in it may have had no event
+            return True
         if Path(path).is_dir():  # a new project or steps folder: reload reads the vault again
             return Path(path).is_relative_to(self.vault / "projects")
         shown = Path(path).suffix.lower() in step_report.MEDIA
@@ -691,6 +693,9 @@ class Hub:
             for project, step in steps:
                 self.emit({"type": "step_report", "project": project, "step": step})
             return
+        if chat := self._chat_of(path):
+            self.emit({"type": "chat_files", "chat": chat})
+            return
         if path.is_dir():  # a file written into a new folder before its watch existed has no event
             async with self.lock:
                 self._reload_all()
@@ -719,6 +724,11 @@ class Hub:
                 await self._reload_spec(project, path)
             else:
                 self._reload_tasks(path)
+
+    def _chat_of(self, path: Path) -> str | None:
+        """The chat whose report or files `path` is one of (1705)."""
+        root = files.of_chat(self.vault, "")
+        return path.relative_to(root).parts[0] if root in path.parents else None
 
     def _reported(self, path: Path) -> list[tuple[str, str]]:
         """(project, step) of the report `path` is in; a new `reports/` has all of its folders:

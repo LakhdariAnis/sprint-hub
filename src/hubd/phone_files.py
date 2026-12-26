@@ -26,10 +26,12 @@ NO_ROOM = "no room for more: only on the laptop"
 
 
 def chat_rules(hub: Hub, chat: Chat) -> str:
-    """Nothing for a chat whose files never go to the phone."""
+    """Its report, and the files for Anis unless they never go to the phone."""
+    where = files.of_chat(hub.vault, chat.id)
+    rules = files.report_rules(where)
     if chat.project is not None and chat.project not in phone_chats.visible(hub):
-        return ""
-    return files.rules(files.of_chat(hub.vault, chat.id))
+        return rules
+    return f"{rules}\n{files.rules(where)}"
 
 
 class PhoneFiles:

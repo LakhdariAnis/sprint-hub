@@ -173,5 +173,5 @@ def test_a_chat_is_told_its_own_folder(app: App, monkeypatch: pytest.MonkeyPatch
     assert app.client.get(f"/chats/{chat.id}/files/ideas.txt").content == b"ideas"
     project = app.vault / "projects/demo/project.md"
     project.write_text(project.read_text().replace("---\n", "---\ntype: internship\n", 1))
-    until(lambda: phone_files.chat_rules(app.hub, chat) == "")
+    until(lambda: files.RULES[:40] not in phone_files.chat_rules(app.hub, chat))
     until(lambda: not json.loads(listing.read_text())["files"])
