@@ -265,7 +265,7 @@ fun UsagePage(seen: Seen, now: OffsetDateTime, folder: String, open: (String) ->
             item(key = "none") { Nothing("No numbers yet", "The laptop has not sent any. It does from hubd 0.11.0 on.") }
             return@Screen
         }
-        heading("claude")
+        heading("accounts")
         for (account in state.usage) item(key = "account:${account.name}") { AccountCard(account, time) }
         if (knowsAccounts(state.usage)) item(key = "add") { Words(ADD_ON_PC, color = Ink.soft, size = 14.sp) }
         if (resources == null) return@Screen
