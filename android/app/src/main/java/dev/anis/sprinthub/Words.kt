@@ -76,6 +76,9 @@ fun reportLine(step: Step, project: String?): String = listOfNotNull(
     step.minutes?.let { "took $it min" },
 ).joinToString(", ")
 
+/** On top of a report that Anis asked for while the step still runs (1705). */
+fun earlyText(step: Step?): String? = "not finished".takeIf { step?.state == "doing" && step.report != null }
+
 /** The line under a step in its project. */
 fun stepText(step: Step): String {
     step.run?.let { run ->
