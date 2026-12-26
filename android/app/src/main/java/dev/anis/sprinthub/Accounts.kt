@@ -1,10 +1,13 @@
 package dev.anis.sprinthub
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.OffsetDateTime
 
@@ -150,5 +153,44 @@ fun projectAccountNote(project: Project, taps: List<Tap>, usage: List<Account>):
         tap.waiting -> "changes to $to"
         tap.result == "refused" -> "Not changed to $to: ${tap.reason}"
         else -> null
+    }
+}
+
+/** The account of a project, on its page; a tap opens the list. */
+@Composable
+fun AccountRow(project: Project) {
+    val phone = LocalPhone.current
+    val usage = LocalUsage.current
+    val account = project.account ?: return
+    if (!knowsAccounts(usage)) return
+    var open by rememberSaveable(project.id) { mutableStateOf(false) }
+    val note = projectAccountNote(project, phone.taps, usage)
+    val refused = phone.taps.filter { it.action == "project_account" && it.project == project.id && it.result == "refused" }
+    ItemRow(
+        "Account",
+        end = accountName(usage, account),
+        under = note,
+        underColor = if (refused.isNotEmpty()) Ink.orange else Ink.yellow,
+        onClick = { open = true },
+    )
+    if (!open) return
+    fun close() {
+        open = false
+        refused.forEach { phone.dismiss(it.id) }
+    }
+    Sheet("Account of ${project.name}", ::close) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            note?.let { Words(it, color = if (refused.isNotEmpty()) Ink.orange else Ink.yellow, size = 14.sp) }
+            if (phone.link != Link.READY) {
+                Words("This phone only reads: pair it to change the account.", color = Ink.yellow)
+            } else {
+                Words("New chats and steps use it. Chats that are open keep theirs.", color = Ink.soft, size = 14.sp)
+                AccountRows(usage, account, OffsetDateTime.now(), moving = false) {
+                    close()
+                    phone.send("project_account", linkedMapOf("project" to project.id, "account" to it))
+                }
+                Words(ADD_ON_PC, color = Ink.soft, size = 14.sp)
+            }
+        }
     }
 }
