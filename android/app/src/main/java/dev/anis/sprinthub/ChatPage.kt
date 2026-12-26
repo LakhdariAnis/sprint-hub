@@ -129,6 +129,7 @@ private fun SayBar(step: Step, project: Project?, group: Group?, now: OffsetDate
         Arrangement.spacedBy(8.dp),
     ) {
         if (linkText(phone.link) == null && project != null && group != null) StartBar(project, group, step, now)
+        MoveBar(mover(step))
         var stopping by rememberSaveable(step.key) { mutableStateOf(false) }
         val stops = group != null && canStop(step, group, phone.taps, phone.link, now)
         if (stopping && stops) StopSheet(project!!, group!!, step.step) { stopping = false }

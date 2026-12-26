@@ -1,5 +1,11 @@
 package dev.anis.sprinthub
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.sp
 import java.time.OffsetDateTime
 
 /** Which Claude account a chat, a step and a project are in, and changing it (docs/phone-format.md). */
@@ -76,6 +82,65 @@ fun moveLine(mover: Mover, taps: List<Tap>, usage: List<Account>): MoveLine? {
 /** Who the button of a full account goes to; null: it is not full, nobody has room, or it moves already. */
 fun goOnWith(mover: Mover, taps: List<Tap>): String? =
     mover.full?.goOn?.firstOrNull()?.takeIf { taps.none { it.action == "move_chat" && it.waiting && mover.mine(it) } }
+
+/** Over the field of a chat: the move that is on its way or was refused, and the button of a full account. */
+@Composable
+fun MoveBar(mover: Mover) {
+    val phone = LocalPhone.current
+    val usage = LocalUsage.current
+    if (!knowsAccounts(usage)) return
+    var seen by rememberSaveable(mover.fields.toString()) { mutableStateOf<String?>(null) }
+    moveLine(mover, phone.taps, usage)?.takeIf { it.text != seen }?.let { line ->
+        Words(line.text, color = if (line.refused) Ink.orange else Ink.yellow, size = 14.sp)
+        line.tap?.let { tap -> Button("OK") { seen = line.text; phone.dismiss(tap.id) } }
+    }
+    val full = mover.full ?: return
+    if (phone.link != Link.READY) return
+    val next = goOnWith(mover, phone.taps)
+    if (next != null) {
+        Words("${accountName(usage, full.account)} is full.", color = Ink.yellow, size = 14.sp)
+        Button("go on with ${accountName(usage, next)}", main = true, mark = ">") {
+            phone.send("move_chat", moveFields(mover, next))
+        }
+    } else if (full.goOn.isEmpty()) {
+        Words("${accountName(usage, full.account)} is full, and no other account has room.", color = Ink.yellow, size = 14.sp)
+    }
+}
+
+/** One row per account with what it has left; [moving]: those that cannot take a chat now are only shown. */
+@Composable
+fun AccountRows(usage: List<Account>, current: String?, now: OffsetDateTime, moving: Boolean, pick: (String) -> Unit) = Rows {
+    for (account in usage) {
+        val here = account.name == current
+        val why = if (moving) whyNoMove(account, now) else null
+        ItemRow(
+            account.title ?: account.name,
+            end = if (here) "now" else why.takeIf { it != "no login" },
+            under = leftText(account, now),
+            underColor = if (why != null || account.login == false) Ink.orange else Ink.soft,
+            last = account === usage.last(),
+            onClick = if (here || why != null) null else ({ pick(account.name) }),
+        )
+    }
+}
+
+/** `account` in the `...` of a chat or a step: a tap moves it. */
+@Composable
+fun AccountPick(mover: Mover, close: () -> Unit) {
+    val phone = LocalPhone.current
+    val usage = LocalUsage.current
+    if (!knowsAccounts(usage) || mover.account == null) return
+    Words("account", color = Ink.soft, size = 13.sp, mono = true)
+    if (phone.link != Link.READY) {
+        Words("${accountName(usage, mover.account)}. This phone only reads: pair it to move the chat.", color = Ink.yellow)
+        return
+    }
+    AccountRows(usage, mover.account, OffsetDateTime.now(), moving = true) {
+        close()
+        phone.send("move_chat", moveFields(mover, it))
+    }
+    Words(ADD_ON_PC, color = Ink.soft, size = 14.sp)
+}
 
 /** What the project's row says under its account: a change on its way, or why it was refused. */
 fun projectAccountNote(project: Project, taps: List<Tap>, usage: List<Account>): String? {

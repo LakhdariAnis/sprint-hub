@@ -94,15 +94,18 @@ fun TalkPage(vault: File, key: String, state: State?, now: OffsetDateTime, files
                 }
                 return@FieldBar
             }
-            val stop = phone.taps.lastOrNull { it.action == "stop_chat" && it.chat == talk.chat }
-            val refused = phone.taps.filter { it.chat == talk.chat && !it.isMessage && it.action != "permission" && it.result == "refused" }
+            val stop = phone.taps.lastOrNull { it.action == "stop_chat" && it.chat in talk.ids }
+            // A refused move has its own line, with the account.
+            val own = setOf("permission", "move_chat")
+            val refused = phone.taps.filter { it.chat in talk.ids && !it.isMessage && it.action !in own && it.result == "refused" }
             for (tap in refused) Words("Refused: ${tap.reason}", color = Ink.orange, size = 14.sp)
             if (refused.isNotEmpty()) Button("OK") { refused.forEach { phone.dismiss(it.id) } }
             if (stop?.waiting == true) Words("It stops when the laptop has your tap.", color = Ink.yellow, size = 14.sp)
-            var stopping by rememberSaveable(talk.chat) { mutableStateOf(false) }
+            MoveBar(mover(talk))
+            var stopping by rememberSaveable(talk.firstId) { mutableStateOf(false) }
             val works = talk.run != null && stop?.waiting != true && phone.link == Link.READY
             if (stopping && works) StopTalkSheet(talk.chat) { stopping = false }
-            SendField("talk:${talk.chat}", "Message", onStop = { stopping = true }.takeIf { works }) { text, pictures, sent ->
+            SendField("talk:${talk.firstId}", "Message", onStop = { stopping = true }.takeIf { works }) { text, pictures, sent ->
                 phone.post("chat_message", chatMessageFields(talk.chat, text), pictures, sent)
             }
         }
@@ -191,7 +194,7 @@ private fun StopTalkSheet(chat: String, close: () -> Unit) {
     }
 }
 
-/** `...` on a chat: its model, and stop. */
+/** `...` on a chat: its model, its account, and stop. */
 @Composable
 fun TalkSheet(talk: Talk, close: () -> Unit) {
     val phone = LocalPhone.current
@@ -199,7 +202,7 @@ fun TalkSheet(talk: Talk, close: () -> Unit) {
     Sheet(talk.title, close) {
         fun change(model: String, effort: String) =
             phone.send("chat_model", linkedMapOf("chat" to talk.chat, "model" to model, "effort" to effort))
-        val refused = phone.taps.lastOrNull { it.action == "chat_model" && it.chat == talk.chat && it.result == "refused" }
+        val refused = phone.taps.lastOrNull { it.action == "chat_model" && it.chat in talk.ids && it.result == "refused" }
         refused?.let { Words("Refused: ${it.reason}", color = Ink.orange, size = 14.sp) }
         when {
             phone.link != Link.READY -> Words("This phone only reads. Pair it to change the model.", color = Ink.yellow)
@@ -211,6 +214,7 @@ fun TalkSheet(talk: Talk, close: () -> Unit) {
                 Picks(EFFORTS, effort, ::effortWord) { change(model, it) }
             }
         }
+        AccountPick(mover(talk), close)
         if (talk.run != null && phone.link == Link.READY) {
             Button("stop Claude", color = Ink.red, mark = "[=]") {
                 close()
