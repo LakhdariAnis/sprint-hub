@@ -51,7 +51,8 @@ TINTS = ("b", "g", "m", "y", "o", "c")
 
 # The name of a Claude account, one of `accounts` in hub.toml. One that is not in it still loads:
 # its project stays on the screens, and its runs are refused with the reason.
-Account = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]{0,19}$")]
+ACCOUNT = r"^[a-z][a-z0-9-]{0,19}$"
+Account = Annotated[str, StringConstraints(pattern=ACCOUNT)]
 
 
 class Project(BaseModel):

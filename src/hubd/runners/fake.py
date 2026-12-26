@@ -29,6 +29,7 @@ class FakeRunner:
         self.ended: set[str] = set()  # sessions whose fake run ended: their chat can reopen
         self.rules: dict[str, str | None] = {}  # session -> the rules its last launch got
         self.bulk: set[str] = set()  # sessions started as a bulk run (803)
+        self.asked: list[tuple[str, Path]] = []  # the logins asked for: account, folder
         self.lacks: dict[str, str] = {}  # what `missing` says of every account
         self.ram: dict[str, tuple[float, float]] = {}  # session -> the limits of its last launch
         self.closed: list[str] = []  # sessions whose terminal hubd closed
@@ -42,6 +43,9 @@ class FakeRunner:
 
     def missing(self, cwd: Path, account: str, session_id: str | None) -> dict[str, str]:
         return dict(self.lacks)
+
+    async def login(self, account: str, folder: Path) -> None:
+        self.asked.append((account, folder))
 
     def has_remote_control(self) -> bool:
         return True

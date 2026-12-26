@@ -47,6 +47,24 @@ def missing(account: str, folder: Path, home: Path | None = None) -> dict[str, s
     return out
 
 
+def who(account: str, home: Path) -> dict[str, str | None]:
+    """`mail` and `plan` of a login, as Claude Code keeps them beside it; None: it does not say."""
+    state = _read((session.config_dir(account) or home) / ".claude.json") or {}
+    login = state.get("oauthAccount")
+    login = login if isinstance(login, dict) else {}
+    mail, plan = login.get("emailAddress"), login.get("organizationType")
+    return {
+        "mail": mail if isinstance(mail, str) else None,
+        "plan": plan.removeprefix("claude_") if isinstance(plan, str) else None,
+    }
+
+
+def new(account: str, home: Path) -> bool:
+    """Did Claude never ask its first questions in this account? Then they end in the login."""
+    state = _read((session.config_dir(account) or home) / ".claude.json") or {}
+    return state.get("hasCompletedOnboarding") is not True
+
+
 def trusts(folder: Path, home: Path, account: str = "claude") -> bool:
     """Has Anis answered this login's trust question for `folder`? False: it cannot be read."""
     state = _read((session.config_dir(account) or home) / ".claude.json")
