@@ -15,7 +15,7 @@
   import Report from '../Report.svelte'
   import { say, useKeys } from '../keys.svelte'
   import { hub, tintOf } from '../hub.svelte'
-  import { openReport, reportOf, reportsSeen } from '../report.svelte'
+  import { openReport, reportOf, reportsSeen, stepBase } from '../report.svelte'
   import { splitNeeds, toReview, type Group } from '../review'
   import { inView } from '../scroll'
   import { approveWith, checkStep, loadDiff, loadStep, requestChanges, uncheckStep, sprintReviewHash, type Step, type StepDiff } from '../steps'
@@ -49,7 +49,7 @@
       const once = `${k} ${reportsSeen.n}`
       if (read.has(once)) continue
       read.add(once)
-      reportOf(s.project, s.step).then((r) => (asks[k] = typeof r !== 'string' && splitNeeds(r.text).has))
+      reportOf(stepBase(s.project, s.step)).then((r) => (asks[k] = typeof r !== 'string' && splitNeeds(r.text).has))
     }
   })
 
@@ -166,7 +166,7 @@
   let view = $state<DiffView>()
   const file = (name: ']' | '[' | 'z') => () => view?.keymap[name]()
 
-  const browse = () => cur && openReport(cur.project, cur.step).then((r) => r && say(r.line, r.bad))
+  const browse = () => cur && openReport(stepBase(cur.project, cur.step), cur.step).then((r) => r && say(r.line, r.bad))
 
   useKeys({
     V: browse,
@@ -242,7 +242,7 @@
         {#key key(cur.project, cur.step)}
           <div class="rep" bind:this={pane}>
             {#if !shown}
-              <Report project={cur.project} id={cur.step} />
+              <Report base={stepBase(cur.project, cur.step)} />
             {:else if shown.diff === null}
               <p class="dim">Loading the code changes…</p>
             {:else if typeof shown.diff === 'string'}

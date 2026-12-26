@@ -7,9 +7,12 @@
   import Header from '../Header.svelte'
   import Markdown from '../Markdown.svelte'
   import Pictures from '../Pictures.svelte'
+  import Report from '../Report.svelte'
+  import { reportText } from '../report'
+  import { chatBase, openReport, reportOf, reportsSeen } from '../report.svelte'
   import { answer, answerOf, prefill, asksOf, toolsOf, change, chats, edit, saved, chip, contextOf, loadChat, pills, send, stop, type Ask, type Context } from '../chat.svelte'
   import { costLine } from '../cost'
-  import { ask as popup, escAgain, escArm, escOff, keys, useKeys } from '../keys.svelte'
+  import { ask as popup, escAgain, escArm, escOff, keys, say, useKeys } from '../keys.svelte'
   import { closeRow } from '../open.svelte'
   import { loadProject } from '../nav.svelte'
   import { loadProjects } from '../projects'
@@ -17,7 +20,7 @@
   import { graphOf, graphStatusOf, key, lists, steps } from '../store.svelte'
   import { specsWritten } from '../newstep'
   import GraphPane from '../graph/GraphPane.svelte'
-  import { MAX, MIN, clamp, read, write } from '../split'
+  import { MAX, MIN, clamp, read as readSplit, write } from '../split'
   import { litNote, matcher, type Chips } from '../links'
 
   let { id }: { id?: string } = $props()
@@ -101,6 +104,33 @@
     await edit(cid, { title: t }).catch((e: Error) => (failed = e.message))
   }
   // The first Esc on a waiting card is the card's and does not count.
+  // Its report (1705): the line in the chat, `r` opens it beside the chat, `V` in the browser. Asked for again after each
+  // turn too: a file in a folder made a moment ago can have no event.
+  let written = $state<string | null>(null) // when
+  let reading = $state(false)
+  let sheet = $state<HTMLElement>()
+  const base = $derived(cid ? chatBase(cid) : '')
+  const answers = $derived(turns.filter((t) => t.done).length)
+  $effect(() => {
+    void base
+    written = null
+    reading = false
+  })
+  $effect(() => {
+    void [reportsSeen.n, answers]
+    if (!base || !turns.length) return
+    let live = true
+    reportOf(base).then((r) => {
+      if (!live) return
+      written = typeof r === 'string' ? null : r.at
+      if (!written) reading = false
+    })
+    return () => (live = false)
+  })
+  const read = () => (reading = !reading)
+  const browse = () => openReport(base, title || 'Chat').then((r) => r && say(r.line, r.bad))
+  const move = (d: number) => (reading ? sheet?.scrollBy({ top: d * 80 }) : pick(d))
+
   let cardTook: string | undefined
   const again = () => (busy ? (halt(), true) : false)
   function esc() {
@@ -116,7 +146,7 @@
   // Send, Stop and the card's buttons: a click leaves the focus where it was, in the box or not.
   const stay = (e: MouseEvent) => e.preventDefault()
   const choices: Record<string, 'allow' | 'deny' | 'chat'> = { a: 'allow', d: 'deny', A: 'chat' }
-  useKeys({ get g() { return graphOn ? () => (open = !open) : undefined }, x: close, close: leave, R: rename, c: focusBox, i: focusBox, Escape: esc, ArrowLeft: () => {}, j: () => pick(1), k: () => pick(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
+  useKeys({ get g() { return graphOn ? () => graph(reading || !open) : undefined }, get r() { return written ? read : undefined }, get V() { return written ? browse : undefined }, x: close, close: leave, R: rename, c: focusBox, i: focusBox, Escape: () => (reading ? (reading = false) : esc()), ArrowLeft: () => {}, j: () => move(1), k: () => move(-1), Enter: fold, a: () => decide('allow'), d: () => decide('deny'), A: () => decide('chat') })
   const verb = (a: Ask) => (a.tool === 'Bash' || a.tool === 'PowerShell' ? 'run' : a.diff !== null || /Edit|Write/.test(a.tool) ? 'change' : 'use')
   const outcome: Record<string, string> = {
     allow: 'Allowed',
@@ -178,12 +208,13 @@
   })
   const context = $derived(cid && chats[cid]?.model ? (chats[cid].context ?? null) : preview)
   // The split (658b): chat | handle | graph, only for a project whose graph is on. `open` and `left` (the chat's % of the width) are kept per window.
-  const saved0 = read()
+  const saved0 = readSplit()
   let open = $state(saved0.open)
+  const graph = (on: boolean) => ((open = on), (reading = false)) // the report has the same place
   let left = $state(saved0.left)
   let grid = $state<HTMLElement>()
   const graphOn = $derived(!!view.project && graphOf(view.project))
-  const shared = $derived(graphOn && open)
+  const shared = $derived(reading || (graphOn && open))
   // Whether a project has the graph on comes with the project list: fetch it when a chat has a project and none is loaded (a reload).
   $effect(() => {
     if (view.project && !lists.projects) loadProjects().then((p) => (lists.projects ??= p), () => {})
@@ -191,7 +222,7 @@
   $effect(() => write({ open, left }))
   // What the map lights (659): the newest graph query of this chat until a tool line or a chip picks another, Show all clears it.
   let lit = $state.raw<{ ids: Set<string>; note: string } | null>(null)
-  const light = (ids: string[], note: string) => ((lit = { ids: new Set(ids), note }), (open = true))
+  const light = (ids: string[], note: string) => ((lit = { ids: new Set(ids), note }), graph(true))
   const latest = $derived(turns.flatMap(toolsOf).findLast((t) => t.nodes?.length))
   // The project's nodes, read once per build, make the chips of the answers: a code span that is exactly a label or a file.
   let found = $state.raw<ReturnType<typeof matcher> | null>(null)
@@ -381,6 +412,7 @@
     turns.map((t) => t.me.length + t.blocks.length + answerOf(t).length + (t.end ? 1 : 0)) // re-run on every delta, tool line and card
     failed
     made.flat().length
+    written
     if (stick) tick().then(() => log && (log.scrollTop = log.scrollHeight))
   })
 
@@ -397,8 +429,8 @@
     {#snippet aside()}
       {#if graphOn}
         <div class="seg" role="group" aria-label="Layout">
-          <button type="button" aria-pressed={!open} onclick={() => (open = false)}>Chat</button>
-          <button type="button" aria-pressed={open} onclick={() => (open = true)}>Chat + Graph <span class="kb">g</span></button>
+          <button type="button" aria-pressed={!shared} onclick={() => graph(false)}>Chat</button>
+          <button type="button" aria-pressed={open && !reading} onclick={() => graph(true)}>Chat + Graph <span class="kb">g</span></button>
         </div>
       {:else if !turns.length && !title}Not saved until you send{/if}
     {/snippet}
@@ -407,7 +439,7 @@
         onkeydown={(e) => (e.key === 'Enter' && !e.isComposing ? saveName() : e.key === 'Escape' && (renaming = false))} />
     {:else}{title || 'New chat'}{/if}
   </Header>
-  <div class="split" class:on={shared} style:--left="{left}%" bind:this={grid}>
+  <div class="split" class:on={shared} class:reading style:--left="{left}%" bind:this={grid}>
   <div class="body" class:home>
     <div class="log" bind:this={log} {onscroll}>
       <div class="col">
@@ -464,7 +496,10 @@
             {#if t.end && costLine(t.end)}<div class="cost">{costLine(t.end)}</div>{/if}
           </div>
         {/each}
-        {#if cid && turns.length}<Files base="/chats/{encodeURIComponent(cid)}" n={turns.filter((t) => t.done).length} />{/if}
+        {#if written}
+          <div class="rep"><button type="button" class="ro" aria-expanded={reading} onclick={read}><span class="kb">r</span> {reportText(written)}</button><button type="button" class="ro dim" onclick={browse}><span class="kb">V</span> open in browser</button></div>
+        {/if}
+        {#if cid && turns.length}<Files {base} n={answers + reportsSeen.n} />{/if}
         {#if failed}<div class="err" role="alert">{failed}</div>{/if}
       </div>
     </div>
@@ -530,10 +565,17 @@
       </div>
     </form>
   </div>
-  {#if shared && view.project}
+  {#if shared}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-    <div class="drag" role="separator" aria-orientation="vertical" aria-label="Chat and graph width" aria-valuemin={MIN} aria-valuemax={MAX} aria-valuenow={Math.round(left)} tabindex="0" onpointerdown={drag} onkeydown={nudge}></div>
+    <div class="drag" role="separator" aria-orientation="vertical" aria-label="Chat and {reading ? 'report' : 'graph'} width" aria-valuemin={MIN} aria-valuemax={MAX} aria-valuenow={Math.round(left)} tabindex="0" onpointerdown={drag} onkeydown={nudge}></div>
+    {#if reading}
+      <section class="sheet" aria-label="Report">
+        <div class="sh"><span>{written && reportText(written)}</span><button type="button" class="ro" onclick={browse}><span class="kb">V</span> open in browser</button><button type="button" class="ro" onclick={read}><span class="kb">r</span> close</button></div>
+        <div class="sb" bind:this={sheet}><Report {base} chat /></div>
+      </section>
+    {:else if view.project}
     <GraphPane project={view.project} {lit} onclear={() => (lit = null)} onask={(t) => ((text = t), focusBox())} />
+    {/if}
   {/if}
   </div>
 </div>
@@ -583,6 +625,13 @@
   .turn.foc { box-shadow: inset 3px 0 0 var(--ac); }
   .made { overflow-wrap: anywhere; color: var(--fg2); }
   .made a { color: var(--ac); }
+  .rep { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 8px 14px; border: 1px solid var(--sel); border-left: 3px solid var(--ac); border-radius: 8px; }
+  .ro { padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+  .ro:hover, .ro:focus-visible { color: var(--ac); outline: none; text-decoration: underline; }
+  .sheet { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--dkr); }
+  .sh { flex: none; display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 10px 18px; border-bottom: 1px solid var(--sel); font-size: 13px; color: var(--fg2); }
+  .sh span:first-child { margin-right: auto; }
+  .sb { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 22px 28px; }
   .cost { overflow-wrap: anywhere; font-size: 12px; color: var(--fgm); }
   .name { font: inherit; color: inherit; background: var(--dk); border: 1px solid var(--ac); border-radius: 5px; padding: 0 6px; height: 30px; width: min(420px, 100%); outline: none; }
   .stopped { align-self: flex-start; padding: 0 8px; border: 1px solid var(--sel); border-radius: 999px; font-size: 11px; color: var(--fgd); }
@@ -652,6 +701,9 @@
     .split.on { grid-template: minmax(0, 1fr) minmax(0, 1fr) / minmax(0, 1fr); }
     .drag { display: none; }
     .split > :global(.graph) { border-top: 1px solid var(--sel); }
+    /* The report takes the place of the chat. */
+    .split.reading { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+    .split.reading .body { display: none; }
   }
   @container (max-width: 700px) {
     .log { padding: 16px 12px 8px; }
